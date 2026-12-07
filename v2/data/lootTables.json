@@ -1,4 +1,448 @@
 {
   "version": "v2.L1.0",
-  "tables": {}
+  "guaranteedByPlace": {
+    "st_jude_hospital": [
+      {
+        "item": "antibiotics",
+        "qty": 4,
+        "containerTag": "medical_cabinet"
+      }
+    ],
+    "pharmacy": [
+      {
+        "item": "antibiotics",
+        "qty": 2,
+        "containerTag": "medical_cabinet"
+      }
+    ],
+    "police_station": [
+      {
+        "item": "antibiotics",
+        "qty": 1,
+        "containerTag": "weapon_locker"
+      },
+      {
+        "item": "police_vest",
+        "qty": 1,
+        "containerTag": "locker"
+      },
+      {
+        "item": "pistol",
+        "qty": 1,
+        "containerTag": "weapon_locker"
+      }
+    ],
+    "warehouse": [
+      {
+        "item": "wood",
+        "qty": 4,
+        "containerTag": "crate"
+      },
+      {
+        "item": "concrete",
+        "qty": 3,
+        "containerTag": "crate"
+      },
+      {
+        "item": "steel",
+        "qty": 2,
+        "containerTag": "crate"
+      }
+    ],
+    "army_armoury": [
+      {
+        "item": "rifle",
+        "qty": 1,
+        "containerTag": "weapon_rack"
+      },
+      {
+        "item": "military_armour",
+        "qty": 1,
+        "containerTag": "ammo_crate"
+      }
+    ],
+    "maple_house": [
+      {
+        "item": "canned_food",
+        "qty": 3,
+        "containerTag": "fridge"
+      },
+      {
+        "item": "water_bottle",
+        "qty": 3,
+        "containerTag": "fridge"
+      },
+      {
+        "item": "bandage",
+        "qty": 2,
+        "containerTag": "cupboard"
+      }
+    ]
+  },
+  "tables": {
+    "house_fridge": {
+      "rolls": [
+        1,
+        3
+      ],
+      "entries": [
+        {
+          "item": "canned_food",
+          "weight": 45
+        },
+        {
+          "item": "water_bottle",
+          "weight": 45
+        },
+        {
+          "item": "painkillers",
+          "weight": 10
+        }
+      ]
+    },
+    "house_cupboard": {
+      "rolls": [
+        1,
+        2
+      ],
+      "entries": [
+        {
+          "item": "canned_food",
+          "weight": 30
+        },
+        {
+          "item": "bandage",
+          "weight": 25
+        },
+        {
+          "item": "flashlight",
+          "weight": 15
+        },
+        {
+          "item": "knife",
+          "weight": 15
+        },
+        {
+          "item": "backpack",
+          "weight": 15
+        }
+      ]
+    },
+    "shop_shelf": {
+      "rolls": [
+        1,
+        3
+      ],
+      "entries": [
+        {
+          "item": "canned_food",
+          "weight": 35
+        },
+        {
+          "item": "water_bottle",
+          "weight": 35
+        },
+        {
+          "item": "flashlight",
+          "weight": 15
+        },
+        {
+          "item": "backpack",
+          "weight": 10
+        },
+        {
+          "item": "bat",
+          "weight": 5
+        }
+      ]
+    },
+    "hardware_crate": {
+      "rolls": [
+        1,
+        3
+      ],
+      "entries": [
+        {
+          "item": "wood",
+          "weight": 30
+        },
+        {
+          "item": "concrete",
+          "weight": 20
+        },
+        {
+          "item": "steel",
+          "weight": 15
+        },
+        {
+          "item": "hammer",
+          "weight": 20
+        },
+        {
+          "item": "axe",
+          "weight": 15
+        }
+      ]
+    },
+    "warehouse_crate": {
+      "rolls": [
+        2,
+        3
+      ],
+      "entries": [
+        {
+          "item": "wood",
+          "weight": 30
+        },
+        {
+          "item": "concrete",
+          "weight": 25
+        },
+        {
+          "item": "steel",
+          "weight": 25
+        },
+        {
+          "item": "axe",
+          "weight": 10
+        },
+        {
+          "item": "hammer",
+          "weight": 10
+        }
+      ]
+    },
+    "medical_cabinet": {
+      "rolls": [
+        1,
+        3
+      ],
+      "entries": [
+        {
+          "item": "bandage",
+          "weight": 55
+        },
+        {
+          "item": "painkillers",
+          "weight": 45
+        }
+      ]
+    },
+    "police_locker": {
+      "rolls": [
+        1,
+        2
+      ],
+      "entries": [
+        {
+          "item": "ammo",
+          "weight": 35
+        },
+        {
+          "item": "police_vest",
+          "weight": 25
+        },
+        {
+          "item": "flashlight",
+          "weight": 20
+        },
+        {
+          "item": "pistol",
+          "weight": 15
+        },
+        {
+          "item": "shotgun",
+          "weight": 5
+        }
+      ]
+    },
+    "police_weapon_locker": {
+      "rolls": [
+        2,
+        3
+      ],
+      "entries": [
+        {
+          "item": "pistol",
+          "weight": 30
+        },
+        {
+          "item": "shotgun",
+          "weight": 25
+        },
+        {
+          "item": "ammo",
+          "weight": 35
+        },
+        {
+          "item": "police_vest",
+          "weight": 10
+        }
+      ]
+    },
+    "army_locker": {
+      "rolls": [
+        1,
+        2
+      ],
+      "entries": [
+        {
+          "item": "ammo",
+          "weight": 35
+        },
+        {
+          "item": "military_armour",
+          "weight": 20
+        },
+        {
+          "item": "bandage",
+          "weight": 20
+        },
+        {
+          "item": "flare",
+          "weight": 15
+        },
+        {
+          "item": "backpack",
+          "weight": 10
+        }
+      ]
+    },
+    "army_weapon_rack": {
+      "rolls": [
+        2,
+        3
+      ],
+      "entries": [
+        {
+          "item": "rifle",
+          "weight": 35
+        },
+        {
+          "item": "shotgun",
+          "weight": 20
+        },
+        {
+          "item": "ammo",
+          "weight": 35
+        },
+        {
+          "item": "grenade",
+          "weight": 10
+        }
+      ]
+    },
+    "army_ammo_crate": {
+      "rolls": [
+        2,
+        3
+      ],
+      "entries": [
+        {
+          "item": "ammo",
+          "weight": 55
+        },
+        {
+          "item": "military_armour",
+          "weight": 20
+        },
+        {
+          "item": "flare",
+          "weight": 15
+        },
+        {
+          "item": "grenade",
+          "weight": 10
+        }
+      ]
+    },
+    "vehicle_trunk": {
+      "rolls": [
+        0,
+        2
+      ],
+      "entries": [
+        {
+          "item": "water_bottle",
+          "weight": 25
+        },
+        {
+          "item": "canned_food",
+          "weight": 20
+        },
+        {
+          "item": "bandage",
+          "weight": 20
+        },
+        {
+          "item": "flashlight",
+          "weight": 15
+        },
+        {
+          "item": "hammer",
+          "weight": 10
+        },
+        {
+          "item": "bat",
+          "weight": 10
+        }
+      ]
+    },
+    "police_trunk": {
+      "rolls": [
+        1,
+        2
+      ],
+      "entries": [
+        {
+          "item": "ammo",
+          "weight": 35
+        },
+        {
+          "item": "flashlight",
+          "weight": 25
+        },
+        {
+          "item": "bandage",
+          "weight": 20
+        },
+        {
+          "item": "police_vest",
+          "weight": 10
+        },
+        {
+          "item": "pistol",
+          "weight": 10
+        }
+      ]
+    },
+    "army_trunk": {
+      "rolls": [
+        1,
+        2
+      ],
+      "entries": [
+        {
+          "item": "ammo",
+          "weight": 40
+        },
+        {
+          "item": "bandage",
+          "weight": 20
+        },
+        {
+          "item": "flare",
+          "weight": 20
+        },
+        {
+          "item": "military_armour",
+          "weight": 10
+        },
+        {
+          "item": "rifle",
+          "weight": 10
+        }
+      ]
+    }
+  }
 }

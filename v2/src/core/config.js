@@ -19,6 +19,12 @@ export const DEFAULT_SETTINGS = Object.freeze({
     dusk: 18,
     nightStart: 20,
   },
+  collision: {
+    sweepMaxStepTiles: 0.25,
+    defaultAgentRadiusM: 0.35,
+    roofThicknessM: 0.35,
+    roofOverhangM: 0.1,
+  },
   scale: {
     tolerancePct: 10,
     vehicleHeightWarnPct: 30,
@@ -98,6 +104,15 @@ export const DEFAULT_SETTINGS = Object.freeze({
     gridMinorOpacity: 0.35,
     gridMajorOpacity: 0.72,
     gridYOffset: 0.025,
+    navWalkableColor: '#48bb78',
+    navBlockedColor: '#f56565',
+    navOpacity: 0.34,
+    navYOffset: 0.04,
+    pathColor: '#ffd166',
+    pathYOffset: 0.18,
+    volumeWallColor: '#63b3ed',
+    volumeRoofColor: '#f6ad55',
+    volumePropColor: '#fc8181',
   },
   scaleCheck: {
     sampleOrigin: [94, 96],

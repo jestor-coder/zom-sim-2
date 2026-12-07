@@ -1,5 +1,5 @@
 // === DEBUG_PANEL ===
-// Displays loaded map info and Scale Check readout (measured vs target metres).
+// Displays map metadata, Scale Check readout, and World Check summary when debug is active.
 
 export function createDebugPanel(rootElement, { version, seed, mapInfo = null, counts = null }) {
   const panel = document.createElement('aside');
@@ -24,15 +24,16 @@ export function createDebugPanel(rootElement, { version, seed, mapInfo = null, c
   const mapLine = document.createElement('div');
   mapLine.className = 'debug-meta';
   if (mapInfo) {
-    const objStr = counts ? ` · ${counts.buildings} bldgs · ${counts.objects} objs · ${counts.places} places` : '';
+    const objStr = counts
+      ? ` · ${counts.buildings} bldgs · ${counts.walkable}/${counts.totalTiles} walkable · ${counts.volumes} vols`
+      : '';
     mapLine.textContent =
-      `Map: ${mapInfo.id} (${mapInfo.size}×${mapInfo.size} @ ${mapInfo.tileSizeM}m = ${mapInfo.worldSizeM}m)${objStr}`;
+      `Map: ${mapInfo.id} (${mapInfo.size}×${mapInfo.size} @ ${mapInfo.tileSizeM}m)${objStr}`;
   }
   panel.appendChild(mapLine);
 
   const meta = document.createElement('div');
   meta.className = 'debug-meta';
-  meta.textContent = '1 unit = 1 m · grid = 1 m minor / 5 m major';
   panel.appendChild(meta);
 
   const list = document.createElement('ul');
@@ -45,38 +46,46 @@ export function createDebugPanel(rootElement, { version, seed, mapInfo = null, c
     panel.hidden = !visible;
   }
 
-  function renderScaleReport(report, gridVisible) {
-    if (!report) return;
-    statusBadge.textContent = report.allPass ? 'ALL PASS' : 'FAIL';
-    statusBadge.classList.toggle('is-pass', report.allPass);
-    statusBadge.classList.toggle('is-fail', !report.allPass);
+  function renderReport({ scaleReport, worldCheckReport, gridVisible, navVisible, volumesVisible }) {
+    const allPass = Boolean(scaleReport?.allPass) && (!worldCheckReport || worldCheckReport.allPass);
+    statusBadge.textContent = allPass ? 'ALL PASS' : 'FAIL';
+    statusBadge.classList.toggle('is-pass', allPass);
+    statusBadge.classList.toggle('is-fail', !allPass);
 
     meta.textContent =
-      `1 unit = 1 m · Grid: ${gridVisible ? 'ON (1 m)' : 'OFF'} · Tolerance: ±${report.tolerancePct}%`;
+      `Grid:${gridVisible ? 'ON' : 'OFF'} · Nav:${navVisible ? 'ON' : 'OFF'} · Vols:${volumesVisible ? 'ON' : 'OFF'}`;
 
     list.innerHTML = '';
-    for (const row of report.rows) {
+
+    const appendRow = (pass, labelText) => {
       const li = document.createElement('li');
       li.className = 'debug-row';
-
       const pill = document.createElement('span');
-      pill.className = `debug-pill ${row.pass ? 'is-pass' : 'is-fail'}`;
-      pill.textContent = row.pass ? 'PASS' : 'FAIL';
-
+      pill.className = `debug-pill ${pass ? 'is-pass' : 'is-fail'}`;
+      pill.textContent = pass ? 'PASS' : 'FAIL';
       const text = document.createElement('span');
       text.className = 'debug-text';
-      text.textContent =
-        `${row.summary} · minY=${row.measured.minY.toFixed(2)} m · err ${row.errorPct.toFixed(1)}%`;
-
+      text.textContent = labelText;
       li.appendChild(pill);
       li.appendChild(text);
       list.appendChild(li);
+    };
+
+    if (scaleReport) {
+      for (const row of scaleReport.rows) {
+        appendRow(row.pass, `${row.summary} · err ${row.errorPct.toFixed(1)}%`);
+      }
+    }
+    if (worldCheckReport) {
+      for (const r of worldCheckReport.results) {
+        appendRow(r.pass, `${r.id} ${r.title}`);
+      }
     }
   }
 
   return {
     element: panel,
     setVisible,
-    renderScaleReport,
+    renderReport,
   };
 }

@@ -13,6 +13,8 @@ export function createHud(rootElement, options) {
     onHome,
     onToggleGrid,
     onToggleScaleCheck,
+    onToggleNav,
+    onToggleVolumes,
   } = options;
 
   const bar = document.createElement('div');
@@ -47,36 +49,23 @@ export function createHud(rootElement, options) {
   }
   bar.appendChild(speedGroup);
 
-  if (onHome) {
-    const homeBtn = document.createElement('button');
-    homeBtn.type = 'button';
-    homeBtn.className = 'hud-btn hud-home';
-    homeBtn.textContent = 'Home';
-    homeBtn.addEventListener('click', onHome);
-    bar.appendChild(homeBtn);
+  function addToggleBtn(label, title, handler, extraClass = '') {
+    if (!handler) return null;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = extraClass ? `hud-btn ${extraClass}` : 'hud-btn';
+    btn.textContent = label;
+    btn.title = title;
+    btn.addEventListener('click', handler);
+    bar.appendChild(btn);
+    return btn;
   }
 
-  let gridBtn = null;
-  if (onToggleGrid) {
-    gridBtn = document.createElement('button');
-    gridBtn.type = 'button';
-    gridBtn.className = 'hud-btn';
-    gridBtn.textContent = '1m Grid';
-    gridBtn.title = 'Toggle 1 metre ground grid';
-    gridBtn.addEventListener('click', onToggleGrid);
-    bar.appendChild(gridBtn);
-  }
-
-  let scaleBtn = null;
-  if (onToggleScaleCheck) {
-    scaleBtn = document.createElement('button');
-    scaleBtn.type = 'button';
-    scaleBtn.className = 'hud-btn';
-    scaleBtn.textContent = 'Scale';
-    scaleBtn.title = 'Toggle Scale Check readout & labels';
-    scaleBtn.addEventListener('click', onToggleScaleCheck);
-    bar.appendChild(scaleBtn);
-  }
+  addToggleBtn('Home', 'Frame home base', onHome, 'hud-home');
+  const gridBtn = addToggleBtn('1m Grid', 'Toggle 1 metre ground grid', onToggleGrid);
+  const scaleBtn = addToggleBtn('Scale', 'Toggle Scale Check readout', onToggleScaleCheck);
+  const navBtn = addToggleBtn('Nav', 'Toggle nav walkable grid & paths', onToggleNav);
+  const volBtn = addToggleBtn('Volumes', 'Toggle collision rule volumes', onToggleVolumes);
 
   rootElement.appendChild(bar);
 
@@ -97,13 +86,11 @@ export function createHud(rootElement, options) {
     }
   }
 
-  function setToggleStates({ gridOn, scaleOn }) {
-    if (gridBtn && typeof gridOn === 'boolean') {
-      gridBtn.classList.toggle('is-active', gridOn);
-    }
-    if (scaleBtn && typeof scaleOn === 'boolean') {
-      scaleBtn.classList.toggle('is-active', scaleOn);
-    }
+  function setToggleStates({ gridOn, scaleOn, navOn, volumesOn }) {
+    if (gridBtn && typeof gridOn === 'boolean') gridBtn.classList.toggle('is-active', gridOn);
+    if (scaleBtn && typeof scaleOn === 'boolean') scaleBtn.classList.toggle('is-active', scaleOn);
+    if (navBtn && typeof navOn === 'boolean') navBtn.classList.toggle('is-active', navOn);
+    if (volBtn && typeof volumesOn === 'boolean') volBtn.classList.toggle('is-active', volumesOn);
   }
 
   return {

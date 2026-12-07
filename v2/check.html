@@ -1,99 +1,258 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Zombie Sim v2 — World Check</title>
   <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      margin: 0;
-      padding: 16px;
-      background: #10141b;
+      background: #0f151d;
       color: #edf2f7;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding: 16px;
+      line-height: 1.45;
+    }
+    .wrap {
+      max-width: 860px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: #17212e;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .title {
+      font-size: 18px;
+      font-weight: 700;
+    }
+    .meta {
+      font-size: 12px;
+      color: #a0aec0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      margin-top: 3px;
+    }
+    .summary {
+      font-size: 16px;
+      font-weight: 800;
+      padding: 6px 14px;
+      border-radius: 8px;
+      letter-spacing: 0.04em;
+    }
+    .summary.is-pass {
+      background: #22543d;
+      color: #9ae6b4;
+      border: 1px solid #68d391;
+    }
+    .summary.is-fail {
+      background: #742a2a;
+      color: #feb2b2;
+      border: 1px solid #fc8181;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .btn {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: #1f2d3d;
+      color: #f7fafc;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 13px;
+      border-radius: 8px;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .btn:hover { background: #2b3e54; }
+    .btn-primary {
+      background: #2b6cb0;
+      border-color: #63b3ed;
+    }
+    .results {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .row {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 9px;
+      background: #151e29;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 13px;
     }
-    h1 { font-size: 18px; margin: 0 0 8px; }
-    .bar { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
-    button, a.btn {
-      background: #1f2937;
-      color: #edf2f7;
-      border: 1px solid #3b4758;
-      border-radius: 6px;
-      padding: 6px 10px;
-      font: inherit;
-      text-decoration: none;
-      cursor: pointer;
+    .pill {
+      flex-shrink: 0;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 5px;
     }
-    .summary { font-weight: 700; padding: 8px 10px; border-radius: 6px; margin-bottom: 10px; }
-    .summary.pass { background: #133926; color: #7ef2b2; }
-    .summary.fail { background: #42181d; color: #ff9494; }
-    pre {
-      background: #171d27;
-      border: 1px solid #2b3545;
-      border-radius: 6px;
-      padding: 12px;
-      white-space: pre-wrap;
-      line-height: 1.5;
+    .pill.is-pass { background: rgba(56, 161, 105, 0.25); color: #9ae6b4; border: 1px solid #68d391; }
+    .pill.is-fail { background: rgba(229, 62, 62, 0.25); color: #feb2b2; border: 1px solid #fc8181; }
+    .wc-id { font-weight: 700; color: #90cdf4; flex-shrink: 0; }
+    .wc-title { font-weight: 600; color: #edf2f7; }
+    .wc-details { color: #a0aec0; word-break: break-word; }
+    .toast {
+      font-size: 12px;
+      color: #9ae6b4;
+      min-height: 18px;
     }
   </style>
 </head>
 <body>
-  <h1 id="title">World Check</h1>
-  <div class="bar">
-    <button id="btn-run" type="button">Run</button>
-    <button id="btn-copy" type="button">Copy report</button>
-    <button id="btn-download" type="button">Download report</button>
-    <a class="btn" href="./index.html?debug=1">Open game</a>
-  </div>
-  <div id="summary" class="summary">Pending...</div>
-  <pre id="output"></pre>
+  <main class="wrap">
+    <section class="banner">
+      <div>
+        <div class="title" id="wc-heading">Zombie Sim v2 — World Check</div>
+        <div class="meta" id="wc-meta">Loading map data…</div>
+      </div>
+      <div class="summary" id="wc-summary">RUNNING</div>
+    </section>
+
+    <div class="actions">
+      <button type="button" class="btn btn-primary" id="btn-run">Run</button>
+      <button type="button" class="btn" id="btn-copy">Copy report</button>
+      <button type="button" class="btn" id="btn-download">Download report</button>
+      <a class="btn" id="btn-open" href="./index.html?debug=1">Open game</a>
+    </div>
+    <div class="toast" id="wc-toast"></div>
+
+    <ul class="results" id="wc-list"></ul>
+  </main>
+
   <script type="module">
     import { V2_VERSION } from './src/version.js';
-    import { normalizeConfig } from './src/core/config.js';
+    import { createConfig } from './src/core/config.js';
+    import { createRng } from './src/core/rng.js';
+    import { createEventBus } from './src/core/events.js';
+    import { createLogger } from './src/core/log.js';
+    import { createGameClock } from './src/clock/gameClock.js';
+    import { loadMap, createWorld } from './src/world/worldIndex.js';
     import { runWorldCheck, formatWorldCheckReport } from './src/debug/worldCheck.js';
 
-    const titleEl = document.getElementById('title');
-    const summaryEl = document.getElementById('summary');
-    const outputEl = document.getElementById('output');
-    titleEl.textContent = `World Check — ${V2_VERSION}`;
+    const headingEl = document.getElementById('wc-heading');
+    const metaEl = document.getElementById('wc-meta');
+    const summaryEl = document.getElementById('wc-summary');
+    const listEl = document.getElementById('wc-list');
+    const toastEl = document.getElementById('wc-toast');
+    const btnRun = document.getElementById('btn-run');
+    const btnCopy = document.getElementById('btn-copy');
+    const btnDownload = document.getElementById('btn-download');
 
-    let lastReport = '';
+    let lastReportText = '';
 
-    async function loadSettings() {
+    function readParams() {
+      const p = new URLSearchParams(window.location.search);
+      const seedRaw = p.has('seed') ? Number(p.get('seed')) : undefined;
+      return {
+        map: p.get('map') || null,
+        seed: Number.isFinite(seedRaw) ? seedRaw : undefined,
+      };
+    }
+
+    async function executeChecks() {
+      toastEl.textContent = '';
+      summaryEl.textContent = 'RUNNING';
+      summaryEl.className = 'summary';
+      listEl.innerHTML = '';
+
       try {
-        const res = await fetch('./data/settings.json');
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return normalizeConfig(await res.json());
-      } catch {
-        return normalizeConfig({});
+        const params = readParams();
+        const settingsRes = await fetch('./data/settings.json', { cache: 'no-cache' });
+        const rawSettings = settingsRes.ok ? await settingsRes.json() : {};
+        const config = createConfig(rawSettings);
+
+        const mapUrl = params.map ? `./data/maps/${params.map}.json` : config.defaultMapUrl;
+        const mapData = await loadMap(mapUrl);
+        const seed = params.seed ?? mapData.seedDefault ?? config.seedDefault;
+
+        const rng = createRng(seed);
+        const events = createEventBus();
+        const log = createLogger();
+        const clock = createGameClock(config.time, { events });
+        const world = createWorld(mapData, { config, clock, rng, events, log });
+
+        const report = runWorldCheck(world, { version: V2_VERSION, seed: rng.getSeed() });
+        lastReportText = formatWorldCheckReport(report);
+
+        headingEl.textContent = `Zombie Sim World Check — ${report.version}`;
+        metaEl.textContent = `Map: ${report.mapId} · Seed: ${report.seed} · ${report.date}`;
+        summaryEl.textContent = report.summary;
+        summaryEl.classList.add(report.allPass ? 'is-pass' : 'is-fail');
+
+        for (const r of report.results) {
+          const li = document.createElement('li');
+          li.className = 'row';
+
+          const pill = document.createElement('span');
+          pill.className = `pill ${r.pass ? 'is-pass' : 'is-fail'}`;
+          pill.textContent = r.pass ? 'PASS' : 'FAIL';
+
+          const idSpan = document.createElement('span');
+          idSpan.className = 'wc-id';
+          idSpan.textContent = r.id;
+
+          const body = document.createElement('span');
+          body.innerHTML = `<span class="wc-title"></span> <span class="wc-details"></span>`;
+          body.querySelector('.wc-title').textContent = r.title;
+          body.querySelector('.wc-details').textContent = `(${r.details})`;
+
+          li.appendChild(pill);
+          li.appendChild(idSpan);
+          li.appendChild(body);
+          listEl.appendChild(li);
+        }
+      } catch (err) {
+        summaryEl.textContent = 'FAIL';
+        summaryEl.classList.add('is-fail');
+        metaEl.textContent = `Fatal error: ${err.message}`;
+        lastReportText = `FAIL  BOOT  ${err.message}
+`;
       }
     }
 
-    async function run() {
-      const config = await loadSettings();
-      const result = runWorldCheck({ config });
-      lastReport = formatWorldCheckReport(result, new Date().toISOString());
-      summaryEl.textContent = result.allPass ? 'ALL PASS (Step 1 checks)' : 'FAIL';
-      summaryEl.className = `summary ${result.allPass ? 'pass' : 'fail'}`;
-      outputEl.textContent = lastReport;
-    }
+    btnRun.addEventListener('click', executeChecks);
 
-    document.getElementById('btn-run').addEventListener('click', run);
-    document.getElementById('btn-copy').addEventListener('click', () => {
-      if (navigator.clipboard) navigator.clipboard.writeText(lastReport);
+    btnCopy.addEventListener('click', async () => {
+      if (!lastReportText) return;
+      try {
+        await navigator.clipboard.writeText(lastReportText);
+        toastEl.textContent = 'Report copied to clipboard.';
+      } catch {
+        toastEl.textContent = 'Clipboard unavailable — use Download report.';
+      }
     });
-    document.getElementById('btn-download').addEventListener('click', () => {
-      const blob = new Blob([lastReport], { type: 'text/plain' });
+
+    btnDownload.addEventListener('click', () => {
+      if (!lastReportText) return;
+      const blob = new Blob([lastReportText], { type: 'text/plain;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download = `world-check-${V2_VERSION}.txt`;
       a.click();
       URL.revokeObjectURL(url);
+      toastEl.textContent = `Downloaded world-check-${V2_VERSION}.txt`;
     });
 
-    run();
+    executeChecks();
   </script>
 </body>
 </html>

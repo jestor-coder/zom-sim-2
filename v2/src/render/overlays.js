@@ -1,18 +1,18 @@
 // === OVERLAYS ===
-// Debug visual overlays: 1 m ground grid (with 5 m major lines), sized from loaded map.
+// Toggleable debug overlays: 1 m ground grid, nav walkable/blocked grid + sample paths,
+// and rule collision volumes (footprints + roofs + walls).
 
 import * as THREE from 'three';
+import { TAGS } from '../world/worldIndex.js';
 
 function buildGridLineSegments(sizeM, stepM, majorStepM, yOffset, minorMat, majorMat) {
   const minorVerts = [];
   const majorVerts = [];
-
   const count = Math.floor(sizeM / stepM);
   for (let i = 0; i <= count; i += 1) {
     const coord = i * stepM;
     const isMajor = majorStepM > 0 && (i % Math.round(majorStepM / stepM) === 0);
     const target = isMajor ? majorVerts : minorVerts;
-
     target.push(coord, yOffset, 0, coord, yOffset, sizeM);
     target.push(0, yOffset, coord, sizeM, yOffset, coord);
   }
@@ -21,27 +21,133 @@ function buildGridLineSegments(sizeM, stepM, majorStepM, yOffset, minorMat, majo
   group.name = 'overlay_grid_1m';
 
   if (minorVerts.length > 0) {
-    const minorGeo = new THREE.BufferGeometry();
-    minorGeo.setAttribute('position', new THREE.Float32BufferAttribute(minorVerts, 3));
-    const minorLines = new THREE.LineSegments(minorGeo, minorMat);
-    minorLines.name = 'grid_minor_1m';
-    group.add(minorLines);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(minorVerts, 3));
+    group.add(new THREE.LineSegments(geo, minorMat));
   }
-
   if (majorVerts.length > 0) {
-    const majorGeo = new THREE.BufferGeometry();
-    majorGeo.setAttribute('position', new THREE.Float32BufferAttribute(majorVerts, 3));
-    const majorLines = new THREE.LineSegments(majorGeo, majorMat);
-    majorLines.name = 'grid_major';
-    group.add(majorLines);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(majorVerts, 3));
+    group.add(new THREE.LineSegments(geo, majorMat));
+  }
+  return group;
+}
+
+function buildNavOverlay(world, ovCfg) {
+  const group = new THREE.Group();
+  group.name = 'overlay_nav_grid';
+  if (!world) return group;
+
+  const { size, tileSizeM } = world.getMapInfo();
+  const walkableTiles = [];
+  const blockedTiles = [];
+  for (let tz = 0; tz < size; tz += 1) {
+    for (let tx = 0; tx < size; tx += 1) {
+      if (world.isWalkable(tx, tz)) walkableTiles.push([tx, tz]);
+      else blockedTiles.push([tx, tz]);
+    }
   }
 
+  const tileGeo = new THREE.PlaneGeometry(tileSizeM * 0.92, tileSizeM * 0.92);
+  tileGeo.rotateX(-Math.PI / 2);
+  const dummy = new THREE.Object3D();
+
+  const makeLayer = (tiles, colorHex) => {
+    if (tiles.length === 0) return;
+    const mat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(colorHex),
+      transparent: true,
+      opacity: ovCfg.navOpacity,
+      depthWrite: false,
+    });
+    const inst = new THREE.InstancedMesh(tileGeo, mat, tiles.length);
+    tiles.forEach(([tx, tz], i) => {
+      const c = world.tileToWorldCenter(tx, tz);
+      dummy.position.set(c.x, ovCfg.navYOffset, c.z);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+    });
+    inst.instanceMatrix.needsUpdate = true;
+    group.add(inst);
+  };
+
+  makeLayer(walkableTiles, ovCfg.navWalkableColor);
+  makeLayer(blockedTiles, ovCfg.navBlockedColor);
+
+  // Draw sample paths from home_base entrance to army gate + major buildings
+  const home = world.objectsWith(TAGS.HOME_BASE)[0];
+  if (home) {
+    const start = world.getEntranceTile(home);
+    const targets = [];
+    const gate = world.objectsWith(TAGS.ARMY_GATE)[0];
+    if (gate) targets.push({ tx: gate.tx, tz: gate.tz });
+    for (const b of world.objectsWith(TAGS.BUILDING)) {
+      if (b.id !== home.id && ['hospital', 'police', 'warehouse'].includes(b.sizeId)) {
+        targets.push(world.getEntranceTile(b));
+      }
+    }
+
+    const pathMat = new THREE.LineBasicMaterial({ color: new THREE.Color(ovCfg.pathColor) });
+    for (const target of targets) {
+      const path = world.findPath(start, target);
+      if (!path || path.length < 2) continue;
+      const pts = path.map((step) => {
+        const c = world.tileToWorldCenter(step.tx, step.tz);
+        return new THREE.Vector3(c.x, ovCfg.pathYOffset, c.z);
+      });
+      const geo = new THREE.BufferGeometry().setFromPoints(pts);
+      group.add(new THREE.Line(geo, pathMat));
+    }
+  }
+
+  return group;
+}
+
+function buildVolumesOverlay(world, ovCfg) {
+  const group = new THREE.Group();
+  group.name = 'overlay_rule_volumes';
+  if (!world) return group;
+
+  const volumes = world.getRuleVolumes();
+  const vertsByKind = { wall: [], roof: [], prop: [] };
+
+  const pushBoxEdges = (arr, v) => {
+    const { minX, minY, minZ, maxX, maxY, maxZ } = v;
+    const edges = [
+      [minX, minY, minZ, maxX, minY, minZ], [maxX, minY, minZ, maxX, minY, maxZ],
+      [maxX, minY, maxZ, minX, minY, maxZ], [minX, minY, maxZ, minX, minY, minZ],
+      [minX, maxY, minZ, maxX, maxY, minZ], [maxX, maxY, minZ, maxX, maxY, maxZ],
+      [maxX, maxY, maxZ, minX, maxY, maxZ], [minX, maxY, maxZ, minX, maxY, minZ],
+      [minX, minY, minZ, minX, maxY, minZ], [maxX, minY, minZ, maxX, maxY, minZ],
+      [maxX, minY, maxZ, maxX, maxY, maxZ], [minX, minY, maxZ, minX, maxY, maxZ],
+    ];
+    for (const e of edges) arr.push(...e);
+  };
+
+  for (const v of volumes) {
+    if (v.kind === 'roof') pushBoxEdges(vertsByKind.roof, v);
+    else if (v.kind === 'building_footprint' || v.kind === 'army_wall') pushBoxEdges(vertsByKind.wall, v);
+    else pushBoxEdges(vertsByKind.prop, v);
+  }
+
+  const addLines = (verts, colorHex) => {
+    if (verts.length === 0) return;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    const mat = new THREE.LineBasicMaterial({ color: new THREE.Color(colorHex) });
+    group.add(new THREE.LineSegments(geo, mat));
+  };
+
+  addLines(vertsByKind.wall, ovCfg.volumeWallColor);
+  addLines(vertsByKind.roof, ovCfg.volumeRoofColor);
+  addLines(vertsByKind.prop, ovCfg.volumePropColor);
   return group;
 }
 
 export function createOverlays(scene, config, initial = {}) {
   const ovCfg = config.overlays;
   const sizeM = Number(initial.worldSizeM) || config.render.groundSizeM;
+  const world = initial.world || null;
 
   const root = new THREE.Group();
   root.name = 'debug_overlays';
@@ -53,7 +159,6 @@ export function createOverlays(scene, config, initial = {}) {
     opacity: ovCfg.gridMinorOpacity,
     depthWrite: false,
   });
-
   const majorMat = new THREE.LineBasicMaterial({
     color: new THREE.Color(ovCfg.gridMajorColor),
     transparent: true,
@@ -62,43 +167,35 @@ export function createOverlays(scene, config, initial = {}) {
   });
 
   const gridGroup = buildGridLineSegments(
-    sizeM,
-    ovCfg.gridStepM,
-    ovCfg.gridMajorStepM,
-    ovCfg.gridYOffset,
-    minorMat,
-    majorMat
+    sizeM, ovCfg.gridStepM, ovCfg.gridMajorStepM, ovCfg.gridYOffset, minorMat, majorMat
   );
   gridGroup.visible = Boolean(initial.gridVisible);
   root.add(gridGroup);
 
-  function setGridVisible(visible) {
-    gridGroup.visible = Boolean(visible);
-    return gridGroup.visible;
-  }
+  const navGroup = buildNavOverlay(world, ovCfg);
+  navGroup.visible = Boolean(initial.navVisible);
+  root.add(navGroup);
 
-  function isGridVisible() {
-    return gridGroup.visible;
-  }
-
-  function toggleGrid() {
-    return setGridVisible(!gridGroup.visible);
-  }
+  const volumesGroup = buildVolumesOverlay(world, ovCfg);
+  volumesGroup.visible = Boolean(initial.volumesVisible);
+  root.add(volumesGroup);
 
   function dispose() {
-    gridGroup.traverse((obj) => {
+    root.traverse((obj) => {
       if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) obj.material.dispose();
     });
-    minorMat.dispose();
-    majorMat.dispose();
     scene.remove(root);
   }
 
   return {
     root,
-    setGridVisible,
-    isGridVisible,
-    toggleGrid,
+    isGridVisible: () => gridGroup.visible,
+    toggleGrid: () => { gridGroup.visible = !gridGroup.visible; return gridGroup.visible; },
+    isNavVisible: () => navGroup.visible,
+    toggleNav: () => { navGroup.visible = !navGroup.visible; return navGroup.visible; },
+    isVolumesVisible: () => volumesGroup.visible,
+    toggleVolumes: () => { volumesGroup.visible = !volumesGroup.visible; return volumesGroup.visible; },
     dispose,
   };
 }

@@ -12,7 +12,7 @@ function cloneDeep(value) {
   return out;
 }
 
-export function createWorldQueries(state) {
+export function createWorldQueries(state, { navGrid, pathfinder, collision }) {
   const { size, tileSizeM, worldSizeM, terrain } = state.map;
 
   function inBounds(tx, tz) {
@@ -76,10 +76,30 @@ export function createWorldQueries(state) {
 
   function objectAt(tx, tz) {
     if (!inBounds(tx, tz)) return [];
-    const key = `${tx},${tz}`;
-    const bucket = state.tileIndex.get(key);
+    const bucket = state.tileIndex.get(`${tx},${tz}`);
     if (!bucket || bucket.length === 0) return [];
     return bucket.map(cloneDeep);
+  }
+
+  function interactionPoint(id, use) {
+    const obj = state.objectsById.get(id);
+    if (!obj || !obj.interactionPoints) return null;
+    const pt = obj.interactionPoints[use];
+    return pt ? cloneDeep(pt) : null;
+  }
+
+  function getEntranceTile(obj) {
+    if (!obj) return null;
+    if (Array.isArray(obj.props?.doors) && obj.props.doors.length > 0 && obj.props.doors[0].outsideTile) {
+      return { ...obj.props.doors[0].outsideTile };
+    }
+    const { tx, tz, w, d } = obj.footprint;
+    const f = (obj.facing || 'S').toUpperCase();
+    if (f === 'N') return { tx: tx + Math.floor(w / 2), tz: tz - 1 };
+    if (f === 'S') return { tx: tx + Math.floor(w / 2), tz: tz + d };
+    if (f === 'E') return { tx: tx + w, tz: tz + Math.floor(d / 2) };
+    if (f === 'W') return { tx: tx - 1, tz: tz + Math.floor(d / 2) };
+    return { tx: tx + Math.floor(w / 2), tz: tz + d };
   }
 
   function getPlaces() {
@@ -116,8 +136,19 @@ export function createWorldQueries(state) {
     getObjects,
     objectsWith,
     objectAt,
+    interactionPoint,
+    getEntranceTile,
     getPlaces,
     resolvePlace,
     getHomeFocus,
+    isWalkable: (tx, tz, opts) => navGrid.isWalkable(tx, tz, opts),
+    getWalkableGrid: (opts) => navGrid.getWalkableGrid(opts),
+    getNavStats: (opts) => navGrid.getStats(opts),
+    findPath: (from, to, opts) => pathfinder.findPath(from, to, opts),
+    floodFill: (start, opts) => pathfinder.floodFill(start, opts),
+    sweepMove: (from, to, radius, opts) => collision.sweepMove(from, to, radius, opts),
+    isSegmentClear: (a, b, radius, opts) => collision.isSegmentClear(a, b, radius, opts),
+    isCircleClear: (x, z, radius, opts) => collision.isCircleClear(x, z, radius, opts),
+    getRuleVolumes: () => collision.getRuleVolumes(),
   };
 }

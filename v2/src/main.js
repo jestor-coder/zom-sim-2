@@ -8,6 +8,7 @@ import { createEventBus } from './core/events.js';
 import { createLogger } from './core/log.js';
 import { createGameClock } from './clock/gameClock.js';
 import { loadMap, createWorld } from './world/worldIndex.js';
+import { runWorldCheck } from './debug/worldCheck.js';
 import { createAutoScale } from './assets/autoScale.js';
 import { createWorldRenderer } from './render/worldRenderer.js';
 import { createMapRenderer } from './render/mapRenderer.js';
@@ -67,6 +68,8 @@ async function boot() {
 
   const world = createWorld(mapData, { config, clock, rng, events, log });
   const mapInfo = world.getMapInfo();
+  const navStats = world.getNavStats();
+  const worldCheckReport = runWorldCheck(world, { version: V2_VERSION, seed: rng.getSeed() });
 
   events.on('clock:hour', ({ now }) => {
     log.info('CLOCK', `Day ${now.day} ${String(now.hour).padStart(2, '0')}:00 (${now.phase})`);
@@ -90,8 +93,11 @@ async function boot() {
 
   const initialDebugOn = urlParams.debug;
   const overlays = createOverlays(worldRenderer.scene, config, {
+    world,
     worldSizeM: mapInfo.worldSizeM,
     gridVisible: initialDebugOn,
+    navVisible: false,
+    volumesVisible: false,
   });
   const scaleCheck = createScaleCheck(worldRenderer.scene, config, autoScale, {
     world,
@@ -104,8 +110,9 @@ async function boot() {
     mapInfo,
     counts: {
       buildings: world.objectsWith('building').length,
-      objects: world.getObjects().length,
-      places: world.getPlaces().length,
+      walkable: navStats.walkable,
+      totalTiles: navStats.total,
+      volumes: world.getRuleVolumes().length,
     },
   });
 
@@ -114,9 +121,17 @@ async function boot() {
   function syncDebugUi() {
     const gridOn = overlays.isGridVisible();
     const scaleOn = scaleCheck.isVisible();
-    if (hud) hud.setToggleStates({ gridOn, scaleOn });
-    debugPanel.setVisible(scaleOn || gridOn);
-    debugPanel.renderScaleReport(scaleCheck.getReport(), gridOn);
+    const navOn = overlays.isNavVisible();
+    const volumesOn = overlays.isVolumesVisible();
+    if (hud) hud.setToggleStates({ gridOn, scaleOn, navOn, volumesOn });
+    debugPanel.setVisible(scaleOn || gridOn || navOn || volumesOn);
+    debugPanel.renderReport({
+      scaleReport: scaleCheck.getReport(),
+      worldCheckReport,
+      gridVisible: gridOn,
+      navVisible: navOn,
+      volumesVisible: volumesOn,
+    });
   }
 
   hud = createHud(hudRoot, {
@@ -133,6 +148,14 @@ async function boot() {
     },
     onToggleScaleCheck: () => {
       scaleCheck.toggle();
+      syncDebugUi();
+    },
+    onToggleNav: () => {
+      overlays.toggleNav();
+      syncDebugUi();
+    },
+    onToggleVolumes: () => {
+      overlays.toggleVolumes();
       syncDebugUi();
     },
   });

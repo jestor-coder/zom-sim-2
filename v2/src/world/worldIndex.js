@@ -3,9 +3,14 @@
 // Later layers import world functionality exclusively from this module.
 
 import { loadMap, parseMap } from './mapLoader.js';
+import { TAGS, hasTag, hasAnyTag, hasAllTags, getMissingRequiredTags } from './tags.js';
+import { createNavGrid } from './navGrid.js';
+import { createPathfinder } from './pathfinding.js';
+import { createCollisionWorld } from './collision.js';
+import { createWorldMutators } from './mutators.js';
 import { createWorldQueries } from './query.js';
 
-export { loadMap, parseMap };
+export { loadMap, parseMap, TAGS, hasTag, hasAnyTag, hasAllTags, getMissingRequiredTags };
 
 function buildIndexes(objects) {
   const objectsById = new Map();
@@ -44,17 +49,23 @@ export function createWorld(mapData, { config = null, clock = null, rng = null, 
     log,
   };
 
-  const queries = createWorldQueries(state);
+  const navGrid = createNavGrid(state);
+  const pathfinder = createPathfinder(navGrid, mapData.size);
+  const collision = createCollisionWorld(state, navGrid);
+  const mutators = createWorldMutators(state, { navGrid, collision });
+  const queries = createWorldQueries(state, { navGrid, pathfinder, collision });
 
   if (log) {
+    const navStats = navGrid.getStats();
     log.info(
       'WORLD',
-      `Loaded map "${mapData.id}" (${mapData.size}x${mapData.size}, ${mapData.tileSizeM}m tiles, ${mapData.objects.length} objects)`
+      `Loaded "${mapData.id}" (${mapData.size}x${mapData.size}, ${navStats.walkable} walkable / ${navStats.blocked} blocked tiles, ${collision.getRuleVolumes().length} rule volumes)`
     );
   }
 
   return {
     ...queries,
+    ...mutators,
     getTime: () => (clock ? clock.getTime() : null),
     getSeed: () => (rng ? rng.getSeed() : mapData.seedDefault),
   };
