@@ -1,5 +1,5 @@
 // === OVERLAYS ===
-// Debug visual overlays: 1 m ground grid (with 5 m major lines), toggleable.
+// Debug visual overlays: 1 m ground grid (with 5 m major lines), sized from loaded map.
 
 import * as THREE from 'three';
 
@@ -13,9 +13,7 @@ function buildGridLineSegments(sizeM, stepM, majorStepM, yOffset, minorMat, majo
     const isMajor = majorStepM > 0 && (i % Math.round(majorStepM / stepM) === 0);
     const target = isMajor ? majorVerts : minorVerts;
 
-    // Line parallel to Z (constant X)
     target.push(coord, yOffset, 0, coord, yOffset, sizeM);
-    // Line parallel to X (constant Z)
     target.push(0, yOffset, coord, sizeM, yOffset, coord);
   }
 
@@ -43,7 +41,7 @@ function buildGridLineSegments(sizeM, stepM, majorStepM, yOffset, minorMat, majo
 
 export function createOverlays(scene, config, initial = {}) {
   const ovCfg = config.overlays;
-  const sizeM = config.render.groundSizeM;
+  const sizeM = Number(initial.worldSizeM) || config.render.groundSizeM;
 
   const root = new THREE.Group();
   root.name = 'debug_overlays';

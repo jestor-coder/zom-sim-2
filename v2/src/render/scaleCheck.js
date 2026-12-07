@@ -1,12 +1,10 @@
 // === SCALE_CHECK ===
-// Builds a 1.75 m reference figure and a sample 4.5 m sedan box, auto-scaled via
-// autoScale.js, with floating 3D labels, wireframe bounds, and live measurements.
+// Toggleable 1.75 m reference figure + 4.5 m sedan sample placed dynamically
+// relative to the loaded map's home_base (zero hardcoded map coordinates).
 
 import * as THREE from 'three';
 
 function createRawMannequin(bodyColor, accentColor) {
-  // Built in arbitrary raw units (total height = 2.00 raw units) to prove autoScale
-  // computes and applies the exact uniform scale to reach target 1.75 m.
   const group = new THREE.Group();
   group.name = 'raw_mannequin';
 
@@ -14,7 +12,6 @@ function createRawMannequin(bodyColor, accentColor) {
   const accentMat = new THREE.MeshLambertMaterial({ color: new THREE.Color(accentColor) });
   const darkMat = new THREE.MeshLambertMaterial({ color: new THREE.Color('#2d3748') });
 
-  // Legs: height 0.90 (y 0.00 -> 0.90)
   const legGeo = new THREE.BoxGeometry(0.18, 0.90, 0.20);
   const leftLeg = new THREE.Mesh(legGeo, darkMat);
   leftLeg.position.set(-0.12, 0.45, 0);
@@ -22,12 +19,10 @@ function createRawMannequin(bodyColor, accentColor) {
   rightLeg.position.set(0.12, 0.45, 0);
   group.add(leftLeg, rightLeg);
 
-  // Torso: height 0.68 (y 0.90 -> 1.58)
   const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.68, 0.26), accentMat);
   torso.position.set(0, 1.24, 0);
   group.add(torso);
 
-  // Arms: height 0.64 (y 0.92 -> 1.56)
   const armGeo = new THREE.BoxGeometry(0.14, 0.64, 0.16);
   const leftArm = new THREE.Mesh(armGeo, bodyMat);
   leftArm.position.set(-0.32, 1.24, 0);
@@ -35,7 +30,6 @@ function createRawMannequin(bodyColor, accentColor) {
   rightArm.position.set(0.32, 1.24, 0);
   group.add(leftArm, rightArm);
 
-  // Head: height 0.34 (y 1.66 -> 2.00), neck 0.08 (y 1.58 -> 1.66)
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.08, 10), bodyMat);
   neck.position.set(0, 1.62, 0);
   const head = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.34, 0.30), bodyMat);
@@ -46,8 +40,6 @@ function createRawMannequin(bodyColor, accentColor) {
 }
 
 function createRawSampleSedanBox(colorHex) {
-  // Built in arbitrary raw units (3.00 long x 1.00 high x 1.233 wide -> exact 4.5 : 1.5 : 1.85 ratio)
-  // to prove autoScale normalizes longest horizontal side to 4.50 m and height to 1.50 m.
   const group = new THREE.Group();
   group.name = 'raw_sample_sedan_box';
 
@@ -55,7 +47,6 @@ function createRawSampleSedanBox(colorHex) {
   const box = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.0, 1.2333333), mat);
   box.position.set(0, 0.5, 0);
   group.add(box);
-
   return group;
 }
 
@@ -106,38 +97,48 @@ function createBoundsOutline(measured, colorHex) {
   return lines;
 }
 
+function resolveAnchor(world, fallbackOrigin) {
+  if (!world) return { x: fallbackOrigin[0], z: fallbackOrigin[1] };
+  const info = world.getMapInfo();
+  const home = world.objectsWith('home_base')[0];
+  if (!home) {
+    return { x: info.worldSizeM * 0.5, z: info.worldSizeM * 0.5 };
+  }
+  const padM = info.tileSizeM * 1.5;
+  const halfD = home.footprint.d * info.tileSizeM * 0.5;
+  const halfW = home.footprint.w * info.tileSizeM * 0.5;
+  let x = home.pose.x;
+  let z = home.pose.z;
+  if (home.facing === 'N') z -= halfD + padM;
+  else if (home.facing === 'S') z += halfD + padM;
+  else if (home.facing === 'W') x -= halfW + padM;
+  else if (home.facing === 'E') x += halfW + padM;
+  return { x, z };
+}
+
 export function createScaleCheck(scene, config, autoScale, initial = {}) {
   const scCfg = config.scaleCheck;
-  const [originX, originZ] = scCfg.sampleOrigin;
+  const anchor = resolveAnchor(initial.world, scCfg.sampleOrigin);
 
-  // Always-visible Step 2 proof objects group
-  const sampleGroup = new THREE.Group();
-  sampleGroup.name = 'scale_check_samples';
-  scene.add(sampleGroup);
-
-  // Debug annotations (3D labels + bounds outlines), toggled with Scale Check mode
   const debugGroup = new THREE.Group();
-  debugGroup.name = 'scale_check_annotations';
+  debugGroup.name = 'scale_check_group';
   debugGroup.visible = Boolean(initial.debugVisible);
   scene.add(debugGroup);
 
   const samples = [];
 
-  // 1. Sample 4.5 m sedan box aligned so left edge starts at exact integer metre originX
+  // 1. Sample 4.5 m sedan box on the street/front beside home_base
   const rawSedan = createRawSampleSedanBox(scCfg.sedanColor);
   const sedanRes = autoScale.normalizeModel(rawSedan, {
     sizeId: 'sedan',
-    assetKey: 'step2_sample_sedan_box',
+    assetKey: 'step3_sample_sedan_box',
     name: 'sample_sedan_4_5m',
   });
-  const sedanCenterX = originX + sedanRes.measured.length * 0.5;
-  const sedanCenterZ = originZ;
-  sedanRes.root.position.set(sedanCenterX, 0, sedanCenterZ);
-  sampleGroup.add(sedanRes.root);
+  sedanRes.root.position.set(anchor.x, 0, anchor.z - 2.4);
+  debugGroup.add(sedanRes.root);
 
   const sedanWire = createBoundsOutline(sedanRes.measured, scCfg.wireColor);
-  sedanWire.position.x = sedanCenterX;
-  sedanWire.position.z = sedanCenterZ;
+  sedanWire.position.set(anchor.x, sedanRes.measured.height / 2, anchor.z - 2.4);
   debugGroup.add(sedanWire);
 
   const sedanLabel = createLabelSprite(
@@ -145,7 +146,7 @@ export function createScaleCheck(scene, config, autoScale, initial = {}) {
     `target ${sedanRes.spec.target.length} × ${sedanRes.spec.target.height} m  [${sedanRes.check.pass ? 'PASS' : 'FAIL'}]`,
     sedanRes.check.pass
   );
-  sedanLabel.position.set(sedanCenterX, sedanRes.measured.height + 0.85, sedanCenterZ);
+  sedanLabel.position.set(anchor.x, sedanRes.measured.height + 0.9, anchor.z - 2.4);
   debugGroup.add(sedanLabel);
 
   samples.push({
@@ -153,7 +154,6 @@ export function createScaleCheck(scene, config, autoScale, initial = {}) {
     sizeId: 'sedan',
     root: sedanRes.root,
     scale: sedanRes.scale,
-    measured: autoScale.measureObject(sedanRes.root),
     target: sedanRes.spec.target,
     check: sedanRes.check,
     summary:
@@ -161,21 +161,18 @@ export function createScaleCheck(scene, config, autoScale, initial = {}) {
       `(target ${sedanRes.spec.target.length} × ${sedanRes.spec.target.height})`,
   });
 
-  // 2. 1.75 m reference figure standing beside the sedan box
+  // 2. 1.75 m reference figure beside the sedan & home entrance
   const rawFigure = createRawMannequin(scCfg.figureColor, scCfg.figureAccent);
   const figureRes = autoScale.normalizeModel(rawFigure, {
     sizeId: 'refFigure',
-    assetKey: 'step2_ref_figure_mannequin',
+    assetKey: 'step3_ref_figure_mannequin',
     name: 'ref_figure_1_75m',
   });
-  const figX = sedanCenterX;
-  const figZ = sedanCenterZ + scCfg.figureOffsetZ;
-  figureRes.root.position.set(figX, 0, figZ);
-  sampleGroup.add(figureRes.root);
+  figureRes.root.position.set(anchor.x, 0, anchor.z);
+  debugGroup.add(figureRes.root);
 
   const figWire = createBoundsOutline(figureRes.measured, scCfg.wireColor);
-  figWire.position.x = figX;
-  figWire.position.z = figZ;
+  figWire.position.set(anchor.x, figureRes.measured.height / 2, anchor.z);
   debugGroup.add(figWire);
 
   const figLabel = createLabelSprite(
@@ -183,7 +180,7 @@ export function createScaleCheck(scene, config, autoScale, initial = {}) {
     `target ${figureRes.spec.target.height} m  [${figureRes.check.pass ? 'PASS' : 'FAIL'}]`,
     figureRes.check.pass
   );
-  figLabel.position.set(figX, figureRes.measured.height + 0.85, figZ);
+  figLabel.position.set(anchor.x, figureRes.measured.height + 0.9, anchor.z);
   debugGroup.add(figLabel);
 
   samples.push({
@@ -191,7 +188,6 @@ export function createScaleCheck(scene, config, autoScale, initial = {}) {
     sizeId: 'refFigure',
     root: figureRes.root,
     scale: figureRes.scale,
-    measured: autoScale.measureObject(figureRes.root),
     target: figureRes.spec.target,
     check: figureRes.check,
     summary:
@@ -213,19 +209,16 @@ export function createScaleCheck(scene, config, autoScale, initial = {}) {
   }
 
   function getReport() {
-    const rows = samples.map((s) => {
-      const live = autoScale.measureObject(s.root);
-      return {
-        label: s.label,
-        sizeId: s.sizeId,
-        scaleApplied: s.scale,
-        measured: live,
-        target: s.target,
-        pass: s.check.pass,
-        errorPct: s.check.errorPct,
-        summary: s.summary,
-      };
-    });
+    const rows = samples.map((s) => ({
+      label: s.label,
+      sizeId: s.sizeId,
+      scaleApplied: s.scale,
+      measured: autoScale.measureObject(s.root),
+      target: s.target,
+      pass: s.check.pass,
+      errorPct: s.check.errorPct,
+      summary: s.summary,
+    }));
     return {
       allPass: rows.every((r) => r.pass),
       tolerancePct: config.scale.tolerancePct,
@@ -234,22 +227,17 @@ export function createScaleCheck(scene, config, autoScale, initial = {}) {
   }
 
   function dispose() {
-    const clean = (grp) => {
-      grp.traverse((obj) => {
-        if (obj.geometry) obj.geometry.dispose();
-        if (obj.material) {
-          if (obj.material.map) obj.material.map.dispose();
-          obj.material.dispose();
-        }
-      });
-      scene.remove(grp);
-    };
-    clean(sampleGroup);
-    clean(debugGroup);
+    debugGroup.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) {
+        if (obj.material.map) obj.material.map.dispose();
+        obj.material.dispose();
+      }
+    });
+    scene.remove(debugGroup);
   }
 
   return {
-    sampleGroup,
     debugGroup,
     setVisible,
     isVisible,

@@ -1,5 +1,5 @@
 // === CAMERA_RIG ===
-// Single writer for the perspective camera (orbit/pan/zoom around a ground target).
+// Single writer for the perspective camera (orbit/pan/zoom across the full loaded map).
 
 import * as THREE from 'three';
 
@@ -7,9 +7,13 @@ function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
 
-export function createCameraRig(domElement, config) {
+export function createCameraRig(domElement, config, options = {}) {
   const renderCfg = config.render;
   const camCfg = config.camera;
+
+  const worldBoundsM = Number(options.worldBoundsM) || renderCfg.groundSizeM;
+  const homeX = Number.isFinite(options.homeTarget?.x) ? options.homeTarget.x : camCfg.homeTarget[0];
+  const homeZ = Number.isFinite(options.homeTarget?.z) ? options.homeTarget.z : camCfg.homeTarget[2];
 
   const aspect = (domElement.clientWidth || window.innerWidth) /
     Math.max(1, domElement.clientHeight || window.innerHeight);
@@ -21,11 +25,9 @@ export function createCameraRig(domElement, config) {
     renderCfg.far
   );
 
-  const groundMax = renderCfg.groundSizeM;
-
   const goal = {
-    x: camCfg.homeTarget[0],
-    z: camCfg.homeTarget[2],
+    x: clamp(homeX, 0, worldBoundsM),
+    z: clamp(homeZ, 0, worldBoundsM),
     distance: camCfg.homeDistance,
     yaw: camCfg.homeYaw,
     pitch: camCfg.homePitch,
@@ -33,8 +35,9 @@ export function createCameraRig(domElement, config) {
 
   const current = { ...goal };
 
-  // === POINTER_STATE ===
+  // === INPUT_STATE ===
   const activePointers = new Map();
+  const heldKeys = new Set();
   let lastPinchDist = null;
   let lastTwistAngle = null;
   let lastTwoFingerY = null;
@@ -47,12 +50,12 @@ export function createCameraRig(domElement, config) {
     const camZ = current.z + Math.cos(current.yaw) * horiz;
 
     camera.position.set(camX, camY, camZ);
-    camera.lookAt(current.x, 0.6, current.z);
+    camera.lookAt(current.x, 0.5, current.z);
   }
 
   function clampGoal() {
-    goal.x = clamp(goal.x, 0, groundMax);
-    goal.z = clamp(goal.z, 0, groundMax);
+    goal.x = clamp(goal.x, 0, worldBoundsM);
+    goal.z = clamp(goal.z, 0, worldBoundsM);
     goal.distance = clamp(goal.distance, camCfg.minDistance, camCfg.maxDistance);
     goal.pitch = clamp(goal.pitch, camCfg.minPitch, camCfg.maxPitch);
   }
@@ -150,16 +153,27 @@ export function createCameraRig(domElement, config) {
     e.preventDefault();
   }
 
+  function onKeyDown(e) {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    heldKeys.add(e.code);
+  }
+
+  function onKeyUp(e) {
+    heldKeys.delete(e.code);
+  }
+
   domElement.addEventListener('pointerdown', onPointerDown);
   domElement.addEventListener('pointermove', onPointerMove);
   domElement.addEventListener('pointerup', onPointerUp);
   domElement.addEventListener('pointercancel', onPointerUp);
   domElement.addEventListener('wheel', onWheel, { passive: false });
   domElement.addEventListener('contextmenu', onContextMenu);
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
 
   function home() {
-    goal.x = camCfg.homeTarget[0];
-    goal.z = camCfg.homeTarget[2];
+    goal.x = clamp(homeX, 0, worldBoundsM);
+    goal.z = clamp(homeZ, 0, worldBoundsM);
     goal.distance = camCfg.homeDistance;
     goal.yaw = camCfg.homeYaw;
     goal.pitch = camCfg.homePitch;
@@ -168,6 +182,26 @@ export function createCameraRig(domElement, config) {
 
   function update(dt) {
     const safeDt = Math.min(Math.max(dt || 0, 0), 0.1);
+
+    // Optional WASD / Arrow panning scaled smoothly with zoom distance
+    if (heldKeys.size > 0) {
+      let forward = 0;
+      let right = 0;
+      if (heldKeys.has('KeyW') || heldKeys.has('ArrowUp')) forward += 1;
+      if (heldKeys.has('KeyS') || heldKeys.has('ArrowDown')) forward -= 1;
+      if (heldKeys.has('KeyD') || heldKeys.has('ArrowRight')) right += 1;
+      if (heldKeys.has('KeyA') || heldKeys.has('ArrowLeft')) right -= 1;
+      if (forward !== 0 || right !== 0) {
+        const baseSpeed = (camCfg.keyPanSpeed || 36) * Math.max(0.4, goal.distance / 45);
+        const step = baseSpeed * safeDt;
+        const sinY = Math.sin(goal.yaw);
+        const cosY = Math.cos(goal.yaw);
+        goal.x += (-sinY * forward + cosY * right) * step;
+        goal.z += (-cosY * forward - sinY * right) * step;
+        clampGoal();
+      }
+    }
+
     const alpha = 1 - Math.exp(-camCfg.damping * safeDt);
     current.x += (goal.x - current.x) * alpha;
     current.z += (goal.z - current.z) * alpha;
@@ -191,6 +225,8 @@ export function createCameraRig(domElement, config) {
     domElement.removeEventListener('pointercancel', onPointerUp);
     domElement.removeEventListener('wheel', onWheel);
     domElement.removeEventListener('contextmenu', onContextMenu);
+    window.removeEventListener('keydown', onKeyDown);
+    window.removeEventListener('keyup', onKeyUp);
   }
 
   applyCameraTransform();
@@ -198,6 +234,7 @@ export function createCameraRig(domElement, config) {
   return {
     camera,
     home,
+    getTarget: () => ({ x: current.x, z: current.z, distance: current.distance }),
     update,
     resize,
     dispose,

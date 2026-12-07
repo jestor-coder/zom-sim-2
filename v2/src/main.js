@@ -1,6 +1,5 @@
 // === MAIN ===
-// Wiring only: loads settings, initializes RNG, clock, autoScale, renderer,
-// lighting, overlays, scaleCheck, camera, HUD, and debug panel.
+// Wiring only: loads settings + map data, builds world, renders map + debug overlays.
 
 import { V2_VERSION } from './version.js';
 import { createConfig } from './core/config.js';
@@ -8,8 +7,10 @@ import { createRng } from './core/rng.js';
 import { createEventBus } from './core/events.js';
 import { createLogger } from './core/log.js';
 import { createGameClock } from './clock/gameClock.js';
+import { loadMap, createWorld } from './world/worldIndex.js';
 import { createAutoScale } from './assets/autoScale.js';
 import { createWorldRenderer } from './render/worldRenderer.js';
+import { createMapRenderer } from './render/mapRenderer.js';
 import { createLighting } from './render/lighting.js';
 import { createOverlays } from './render/overlays.js';
 import { createScaleCheck } from './render/scaleCheck.js';
@@ -28,6 +29,7 @@ function readUrlParams() {
     day: parseNum('day'),
     hour: parseNum('hour'),
     seed: parseNum('seed'),
+    map: params.get('map') || null,
     debug: params.get('debug') === '1',
   };
 }
@@ -48,7 +50,10 @@ async function boot() {
   const rawSettings = await loadSettings();
   const config = createConfig(rawSettings);
 
-  const seed = urlParams.seed ?? config.seedDefault;
+  const mapUrl = urlParams.map ? `./data/maps/${urlParams.map}.json` : config.defaultMapUrl;
+  const mapData = await loadMap(mapUrl);
+
+  const seed = urlParams.seed ?? mapData.seedDefault ?? config.seedDefault;
   const rng = createRng(seed);
   const events = createEventBus();
   const log = createLogger();
@@ -59,6 +64,9 @@ async function boot() {
     startDay: urlParams.day,
     startHour: urlParams.hour,
   });
+
+  const world = createWorld(mapData, { config, clock, rng, events, log });
+  const mapInfo = world.getMapInfo();
 
   events.on('clock:hour', ({ now }) => {
     log.info('CLOCK', `Day ${now.day} ${String(now.hour).padStart(2, '0')}:00 (${now.phase})`);
@@ -73,20 +81,32 @@ async function boot() {
   const autoScale = createAutoScale(config, log);
   const worldRenderer = createWorldRenderer(stage, config);
   const lighting = createLighting(worldRenderer.scene, config);
-  const cameraRig = createCameraRig(worldRenderer.domElement, config);
+  createMapRenderer(worldRenderer.scene, world, config, rng);
 
-  // Default debug overlays off unless ?debug=1
+  const cameraRig = createCameraRig(worldRenderer.domElement, config, {
+    worldBoundsM: mapInfo.worldSizeM,
+    homeTarget: world.getHomeFocus(),
+  });
+
   const initialDebugOn = urlParams.debug;
   const overlays = createOverlays(worldRenderer.scene, config, {
+    worldSizeM: mapInfo.worldSizeM,
     gridVisible: initialDebugOn,
   });
   const scaleCheck = createScaleCheck(worldRenderer.scene, config, autoScale, {
+    world,
     debugVisible: initialDebugOn,
   });
 
   const debugPanel = createDebugPanel(hudRoot, {
     version: V2_VERSION,
     seed: rng.getSeed(),
+    mapInfo,
+    counts: {
+      buildings: world.objectsWith('building').length,
+      objects: world.getObjects().length,
+      places: world.getPlaces().length,
+    },
   });
 
   let hud = null;
@@ -95,7 +115,7 @@ async function boot() {
     const gridOn = overlays.isGridVisible();
     const scaleOn = scaleCheck.isVisible();
     if (hud) hud.setToggleStates({ gridOn, scaleOn });
-    debugPanel.setVisible(scaleOn);
+    debugPanel.setVisible(scaleOn || gridOn);
     debugPanel.renderScaleReport(scaleCheck.getReport(), gridOn);
   }
 
@@ -145,4 +165,6 @@ async function boot() {
   requestAnimationFrame(frame);
 }
 
-boot();
+boot().catch((err) => {
+  console.error('[v2] Boot failed:', err);
+});

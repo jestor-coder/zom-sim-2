@@ -1,5 +1,5 @@
 // === WORLD_RENDERER ===
-// Manages the Three.js WebGLRenderer, scene, and base ground plane.
+// Manages the Three.js WebGLRenderer and root Scene.
 
 import * as THREE from 'three';
 
@@ -22,18 +22,6 @@ export function createWorldRenderer(container, config) {
 
   container.appendChild(renderer.domElement);
 
-  // === EMPTY_GROUND ===
-  const groundSize = renderCfg.groundSizeM;
-  const groundGeometry = new THREE.PlaneGeometry(groundSize, groundSize);
-  const groundMaterial = new THREE.MeshLambertMaterial({
-    color: new THREE.Color(renderCfg.groundColor),
-  });
-  const groundMesh = new THREE.Mesh(groundGeometry, groundMaterial);
-  groundMesh.rotation.x = -Math.PI / 2;
-  groundMesh.position.set(groundSize / 2, 0, groundSize / 2);
-  groundMesh.name = 'empty_ground';
-  scene.add(groundMesh);
-
   function resize() {
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
@@ -46,8 +34,6 @@ export function createWorldRenderer(container, config) {
   }
 
   function dispose() {
-    groundGeometry.dispose();
-    groundMaterial.dispose();
     renderer.dispose();
   }
 
@@ -55,7 +41,6 @@ export function createWorldRenderer(container, config) {
     scene,
     renderer,
     domElement: renderer.domElement,
-    groundMesh,
     resize,
     render,
     dispose,

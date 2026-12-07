@@ -1,8 +1,7 @@
 // === DEBUG_PANEL ===
-// Displays labelled Scale Check readout (measured vs target metres + PASS/FAIL)
-// and debug state when ?debug=1 or Scale Check toggle is active.
+// Displays loaded map info and Scale Check readout (measured vs target metres).
 
-export function createDebugPanel(rootElement, { version, seed }) {
+export function createDebugPanel(rootElement, { version, seed, mapInfo = null, counts = null }) {
   const panel = document.createElement('aside');
   panel.className = 'debug-panel';
   panel.hidden = true;
@@ -12,7 +11,7 @@ export function createDebugPanel(rootElement, { version, seed }) {
 
   const title = document.createElement('span');
   title.className = 'debug-title';
-  title.textContent = `SCALE CHECK  (${version} · seed ${seed})`;
+  title.textContent = `DEBUG  (${version} · seed ${seed})`;
 
   const statusBadge = document.createElement('span');
   statusBadge.className = 'debug-status';
@@ -22,9 +21,18 @@ export function createDebugPanel(rootElement, { version, seed }) {
   header.appendChild(statusBadge);
   panel.appendChild(header);
 
+  const mapLine = document.createElement('div');
+  mapLine.className = 'debug-meta';
+  if (mapInfo) {
+    const objStr = counts ? ` · ${counts.buildings} bldgs · ${counts.objects} objs · ${counts.places} places` : '';
+    mapLine.textContent =
+      `Map: ${mapInfo.id} (${mapInfo.size}×${mapInfo.size} @ ${mapInfo.tileSizeM}m = ${mapInfo.worldSizeM}m)${objStr}`;
+  }
+  panel.appendChild(mapLine);
+
   const meta = document.createElement('div');
   meta.className = 'debug-meta';
-  meta.textContent = '1 unit = 1 m · 1 tile = 2 m · grid = 1 m minor / 5 m major';
+  meta.textContent = '1 unit = 1 m · grid = 1 m minor / 5 m major';
   panel.appendChild(meta);
 
   const list = document.createElement('ul');
