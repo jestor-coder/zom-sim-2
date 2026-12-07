@@ -1,7 +1,8 @@
 // === BUILDING_OPENINGS ===
 // Renders and live-rebuilds per-building dynamic breakables: modular doorways
 // (wallDoorway.glb + doorway.glb / doorwayOpen.glb), modular windows (wallWindow.glb
-// with glass hidden when broken), wooden barricades, furniture, and floor drops.
+// with glass hidden when broken), darker door/window trim frames, wooden barricades,
+// furniture, and floor drops.
 
 import * as THREE from 'three';
 import { TAGS } from '../world/worldIndex.js';
@@ -59,6 +60,42 @@ function clearGroup(group) {
   toDispose.forEach((d) => { if (d && typeof d.dispose === 'function') d.dispose(); });
 }
 
+export function pushWindowFrameTrim(trimList, x, yBase, z, isNS, wallT) {
+  const depth = wallT + 0.06;
+  const span = 1.44;
+  // Sill & header trim bars in darker building trim colour
+  trimList.push(
+    { x, y: yBase + 0.9, z, sx: isNS ? span : depth, sy: 0.09, sz: isNS ? depth : span },
+    { x, y: yBase + 2.15, z, sx: isNS ? span : depth, sy: 0.09, sz: isNS ? depth : span }
+  );
+  // Left & right jamb trim bars
+  for (const s of [-0.68, 0.68]) {
+    trimList.push({
+      x: isNS ? x + s : x,
+      y: yBase + 1.525,
+      z: isNS ? z : z + s,
+      sx: isNS ? 0.09 : depth,
+      sy: 1.28,
+      sz: isNS ? depth : 0.09,
+    });
+  }
+}
+
+function pushDoorFrameTrim(trimList, x, z, isNS, wallT) {
+  const depth = wallT + 0.07;
+  trimList.push({ x, y: 2.2, z, sx: isNS ? 1.52 : depth, sy: 0.1, sz: isNS ? depth : 1.52 });
+  for (const s of [-0.72, 0.72]) {
+    trimList.push({
+      x: isNS ? x + s : x,
+      y: 1.1,
+      z: isNS ? z : z + s,
+      sx: isNS ? 0.1 : depth,
+      sy: 2.2,
+      sz: isNS ? depth : 0.1,
+    });
+  }
+}
+
 // === REBUILD_BUILDING_DYNAMIC ===
 export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
   const {
@@ -69,6 +106,7 @@ export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
   clearGroup(rec.openingsGroup);
   clearGroup(rec.furnitureGroup);
 
+  const style = rec.style;
   const localDisposables = [];
   const objs = world.getObjects().filter((o) => o.props?.buildingId === rec.id);
 
@@ -78,6 +116,7 @@ export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
   const winIntactTrs = [];
   const winBrokenTrs = [];
   const glassPaneBoxes = [];
+  const trimBoxes = [];
   const barricadeBoxes = [];
   const fbDoorWallBoxes = [];
   const fbWinWallBoxes = [];
@@ -101,6 +140,8 @@ export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
       const tr = { x: obj.pose.x, y: 0, z: obj.pose.z, rotY: rotWall };
       if (hasModDoorwayWall) wallDoorwayTrs.push(tr);
       else fbDoorWallBoxes.push({ x: obj.pose.x, y: wallHeightM - 0.42, z: obj.pose.z, sx: isNS ? tileSizeM : wallT, sy: 0.85, sz: isNS ? wallT : tileSizeM });
+
+      pushDoorFrameTrim(trimBoxes, obj.pose.x, obj.pose.z, isNS, wallT);
 
       if (state === 'broken') {
         if (hasModDoorOpen) doorOpenTrs.push(tr);
@@ -130,6 +171,8 @@ export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
     } else if (obj.kind === 'window') {
       const tr = { x: obj.pose.x, y: 0, z: obj.pose.z, rotY: rotWall };
       const isBroken = state === 'broken' || obj.props?.glass === 'broken';
+      pushWindowFrameTrim(trimBoxes, obj.pose.x, 0, obj.pose.z, isNS, wallT);
+
       if (hasModWin) {
         (isBroken ? winBrokenTrs : winIntactTrs).push(tr);
         if (!isBroken && !winHasGlassSubmesh) {
@@ -196,13 +239,15 @@ export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
     }
   }
 
-  if (wallDoorwayTrs.length) gltfCache.addInstancedAsset(rec.openingsGroup, 'mod_wallDoorway', wallDoorwayTrs, localDisposables);
-  if (doorClosedTrs.length) gltfCache.addInstancedAsset(rec.openingsGroup, 'mod_doorway', doorClosedTrs, localDisposables);
-  if (doorOpenTrs.length) gltfCache.addInstancedAsset(rec.openingsGroup, 'mod_doorwayOpen', doorOpenTrs, localDisposables);
-  if (winIntactTrs.length) gltfCache.addInstancedAsset(rec.openingsGroup, 'mod_wallWindow', winIntactTrs, localDisposables, { noGlass: false });
-  if (winBrokenTrs.length) gltfCache.addInstancedAsset(rec.openingsGroup, 'mod_wallWindow', winBrokenTrs, localDisposables, { noGlass: true });
-  addBoxes(rec.openingsGroup, fbDoorWallBoxes, rec.colorHex, localDisposables);
-  addBoxes(rec.openingsGroup, fbWinWallBoxes, rec.colorHex, localDisposables);
+  // Modular wall shells get building wall tint; doors & trim bars get darker trimColor
+  if (wallDoorwayTrs.length) gltfCache.addInstancedAsset(rec.openingsGroup, 'mod_wallDoorway', wallDoorwayTrs, localDisposables, { tintHex: style.wallColor });
+  if (doorClosedTrs.length) gltfCache.addInstancedAsset(rec.openingsGroup, 'mod_doorway', doorClosedTrs, localDisposables, { tintHex: style.trimColor });
+  if (doorOpenTrs.length) gltfCache.addInstancedAsset(rec.openingsGroup, 'mod_doorwayOpen', doorOpenTrs, localDisposables, { tintHex: style.trimColor });
+  if (winIntactTrs.length) gltfCache.addInstancedAsset(rec.openingsGroup, 'mod_wallWindow', winIntactTrs, localDisposables, { noGlass: false, tintHex: style.wallColor });
+  if (winBrokenTrs.length) gltfCache.addInstancedAsset(rec.openingsGroup, 'mod_wallWindow', winBrokenTrs, localDisposables, { noGlass: true, tintHex: style.wallColor });
+  addBoxes(rec.openingsGroup, fbDoorWallBoxes, style.wallColor, localDisposables);
+  addBoxes(rec.openingsGroup, fbWinWallBoxes, style.wallColor, localDisposables);
+  addBoxes(rec.openingsGroup, trimBoxes, style.trimColor, localDisposables);
   addBoxes(rec.openingsGroup, glassPaneBoxes, colors.objects.windowGlass || '#63b3ed', localDisposables, { transparent: true, opacity: 0.45 });
   addBoxes(rec.openingsGroup, barricadeBoxes, '#8b5a2b', localDisposables);
 

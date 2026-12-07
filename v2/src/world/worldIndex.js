@@ -14,7 +14,13 @@ import {
   buildHollowWallSegments,
 } from './collision.js';
 import { generateFurnishings, resolveBuildingFurnishingKey } from './furnishing.js';
-import { initBreakables, isBreakableObject, getFurnitureWoodDrop } from './breakables.js';
+import {
+  initBreakables,
+  isBreakableObject,
+  getFurnitureBreakDrop,
+  APPROVED_ITEM_IDS,
+  APPROVED_ITEM_SET,
+} from './breakables.js';
 import { createWorldMutators } from './mutators.js';
 import { createWorldQueries } from './query.js';
 
@@ -33,7 +39,9 @@ export {
   generateFurnishings,
   resolveBuildingFurnishingKey,
   isBreakableObject,
-  getFurnitureWoodDrop,
+  getFurnitureBreakDrop,
+  APPROVED_ITEM_IDS,
+  APPROVED_ITEM_SET,
 };
 
 function buildIndexes(objects) {

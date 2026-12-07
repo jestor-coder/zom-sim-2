@@ -277,7 +277,9 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
     const cullDistSq = cullDistM * cullDistM;
     for (const rec of buildingRecords) {
       const inside = cx >= rec.minX && cx <= rec.maxX && cz >= rec.minZ && cz <= rec.maxZ;
-      rec.roofGroup.visible = !(forceCutaway || inside);
+      const hideTop = forceCutaway || inside;
+      rec.roofGroup.visible = !hideTop;
+      if (rec.upperGroup) rec.upperGroup.visible = !hideTop;
       const dx = rec.centerX - cx;
       const dz = rec.centerZ - cz;
       rec.furnitureGroup.visible = inside || forceCutaway || (dx * dx + dz * dz <= cullDistSq);

@@ -1,5 +1,5 @@
 // === WORLD_RENDERER ===
-// Manages the Three.js WebGLRenderer and root Scene (with localClippingEnabled for house roofs).
+// Manages the Three.js WebGLRenderer and root Scene.
 
 import * as THREE from 'three';
 
@@ -18,7 +18,6 @@ export function createWorldRenderer(container, config) {
     container.clientHeight || window.innerHeight
   );
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.localClippingEnabled = true;
 
   container.appendChild(renderer.domElement);
 

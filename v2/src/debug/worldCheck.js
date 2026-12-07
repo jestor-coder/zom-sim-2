@@ -14,7 +14,7 @@ import {
   checkBuildingFootprints,
   checkInteriors,
 } from './worldCheckHelpers.js';
-import { checkBreakablesMultiSeed } from './worldCheckBreakables.js';
+import { checkBreakablesMultiSeed, checkItemChartAllowlist } from './worldCheckBreakables.js';
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
@@ -112,6 +112,10 @@ export function runWorldCheck(world, options = {}) {
 
   results.push(runSafe('WC-06', 'Loot containers have search IPs, tables/contents & 7 antibiotics', () =>
     checkLootAndAntibiotics(world)
+  ));
+
+  results.push(runSafe('WC-06B', 'All loot tables, drops & containers use ONLY the 22 v2 item IDs', () =>
+    checkItemChartAllowlist(world, options.config, options.lootTables)
   ));
 
   results.push(runSafe('WC-07', 'Water sources have reachable access IPs (pond, well, filter)', () => {

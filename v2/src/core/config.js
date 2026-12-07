@@ -22,17 +22,43 @@ export const DEFAULT_SETTINGS = Object.freeze({
   buildings: {
     wallHeightM: 3.0,
     roofSlabThicknessM: 0.28,
-    roofColors: {
-      maple_house: '#c98a32',
-      house: '#9e6b43',
-      hospital: '#cbdbe3',
-      police: '#3c5d9e',
-      shop: '#c97a3a',
-      civic: '#9c74a8',
-      warehouse: '#75594a',
-      army: '#566338',
-      default: '#7a828c',
-    },
+    roofOverhangM: 0.3,
+    roofPitchDeg: 30,
+    parapetHeightM: 0.3,
+    parapetThicknessM: 0.24,
+    floorTrimHeightM: 0.14,
+    chimneyChance: 0.55,
+  },
+  storeys: {
+    hospital: 3,
+    town_hall: 2,
+    police: 2,
+    motel: 2,
+    office: 2,
+    apartment: 3,
+    apartments: 3,
+    default: 1,
+  },
+  buildingColors: {
+    houses: [
+      { name: 'cream', wall: '#f4ebd6', roof: '#8f4a34', trim: '#5c4033' },
+      { name: 'light_blue', wall: '#c4ddf0', roof: '#47596e', trim: '#2b3e54' },
+      { name: 'sage', wall: '#c5dac0', roof: '#5c4c3d', trim: '#384c38' },
+      { name: 'pale_yellow', wall: '#f5e7a6', roof: '#8a5236', trim: '#594328' },
+      { name: 'brick_red', wall: '#d9927c', roof: '#4f3a34', trim: '#4a241c' },
+    ],
+    shops: [
+      { name: 'terracotta', wall: '#e3b386', roof: '#7a533c', trim: '#4f3424' },
+    ],
+    hospital: [
+      { name: 'clinical_white', wall: '#f5f8fa', roof: '#cfdbe3', trim: '#485b6b', stripe: '#d63031' },
+    ],
+    police: [{ name: 'precinct_blue', wall: '#4e6fa3', roof: '#2a3c5c', trim: '#1b2840' }],
+    army: [{ name: 'military_olive', wall: '#808c62', roof: '#4d5739', trim: '#303822' }],
+    industrial: [{ name: 'steel_grey', wall: '#9ea6ad', roof: '#586066', trim: '#363c42' }],
+    church: [{ name: 'stone', wall: '#ccc6ba', roof: '#5e5a53', trim: '#423e38' }],
+    civic: [{ name: 'limestone', wall: '#d6cfc2', roof: '#596573', trim: '#3b444f' }],
+    default: [{ name: 'neutral', wall: '#dcd4c6', roof: '#6c7278', trim: '#45494e' }],
   },
   collision: {
     sweepMaxStepTiles: 0.25,
@@ -50,7 +76,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   breakables: {
     window: { hp: 30, state: 'intact', climbDelaySec: 1.2, brokenClimbDelaySec: 0, barricadeHp: 60 },
     door: { hp: 50, state: 'intact', barricadeHp: 80 },
-    furniture: { hp: 40, state: 'intact', woodDrop: 2, byType: {} },
+    furniture: { hp: 40, state: 'intact', dropItem: 'wood', woodDrop: 2, byType: {} },
   },
   scale: {
     tolerancePct: 10,

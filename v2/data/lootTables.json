@@ -30,6 +30,11 @@
         "item": "pistol",
         "qty": 1,
         "containerTag": "weapon_locker"
+      },
+      {
+        "item": "pistol_ammo",
+        "qty": 1,
+        "containerTag": "weapon_locker"
       }
     ],
     "warehouse": [
@@ -56,6 +61,11 @@
         "containerTag": "weapon_rack"
       },
       {
+        "item": "rifle_ammo",
+        "qty": 1,
+        "containerTag": "ammo_crate"
+      },
+      {
         "item": "military_armour",
         "qty": 1,
         "containerTag": "ammo_crate"
@@ -63,7 +73,7 @@
     ],
     "maple_house": [
       {
-        "item": "canned_food",
+        "item": "food",
         "qty": 3,
         "containerTag": "fridge"
       },
@@ -78,7 +88,7 @@
         "containerTag": "cupboard"
       },
       {
-        "item": "canned_food",
+        "item": "food",
         "qty": 2,
         "containerTag": "team_stash"
       },
@@ -102,16 +112,16 @@
       ],
       "entries": [
         {
-          "item": "canned_food",
+          "item": "food",
           "weight": 45
         },
         {
           "item": "water_bottle",
-          "weight": 45
+          "weight": 40
         },
         {
-          "item": "painkillers",
-          "weight": 10
+          "item": "empty_bottle",
+          "weight": 15
         }
       ]
     },
@@ -122,7 +132,7 @@
       ],
       "entries": [
         {
-          "item": "canned_food",
+          "item": "food",
           "weight": 30
         },
         {
@@ -130,16 +140,24 @@
           "weight": 25
         },
         {
-          "item": "flashlight",
+          "item": "empty_bottle",
           "weight": 15
         },
         {
-          "item": "knife",
-          "weight": 15
+          "item": "flashlight",
+          "weight": 12
         },
         {
           "item": "backpack",
-          "weight": 15
+          "weight": 10
+        },
+        {
+          "item": "bat",
+          "weight": 5
+        },
+        {
+          "item": "pistol_ammo",
+          "weight": 3
         }
       ]
     },
@@ -150,24 +168,28 @@
       ],
       "entries": [
         {
-          "item": "canned_food",
+          "item": "food",
           "weight": 35
         },
         {
           "item": "water_bottle",
-          "weight": 35
+          "weight": 30
         },
         {
-          "item": "flashlight",
+          "item": "empty_bottle",
           "weight": 15
         },
         {
-          "item": "backpack",
+          "item": "flashlight",
           "weight": 10
         },
         {
+          "item": "backpack",
+          "weight": 6
+        },
+        {
           "item": "bat",
-          "weight": 5
+          "weight": 4
         }
       ]
     },
@@ -183,19 +205,23 @@
         },
         {
           "item": "concrete",
-          "weight": 20
+          "weight": 24
         },
         {
           "item": "steel",
-          "weight": 15
-        },
-        {
-          "item": "hammer",
           "weight": 20
         },
         {
-          "item": "axe",
-          "weight": 15
+          "item": "fire_axe",
+          "weight": 14
+        },
+        {
+          "item": "flashlight",
+          "weight": 8
+        },
+        {
+          "item": "pistol_ammo",
+          "weight": 4
         }
       ]
     },
@@ -207,23 +233,23 @@
       "entries": [
         {
           "item": "wood",
-          "weight": 30
+          "weight": 32
         },
         {
           "item": "concrete",
-          "weight": 25
+          "weight": 26
         },
         {
           "item": "steel",
-          "weight": 25
+          "weight": 26
         },
         {
-          "item": "axe",
+          "item": "fire_axe",
           "weight": 10
         },
         {
-          "item": "hammer",
-          "weight": 10
+          "item": "flashlight",
+          "weight": 6
         }
       ]
     },
@@ -235,11 +261,15 @@
       "entries": [
         {
           "item": "bandage",
-          "weight": 55
+          "weight": 75
         },
         {
-          "item": "painkillers",
-          "weight": 45
+          "item": "water_bottle",
+          "weight": 15
+        },
+        {
+          "item": "empty_bottle",
+          "weight": 10
         }
       ]
     },
@@ -250,20 +280,24 @@
       ],
       "entries": [
         {
-          "item": "ammo",
-          "weight": 35
+          "item": "pistol_ammo",
+          "weight": 30
         },
         {
-          "item": "police_vest",
-          "weight": 25
-        },
-        {
-          "item": "flashlight",
+          "item": "shotgun_ammo",
           "weight": 20
         },
         {
-          "item": "pistol",
+          "item": "police_vest",
+          "weight": 20
+        },
+        {
+          "item": "flashlight",
           "weight": 15
+        },
+        {
+          "item": "pistol",
+          "weight": 10
         },
         {
           "item": "shotgun",
@@ -279,19 +313,23 @@
       "entries": [
         {
           "item": "pistol",
-          "weight": 30
-        },
-        {
-          "item": "shotgun",
           "weight": 25
         },
         {
-          "item": "ammo",
-          "weight": 35
+          "item": "shotgun",
+          "weight": 20
+        },
+        {
+          "item": "pistol_ammo",
+          "weight": 30
+        },
+        {
+          "item": "shotgun_ammo",
+          "weight": 18
         },
         {
           "item": "police_vest",
-          "weight": 10
+          "weight": 7
         }
       ]
     },
@@ -302,7 +340,7 @@
       ],
       "entries": [
         {
-          "item": "ammo",
+          "item": "rifle_ammo",
           "weight": 35
         },
         {
@@ -334,12 +372,12 @@
           "weight": 35
         },
         {
-          "item": "shotgun",
-          "weight": 20
+          "item": "rifle_ammo",
+          "weight": 40
         },
         {
-          "item": "ammo",
-          "weight": 35
+          "item": "shotgun",
+          "weight": 15
         },
         {
           "item": "grenade",
@@ -354,7 +392,7 @@
       ],
       "entries": [
         {
-          "item": "ammo",
+          "item": "rifle_ammo",
           "weight": 55
         },
         {
@@ -379,27 +417,31 @@
       "entries": [
         {
           "item": "water_bottle",
-          "weight": 25
+          "weight": 22
         },
         {
-          "item": "canned_food",
+          "item": "empty_bottle",
+          "weight": 18
+        },
+        {
+          "item": "food",
           "weight": 20
         },
         {
           "item": "bandage",
-          "weight": 20
+          "weight": 18
         },
         {
           "item": "flashlight",
-          "weight": 15
-        },
-        {
-          "item": "hammer",
-          "weight": 10
+          "weight": 12
         },
         {
           "item": "bat",
-          "weight": 10
+          "weight": 6
+        },
+        {
+          "item": "fire_axe",
+          "weight": 4
         }
       ]
     },
@@ -410,24 +452,28 @@
       ],
       "entries": [
         {
-          "item": "ammo",
-          "weight": 35
+          "item": "pistol_ammo",
+          "weight": 30
         },
         {
-          "item": "flashlight",
-          "weight": 25
-        },
-        {
-          "item": "bandage",
+          "item": "shotgun_ammo",
           "weight": 20
         },
         {
+          "item": "flashlight",
+          "weight": 20
+        },
+        {
+          "item": "bandage",
+          "weight": 15
+        },
+        {
           "item": "police_vest",
-          "weight": 10
+          "weight": 8
         },
         {
           "item": "pistol",
-          "weight": 10
+          "weight": 7
         }
       ]
     },
@@ -438,8 +484,8 @@
       ],
       "entries": [
         {
-          "item": "ammo",
-          "weight": 40
+          "item": "rifle_ammo",
+          "weight": 45
         },
         {
           "item": "bandage",
@@ -447,15 +493,15 @@
         },
         {
           "item": "flare",
-          "weight": 20
+          "weight": 18
         },
         {
           "item": "military_armour",
-          "weight": 10
+          "weight": 9
         },
         {
           "item": "rifle",
-          "weight": 10
+          "weight": 8
         }
       ]
     },
@@ -466,16 +512,20 @@
       ],
       "entries": [
         {
-          "item": "canned_food",
+          "item": "food",
           "weight": 35
         },
         {
           "item": "water_bottle",
-          "weight": 35
+          "weight": 30
+        },
+        {
+          "item": "empty_bottle",
+          "weight": 10
         },
         {
           "item": "bandage",
-          "weight": 20
+          "weight": 15
         },
         {
           "item": "flashlight",
@@ -491,19 +541,23 @@
       "entries": [
         {
           "item": "water_bottle",
-          "weight": 35
-        },
-        {
-          "item": "bandage",
           "weight": 30
         },
         {
-          "item": "flashlight",
+          "item": "empty_bottle",
           "weight": 20
         },
         {
-          "item": "painkillers",
+          "item": "bandage",
+          "weight": 25
+        },
+        {
+          "item": "flashlight",
           "weight": 15
+        },
+        {
+          "item": "food",
+          "weight": 10
         }
       ]
     }

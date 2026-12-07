@@ -1,12 +1,13 @@
 // === ASSET_MANIFEST ===
 // Explicit case-sensitive relative asset paths with full folders from ASSETS.md.
 // NEVER scans folders (GitHub Pages cannot list directories).
+// All buildings use Kenney Furniture Kit modular pieces + procedural code roofs (zero solid building shells).
 
 export const ASSET_MANIFEST = Object.freeze({
   // Reference figure (Quaternius rigged glTF in Characters/ subfolder)
   refFigure: { path: './assets/quaternius/zombie-kit/Characters/Characters_Matt.gltf', sizeId: 'refFigure', skinned: true },
 
-  // Modular building pieces (Kenney Furniture Kit — used for ALL buildings)
+  // Modular building pieces (Kenney Furniture Kit — used for ALL buildings & upper storeys)
   mod_wall: { path: './assets/kenney/furniture/wall.glb', kind: 'modular_wall' },
   mod_wallWindow: { path: './assets/kenney/furniture/wallWindow.glb', kind: 'modular_window' },
   mod_wallDoorway: { path: './assets/kenney/furniture/wallDoorway.glb', kind: 'modular_doorway' },
@@ -14,17 +15,6 @@ export const ASSET_MANIFEST = Object.freeze({
   mod_doorwayOpen: { path: './assets/kenney/furniture/doorwayOpen.glb', kind: 'modular_door' },
   mod_wallCorner: { path: './assets/kenney/furniture/wallCorner.glb', kind: 'modular_corner' },
   mod_floorFull: { path: './assets/kenney/furniture/floorFull.glb', kind: 'modular_floor' },
-
-  // House roofs ONLY (Maple House + Houses 1–8; clipped to render only above wallHeightM)
-  house_maple: { path: './assets/kenney/suburban/building-type-a.glb', sizeId: 'house', kind: 'house_roof' },
-  house_1: { path: './assets/kenney/suburban/building-type-b.glb', sizeId: 'house', kind: 'house_roof' },
-  house_2: { path: './assets/kenney/suburban/building-type-c.glb', sizeId: 'house', kind: 'house_roof' },
-  house_3: { path: './assets/kenney/suburban/building-type-d.glb', sizeId: 'house', kind: 'house_roof' },
-  house_4: { path: './assets/kenney/suburban/building-type-e.glb', sizeId: 'house', kind: 'house_roof' },
-  house_5: { path: './assets/kenney/suburban/building-type-f.glb', sizeId: 'house', kind: 'house_roof' },
-  house_6: { path: './assets/kenney/suburban/building-type-g.glb', sizeId: 'house', kind: 'house_roof' },
-  house_7: { path: './assets/kenney/suburban/building-type-h.glb', sizeId: 'house', kind: 'house_roof' },
-  house_8: { path: './assets/kenney/suburban/building-type-i.glb', sizeId: 'house', kind: 'house_roof' },
 
   // Vehicles (Kenney Car Kit + Quaternius Vehicles/ subfolder)
   veh_sedan: { path: './assets/kenney/cars/sedan.glb', sizeId: 'sedan' },
@@ -82,22 +72,11 @@ export const ASSET_MANIFEST = Object.freeze({
   furn_team_stash: { path: './assets/kenney/survival/chest.glb', sizeId: 'crate', kind: 'furniture', fitBox: true },
 });
 
-const SUBURBAN_POOL = [
-  'house_1', 'house_2', 'house_3', 'house_4', 'house_5', 'house_6', 'house_7', 'house_8',
-];
-
 export function isHouseBuilding(bldg) {
   if (!bldg) return false;
   const tags = Array.isArray(bldg.tags) ? bldg.tags : [];
   return tags.includes('house') || tags.includes('home_base') ||
     bldg.props?.category === 'maple_house' || bldg.sizeId === 'house';
-}
-
-export function pickHouseRoofAssetKey(bldg, index = 0) {
-  if (!isHouseBuilding(bldg)) return null;
-  const tags = Array.isArray(bldg.tags) ? bldg.tags : [];
-  if (tags.includes('home_base') || bldg.props?.category === 'maple_house') return 'house_maple';
-  return SUBURBAN_POOL[index % SUBURBAN_POOL.length];
 }
 
 export function pickVehicleAssetKey(obj, index = 0) {

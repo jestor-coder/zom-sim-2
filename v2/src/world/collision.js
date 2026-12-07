@@ -225,6 +225,11 @@ export function createCollisionWorld(state, navGrid) {
 
       if (obj.kind === 'building') {
         const heightM = wallHeightM;
+        const storeysCfg = state.config?.storeys || {};
+        const storeyKeys = [obj.id, ...(obj.tags || []), obj.props?.category, obj.sizeId];
+        let storeys = Number(storeysCfg.default) || 1;
+        for (const k of storeyKeys) { if (k && Number.isFinite(storeysCfg[k])) { storeys = storeysCfg[k]; break; } }
+        const roofTopY = heightM * Math.max(1, Math.floor(storeys));
         if (obj.props?.hollow) {
           next.push(...buildHollowWallSegments(obj, slotTilesByBldg.get(obj.id) || new Set(), tileSizeM, heightM, wallThicknessM));
         } else {
@@ -236,8 +241,8 @@ export function createCollisionWorld(state, navGrid) {
         }
         next.push({
           id: `${obj.id}__roof`, objectId: obj.id, kind: 'roof', tags: [...obj.tags, TAGS.ROOF],
-          minX: minX - roofOverhangM, minY: Math.max(0, heightM - roofThicknessM), minZ: minZ - roofOverhangM,
-          maxX: maxX + roofOverhangM, maxY: heightM + 0.15, maxZ: maxZ + roofOverhangM,
+          minX: minX - roofOverhangM, minY: Math.max(0, roofTopY - roofThicknessM), minZ: minZ - roofOverhangM,
+          maxX: maxX + roofOverhangM, maxY: roofTopY + 0.25, maxZ: maxZ + roofOverhangM,
           blocksMove: false, blocksSight: true, blocksCamera: true,
         });
       } else if (isObjectBlockingMove(obj, 'survivor')) {

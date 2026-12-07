@@ -24,17 +24,51 @@
   "buildings": {
     "wallHeightM": 3.0,
     "roofSlabThicknessM": 0.28,
-    "roofColors": {
-      "maple_house": "#c98a32",
-      "house": "#9e6b43",
-      "hospital": "#cbdbe3",
-      "police": "#3c5d9e",
-      "shop": "#c97a3a",
-      "civic": "#9c74a8",
-      "warehouse": "#75594a",
-      "army": "#566338",
-      "default": "#7a828c"
-    }
+    "roofOverhangM": 0.3,
+    "roofPitchDeg": 30,
+    "parapetHeightM": 0.3,
+    "parapetThicknessM": 0.24,
+    "floorTrimHeightM": 0.14,
+    "chimneyChance": 0.55
+  },
+  "storeys": {"hospital": 3, "town_hall": 2, "police": 2, "motel": 2, "office": 2, "apartment": 3, "apartments": 3, "default": 1},
+  "buildingColors": {
+    "houses": [
+      {"name":"cream","wall":"#f4ebd6","roof":"#8f4a34","trim":"#5c4033"},
+      {"name":"light_blue","wall":"#c4ddf0","roof":"#47596e","trim":"#2b3e54"},
+      {"name":"sage","wall":"#c5dac0","roof":"#5c4c3d","trim":"#384c38"},
+      {"name":"pale_yellow","wall":"#f5e7a6","roof":"#8a5236","trim":"#594328"},
+      {"name":"brick_red","wall":"#d9927c","roof":"#4f3a34","trim":"#4a241c"}
+    ],
+    "shops": [
+      {"name":"terracotta","wall":"#e3b386","roof":"#7a533c","trim":"#4f3424"},
+      {"name":"ochre","wall":"#ebd094","roof":"#806238","trim":"#523e21"},
+      {"name":"warm_coral","wall":"#e0a28f","roof":"#70423b","trim":"#4a2924"},
+      {"name":"warm_sand","wall":"#dfd0b6","roof":"#6b5d4c","trim":"#453b2e"},
+      {"name":"amber","wall":"#e8c080","roof":"#785732","trim":"#4d361d"}
+    ],
+    "hospital": [
+      {"name":"clinical_white","wall":"#f5f8fa","roof":"#cfdbe3","trim":"#485b6b","stripe":"#d63031"}
+    ],
+    "police": [
+      {"name":"precinct_blue","wall":"#4e6fa3","roof":"#2a3c5c","trim":"#1b2840"}
+    ],
+    "army": [
+      {"name":"military_olive","wall":"#808c62","roof":"#4d5739","trim":"#303822"}
+    ],
+    "industrial": [
+      {"name":"steel_grey","wall":"#9ea6ad","roof":"#586066","trim":"#363c42"},
+      {"name":"rust_iron","wall":"#b57e68","roof":"#5c3f34","trim":"#3d2820"}
+    ],
+    "church": [
+      {"name":"stone","wall":"#ccc6ba","roof":"#5e5a53","trim":"#423e38"}
+    ],
+    "civic": [
+      {"name":"limestone","wall":"#d6cfc2","roof":"#596573","trim":"#3b444f"}
+    ],
+    "default": [
+      {"name":"neutral","wall":"#dcd4c6","roof":"#6c7278","trim":"#45494e"}
+    ]
   },
   "collision": {
     "sweepMaxStepTiles": 0.25,
@@ -55,8 +89,30 @@
     "furniture": {
       "hp": 40,
       "state": "intact",
+      "dropItem": "wood",
       "woodDrop": 2,
-      "byType": {"bed": 3, "hospital_bed": 2, "sofa": 2, "bench": 2, "table": 2, "desk": 2, "shelf": 2, "cupboard": 2, "medical_cabinet": 2, "wardrobe": 3, "kitchen_counter": 2, "shop_counter": 2, "chair": 1, "crate": 1, "ammo_crate": 1, "team_stash": 2, "fridge": 1, "locker": 1, "weapon_locker": 1, "weapon_rack": 2}
+      "byType": {
+        "bed": {"item": "wood", "qty": 3},
+        "hospital_bed": {"item": "steel", "qty": 2},
+        "sofa": {"item": "wood", "qty": 2},
+        "bench": {"item": "wood", "qty": 2},
+        "table": {"item": "wood", "qty": 2},
+        "desk": {"item": "wood", "qty": 2},
+        "cupboard": {"item": "wood", "qty": 2},
+        "medical_cabinet": {"item": "steel", "qty": 2},
+        "wardrobe": {"item": "wood", "qty": 3},
+        "kitchen_counter": {"item": "wood", "qty": 2},
+        "shop_counter": {"item": "wood", "qty": 2},
+        "chair": {"item": "wood", "qty": 1},
+        "crate": {"item": "wood", "qty": 1},
+        "ammo_crate": {"item": "wood", "qty": 1},
+        "team_stash": {"item": "wood", "qty": 2},
+        "shelf": {"item": "steel", "qty": 2},
+        "fridge": {"item": "steel", "qty": 2},
+        "locker": {"item": "steel", "qty": 2},
+        "weapon_locker": {"item": "steel", "qty": 2},
+        "weapon_rack": {"item": "steel", "qty": 2}
+      }
     }
   },
   "scale": {
@@ -134,28 +190,28 @@
   "build": {"path": ["wood", "concrete", "steel"], "hp": [60, 120, 200]},
   "inventory": {"slots": 8, "backpackSlots": 12},
   "items": {
-    "canned_food": {"tags": ["food", "consumable"]},
+    "food": {"tags": ["food", "consumable"]},
     "water_bottle": {"tags": ["water", "consumable"]},
+    "empty_bottle": {"tags": ["container", "water"]},
     "bandage": {"tags": ["medical", "consumable"]},
     "antibiotics": {"tags": ["medical", "consumable", "rare"]},
-    "painkillers": {"tags": ["medical", "consumable"]},
     "flashlight": {"tags": ["tool", "light"]},
     "flare": {"tags": ["tool", "signal"]},
     "backpack": {"tags": ["gear", "storage"]},
-    "wood": {"tags": ["material", "build"]},
-    "concrete": {"tags": ["material", "build"]},
-    "steel": {"tags": ["material", "build"]},
-    "axe": {"tags": ["tool", "melee", "chop"]},
-    "hammer": {"tags": ["tool", "melee", "build"]},
-    "knife": {"tags": ["weapon", "melee"]},
+    "police_vest": {"tags": ["armour", "police"]},
+    "military_armour": {"tags": ["armour", "military", "rare"]},
     "bat": {"tags": ["weapon", "melee"]},
+    "fire_axe": {"tags": ["weapon", "melee", "tool", "chop"]},
     "pistol": {"tags": ["weapon", "gun"]},
     "shotgun": {"tags": ["weapon", "gun"]},
     "rifle": {"tags": ["weapon", "gun"]},
-    "ammo": {"tags": ["ammo"]},
     "grenade": {"tags": ["weapon", "explosive", "rare"]},
-    "police_vest": {"tags": ["armour", "police"]},
-    "military_armour": {"tags": ["armour", "military", "rare"]}
+    "pistol_ammo": {"tags": ["ammo", "pistol"]},
+    "shotgun_ammo": {"tags": ["ammo", "shotgun"]},
+    "rifle_ammo": {"tags": ["ammo", "rifle"]},
+    "wood": {"tags": ["material", "build"]},
+    "concrete": {"tags": ["material", "build"]},
+    "steel": {"tags": ["material", "build"]}
   },
   "furnishing": {
     "maple_house": [

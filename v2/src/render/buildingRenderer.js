@@ -1,37 +1,14 @@
 // === BUILDING_RENDERER ===
-// Builds EVERY building tile-by-tile from Kenney Furniture Kit modular pieces
-// (wall.glb, wallCorner.glb, floorFull.glb) plus clipped suburban house roofs
-// above wallHeightM (fallback: procedural pitched roof) and flat roof slabs for others.
+// Builds EVERY building tile-by-tile from Kenney Furniture Kit modular pieces with
+// per-building palette tinting (settings.json -> buildingColors), visual-only multi-storey
+// upper floors (settings.json -> storeys) with floor trim bands, and code-only roofs.
 
 import * as THREE from 'three';
 import { TAGS } from '../world/worldIndex.js';
-import { isHouseBuilding, pickHouseRoofAssetKey } from '../assets/manifest.js';
-import { addBoxes, alignRotationForBounds, rebuildBuildingDynamic } from './buildingOpenings.js';
+import { addBoxes, alignRotationForBounds, pushWindowFrameTrim, rebuildBuildingDynamic } from './buildingOpenings.js';
+import { resolveBuildingStyle, buildCodeRoof } from './roofBuilder.js';
 
 export { alignRotationForBounds };
-
-function createRoofLabelTexture(text, bgHex) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = bgHex;
-  ctx.fillRect(0, 0, 256, 128);
-  ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
-  ctx.lineWidth = 10;
-  ctx.strokeRect(5, 5, 246, 118);
-
-  const c = new THREE.Color(bgHex);
-  ctx.fillStyle = (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) > 0.52 ? '#161b22' : '#f7fafc';
-  ctx.font = 'bold 28px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, 128, 64, 232);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
 
 function computeCornerRotY(cornerQuad, wantX, wantZ) {
   const qx = cornerQuad?.x ?? -1;
@@ -45,30 +22,99 @@ function computeCornerRotY(cornerQuad, wantX, wantZ) {
   return 0;
 }
 
-function addProceduralPitchedRoof(parent, widthM, depthM, wallHeightM, roofHex, disposables) {
-  const ridgeAlongX = widthM >= depthM;
-  const span = ridgeAlongX ? depthM : widthM;
-  const run = ridgeAlongX ? widthM : depthM;
-  const pitch = 0.42;
-  const rise = Math.tan(pitch) * (span * 0.5);
-  const slopeLen = (span * 0.5) / Math.cos(pitch) + 0.25;
-  const thickness = 0.24;
+function addPerimeterBand(parent, poseX, poseZ, widthM, depthM, yCenter, heightM, hex, disposables) {
+  const thick = 0.09;
+  const items = [
+    { x: poseX, y: yCenter, z: poseZ - depthM * 0.5 - thick * 0.4, sx: widthM + thick * 2, sy: heightM, sz: thick },
+    { x: poseX, y: yCenter, z: poseZ + depthM * 0.5 + thick * 0.4, sx: widthM + thick * 2, sy: heightM, sz: thick },
+    { x: poseX - widthM * 0.5 - thick * 0.4, y: yCenter, z: poseZ, sx: thick, sy: heightM, sz: depthM },
+    { x: poseX + widthM * 0.5 + thick * 0.4, y: yCenter, z: poseZ, sx: thick, sy: heightM, sz: depthM },
+  ];
+  addBoxes(parent, items, hex, disposables);
+}
 
-  const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(roofHex) });
-  const geo = new THREE.BoxGeometry(ridgeAlongX ? run + 0.2 : slopeLen, thickness, ridgeAlongX ? slopeLen : run + 0.2);
+// === BUILD_UPPER_STOREYS ===
+// Visual-only stacked wall & window pieces aligned with ground floor (no nav, no collision).
+function buildUpperStoreys(parent, b, style, wallTileCoords, openingKeys, ctx) {
+  const { tileSizeM, wallHeightM, wallT, floorTrimH, gltfCache, colors, cornerQuad, disposables } = ctx;
+  const { tx, tz, w, d } = b.footprint;
+  const widthM = w * tileSizeM;
+  const depthM = d * tileSizeM;
+  const minX = tx * tileSizeM;
+  const maxX = minX + widthM;
+  const minZ = tz * tileSizeM;
+  const maxZ = minZ + depthM;
 
-  for (const dir of [-1, 1]) {
-    const slope = new THREE.Mesh(geo, mat);
-    if (ridgeAlongX) {
-      slope.position.set(0, wallHeightM + rise * 0.5, dir * span * 0.25);
-      slope.rotation.x = dir * pitch;
-    } else {
-      slope.position.set(dir * span * 0.25, wallHeightM + rise * 0.5, 0);
-      slope.rotation.z = -dir * pitch;
+  const upperGroup = new THREE.Group();
+  upperGroup.name = `${b.id}_upper_storeys`;
+  parent.add(upperGroup);
+
+  const hasModWall = Boolean(gltfCache?.has('mod_wall'));
+  const hasModCorner = Boolean(gltfCache?.has('mod_wallCorner'));
+  const hasModWin = Boolean(gltfCache?.has('mod_wallWindow'));
+  const winHasGlass = Boolean(gltfCache?.getEntry('mod_wallWindow')?.hasGlassSubmesh);
+
+  const upperWalls = [];
+  const upperCorners = [];
+  const upperWins = [];
+  const upperTrim = [];
+  const upperGlass = [];
+  const fbWalls = [];
+
+  for (let floorIdx = 1; floorIdx < style.storeys; floorIdx += 1) {
+    const yBase = floorIdx * wallHeightM;
+
+    // Thin trim line between floors
+    addPerimeterBand(upperGroup, b.pose.x, b.pose.z, widthM, depthM, yBase, floorTrimH, style.trimColor, disposables);
+
+    for (const { wx, wz, side } of wallTileCoords) {
+      const isNS = side === 'N' || side === 'S';
+      const isCorner = (wx === tx || wx === tx + w - 1) && (wz === tz || wz === tz + d - 1);
+      const px = side === 'W' ? minX + wallT * 0.5 : (side === 'E' ? maxX - wallT * 0.5 : (wx + 0.5) * tileSizeM);
+      const pz = side === 'N' ? minZ + wallT * 0.5 : (side === 'S' ? maxZ - wallT * 0.5 : (wz + 0.5) * tileSizeM);
+      const rotWall = isNS ? 0 : Math.PI * 0.5;
+      const isOpeningCol = openingKeys.has(`${wx},${wz}`);
+
+      if (isOpeningCol) {
+        pushWindowFrameTrim(upperTrim, px, yBase, pz, isNS, wallT);
+        if (hasModWin) {
+          upperWins.push({ x: px, y: yBase, z: pz, rotY: rotWall });
+          if (!winHasGlass) {
+            upperGlass.push({ x: px, y: yBase + 1.52, z: pz, sx: isNS ? 1.35 : 0.08, sy: 1.2, sz: isNS ? 0.08 : 1.35 });
+          }
+        } else {
+          fbWalls.push(
+            { x: px, y: yBase + 0.45, z: pz, sx: isNS ? tileSizeM : wallT, sy: 0.9, sz: isNS ? wallT : tileSizeM },
+            { x: px, y: yBase + 2.58, z: pz, sx: isNS ? tileSizeM : wallT, sy: 0.85, sz: isNS ? wallT : tileSizeM }
+          );
+          upperGlass.push({ x: px, y: yBase + 1.52, z: pz, sx: isNS ? 1.4 : wallT * 0.6, sy: 1.25, sz: isNS ? wallT * 0.6 : 1.4 });
+        }
+      } else if (isCorner && hasModCorner) {
+        upperCorners.push({
+          x: (wx + 0.5) * tileSizeM, y: yBase, z: (wz + 0.5) * tileSizeM,
+          rotY: computeCornerRotY(cornerQuad, wx === tx ? -1 : 1, wz === tz ? -1 : 1),
+        });
+      } else if (hasModWall) {
+        upperWalls.push({ x: px, y: yBase, z: pz, rotY: rotWall });
+      } else {
+        fbWalls.push({ x: px, y: yBase + wallHeightM * 0.5, z: pz, sx: isNS ? tileSizeM : wallT, sy: wallHeightM, sz: isNS ? wallT : tileSizeM });
+      }
     }
-    parent.add(slope);
   }
-  disposables.push(geo, mat);
+
+  // Hospital red accent stripe near the top of the upper facade
+  if (style.stripeColor) {
+    addPerimeterBand(upperGroup, b.pose.x, b.pose.z, widthM, depthM, style.storeys * wallHeightM - 0.36, 0.28, style.stripeColor, disposables);
+  }
+
+  if (upperWalls.length) gltfCache.addInstancedAsset(upperGroup, 'mod_wall', upperWalls, disposables, { tintHex: style.wallColor });
+  if (upperCorners.length) gltfCache.addInstancedAsset(upperGroup, 'mod_wallCorner', upperCorners, disposables, { tintHex: style.wallColor });
+  if (upperWins.length) gltfCache.addInstancedAsset(upperGroup, 'mod_wallWindow', upperWins, disposables, { tintHex: style.wallColor });
+  addBoxes(upperGroup, fbWalls, style.wallColor, disposables);
+  addBoxes(upperGroup, upperTrim, style.trimColor, disposables);
+  addBoxes(upperGroup, upperGlass, colors.objects.windowGlass || '#63b3ed', disposables, { transparent: true, opacity: 0.45 });
+
+  return upperGroup;
 }
 
 // === BUILD_ALL_BUILDINGS ===
@@ -79,8 +125,7 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
   const bldgCfg = config.buildings || {};
   const wallHeightM = Number(bldgCfg.wallHeightM) || 3.0;
   const wallT = Number(collCfg.wallThicknessM) || 0.34;
-  const roofSlabT = Number(bldgCfg.roofSlabThicknessM) || 0.28;
-  const roofColors = bldgCfg.roofColors || {};
+  const floorTrimH = Number(bldgCfg.floorTrimHeightM) || 0.14;
 
   const renderedWalls = [];
   const renderedWindows = [];
@@ -95,9 +140,13 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
     wallVolsByBldg.get(v.objectId).push(v);
   }
 
-  const slotKeySet = new Set();
+  const openingKeysByBldg = new Map();
   for (const o of world.getObjects()) {
-    if (o.kind === 'door' || o.kind === 'window') slotKeySet.add(`${o.tx},${o.tz}`);
+    if ((o.kind === 'door' || o.kind === 'window') && o.props?.buildingId) {
+      const bid = o.props.buildingId;
+      if (!openingKeysByBldg.has(bid)) openingKeysByBldg.set(bid, new Set());
+      openingKeysByBldg.get(bid).add(`${o.tx},${o.tz}`);
+    }
   }
 
   const group = new THREE.Group();
@@ -105,10 +154,7 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
   root.add(group);
 
   const modFloors = [];
-  const modWalls = [];
-  const modCorners = [];
   const fbFloors = [];
-  const fbWallBoxes = [];
   const cornerQuad = gltfCache?.getEntry('mod_wallCorner')?.cornerQuad || { x: -1, z: -1 };
   const hasModFloor = Boolean(gltfCache?.has('mod_floorFull'));
   const hasModWall = Boolean(gltfCache?.has('mod_wall'));
@@ -116,7 +162,7 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
 
   const records = [];
   const recordById = new Map();
-  let houseIdx = 0;
+  const upperCtx = { tileSizeM, wallHeightM, wallT, floorTrimH, gltfCache, colors, cornerQuad, disposables };
 
   for (const b of world.objectsWith(TAGS.BUILDING)) {
     const { tx, tz, w, d } = b.footprint;
@@ -126,19 +172,20 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
     const maxX = minX + widthM;
     const minZ = tz * tileSizeM;
     const maxZ = minZ + depthM;
-    const colorHex = b.props?.color || colors.objects.buildingDefault;
-    const cat = b.props?.category || 'default';
-    const roofHex = roofColors[cat] || roofColors.default || colorHex;
+    const style = resolveBuildingStyle(b, config);
+    const openingKeys = openingKeysByBldg.get(b.id) || new Set();
 
+    // 1. Ground floor slab / tiles
     if (hasModFloor) {
       for (let z = tz; z < tz + d; z += 1) {
         for (let x = tx; x < tx + w; x += 1) modFloors.push({ x: (x + 0.5) * tileSizeM, y: 0, z: (z + 0.5) * tileSizeM, rotY: 0 });
       }
     } else {
-      const floorHex = colors.floors?.[cat] || colors.floors?.default || '#b5afa4';
+      const floorHex = colors.floors?.[b.props?.category] || colors.floors?.default || '#b5afa4';
       fbFloors.push({ x: b.pose.x, y: 0.04, z: b.pose.z, sx: widthM - 0.1, sy: 0.08, sz: depthM - 0.1, hex: floorHex });
     }
 
+    // 2. Ground-floor modular straight walls + corners with per-building wall tint
     const wallTileCoords = [
       ...Array.from({ length: w }, (_, i) => ({ wx: tx + i, wz: tz, side: 'N' })),
       ...Array.from({ length: w }, (_, i) => ({ wx: tx + i, wz: tz + d - 1, side: 'S' })),
@@ -146,11 +193,15 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
       ...Array.from({ length: Math.max(0, d - 2) }, (_, i) => ({ wx: tx + w - 1, wz: tz + 1 + i, side: 'E' })),
     ];
 
+    const bldgWalls = [];
+    const bldgCorners = [];
+    const bldgFbWalls = [];
+
     for (const { wx, wz, side } of wallTileCoords) {
-      if (slotKeySet.has(`${wx},${wz}`)) continue;
+      if (openingKeys.has(`${wx},${wz}`)) continue;
       const isCorner = (wx === tx || wx === tx + w - 1) && (wz === tz || wz === tz + d - 1);
       if (isCorner && hasModCorner) {
-        modCorners.push({
+        bldgCorners.push({
           x: (wx + 0.5) * tileSizeM, y: 0, z: (wz + 0.5) * tileSizeM,
           rotY: computeCornerRotY(cornerQuad, wx === tx ? -1 : 1, wz === tz ? -1 : 1),
         });
@@ -158,70 +209,51 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
         const isNS = side === 'N' || side === 'S';
         const px = side === 'W' ? minX + wallT * 0.5 : (side === 'E' ? maxX - wallT * 0.5 : (wx + 0.5) * tileSizeM);
         const pz = side === 'N' ? minZ + wallT * 0.5 : (side === 'S' ? maxZ - wallT * 0.5 : (wz + 0.5) * tileSizeM);
-        modWalls.push({ x: px, y: 0, z: pz, rotY: isNS ? 0 : Math.PI * 0.5 });
+        bldgWalls.push({ x: px, y: 0, z: pz, rotY: isNS ? 0 : Math.PI * 0.5 });
       }
     }
 
     for (const v of wallVolsByBldg.get(b.id) || []) {
       renderedWalls.push({ id: v.id, objectId: b.id, minX: v.minX, maxX: v.maxX, minY: v.minY, maxY: v.maxY, minZ: v.minZ, maxZ: v.maxZ });
       if (!hasModWall) {
-        fbWallBoxes.push({
+        bldgFbWalls.push({
           x: (v.minX + v.maxX) * 0.5, y: (v.minY + v.maxY) * 0.5, z: (v.minZ + v.maxZ) * 0.5,
-          sx: v.maxX - v.minX, sy: v.maxY - v.minY, sz: v.maxZ - v.minZ, hex: colorHex,
+          sx: v.maxX - v.minX, sy: v.maxY - v.minY, sz: v.maxZ - v.minZ,
         });
       }
     }
 
-    // Roof: Houses get clipped Kenney suburban GLB above wallHeightM (fallback: pitched roof); others get flat slab
-    const roofGroup = new THREE.Group();
-    roofGroup.name = `${b.id}_roof`;
+    if (bldgWalls.length) gltfCache.addInstancedAsset(group, 'mod_wall', bldgWalls, disposables, { tintHex: style.wallColor });
+    if (bldgCorners.length) gltfCache.addInstancedAsset(group, 'mod_wallCorner', bldgCorners, disposables, { tintHex: style.wallColor });
+    addBoxes(group, bldgFbWalls, style.wallColor, disposables);
+
+    // Hospital ground-floor red stripe band
+    if (style.stripeColor) {
+      addPerimeterBand(group, b.pose.x, b.pose.z, widthM, depthM, wallHeightM - 0.32, 0.26, style.stripeColor, disposables);
+    }
+
+    // 3. Multi-storey upper floors (visual only — hidden when inside or Roofs toggle active)
+    const upperGroup = style.storeys > 1
+      ? buildUpperStoreys(group, b, style, wallTileCoords, openingKeys, upperCtx)
+      : null;
+
+    // 4. Code-only roof on top of the highest storey (no collision, no nav)
+    const roofGroup = buildCodeRoof(b, style, config, tileSizeM, disposables);
     group.add(roofGroup);
 
-    let roofRecorded = false;
-    if (isHouseBuilding(b)) {
-      const roofKey = pickHouseRoofAssetKey(b, houseIdx);
-      if (!b.tags.includes(TAGS.HOME_BASE)) houseIdx += 1;
-      const clipped = gltfCache && roofKey
-        ? gltfCache.createClippedHouseRoof(roofKey, { widthM, depthM, facing: b.facing, clipY: wallHeightM, name: `${b.id}_house_roof` })
-        : null;
-      if (clipped?.root) {
-        clipped.root.position.set(b.pose.x, 0, b.pose.z);
-        roofGroup.add(clipped.root);
-        clipped.root.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(clipped.root);
-        renderedBuildings.push({
-          id: b.id, hasClippedHouseRoof: true,
-          minX: box.min.x, maxX: box.max.x, minY: box.min.y, maxY: box.max.y, minZ: box.min.z, maxZ: box.max.z,
-        });
-        roofRecorded = true;
-      } else {
-        const pitchPivot = new THREE.Group();
-        pitchPivot.position.set(b.pose.x, 0, b.pose.z);
-        addProceduralPitchedRoof(pitchPivot, widthM, depthM, wallHeightM, roofHex, disposables);
-        roofGroup.add(pitchPivot);
-      }
-    } else {
-      const sideMat = new THREE.MeshLambertMaterial({ color: new THREE.Color(roofHex).multiplyScalar(0.85) });
-      const topTex = createRoofLabelTexture(b.props?.shortLabel || b.name || b.id, roofHex);
-      const topMat = new THREE.MeshLambertMaterial({ map: topTex });
-      const roofGeo = new THREE.BoxGeometry(widthM, roofSlabT, depthM);
-      const roofMesh = new THREE.Mesh(roofGeo, [sideMat, sideMat, topMat, sideMat, sideMat, sideMat]);
-      roofMesh.position.set(b.pose.x, wallHeightM + roofSlabT * 0.5, b.pose.z);
-      roofGroup.add(roofMesh);
-      disposables.push(sideMat, topTex, topMat, roofGeo);
-    }
-
-    if (!roofRecorded) {
-      renderedBuildings.push({ id: b.id, hasClippedHouseRoof: false, minX, maxX, minY: 0, maxY: wallHeightM + roofSlabT, minZ, maxZ });
-    }
+    renderedBuildings.push({
+      id: b.id,
+      storeys: style.storeys,
+      minX, maxX, minY: 0, maxY: style.storeys * wallHeightM, minZ, maxZ,
+    });
 
     const openingsGroup = new THREE.Group();
     const furnitureGroup = new THREE.Group();
     group.add(openingsGroup, furnitureGroup);
 
     const rec = {
-      id: b.id, bldg: b, colorHex, minX, maxX, minZ, maxZ, centerX: b.pose.x, centerZ: b.pose.z,
-      roofGroup, openingsGroup, furnitureGroup,
+      id: b.id, bldg: b, style, minX, maxX, minZ, maxZ, centerX: b.pose.x, centerZ: b.pose.z,
+      upperGroup, roofGroup, openingsGroup, furnitureGroup,
     };
     records.push(rec);
     recordById.set(b.id, rec);
@@ -233,13 +265,6 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
     for (const f of fbFloors) { if (!byHex.has(f.hex)) byHex.set(f.hex, []); byHex.get(f.hex).push(f); }
     for (const [hex, list] of byHex.entries()) addBoxes(group, list, hex, disposables);
   }
-  if (hasModWall) gltfCache.addInstancedAsset(group, 'mod_wall', modWalls, disposables);
-  else {
-    const byHex = new Map();
-    for (const wb of fbWallBoxes) { if (!byHex.has(wb.hex)) byHex.set(wb.hex, []); byHex.get(wb.hex).push(wb); }
-    for (const [hex, list] of byHex.entries()) addBoxes(group, list, hex, disposables);
-  }
-  if (hasModCorner) gltfCache.addInstancedAsset(group, 'mod_wallCorner', modCorners, disposables);
 
   const dynCtx = {
     world, gltfCache, colors, tileSizeM, wallHeightM, wallT,

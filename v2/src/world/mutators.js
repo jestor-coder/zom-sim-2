@@ -3,7 +3,7 @@
 // Every mutator validates, logs one line, refreshes nav/collision caches, and emits world:changed.
 
 import { TAGS } from './tags.js';
-import { isBreakableObject, getFurnitureWoodDrop } from './breakables.js';
+import { isBreakableObject, getFurnitureBreakDrop } from './breakables.js';
 
 function addItemToList(list, item, qty) {
   const n = Math.max(1, Math.floor(Number(qty) || 1));
@@ -159,7 +159,6 @@ export function createWorldMutators(state, { navGrid, collision }) {
   }
 
   // === BREAK_OBJECT ===
-  // Only windows, doors, and furniture can break. Walls, trees, and vehicles cannot.
   function breakObject(id, options = {}) {
     const obj = getMutable(id);
     if (!isBreakableObject(obj)) return false;
@@ -187,8 +186,8 @@ export function createWorldMutators(state, { navGrid, collision }) {
       obj.props.hp = 0;
       obj.props.broken = true;
 
-      const woodQty = obj.props.woodDrop || getFurnitureWoodDrop(obj, breakCfg);
-      addItemToList(droppedItems, 'wood', woodQty);
+      const matDrop = getFurnitureBreakDrop(obj, breakCfg);
+      addItemToList(droppedItems, matDrop.item, matDrop.qty);
       if (Array.isArray(obj.props.contents) && obj.props.contents.length > 0) {
         for (const entry of obj.props.contents) {
           addItemToList(droppedItems, entry.item, entry.qty);
@@ -230,7 +229,6 @@ export function createWorldMutators(state, { navGrid, collision }) {
     return true;
   }
 
-  // === BARRICADE ===
   function barricade(id, options = {}) {
     const obj = getMutable(id);
     if (!obj || (obj.kind !== 'window' && obj.kind !== 'door')) return false;
@@ -241,7 +239,6 @@ export function createWorldMutators(state, { navGrid, collision }) {
     return true;
   }
 
-  // === RESET_BREAKABLE ===
   function resetBreakable(id, options = {}) {
     const obj = getMutable(id);
     if (!isBreakableObject(obj)) return false;
@@ -272,8 +269,6 @@ export function createWorldMutators(state, { navGrid, collision }) {
     return true;
   }
 
-  // === SYNC_MESH_BOUNDS ===
-  // Single writer syncing exact post-autoScale rendered mesh bounds into collision volumes.
   function syncMeshBounds(boundsList, options = {}) {
     if (!Array.isArray(boundsList)) return 0;
     let updated = 0;
@@ -282,12 +277,8 @@ export function createWorldMutators(state, { navGrid, collision }) {
       const obj = getMutable(entry.id);
       if (!obj) continue;
       obj.meshBounds = {
-        minX: entry.minX,
-        minY: entry.minY,
-        minZ: entry.minZ,
-        maxX: entry.maxX,
-        maxY: entry.maxY,
-        maxZ: entry.maxZ,
+        minX: entry.minX, minY: entry.minY, minZ: entry.minZ,
+        maxX: entry.maxX, maxY: entry.maxY, maxZ: entry.maxZ,
       };
       updated += 1;
     }
@@ -322,17 +313,7 @@ export function createWorldMutators(state, { navGrid, collision }) {
   }
 
   return {
-    setTag,
-    setLocked,
-    setGlass,
-    setBoarded,
-    setTreeAlive,
-    setSegmentState,
-    breakObject,
-    barricade,
-    resetBreakable,
-    syncMeshBounds,
-    putInContainer,
-    takeFromContainer,
+    setTag, setLocked, setGlass, setBoarded, setTreeAlive, setSegmentState,
+    breakObject, barricade, resetBreakable, syncMeshBounds, putInContainer, takeFromContainer,
   };
 }

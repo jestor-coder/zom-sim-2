@@ -7,19 +7,19 @@
 import * as THREE from 'three';
 import { TAGS } from '../world/worldIndex.js';
 
-function createSignTexture(title) {
+function createSignTexture(title, isHospital = false) {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 112;
   const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = '#14202e';
+  ctx.fillStyle = isHospital ? '#f8fafc' : '#14202e';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.strokeStyle = '#f6e05e';
+  ctx.strokeStyle = isHospital ? '#d63031' : '#f6e05e';
   ctx.lineWidth = 8;
   ctx.strokeRect(4, 4, canvas.width - 8, canvas.height - 8);
 
-  ctx.fillStyle = '#f8fafc';
+  ctx.fillStyle = isHospital ? '#b91c1c' : '#f8fafc';
   ctx.font = 'bold 44px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -97,7 +97,8 @@ export function createBeautyPass(scene, world, gltfCache, rng) {
     const signW = Math.min(4.8, Math.max(2.6, Math.min(widthM, depthM) * 0.65));
     const signH = signW * 0.22;
 
-    const tex = createSignTexture(label);
+    const isHospital = b.tags.includes('hospital') || b.sizeId === 'hospital';
+    const tex = createSignTexture(isHospital ? `+ ${label}` : label, isHospital);
     const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
     const geo = new THREE.PlaneGeometry(signW, signH);
     const mesh = new THREE.Mesh(geo, mat);

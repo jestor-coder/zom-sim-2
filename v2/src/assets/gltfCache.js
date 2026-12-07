@@ -1,20 +1,23 @@
 // === GLTF_CACHE ===
 // Loads manifest GLBs/glTFs once, normalizes via autoScale (plus exact modular piece
-// normalization, trunk-only tree bounds, and clipped house roofs), bakes instanced parts,
-// clones skinned rigs via SkeletonUtils.clone, and logs ASSET_FAIL on missing files.
+// normalization and trunk-only tree bounds), bakes instanced parts, supports per-building
+// material color tinting (multiply tint on Kenney colormap), clones skinned rigs via
+// SkeletonUtils.clone, and logs ASSET_FAIL on missing files.
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { ASSET_MANIFEST } from './manifest.js';
 
-function tuneMaterialForMobile(mat, extraOpts = null) {
+function tuneMaterialForMobile(mat, tintHex = null) {
   if (!mat) return mat;
-  if (Array.isArray(mat)) return mat.map((m) => tuneMaterialForMobile(m, extraOpts));
+  if (Array.isArray(mat)) return mat.map((m) => tuneMaterialForMobile(m, tintHex));
   const m = mat.clone();
   if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, 0.15);
   if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, 0.65);
-  if (extraOpts) Object.assign(m, extraOpts);
+  if (tintHex && m.color) {
+    m.color.set(tintHex);
+  }
   m.needsUpdate = true;
   return m;
 }
@@ -71,7 +74,6 @@ function computeTreeTrunkLocalBox(normalizedRoot, totalHeight) {
   if (count === 0 || trunkBox.isEmpty()) {
     return new THREE.Box3(new THREE.Vector3(-0.35, 0, -0.35), new THREE.Vector3(0.35, totalHeight * 0.35, 0.35));
   }
-  // Keep trunk collision tight & realistic (not overly wide root flare)
   const size = new THREE.Vector3();
   const center = new THREE.Vector3();
   trunkBox.getSize(size);
@@ -99,7 +101,6 @@ function normalizeModularPiece(rawScene, def, { tileSizeM, wallHeightM, wallThic
     def.kind === 'modular_doorway' || def.kind === 'modular_door';
 
   if (isWallLike && rawSize.z > rawSize.x + 1e-4) {
-    // Rotate 90deg so long horizontal wall span is ALWAYS along local X and thickness along Z
     clone.rotation.y = Math.PI * 0.5;
     pivot.updateMatrixWorld(true);
     rawBox.setFromObject(pivot);
@@ -110,23 +111,18 @@ function normalizeModularPiece(rawScene, def, { tileSizeM, wallHeightM, wallThic
   let targetY = wallHeightM;
   let targetZ = wallThicknessM;
   if (def.kind === 'modular_floor') {
-    targetX = tileSizeM;
-    targetY = 0.08;
-    targetZ = tileSizeM;
+    targetX = tileSizeM; targetY = 0.08; targetZ = tileSizeM;
   } else if (def.kind === 'modular_corner') {
-    targetX = tileSizeM;
-    targetY = wallHeightM;
-    targetZ = tileSizeM;
+    targetX = tileSizeM; targetY = wallHeightM; targetZ = tileSizeM;
   } else if (def.kind === 'modular_door') {
-    targetX = tileSizeM * 0.72;
-    targetY = wallHeightM * 0.78;
-    targetZ = wallThicknessM * 0.9;
+    targetX = tileSizeM * 0.72; targetY = wallHeightM * 0.78; targetZ = wallThicknessM * 0.9;
   }
 
-  const sx = targetX / Math.max(rawSize.x, 1e-5);
-  const sy = targetY / Math.max(rawSize.y, 1e-5);
-  const sz = targetZ / Math.max(rawSize.z, 1e-5);
-  pivot.scale.set(sx, sy, sz);
+  pivot.scale.set(
+    targetX / Math.max(rawSize.x, 1e-5),
+    targetY / Math.max(rawSize.y, 1e-5),
+    targetZ / Math.max(rawSize.z, 1e-5)
+  );
 
   const root = new THREE.Group();
   root.add(pivot);
@@ -140,7 +136,6 @@ function normalizeModularPiece(rawScene, def, { tileSizeM, wallHeightM, wallThic
   pivot.position.y -= scaledBox.min.y;
   root.updateMatrixWorld(true);
 
-  // Detect natural corner quadrant of wallCorner.glb via vertex centroid
   let cornerQuad = { x: -1, z: -1 };
   if (def.kind === 'modular_corner') {
     const v = new THREE.Vector3();
@@ -160,9 +155,7 @@ function normalizeModularPiece(rawScene, def, { tileSizeM, wallHeightM, wallThic
   const measuredSize = new THREE.Vector3();
   localBox.getSize(measuredSize);
   return {
-    root,
-    localBox,
-    cornerQuad,
+    root, localBox, cornerQuad,
     measured: { width: measuredSize.x, height: measuredSize.y, depth: measuredSize.z, length: Math.max(measuredSize.x, measuredSize.z) },
   };
 }
@@ -217,9 +210,7 @@ export function createGltfCache(autoScale, config, logger = null) {
         continue;
       }
 
-      if (def.kind === 'house_roof') {
-        loadedByKey.set(key, { key, def, rawScene: res.gltf.scene, isHouseRoof: true });
-      } else if (def.kind && def.kind.startsWith('modular_')) {
+      if (def.kind && def.kind.startsWith('modular_')) {
         const mod = normalizeModularPiece(res.gltf.scene, def, { tileSizeM, wallHeightM, wallThicknessM });
         const full = extractInstancedParts(mod.root, { excludeGlass: false });
         const noGlass = def.kind === 'modular_window' ? extractInstancedParts(mod.root, { excludeGlass: true }) : null;
@@ -257,46 +248,6 @@ export function createGltfCache(autoScale, config, logger = null) {
     return { loaded: loadedByKey.size, total: entries.length, failed: [...failedKeys] };
   }
 
-  // Fit Kenney suburban house model to footprint (WC-12D) and clip everything BELOW wallHeightM
-  function createClippedHouseRoof(key, { widthM, depthM, facing, clipY, name }) {
-    const entry = loadedByKey.get(key);
-    if (!entry || !entry.rawScene) return null;
-
-    const rawClone = entry.rawScene.clone(true);
-    let rotY = 0;
-    if (facing === 'N') rotY = Math.PI;
-    else if (facing === 'E') rotY = Math.PI * 0.5;
-    else if (facing === 'W') rotY = -Math.PI * 0.5;
-    rawClone.rotation.y = rotY;
-
-    const norm = autoScale.normalizeModel(rawClone, {
-      sizeId: 'house',
-      assetKey: key,
-      name: name || key,
-      footprintM: { w: widthM, d: depthM },
-    });
-
-    // Ensure roof portion extends visibly above clipY (wallHeightM)
-    const measuredH = norm.measured.height;
-    const minTotalH = clipY + 1.8;
-    if (measuredH < minTotalH && measuredH > 0.1) {
-      norm.root.scale.y = minTotalH / measuredH;
-    }
-
-    const clipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -clipY);
-    norm.root.traverse((c) => {
-      if (c.isMesh) {
-        c.material = tuneMaterialForMobile(c.material, {
-          clippingPlanes: [clipPlane],
-          clipShadows: true,
-          side: THREE.DoubleSide,
-        });
-      }
-    });
-
-    return { root: norm.root, clipPlane };
-  }
-
   function computeInstanceBox(key, tr, { trunkOnly = false } = {}) {
     const entry = loadedByKey.get(key);
     if (!entry) return null;
@@ -311,7 +262,7 @@ export function createGltfCache(autoScale, config, logger = null) {
     return { minX: box.min.x, maxX: box.max.x, minY: box.min.y, maxY: box.max.y, minZ: box.min.z, maxZ: box.max.z };
   }
 
-  function addInstancedAsset(parent, key, instances, disposables, { noGlass = false } = {}) {
+  function addInstancedAsset(parent, key, instances, disposables, { noGlass = false, tintHex = null } = {}) {
     const entry = loadedByKey.get(key);
     const parts = noGlass && entry?.partsNoGlass ? entry.partsNoGlass : entry?.parts;
     if (!parts || !parts.length || !instances.length) return false;
@@ -320,7 +271,11 @@ export function createGltfCache(autoScale, config, logger = null) {
     const finalMatrix = new THREE.Matrix4();
 
     for (const part of parts) {
-      const inst = new THREE.InstancedMesh(part.geometry, part.material, instances.length);
+      const mat = tintHex && !part.isGlass
+        ? tuneMaterialForMobile(part.material, tintHex)
+        : part.material;
+      const inst = new THREE.InstancedMesh(part.geometry, mat, instances.length);
+      inst.userData.sharedGeo = true;
       for (let i = 0; i < instances.length; i += 1) {
         const it = instances[i];
         dummy.position.set(it.x, it.y || 0, it.z);
@@ -332,7 +287,7 @@ export function createGltfCache(autoScale, config, logger = null) {
       }
       inst.instanceMatrix.needsUpdate = true;
       parent.add(inst);
-      disposables.push(part.material);
+      if (tintHex && !part.isGlass) disposables.push(mat);
     }
     return true;
   }
@@ -346,7 +301,6 @@ export function createGltfCache(autoScale, config, logger = null) {
       if (!e || !e.normalized) return null;
       return e.skinned ? cloneSkinned(e.normalized) : e.normalized.clone(true);
     },
-    createClippedHouseRoof,
     computeInstanceBox,
     addInstancedAsset,
     getFailures: () => [...failedKeys],
