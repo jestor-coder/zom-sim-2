@@ -1,30 +1,37 @@
-// === CORE_EVENTS ===
-// Pure event bus (no three, no DOM, no window).
+// === EVENTS ===
+// Pure lightweight pub/sub event bus (no DOM, no Three.js).
+
 export function createEventBus() {
   const listeners = new Map();
 
-  function on(type, handler) {
-    let set = listeners.get(type);
-    if (!set) {
-      set = new Set();
-      listeners.set(type, set);
+  function on(eventName, handler) {
+    if (!listeners.has(eventName)) {
+      listeners.set(eventName, new Set());
     }
-    set.add(handler);
-    return () => off(type, handler);
+    listeners.get(eventName).add(handler);
+    return () => off(eventName, handler);
   }
 
-  function off(type, handler) {
-    const set = listeners.get(type);
-    if (set) set.delete(handler);
+  function off(eventName, handler) {
+    const set = listeners.get(eventName);
+    if (!set) return;
+    set.delete(handler);
+    if (set.size === 0) {
+      listeners.delete(eventName);
+    }
   }
 
-  function emit(type, payload) {
-    const set = listeners.get(type);
+  function emit(eventName, payload) {
+    const set = listeners.get(eventName);
     if (!set) return;
     for (const handler of [...set]) {
       handler(payload);
     }
   }
 
-  return { on, off, emit };
+  function clear() {
+    listeners.clear();
+  }
+
+  return { on, off, emit, clear };
 }

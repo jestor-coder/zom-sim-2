@@ -1,27 +1,168 @@
 {
+  "version": "v2.L1.0",
   "tileSizeM": 2,
+  "seedDefault": 1337,
   "time": {
     "dayRealSeconds": 240,
     "fixedDt": 0.03333333333333333,
     "maxDt": 0.05,
     "startDay": 1,
     "startHour": 8,
+    "defaultSpeed": 1,
+    "speeds": [
+      0,
+      1,
+      2,
+      4
+    ],
     "dawn": 6,
     "dayStart": 8,
     "dusk": 18,
     "nightStart": 20
   },
+  "scale": {
+    "tolerancePct": 10,
+    "vehicleHeightWarnPct": 30,
+    "buildingHeightFlatRatio": 0.4,
+    "buildingHeightTallRatio": 1.15,
+    "targets": {
+      "survivor": {"mode": "height", "height": 1.75, "width": 0.55, "depth": 0.4},
+      "zombie": {"mode": "height", "height": 1.75, "width": 0.55, "depth": 0.4},
+      "refFigure": {"mode": "height", "height": 1.75, "width": 0.55, "depth": 0.4},
+      "sedan": {"mode": "length", "length": 4.5, "width": 1.85, "height": 1.5},
+      "taxi": {"mode": "length", "length": 4.5, "width": 1.85, "height": 1.5},
+      "police_car": {"mode": "length", "length": 4.5, "width": 1.85, "height": 1.5},
+      "hatchback": {"mode": "length", "length": 4.0, "width": 1.75, "height": 1.5},
+      "pickup": {"mode": "length", "length": 5.5, "width": 2.0, "height": 1.8},
+      "van": {"mode": "length", "length": 5.5, "width": 2.0, "height": 2.0},
+      "ambulance": {"mode": "length", "length": 5.5, "width": 2.1, "height": 2.4},
+      "truck": {"mode": "length", "length": 6.75, "lengthRange": [6.5, 7.0], "width": 2.4, "height": 2.5},
+      "army_truck": {"mode": "length", "length": 6.75, "lengthRange": [6.5, 7.0], "width": 2.4, "height": 2.5},
+      "door": {"mode": "height", "height": 2.1, "width": 1.0, "depth": 0.15},
+      "house": {"mode": "building", "storeyHeight": 3.0, "floors": 1, "fitFootprint": true},
+      "shop": {"mode": "building", "storeyHeight": 3.5, "floors": 1, "fitFootprint": true},
+      "civic": {"mode": "building", "storeyHeight": 3.5, "floors": 1, "fitFootprint": true},
+      "hospital": {"mode": "building", "storeyHeight": 3.5, "floors": 2, "fitFootprint": true},
+      "police": {"mode": "building", "storeyHeight": 3.5, "floors": 2, "fitFootprint": true},
+      "warehouse": {"mode": "building", "storeyHeight": 3.5, "floors": 2, "fitFootprint": true},
+      "army": {"mode": "building", "storeyHeight": 3.5, "floors": 1, "fitFootprint": true},
+      "barracks": {"mode": "building", "storeyHeight": 3.5, "floors": 1, "fitFootprint": true},
+      "armoury": {"mode": "building", "storeyHeight": 3.5, "floors": 1, "fitFootprint": true},
+      "watchtower": {"mode": "building", "storeyHeight": 3.0, "floors": 3, "fitFootprint": true},
+      "streetlamp": {"mode": "height", "height": 5.0, "width": 0.4, "depth": 0.4},
+      "tree_small": {"mode": "height", "height": 7.5, "heightRange": [6, 9], "width": 3.0, "depth": 3.0},
+      "tree_medium": {"mode": "height", "height": 10.5, "heightRange": [9, 12], "width": 4.5, "depth": 4.5},
+      "tree_large": {"mode": "height", "height": 13.5, "heightRange": [12, 15], "width": 6.0, "depth": 6.0},
+      "bush": {"mode": "height", "height": 1.0, "width": 1.2, "depth": 1.2},
+      "fence": {"mode": "height", "height": 1.8, "width": 2.0, "depth": 0.2},
+      "army_wall": {"mode": "height", "height": 2.4, "width": 2.0, "depth": 0.4},
+      "helicopter": {"mode": "length", "length": 12.0, "width": 3.2, "height": 3.6},
+      "bed": {"mode": "length", "length": 2.0, "width": 1.0, "height": 0.6},
+      "hospital_bed": {"mode": "length", "length": 2.2, "width": 1.0, "height": 0.8},
+      "sofa": {"mode": "length", "length": 2.0, "width": 0.9, "height": 0.9},
+      "fridge": {"mode": "height", "height": 1.8, "width": 0.8, "depth": 0.8},
+      "shelf": {"mode": "height", "height": 2.0, "width": 1.2, "depth": 0.45},
+      "cupboard": {"mode": "height", "height": 2.0, "width": 1.0, "depth": 0.55},
+      "wardrobe": {"mode": "height", "height": 2.0, "width": 1.1, "depth": 0.6},
+      "locker": {"mode": "height", "height": 1.9, "width": 0.6, "depth": 0.55},
+      "desk": {"mode": "length", "length": 1.4, "width": 0.75, "height": 0.75},
+      "table": {"mode": "length", "length": 1.6, "width": 0.9, "height": 0.75},
+      "chair": {"mode": "height", "height": 0.9, "width": 0.5, "depth": 0.5},
+      "kitchen_counter": {"mode": "length", "length": 1.8, "width": 0.65, "height": 0.9},
+      "weapon_rack": {"mode": "height", "height": 2.0, "width": 1.2, "depth": 0.45},
+      "ammo_crate": {"mode": "length", "length": 0.8, "width": 0.5, "height": 0.6},
+      "crate": {"mode": "length", "length": 0.8, "width": 0.6, "height": 0.6}
+    }
+  },
+  "perception": {
+    "survivor": {"dayM": 40, "coneDeg": 120, "nightM": 15, "flashlightM": 25, "closeM": 3},
+    "zombie": {"dayM": 15, "nightM": 8},
+    "noise": {"footstep": 5, "chop": 25, "shout": 25, "gunshot": 60, "hammer": 20}
+  },
+  "build": {"path": ["wood", "concrete", "steel"], "hp": [60, 120, 200]},
+  "inventory": {"slots": 8, "backpackSlots": 12},
+  "items": {
+    "canned_food": {"tags": ["food", "consumable"]},
+    "water_bottle": {"tags": ["water", "consumable"]},
+    "bandage": {"tags": ["medical", "consumable"]},
+    "antibiotics": {"tags": ["medical", "consumable", "rare"]},
+    "painkillers": {"tags": ["medical", "consumable"]},
+    "flashlight": {"tags": ["tool", "light"]},
+    "flare": {"tags": ["tool", "signal"]},
+    "backpack": {"tags": ["gear", "storage"]},
+    "wood": {"tags": ["material", "build"]},
+    "concrete": {"tags": ["material", "build"]},
+    "steel": {"tags": ["material", "build"]},
+    "axe": {"tags": ["tool", "melee", "chop"]},
+    "hammer": {"tags": ["tool", "melee", "build"]},
+    "knife": {"tags": ["weapon", "melee"]},
+    "bat": {"tags": ["weapon", "melee"]},
+    "pistol": {"tags": ["weapon", "gun"]},
+    "shotgun": {"tags": ["weapon", "gun"]},
+    "rifle": {"tags": ["weapon", "gun"]},
+    "ammo": {"tags": ["ammo"]},
+    "grenade": {"tags": ["weapon", "explosive", "rare"]},
+    "police_vest": {"tags": ["armour", "police"]},
+    "military_armour": {"tags": ["armour", "military", "rare"]}
+  },
   "render": {
     "maxPixelRatio": 2,
-    "skyColor": "#87b8de",
-    "groundColor": "#5c7a4e",
-    "groundSizeM": 192
-  },
-  "camera": {
     "fov": 55,
     "near": 0.2,
     "far": 600,
-    "startPos": { "x": 0, "y": 20, "z": 26 },
-    "startTarget": { "x": 0, "y": 0, "z": 0 }
+    "groundSizeM": 192,
+    "groundColor": "#3b5e3c",
+    "skyColor": "#87b8de",
+    "furnitureCullDistanceM": 30
+  },
+  "overlays": {
+    "gridStepM": 1,
+    "gridMajorStepM": 5,
+    "gridMinorColor": "#b8d6b8",
+    "gridMajorColor": "#f4f9d2",
+    "gridMinorOpacity": 0.35,
+    "gridMajorOpacity": 0.72,
+    "gridYOffset": 0.015
+  },
+  "scaleCheck": {
+    "sampleOrigin": [
+      94,
+      96
+    ],
+    "sedanColor": "#d9534f",
+    "figureColor": "#ffd166",
+    "figureAccent": "#2b6cb0",
+    "wireColor": "#63e6be",
+    "figureOffsetZ": -2.2
+  },
+  "lighting": {
+    "ambientColor": "#ffffff",
+    "ambientIntensity": 0.68,
+    "sunColor": "#fff4d6",
+    "sunIntensity": 1.15,
+    "sunPosition": [
+      60,
+      90,
+      45
+    ],
+    "nightMinAmbient": 0.28
+  },
+  "camera": {
+    "homeTarget": [
+      96.25,
+      0,
+      95.4
+    ],
+    "homeDistance": 11.5,
+    "homeYaw": 0.55,
+    "homePitch": 0.44,
+    "minDistance": 3.5,
+    "maxDistance": 180,
+    "minPitch": 0.16,
+    "maxPitch": 1.38,
+    "panSpeed": 0.0018,
+    "rotateSpeed": 0.005,
+    "zoomSpeed": 0.0015,
+    "damping": 10
   }
 }

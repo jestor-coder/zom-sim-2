@@ -1,97 +1,9 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Zombie Sim v2</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body {
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      background: #14181f;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      color: #f2f5f8;
-      touch-action: none;
-      user-select: none;
-    }
-    #viewport {
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-    }
-    #viewport canvas {
-      display: block;
-      width: 100%;
-      height: 100%;
-    }
-    #hud {
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      padding: 10px 12px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-    }
-    .hud-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .hud-pill {
-      pointer-events: auto;
-      background: rgba(15, 20, 28, 0.78);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 8px;
-      padding: 6px 10px;
-      font-size: 13px;
-      line-height: 1.2;
-      backdrop-filter: blur(4px);
-    }
-    .hud-version {
-      font-weight: 700;
-      letter-spacing: 0.03em;
-      color: #9ad1ff;
-    }
-    .hud-clock-group {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .hud-time {
-      font-variant-numeric: tabular-nums;
-      font-weight: 600;
-      white-space: pre;
-    }
-    .hud-speeds {
-      display: inline-flex;
-      gap: 4px;
-    }
-    .hud-btn {
-      appearance: none;
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      background: rgba(255, 255, 255, 0.08);
-      color: #f2f5f8;
-      border-radius: 6px;
-      padding: 4px 8px;
-      min-width: 34px;
-      min-height: 28px;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .hud-btn[aria-pressed="true"] {
-      background: #2f80ed;
-      border-color: #6ab0ff;
-      color: #ffffff;
-    }
-  </style>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Zombie Sim v2 — Layer 1</title>
   <script type="importmap">
   {
     "imports": {
@@ -100,10 +12,174 @@
     }
   }
   </script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #10161d;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #f3f6fa;
+      touch-action: none;
+    }
+    #stage {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    #hud-root {
+      position: fixed;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      z-index: 10;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .hud-bar {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: 10px;
+      background: rgba(15, 22, 30, 0.8);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+    }
+    .hud-badge {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      padding: 3px 7px;
+      border-radius: 6px;
+      background: #2b6cb0;
+      color: #ffffff;
+    }
+    .hud-time {
+      font-size: 14px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      white-space: pre;
+      padding: 0 4px;
+    }
+    .hud-speeds {
+      display: inline-flex;
+      gap: 4px;
+    }
+    .hud-btn {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(255, 255, 255, 0.08);
+      color: #f3f6fa;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 5px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+      min-width: 34px;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+    .hud-btn:hover {
+      background: rgba(255, 255, 255, 0.16);
+    }
+    .hud-btn.is-active {
+      background: #38a169;
+      border-color: #68d391;
+      color: #ffffff;
+    }
+    .hud-home {
+      margin-left: 2px;
+    }
+    .debug-panel {
+      pointer-events: auto;
+      max-width: min(520px, calc(100vw - 20px));
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(12, 18, 26, 0.86);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .debug-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 4px;
+    }
+    .debug-title {
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      color: #e2e8f0;
+    }
+    .debug-status {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 5px;
+    }
+    .debug-status.is-pass,
+    .debug-pill.is-pass {
+      background: rgba(56, 161, 105, 0.25);
+      border: 1px solid #68d391;
+      color: #9ae6b4;
+    }
+    .debug-status.is-fail,
+    .debug-pill.is-fail {
+      background: rgba(229, 62, 62, 0.25);
+      border: 1px solid #fc8181;
+      color: #feb2b2;
+    }
+    .debug-meta {
+      color: #a0aec0;
+      margin-bottom: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+    }
+    .debug-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .debug-row {
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+    }
+    .debug-pill {
+      flex-shrink: 0;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    .debug-text {
+      color: #edf2f7;
+    }
+  </style>
 </head>
 <body>
-  <div id="viewport"></div>
-  <div id="hud"></div>
+  <div id="stage"></div>
+  <div id="hud-root"></div>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

@@ -1,87 +1,143 @@
-// === MAIN_WIRING ===
+// === MAIN ===
+// Wiring only: loads settings, initializes RNG, clock, autoScale, renderer,
+// lighting, overlays, scaleCheck, camera, HUD, and debug panel.
+
 import { V2_VERSION } from './version.js';
-import { normalizeConfig } from './core/config.js';
+import { createConfig } from './core/config.js';
+import { createRng } from './core/rng.js';
 import { createEventBus } from './core/events.js';
 import { createLogger } from './core/log.js';
 import { createGameClock } from './clock/gameClock.js';
+import { createAutoScale } from './assets/autoScale.js';
 import { createWorldRenderer } from './render/worldRenderer.js';
 import { createLighting } from './render/lighting.js';
+import { createOverlays } from './render/overlays.js';
+import { createScaleCheck } from './render/scaleCheck.js';
 import { createCameraRig } from './camera/cameraRig.js';
 import { createHud } from './ui/hud.js';
+import { createDebugPanel } from './ui/debugPanel.js';
 
-function parseUrlOverrides(search) {
-  const params = new URLSearchParams(search);
-  const dayRaw = params.get('day');
-  const hourRaw = params.get('hour');
-  const seedRaw = params.get('seed');
-
+function readUrlParams() {
+  const params = new URLSearchParams(window.location.search);
+  const parseNum = (key) => {
+    if (!params.has(key)) return undefined;
+    const n = Number(params.get(key));
+    return Number.isFinite(n) ? n : undefined;
+  };
   return {
-    startDay: dayRaw !== null ? Number(dayRaw) : undefined,
-    startHour: hourRaw !== null ? Number(hourRaw) : undefined,
-    seed: seedRaw !== null ? Number(seedRaw) : undefined,
+    day: parseNum('day'),
+    hour: parseNum('hour'),
+    seed: parseNum('seed'),
     debug: params.get('debug') === '1',
   };
 }
 
-async function loadSettings(log) {
+async function loadSettings() {
   try {
-    const res = await fetch('./data/settings.json');
+    const res = await fetch('./data/settings.json', { cache: 'no-cache' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const raw = await res.json();
-    return normalizeConfig(raw);
+    return await res.json();
   } catch (err) {
-    log.warn('config', 'Falling back to DEFAULT_CONFIG (serve over HTTP for fetch)', {
-      error: err?.message || String(err),
-    });
-    return normalizeConfig({});
+    console.warn('[v2] Falling back to default settings:', err);
+    return {};
   }
 }
 
 async function boot() {
-  const viewportEl = document.getElementById('viewport');
-  const hudEl = document.getElementById('hud');
-  const overrides = parseUrlOverrides(window.location.search);
+  const urlParams = readUrlParams();
+  const rawSettings = await loadSettings();
+  const config = createConfig(rawSettings);
 
+  const seed = urlParams.seed ?? config.seedDefault;
+  const rng = createRng(seed);
   const events = createEventBus();
   const log = createLogger();
-  const config = await loadSettings(log);
-  const clock = createGameClock(config.time, events, overrides);
+  log.info('BOOT', `Starting Zombie Sim ${V2_VERSION} (seed=${rng.getSeed()})`);
 
-  const worldRenderer = createWorldRenderer(viewportEl, config.render);
-  createLighting(worldRenderer.scene);
+  const clock = createGameClock(config.time, {
+    events,
+    startDay: urlParams.day,
+    startHour: urlParams.hour,
+  });
 
-  const width = viewportEl.clientWidth || window.innerWidth;
-  const height = viewportEl.clientHeight || window.innerHeight;
-  const cameraRig = createCameraRig(config.camera, width / Math.max(1, height));
+  events.on('clock:hour', ({ now }) => {
+    log.info('CLOCK', `Day ${now.day} ${String(now.hour).padStart(2, '0')}:00 (${now.phase})`);
+  });
+  events.on('clock:day', ({ now }) => {
+    log.info('CLOCK', `Day ${now.day} started`);
+  });
 
-  const hud = createHud(hudEl, {
+  const stage = document.getElementById('stage');
+  const hudRoot = document.getElementById('hud-root');
+
+  const autoScale = createAutoScale(config, log);
+  const worldRenderer = createWorldRenderer(stage, config);
+  const lighting = createLighting(worldRenderer.scene, config);
+  const cameraRig = createCameraRig(worldRenderer.domElement, config);
+
+  // Default debug overlays off unless ?debug=1
+  const initialDebugOn = urlParams.debug;
+  const overlays = createOverlays(worldRenderer.scene, config, {
+    gridVisible: initialDebugOn,
+  });
+  const scaleCheck = createScaleCheck(worldRenderer.scene, config, autoScale, {
+    debugVisible: initialDebugOn,
+  });
+
+  const debugPanel = createDebugPanel(hudRoot, {
     version: V2_VERSION,
-    initialTime: clock.getTime(),
-    onSpeedChange: (speed) => {
-      clock.setSpeed(speed);
+    seed: rng.getSeed(),
+  });
+
+  let hud = null;
+
+  function syncDebugUi() {
+    const gridOn = overlays.isGridVisible();
+    const scaleOn = scaleCheck.isVisible();
+    if (hud) hud.setToggleStates({ gridOn, scaleOn });
+    debugPanel.setVisible(scaleOn);
+    debugPanel.renderScaleReport(scaleCheck.getReport(), gridOn);
+  }
+
+  hud = createHud(hudRoot, {
+    version: V2_VERSION,
+    speeds: config.time.speeds,
+    onSpeedChange: (spd) => {
+      clock.setSpeed(spd);
       hud.update(clock.getTime());
+    },
+    onHome: () => cameraRig.home(),
+    onToggleGrid: () => {
+      overlays.toggleGrid();
+      syncDebugUi();
+    },
+    onToggleScaleCheck: () => {
+      scaleCheck.toggle();
+      syncDebugUi();
     },
   });
 
-  events.on('clock:hour', (t) => log.info('clock', `Hour ${t.hour} (Day ${t.day}, ${t.phase})`));
-  events.on('clock:day', (t) => log.info('clock', `Day ${t.day} started`));
-  log.info('boot', `Started ${V2_VERSION}`, { debug: overrides.debug });
+  hud.update(clock.getTime());
+  syncDebugUi();
 
   window.addEventListener('resize', () => {
-    const w = viewportEl.clientWidth || window.innerWidth;
-    const h = viewportEl.clientHeight || window.innerHeight;
-    worldRenderer.resize(w, h);
-    cameraRig.resize(w, h);
+    worldRenderer.resize();
+    cameraRig.resize();
   });
 
-  let lastMs = performance.now();
-  function frame(nowMs) {
-    const dt = (nowMs - lastMs) / 1000;
-    lastMs = nowMs;
+  let lastTs = performance.now();
 
-    clock.advance(dt);
-    hud.update(clock.getTime());
-    worldRenderer.render(cameraRig.getCamera());
+  function frame(nowTs) {
+    const rawDt = Math.max(0, (nowTs - lastTs) / 1000);
+    lastTs = nowTs;
+
+    clock.advance(rawDt);
+    const timeInfo = clock.getTime();
+
+    lighting.update(timeInfo);
+    cameraRig.update(rawDt);
+    worldRenderer.render(cameraRig.camera);
+    hud.update(timeInfo);
 
     requestAnimationFrame(frame);
   }

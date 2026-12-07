@@ -1,65 +1,114 @@
 // === HUD ===
-const SPEEDS = [0, 1, 2, 4];
+// Renders version badge, day/time/phase readout, speed buttons, Home, and debug toggles.
 
 function pad2(n) {
-  return String(n).padStart(2, '0');
+  return String(Math.floor(n)).padStart(2, '0');
 }
 
-function formatTimeText(t) {
-  const icon = t.isNight ? '🌙' : '☀';
-  return `Day ${t.day}  ${pad2(t.hour)}:${pad2(t.minute)}  ${icon}  ${t.speed}x`;
-}
+export function createHud(rootElement, options) {
+  const {
+    version,
+    speeds = [0, 1, 2, 4],
+    onSpeedChange,
+    onHome,
+    onToggleGrid,
+    onToggleScaleCheck,
+  } = options;
 
-export function createHud(rootEl, { version, initialTime, onSpeedChange }) {
-  const topBar = document.createElement('div');
-  topBar.className = 'hud-top';
+  const bar = document.createElement('div');
+  bar.className = 'hud-bar';
 
-  const versionBadge = document.createElement('div');
-  versionBadge.className = 'hud-pill hud-version';
+  const versionBadge = document.createElement('span');
+  versionBadge.className = 'hud-badge';
   versionBadge.textContent = version;
+  bar.appendChild(versionBadge);
 
-  const clockPill = document.createElement('div');
-  clockPill.className = 'hud-pill hud-clock-group';
-
-  const timeLabel = document.createElement('span');
-  timeLabel.className = 'hud-time';
+  const timeDisplay = document.createElement('span');
+  timeDisplay.className = 'hud-time';
+  timeDisplay.textContent = 'Day 1  08:00  ☀  1x';
+  bar.appendChild(timeDisplay);
 
   const speedGroup = document.createElement('div');
   speedGroup.className = 'hud-speeds';
-
   const speedButtons = new Map();
-  for (const s of SPEEDS) {
+
+  for (const spd of speeds) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'hud-btn';
-    btn.textContent = s === 0 ? '❚❚' : `${s}x`;
-    btn.setAttribute('aria-label', s === 0 ? 'Pause' : `Speed ${s}x`);
-    btn.addEventListener('click', () => onSpeedChange(s));
+    btn.dataset.speed = String(spd);
+    btn.textContent = spd === 0 ? '❚❚' : `${spd}x`;
+    btn.title = spd === 0 ? 'Pause (0x)' : `Speed ${spd}x`;
+    btn.addEventListener('click', () => {
+      if (onSpeedChange) onSpeedChange(spd);
+    });
     speedGroup.appendChild(btn);
-    speedButtons.set(s, btn);
+    speedButtons.set(spd, btn);
+  }
+  bar.appendChild(speedGroup);
+
+  if (onHome) {
+    const homeBtn = document.createElement('button');
+    homeBtn.type = 'button';
+    homeBtn.className = 'hud-btn hud-home';
+    homeBtn.textContent = 'Home';
+    homeBtn.addEventListener('click', onHome);
+    bar.appendChild(homeBtn);
   }
 
-  clockPill.append(timeLabel, speedGroup);
-  topBar.append(versionBadge, clockPill);
-  rootEl.appendChild(topBar);
+  let gridBtn = null;
+  if (onToggleGrid) {
+    gridBtn = document.createElement('button');
+    gridBtn.type = 'button';
+    gridBtn.className = 'hud-btn';
+    gridBtn.textContent = '1m Grid';
+    gridBtn.title = 'Toggle 1 metre ground grid';
+    gridBtn.addEventListener('click', onToggleGrid);
+    bar.appendChild(gridBtn);
+  }
 
-  let lastText = '';
-  let lastSpeed = -1;
+  let scaleBtn = null;
+  if (onToggleScaleCheck) {
+    scaleBtn = document.createElement('button');
+    scaleBtn.type = 'button';
+    scaleBtn.className = 'hud-btn';
+    scaleBtn.textContent = 'Scale';
+    scaleBtn.title = 'Toggle Scale Check readout & labels';
+    scaleBtn.addEventListener('click', onToggleScaleCheck);
+    bar.appendChild(scaleBtn);
+  }
 
-  function update(timeState) {
-    const text = formatTimeText(timeState);
-    if (text !== lastText) {
-      timeLabel.textContent = text;
-      lastText = text;
-    }
-    if (timeState.speed !== lastSpeed) {
-      for (const [s, btn] of speedButtons.entries()) {
-        btn.setAttribute('aria-pressed', String(s === timeState.speed));
-      }
-      lastSpeed = timeState.speed;
+  rootElement.appendChild(bar);
+
+  let lastRenderedKey = '';
+
+  function update(timeInfo) {
+    const icon = timeInfo.isNight ? '🌙' : '☀';
+    const speedLabel = timeInfo.speed === 0 ? '0x' : `${timeInfo.speed}x`;
+    const key = `${timeInfo.day}|${timeInfo.hour}|${timeInfo.minute}|${icon}|${speedLabel}`;
+    if (key === lastRenderedKey) return;
+    lastRenderedKey = key;
+
+    timeDisplay.textContent =
+      `Day ${timeInfo.day}  ${pad2(timeInfo.hour)}:${pad2(timeInfo.minute)}  ${icon}  ${speedLabel}`;
+
+    for (const [spd, btn] of speedButtons.entries()) {
+      btn.classList.toggle('is-active', spd === timeInfo.speed);
     }
   }
 
-  update(initialTime);
-  return { update };
+  function setToggleStates({ gridOn, scaleOn }) {
+    if (gridBtn && typeof gridOn === 'boolean') {
+      gridBtn.classList.toggle('is-active', gridOn);
+    }
+    if (scaleBtn && typeof scaleOn === 'boolean') {
+      scaleBtn.classList.toggle('is-active', scaleOn);
+    }
+  }
+
+  return {
+    element: bar,
+    update,
+    setToggleStates,
+  };
 }

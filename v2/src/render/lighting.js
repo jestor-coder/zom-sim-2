@@ -1,16 +1,36 @@
 // === LIGHTING ===
-// Single writer for all scene lights.
+// Single writer for all scene lights and sky background color.
+
 import * as THREE from 'three';
 
-export function createLighting(scene) {
-  const ambient = new THREE.AmbientLight(0xdce8f5, 0.75);
+export function createLighting(scene, config) {
+  const lightCfg = config.lighting;
+  const renderCfg = config.render;
+
+  const skyColor = new THREE.Color(renderCfg.skyColor);
+  scene.background = skyColor;
+
+  const ambient = new THREE.AmbientLight(
+    new THREE.Color(lightCfg.ambientColor),
+    lightCfg.ambientIntensity
+  );
   scene.add(ambient);
 
-  const sun = new THREE.DirectionalLight(0xfff6e5, 1.1);
-  sun.position.set(60, 90, 40);
+  const sun = new THREE.DirectionalLight(
+    new THREE.Color(lightCfg.sunColor),
+    lightCfg.sunIntensity
+  );
+  const [sx, sy, sz] = lightCfg.sunPosition;
+  sun.position.set(sx, sy, sz);
   scene.add(sun);
 
+  function update() {
+    // Day/night interpolation hooks in Step 8; single writer stays here.
+  }
+
   return {
-    getLights: () => ({ ambient, sun }),
+    ambient,
+    sun,
+    update,
   };
 }
