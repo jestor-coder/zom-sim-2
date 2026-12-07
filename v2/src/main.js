@@ -69,7 +69,7 @@ async function boot() {
   const world = createWorld(mapData, { config, clock, rng, events, log });
   const mapInfo = world.getMapInfo();
   const navStats = world.getNavStats();
-  const worldCheckReport = runWorldCheck(world, { version: V2_VERSION, seed: rng.getSeed() });
+  const worldCheckReport = runWorldCheck(world, { version: V2_VERSION, seed: rng.getSeed(), config });
 
   events.on('clock:hour', ({ now }) => {
     log.info('CLOCK', `Day ${now.day} ${String(now.hour).padStart(2, '0')}:00 (${now.phase})`);
@@ -98,6 +98,7 @@ async function boot() {
     gridVisible: initialDebugOn,
     navVisible: false,
     volumesVisible: false,
+    ipVisible: false,
   });
   const scaleCheck = createScaleCheck(worldRenderer.scene, config, autoScale, {
     world,
@@ -123,14 +124,16 @@ async function boot() {
     const scaleOn = scaleCheck.isVisible();
     const navOn = overlays.isNavVisible();
     const volumesOn = overlays.isVolumesVisible();
-    if (hud) hud.setToggleStates({ gridOn, scaleOn, navOn, volumesOn });
-    debugPanel.setVisible(scaleOn || gridOn || navOn || volumesOn);
+    const ipOn = overlays.isIpVisible();
+    if (hud) hud.setToggleStates({ gridOn, scaleOn, navOn, volumesOn, ipOn });
+    debugPanel.setVisible(scaleOn || gridOn || navOn || volumesOn || ipOn);
     debugPanel.renderReport({
       scaleReport: scaleCheck.getReport(),
       worldCheckReport,
       gridVisible: gridOn,
       navVisible: navOn,
       volumesVisible: volumesOn,
+      ipVisible: ipOn,
     });
   }
 
@@ -142,22 +145,11 @@ async function boot() {
       hud.update(clock.getTime());
     },
     onHome: () => cameraRig.home(),
-    onToggleGrid: () => {
-      overlays.toggleGrid();
-      syncDebugUi();
-    },
-    onToggleScaleCheck: () => {
-      scaleCheck.toggle();
-      syncDebugUi();
-    },
-    onToggleNav: () => {
-      overlays.toggleNav();
-      syncDebugUi();
-    },
-    onToggleVolumes: () => {
-      overlays.toggleVolumes();
-      syncDebugUi();
-    },
+    onToggleGrid: () => { overlays.toggleGrid(); syncDebugUi(); },
+    onToggleScaleCheck: () => { scaleCheck.toggle(); syncDebugUi(); },
+    onToggleNav: () => { overlays.toggleNav(); syncDebugUi(); },
+    onToggleVolumes: () => { overlays.toggleVolumes(); syncDebugUi(); },
+    onToggleIp: () => { overlays.toggleIp(); syncDebugUi(); },
   });
 
   hud.update(clock.getTime());

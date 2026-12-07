@@ -15,6 +15,7 @@ export function createHud(rootElement, options) {
     onToggleScaleCheck,
     onToggleNav,
     onToggleVolumes,
+    onToggleIp,
   } = options;
 
   const bar = document.createElement('div');
@@ -41,9 +42,7 @@ export function createHud(rootElement, options) {
     btn.dataset.speed = String(spd);
     btn.textContent = spd === 0 ? '❚❚' : `${spd}x`;
     btn.title = spd === 0 ? 'Pause (0x)' : `Speed ${spd}x`;
-    btn.addEventListener('click', () => {
-      if (onSpeedChange) onSpeedChange(spd);
-    });
+    btn.addEventListener('click', () => { if (onSpeedChange) onSpeedChange(spd); });
     speedGroup.appendChild(btn);
     speedButtons.set(spd, btn);
   }
@@ -66,6 +65,7 @@ export function createHud(rootElement, options) {
   const scaleBtn = addToggleBtn('Scale', 'Toggle Scale Check readout', onToggleScaleCheck);
   const navBtn = addToggleBtn('Nav', 'Toggle nav walkable grid & paths', onToggleNav);
   const volBtn = addToggleBtn('Volumes', 'Toggle collision rule volumes', onToggleVolumes);
+  const ipBtn = addToggleBtn('IPs', 'Toggle interaction points overlay', onToggleIp);
 
   rootElement.appendChild(bar);
 
@@ -86,16 +86,13 @@ export function createHud(rootElement, options) {
     }
   }
 
-  function setToggleStates({ gridOn, scaleOn, navOn, volumesOn }) {
+  function setToggleStates({ gridOn, scaleOn, navOn, volumesOn, ipOn }) {
     if (gridBtn && typeof gridOn === 'boolean') gridBtn.classList.toggle('is-active', gridOn);
     if (scaleBtn && typeof scaleOn === 'boolean') scaleBtn.classList.toggle('is-active', scaleOn);
     if (navBtn && typeof navOn === 'boolean') navBtn.classList.toggle('is-active', navOn);
     if (volBtn && typeof volumesOn === 'boolean') volBtn.classList.toggle('is-active', volumesOn);
+    if (ipBtn && typeof ipOn === 'boolean') ipBtn.classList.toggle('is-active', ipOn);
   }
 
-  return {
-    element: bar,
-    update,
-    setToggleStates,
-  };
+  return { element: bar, update, setToggleStates };
 }

@@ -1,9 +1,11 @@
 // === OVERLAYS ===
-// Toggleable debug overlays: 1 m ground grid, nav walkable/blocked grid + sample paths,
-// and rule collision volumes (footprints + roofs + walls).
+// Toggleable debug overlays: 1 m ground grid, nav walkable grid + sample paths,
+// rule collision volumes (exact rotated rectangles + walls + roofs), and interaction points.
 
 import * as THREE from 'three';
 import { TAGS } from '../world/worldIndex.js';
+
+const FACING_VEC = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] };
 
 function buildGridLineSegments(sizeM, stepM, majorStepM, yOffset, minorMat, majorMat) {
   const minorVerts = [];
@@ -20,12 +22,12 @@ function buildGridLineSegments(sizeM, stepM, majorStepM, yOffset, minorMat, majo
   const group = new THREE.Group();
   group.name = 'overlay_grid_1m';
 
-  if (minorVerts.length > 0) {
+  if (minorVerts.length) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(minorVerts, 3));
     group.add(new THREE.LineSegments(geo, minorMat));
   }
-  if (majorVerts.length > 0) {
+  if (majorVerts.length) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(majorVerts, 3));
     group.add(new THREE.LineSegments(geo, majorMat));
@@ -53,7 +55,7 @@ function buildNavOverlay(world, ovCfg) {
   const dummy = new THREE.Object3D();
 
   const makeLayer = (tiles, colorHex) => {
-    if (tiles.length === 0) return;
+    if (!tiles.length) return;
     const mat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(colorHex),
       transparent: true,
@@ -74,7 +76,6 @@ function buildNavOverlay(world, ovCfg) {
   makeLayer(walkableTiles, ovCfg.navWalkableColor);
   makeLayer(blockedTiles, ovCfg.navBlockedColor);
 
-  // Draw sample paths from home_base entrance to army gate + major buildings
   const home = world.objectsWith(TAGS.HOME_BASE)[0];
   if (home) {
     const start = world.getEntranceTile(home);
@@ -86,7 +87,6 @@ function buildNavOverlay(world, ovCfg) {
         targets.push(world.getEntranceTile(b));
       }
     }
-
     const pathMat = new THREE.LineBasicMaterial({ color: new THREE.Color(ovCfg.pathColor) });
     for (const target of targets) {
       const path = world.findPath(start, target);
@@ -95,11 +95,9 @@ function buildNavOverlay(world, ovCfg) {
         const c = world.tileToWorldCenter(step.tx, step.tz);
         return new THREE.Vector3(c.x, ovCfg.pathYOffset, c.z);
       });
-      const geo = new THREE.BufferGeometry().setFromPoints(pts);
-      group.add(new THREE.Line(geo, pathMat));
+      group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), pathMat));
     }
   }
-
   return group;
 }
 
@@ -108,10 +106,8 @@ function buildVolumesOverlay(world, ovCfg) {
   group.name = 'overlay_rule_volumes';
   if (!world) return group;
 
-  const volumes = world.getRuleVolumes();
   const vertsByKind = { wall: [], roof: [], prop: [] };
-
-  const pushBoxEdges = (arr, v) => {
+  const pushBox = (arr, v) => {
     const { minX, minY, minZ, maxX, maxY, maxZ } = v;
     const edges = [
       [minX, minY, minZ, maxX, minY, minZ], [maxX, minY, minZ, maxX, minY, maxZ],
@@ -124,23 +120,62 @@ function buildVolumesOverlay(world, ovCfg) {
     for (const e of edges) arr.push(...e);
   };
 
-  for (const v of volumes) {
-    if (v.kind === 'roof') pushBoxEdges(vertsByKind.roof, v);
-    else if (v.kind === 'building_footprint' || v.kind === 'army_wall') pushBoxEdges(vertsByKind.wall, v);
-    else pushBoxEdges(vertsByKind.prop, v);
+  for (const v of world.getRuleVolumes()) {
+    if (v.kind === 'roof') pushBox(vertsByKind.roof, v);
+    else if (v.kind === 'building_wall' || v.kind === 'building_footprint' || v.kind === 'army_wall') pushBox(vertsByKind.wall, v);
+    else pushBox(vertsByKind.prop, v);
   }
 
   const addLines = (verts, colorHex) => {
-    if (verts.length === 0) return;
+    if (!verts.length) return;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-    const mat = new THREE.LineBasicMaterial({ color: new THREE.Color(colorHex) });
-    group.add(new THREE.LineSegments(geo, mat));
+    group.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: new THREE.Color(colorHex) })));
   };
 
   addLines(vertsByKind.wall, ovCfg.volumeWallColor);
   addLines(vertsByKind.roof, ovCfg.volumeRoofColor);
   addLines(vertsByKind.prop, ovCfg.volumePropColor);
+  return group;
+}
+
+function buildInteractionPointsOverlay(world, ovCfg) {
+  const group = new THREE.Group();
+  group.name = 'overlay_interaction_points';
+  if (!world) return group;
+
+  const points = [];
+  const lineVerts = [];
+  const y = ovCfg.ipYOffset || 0.14;
+
+  for (const obj of world.getObjects()) {
+    if (!obj.interactionPoints) continue;
+    for (const ip of Object.values(obj.interactionPoints)) {
+      if (!ip || !Number.isFinite(ip.tx) || !Number.isFinite(ip.tz)) continue;
+      const c = world.tileToWorldCenter(ip.tx, ip.tz);
+      points.push(c);
+      const [dx, dz] = FACING_VEC[String(ip.facing || 'N').toUpperCase()] || [0, -1];
+      lineVerts.push(c.x, y, c.z, c.x + dx * 0.75, y, c.z + dz * 0.75);
+    }
+  }
+
+  if (points.length) {
+    const dotGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.08, 8);
+    const dotMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(ovCfg.ipColor || '#f6e05e') });
+    const inst = new THREE.InstancedMesh(dotGeo, dotMat, points.length);
+    const dummy = new THREE.Object3D();
+    points.forEach((p, i) => {
+      dummy.position.set(p.x, y, p.z);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+    });
+    inst.instanceMatrix.needsUpdate = true;
+    group.add(inst);
+
+    const arrowGeo = new THREE.BufferGeometry();
+    arrowGeo.setAttribute('position', new THREE.Float32BufferAttribute(lineVerts, 3));
+    group.add(new THREE.LineSegments(arrowGeo, new THREE.LineBasicMaterial({ color: new THREE.Color('#ffffff') })));
+  }
   return group;
 }
 
@@ -166,9 +201,7 @@ export function createOverlays(scene, config, initial = {}) {
     depthWrite: false,
   });
 
-  const gridGroup = buildGridLineSegments(
-    sizeM, ovCfg.gridStepM, ovCfg.gridMajorStepM, ovCfg.gridYOffset, minorMat, majorMat
-  );
+  const gridGroup = buildGridLineSegments(sizeM, ovCfg.gridStepM, ovCfg.gridMajorStepM, ovCfg.gridYOffset, minorMat, majorMat);
   gridGroup.visible = Boolean(initial.gridVisible);
   root.add(gridGroup);
 
@@ -179,6 +212,10 @@ export function createOverlays(scene, config, initial = {}) {
   const volumesGroup = buildVolumesOverlay(world, ovCfg);
   volumesGroup.visible = Boolean(initial.volumesVisible);
   root.add(volumesGroup);
+
+  const ipGroup = buildInteractionPointsOverlay(world, ovCfg);
+  ipGroup.visible = Boolean(initial.ipVisible);
+  root.add(ipGroup);
 
   function dispose() {
     root.traverse((obj) => {
@@ -196,6 +233,8 @@ export function createOverlays(scene, config, initial = {}) {
     toggleNav: () => { navGroup.visible = !navGroup.visible; return navGroup.visible; },
     isVolumesVisible: () => volumesGroup.visible,
     toggleVolumes: () => { volumesGroup.visible = !volumesGroup.visible; return volumesGroup.visible; },
+    isIpVisible: () => ipGroup.visible,
+    toggleIp: () => { ipGroup.visible = !ipGroup.visible; return ipGroup.visible; },
     dispose,
   };
 }

@@ -1,15 +1,20 @@
 // === NAV_GRID ===
 // Pure navigation grid generated dynamically from terrain + tagged blockers.
-// Encodes terrain walkability, object blocksMove, locked doors, and broken/unboarded windows.
+// Supports hollow building perimeters, locked/unlocked doors, broken/unboarded windows,
+// multi-tile props derived from scale.targets, and survivor/zombie modes.
 
 import { BLOCKED_TERRAIN_TYPES, isObjectBlockingMove, isWindowPassable, hasTag, TAGS } from './tags.js';
 
 const CELL_WALKABLE = 0;
 const CELL_BLOCKED = 1;
 
+function isBuildingPerimeterTile(bldg, tx, tz) {
+  const { tx: bx, tz: bz, w, d } = bldg.footprint;
+  return tx === bx || tx === bx + w - 1 || tz === bz || tz === bz + d - 1;
+}
+
 export function createNavGrid(state) {
   const { size, terrain } = state.map;
-
   const survivorGrid = new Uint8Array(size * size);
   const zombieGrid = new Uint8Array(size * size);
 
@@ -23,53 +28,51 @@ export function createNavGrid(state) {
   }
 
   function evaluateTile(tx, tz, mode) {
-    const terrainType = terrain[tz][tx];
-    if (BLOCKED_TERRAIN_TYPES.has(terrainType)) {
-      return CELL_BLOCKED;
-    }
-
+    if (BLOCKED_TERRAIN_TYPES.has(terrain[tz][tx])) return CELL_BLOCKED;
     const objs = state.tileIndex.get(`${tx},${tz}`);
-    if (!objs || objs.length === 0) {
-      return CELL_WALKABLE;
-    }
+    if (!objs || objs.length === 0) return CELL_WALKABLE;
 
-    // If a building has explicit interior/wall layout (Step 5/6+), check open doorways & windows
     let hasOpenPassage = false;
+    let hasWallSlot = false;
     let blocked = false;
 
     for (const obj of objs) {
-      if (obj.kind === 'door' && hasTag(obj, TAGS.ENTRANCE) && obj.props?.locked !== true) {
-        hasOpenPassage = true;
+      if (obj.kind === 'door' && hasTag(obj, TAGS.ENTRANCE)) {
+        hasWallSlot = true;
+        if (isObjectBlockingMove(obj, mode)) blocked = true;
+        else hasOpenPassage = true;
         continue;
       }
-      if (obj.kind === 'window' && isWindowPassable(obj)) {
-        hasOpenPassage = true;
+      if (obj.kind === 'window' && hasTag(obj, TAGS.CLIMBABLE)) {
+        hasWallSlot = true;
+        if (isWindowPassable(obj)) hasOpenPassage = true;
+        else blocked = true;
+        continue;
+      }
+      if (obj.kind === 'water_source' && Array.isArray(obj.props?.tiles)) {
+        if (obj.props.tiles.some((pt) => pt[0] === tx && pt[1] === tz) && isObjectBlockingMove(obj, mode)) {
+          blocked = true;
+        }
         continue;
       }
       if (obj.kind === 'building') {
-        // Locked buildings always block their footprint/interior
-        if (obj.props?.locked === true) {
+        if (obj.props?.hollow) {
+          if (isBuildingPerimeterTile(obj, tx, tz)) blocked = true;
+        } else if (isObjectBlockingMove(obj, mode)) {
           blocked = true;
-          continue;
         }
-        // Step 5/6+ hollow buildings store interiorTiles/wallTiles; Step 4 solid boxes block footprint
-        if (Array.isArray(obj.props?.interiorTiles) || Array.isArray(obj.props?.wallTiles)) {
-          const wallSet = obj.props._wallTileSet;
-          if (wallSet && wallSet.has(`${tx},${tz}`)) {
-            blocked = true;
-          }
-          continue;
-        }
+        continue;
       }
-      if (isObjectBlockingMove(obj, mode)) {
-        blocked = true;
-      }
+      if (isObjectBlockingMove(obj, mode)) blocked = true;
     }
 
-    if (blocked && !hasOpenPassage) {
-      return CELL_BLOCKED;
+    if (hasWallSlot && hasOpenPassage) {
+      const extraBlocker = objs.some(
+        (o) => o.kind !== 'building' && o.kind !== 'door' && o.kind !== 'window' && isObjectBlockingMove(o, mode)
+      );
+      return extraBlocker ? CELL_BLOCKED : CELL_WALKABLE;
     }
-    return CELL_WALKABLE;
+    return blocked ? CELL_BLOCKED : CELL_WALKABLE;
   }
 
   function rebuild() {
@@ -84,28 +87,23 @@ export function createNavGrid(state) {
 
   function isWalkable(tx, tz, options = {}) {
     if (!inBounds(tx, tz)) return false;
-    const mode = options?.mode === 'zombie' ? 'zombie' : 'survivor';
-    const grid = mode === 'zombie' ? zombieGrid : survivorGrid;
+    const grid = options?.mode === 'zombie' ? zombieGrid : survivorGrid;
     return grid[idx(tx, tz)] === CELL_WALKABLE;
   }
 
   function getWalkableGrid(options = {}) {
-    const mode = options?.mode === 'zombie' ? 'zombie' : 'survivor';
-    const grid = mode === 'zombie' ? zombieGrid : survivorGrid;
+    const grid = options?.mode === 'zombie' ? zombieGrid : survivorGrid;
     const out = new Array(size);
     for (let tz = 0; tz < size; tz += 1) {
       const row = new Array(size);
-      for (let tx = 0; tx < size; tx += 1) {
-        row[tx] = grid[idx(tx, tz)] === CELL_WALKABLE;
-      }
+      for (let tx = 0; tx < size; tx += 1) row[tx] = grid[idx(tx, tz)] === CELL_WALKABLE;
       out[tz] = row;
     }
     return out;
   }
 
   function getStats(options = {}) {
-    const mode = options?.mode === 'zombie' ? 'zombie' : 'survivor';
-    const grid = mode === 'zombie' ? zombieGrid : survivorGrid;
+    const grid = options?.mode === 'zombie' ? zombieGrid : survivorGrid;
     let walkable = 0;
     let blocked = 0;
     for (let i = 0; i < grid.length; i += 1) {
@@ -116,12 +114,5 @@ export function createNavGrid(state) {
   }
 
   rebuild();
-
-  return {
-    rebuild,
-    inBounds,
-    isWalkable,
-    getWalkableGrid,
-    getStats,
-  };
+  return { rebuild, inBounds, isWalkable, getWalkableGrid, getStats };
 }

@@ -46,14 +46,14 @@ export function createDebugPanel(rootElement, { version, seed, mapInfo = null, c
     panel.hidden = !visible;
   }
 
-  function renderReport({ scaleReport, worldCheckReport, gridVisible, navVisible, volumesVisible }) {
+  function renderReport({ scaleReport, worldCheckReport, gridVisible, navVisible, volumesVisible, ipVisible }) {
     const allPass = Boolean(scaleReport?.allPass) && (!worldCheckReport || worldCheckReport.allPass);
     statusBadge.textContent = allPass ? 'ALL PASS' : 'FAIL';
     statusBadge.classList.toggle('is-pass', allPass);
     statusBadge.classList.toggle('is-fail', !allPass);
 
     meta.textContent =
-      `Grid:${gridVisible ? 'ON' : 'OFF'} · Nav:${navVisible ? 'ON' : 'OFF'} · Vols:${volumesVisible ? 'ON' : 'OFF'}`;
+      `Grid:${gridVisible ? 'ON' : 'OFF'} · Nav:${navVisible ? 'ON' : 'OFF'} · Vols:${volumesVisible ? 'ON' : 'OFF'} · IPs:${ipVisible ? 'ON' : 'OFF'}`;
 
     list.innerHTML = '';
 
@@ -83,9 +83,5 @@ export function createDebugPanel(rootElement, { version, seed, mapInfo = null, c
     }
   }
 
-  return {
-    element: panel,
-    setVisible,
-    renderReport,
-  };
+  return { element: panel, setVisible, renderReport };
 }

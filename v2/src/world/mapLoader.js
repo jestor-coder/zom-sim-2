@@ -6,9 +6,7 @@ function cloneDeep(value) {
   if (value === null || typeof value !== 'object') return value;
   if (Array.isArray(value)) return value.map(cloneDeep);
   const out = {};
-  for (const [k, v] of Object.entries(value)) {
-    out[k] = cloneDeep(v);
-  }
+  for (const [k, v] of Object.entries(value)) out[k] = cloneDeep(v);
   return out;
 }
 
@@ -16,24 +14,16 @@ function expandTerrain(rawTerrain, size, legend = {}) {
   if (!Array.isArray(rawTerrain) || rawTerrain.length !== size) {
     throw new Error(`Invalid terrain rows: expected ${size}, got ${rawTerrain?.length}`);
   }
-
   const grid = new Array(size);
   for (let tz = 0; tz < size; tz += 1) {
     const row = rawTerrain[tz];
     if (typeof row === 'string') {
-      if (row.length !== size) {
-        throw new Error(`Invalid terrain row ${tz}: expected length ${size}, got ${row.length}`);
-      }
+      if (row.length !== size) throw new Error(`Invalid terrain row ${tz}: len ${row.length}`);
       const expanded = new Array(size);
-      for (let tx = 0; tx < size; tx += 1) {
-        const ch = row[tx];
-        expanded[tx] = legend[ch] || ch;
-      }
+      for (let tx = 0; tx < size; tx += 1) expanded[tx] = legend[row[tx]] || row[tx];
       grid[tz] = expanded;
     } else if (Array.isArray(row)) {
-      if (row.length !== size) {
-        throw new Error(`Invalid terrain row ${tz}: expected length ${size}, got ${row.length}`);
-      }
+      if (row.length !== size) throw new Error(`Invalid terrain row ${tz}: len ${row.length}`);
       grid[tz] = row.map((cell) => legend[cell] || String(cell));
     } else {
       throw new Error(`Invalid terrain row ${tz}: must be string or array`);
@@ -43,9 +33,7 @@ function expandTerrain(rawTerrain, size, legend = {}) {
 }
 
 function normalizeObject(raw, tileSizeM, index) {
-  if (!raw || typeof raw !== 'object') {
-    throw new Error(`Invalid object at index ${index}`);
-  }
+  if (!raw || typeof raw !== 'object') throw new Error(`Invalid object at index ${index}`);
   const id = String(raw.id || `obj_${index}`);
   const tx = Number(raw.tx ?? raw.footprint?.tx ?? 0);
   const tz = Number(raw.tz ?? raw.footprint?.tz ?? 0);
@@ -53,26 +41,26 @@ function normalizeObject(raw, tileSizeM, index) {
   const d = Math.max(1, Number(raw.d ?? raw.footprint?.d ?? 1));
   const facing = String(raw.facing || 'S').toUpperCase();
 
-  const worldX = (tx + w * 0.5) * tileSizeM;
-  const worldZ = (tz + d * 0.5) * tileSizeM;
-
   return {
     id,
     kind: String(raw.kind || 'prop'),
     name: raw.name ? String(raw.name) : null,
     tags: Array.isArray(raw.tags) ? [...new Set(raw.tags.map(String))] : [],
+    anchorTx: tx,
+    anchorTz: tz,
     tx,
     tz,
     w,
     d,
     facing,
     pose: {
-      x: raw.pose?.x ?? worldX,
+      x: raw.pose?.x ?? (tx + w * 0.5) * tileSizeM,
       y: raw.pose?.y ?? 0,
-      z: raw.pose?.z ?? worldZ,
+      z: raw.pose?.z ?? (tz + d * 0.5) * tileSizeM,
       facing,
     },
     footprint: { tx, tz, w, d },
+    bounds: null,
     sizeId: raw.sizeId ?? null,
     asset: raw.asset ?? null,
     interactionPoints: cloneDeep(raw.interactionPoints || {}),
@@ -100,33 +88,21 @@ function normalizePlace(raw, index) {
 
 // === PARSE_MAP ===
 export function parseMap(rawMap) {
-  if (!rawMap || typeof rawMap !== 'object') {
-    throw new Error('Map JSON must be an object');
-  }
+  if (!rawMap || typeof rawMap !== 'object') throw new Error('Map JSON must be an object');
   const size = Number(rawMap.size);
   const tileSizeM = Number(rawMap.tileSizeM);
-  if (!Number.isInteger(size) || size <= 0) {
-    throw new Error(`Invalid map.size: ${rawMap.size}`);
-  }
-  if (!Number.isFinite(tileSizeM) || tileSizeM <= 0) {
-    throw new Error(`Invalid map.tileSizeM: ${rawMap.tileSizeM}`);
-  }
+  if (!Number.isInteger(size) || size <= 0) throw new Error(`Invalid map.size: ${rawMap.size}`);
+  if (!Number.isFinite(tileSizeM) || tileSizeM <= 0) throw new Error(`Invalid map.tileSizeM: ${rawMap.tileSizeM}`);
 
   const terrain = expandTerrain(rawMap.terrain, size, rawMap.terrainLegend || {});
-  const rawObjects = Array.isArray(rawMap.objects) ? rawMap.objects : [];
-  const rawPlaces = Array.isArray(rawMap.places) ? rawMap.places : [];
-
   const seenIds = new Set();
-  const objects = rawObjects.map((raw, idx) => {
+  const objects = (Array.isArray(rawMap.objects) ? rawMap.objects : []).map((raw, idx) => {
     const obj = normalizeObject(raw, tileSizeM, idx);
-    if (seenIds.has(obj.id)) {
-      throw new Error(`Duplicate object id in map: "${obj.id}"`);
-    }
+    if (seenIds.has(obj.id)) throw new Error(`Duplicate object id in map: "${obj.id}"`);
     seenIds.add(obj.id);
     return obj;
   });
-
-  const places = rawPlaces.map((raw, idx) => normalizePlace(raw, idx));
+  const places = (Array.isArray(rawMap.places) ? rawMap.places : []).map(normalizePlace);
 
   return {
     id: String(rawMap.id || 'unnamed_map'),
@@ -144,9 +120,6 @@ export function parseMap(rawMap) {
 // === LOAD_MAP ===
 export async function loadMap(url, fetchImpl = fetch) {
   const response = await fetchImpl(url, { cache: 'no-cache' });
-  if (!response.ok) {
-    throw new Error(`Failed to load map "${url}": HTTP ${response.status}`);
-  }
-  const rawJson = await response.json();
-  return parseMap(rawJson);
+  if (!response.ok) throw new Error(`Failed to load map "${url}": HTTP ${response.status}`);
+  return parseMap(await response.json());
 }

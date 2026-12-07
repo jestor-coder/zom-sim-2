@@ -3,14 +3,24 @@
 // Later layers import world functionality exclusively from this module.
 
 import { loadMap, parseMap } from './mapLoader.js';
-import { TAGS, hasTag, hasAnyTag, hasAllTags, getMissingRequiredTags } from './tags.js';
+import { TAGS, hasTag, hasAnyTag, hasAllTags, getMissingRequiredTags, isObjectBlockingMove } from './tags.js';
 import { createNavGrid } from './navGrid.js';
 import { createPathfinder } from './pathfinding.js';
-import { createCollisionWorld } from './collision.js';
+import { createCollisionWorld, resolveObjectBounds, applyScaleFootprints } from './collision.js';
 import { createWorldMutators } from './mutators.js';
 import { createWorldQueries } from './query.js';
 
-export { loadMap, parseMap, TAGS, hasTag, hasAnyTag, hasAllTags, getMissingRequiredTags };
+export {
+  loadMap,
+  parseMap,
+  TAGS,
+  hasTag,
+  hasAnyTag,
+  hasAllTags,
+  getMissingRequiredTags,
+  isObjectBlockingMove,
+  resolveObjectBounds,
+};
 
 function buildIndexes(objects) {
   const objectsById = new Map();
@@ -22,20 +32,19 @@ function buildIndexes(objects) {
     for (let z = tz; z < tz + d; z += 1) {
       for (let x = tx; x < tx + w; x += 1) {
         const key = `${x},${z}`;
-        if (!tileIndex.has(key)) {
-          tileIndex.set(key, []);
-        }
+        if (!tileIndex.has(key)) tileIndex.set(key, []);
         tileIndex.get(key).push(obj);
       }
     }
   }
-
   return { objectsById, tileIndex };
 }
 
 export function createWorld(mapData, { config = null, clock = null, rng = null, events = null, log = null } = {}) {
-  const { objectsById, tileIndex } = buildIndexes(mapData.objects);
+  const scaleTargets = config?.scale?.targets || {};
+  applyScaleFootprints(mapData.objects, scaleTargets, mapData.tileSizeM);
 
+  const { objectsById, tileIndex } = buildIndexes(mapData.objects);
   const state = {
     map: mapData,
     objects: mapData.objects,

@@ -45,7 +45,7 @@
       "ambulance": {"mode": "length", "length": 5.5, "width": 2.1, "height": 2.4},
       "truck": {"mode": "length", "length": 6.75, "lengthRange": [6.5, 7.0], "width": 2.4, "height": 2.5},
       "army_truck": {"mode": "length", "length": 6.75, "lengthRange": [6.5, 7.0], "width": 2.4, "height": 2.5},
-      "door": {"mode": "height", "height": 2.1, "width": 1.0, "depth": 0.15},
+      "door": {"mode": "height", "height": 2.1, "width": 1.4, "depth": 0.25},
       "house": {"mode": "building", "storeyHeight": 3.0, "floors": 1, "fitFootprint": true},
       "shop": {"mode": "building", "storeyHeight": 3.5, "floors": 1, "fitFootprint": true},
       "civic": {"mode": "building", "storeyHeight": 3.5, "floors": 1, "fitFootprint": true},
@@ -57,9 +57,9 @@
       "armoury": {"mode": "building", "storeyHeight": 3.5, "floors": 1, "fitFootprint": true},
       "watchtower": {"mode": "building", "storeyHeight": 3.0, "floors": 3, "fitFootprint": true},
       "streetlamp": {"mode": "height", "height": 5.0, "width": 0.4, "depth": 0.4},
-      "tree_small": {"mode": "height", "height": 7.5, "heightRange": [6, 9], "width": 3.0, "depth": 3.0},
-      "tree_medium": {"mode": "height", "height": 10.5, "heightRange": [9, 12], "width": 4.5, "depth": 4.5},
-      "tree_large": {"mode": "height", "height": 13.5, "heightRange": [12, 15], "width": 6.0, "depth": 6.0},
+      "tree_small": {"mode": "height", "height": 7.5, "heightRange": [6, 9], "width": 3.0, "depth": 3.0, "collisionWidth": 1.0, "collisionDepth": 1.0},
+      "tree_medium": {"mode": "height", "height": 10.5, "heightRange": [9, 12], "width": 4.5, "depth": 4.5, "collisionWidth": 1.2, "collisionDepth": 1.2},
+      "tree_large": {"mode": "height", "height": 13.5, "heightRange": [12, 15], "width": 6.0, "depth": 6.0, "collisionWidth": 1.4, "collisionDepth": 1.4},
       "bush": {"mode": "height", "height": 1.0, "width": 1.2, "depth": 1.2},
       "fence": {"mode": "height", "height": 1.8, "width": 2.0, "depth": 0.2},
       "army_wall": {"mode": "height", "height": 2.4, "width": 2.0, "depth": 0.4},
@@ -78,7 +78,10 @@
       "kitchen_counter": {"mode": "length", "length": 1.8, "width": 0.65, "height": 0.9},
       "weapon_rack": {"mode": "height", "height": 2.0, "width": 1.2, "depth": 0.45},
       "ammo_crate": {"mode": "length", "length": 0.8, "width": 0.5, "height": 0.6},
-      "crate": {"mode": "length", "length": 0.8, "width": 0.6, "height": 0.6}
+      "crate": {"mode": "length", "length": 0.8, "width": 0.6, "height": 0.6},
+      "window": {"mode": "height", "height": 1.4, "width": 1.4, "depth": 0.25},
+      "well": {"mode": "height", "height": 2.0, "width": 1.6, "depth": 1.6},
+      "water_filter": {"mode": "height", "height": 1.4, "width": 1.2, "depth": 0.9}
     }
   },
   "perception": {
@@ -146,7 +149,12 @@
       "ambulance": "#f0f4f8",
       "police_car": "#2c5282",
       "pickup": "#c05621",
-      "army_truck": "#3b593b"
+      "army_truck": "#3b593b",
+      "doorLocked": "#c53030",
+      "windowGlass": "#63b3ed",
+      "well": "#718096",
+      "wellRoof": "#8b5a2b",
+      "water_filter": "#38b2ac"
     }
   },
   "render": {
@@ -175,7 +183,9 @@
     "pathYOffset": 0.18,
     "volumeWallColor": "#63b3ed",
     "volumeRoofColor": "#f6ad55",
-    "volumePropColor": "#fc8181"
+    "volumePropColor": "#fc8181",
+    "ipColor": "#f6e05e",
+    "ipYOffset": 0.14
   },
   "scaleCheck": {
     "sampleOrigin": [

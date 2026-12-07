@@ -1,23 +1,168 @@
 // === COLLISION ===
 // Pure single collision world (no Three.js, no DOM, no window).
-// Owns rule volumes (footprints + roofs + walls + props), circle vs blocked tiles,
-// sweepMove with <= 0.25-tile sub-steps and axis slide, and isSegmentClear.
+// Rule-driven footprints & exact rotated real-size collision rectangles from settings.json
+// scale.targets, hollow building wall segments + persistent roofs, sweepMove & isSegmentClear.
 
 import { isObjectBlockingMove, isObjectBlockingSight, TAGS } from './tags.js';
 
-function cloneVolume(v) {
+const MAP_FOOTPRINT_KINDS = new Set(['building', 'landing_zone', 'spawn_marker', 'army_gate']);
+const WALL_SLOT_KINDS = new Set(['door', 'window']);
+
+function circleIntersectsAabb2D(cx, cz, radius, minX, minZ, maxX, maxZ) {
+  const dx = cx - Math.max(minX, Math.min(cx, maxX));
+  const dz = cz - Math.max(minZ, Math.min(cz, maxZ));
+  return dx * dx + dz * dz < radius * radius;
+}
+
+// === RESOLVE_OBJECT_BOUNDS ===
+// Pure rule: derives rotated real-world (sizeX, sizeY, sizeZ) and tile footprint from scale.targets + facing.
+export function resolveObjectBounds(obj, scaleTargets = {}, tileSizeM = 2) {
+  const facing = String(obj.facing || 'S').toUpperCase();
+  const isNS = facing === 'N' || facing === 'S';
+  const target = obj.sizeId ? scaleTargets[obj.sizeId] : null;
+
+  if (obj.kind === 'water_source' && Array.isArray(obj.props?.tiles)) {
+    const { tx, tz, w, d } = obj.footprint;
+    return {
+      footprint: { tx, tz, w, d },
+      pose: { x: (tx + w * 0.5) * tileSizeM, y: 0, z: (tz + d * 0.5) * tileSizeM, facing },
+      bounds: { sizeX: w * tileSizeM, sizeY: 0.5, sizeZ: d * tileSizeM },
+      fromScaleRule: false,
+    };
+  }
+
+  if (MAP_FOOTPRINT_KINDS.has(obj.kind) || !target || target.mode === 'building') {
+    const { tx, tz, w, d } = obj.footprint;
+    const floors = obj.props?.floors ?? target?.floors ?? 1;
+    const heightM = target?.storeyHeight ? target.storeyHeight * floors : (target?.height ?? 2.0);
+    return {
+      footprint: { tx, tz, w, d },
+      pose: { x: (tx + w * 0.5) * tileSizeM, y: 0, z: (tz + d * 0.5) * tileSizeM, facing },
+      bounds: { sizeX: w * tileSizeM, sizeY: heightM, sizeZ: d * tileSizeM },
+      fromScaleRule: false,
+    };
+  }
+
+  let sizeX;
+  let sizeY;
+  let sizeZ;
+  if (target.mode === 'length') {
+    const len = Number(target.length) || 2.0;
+    const wid = Number(target.width) || Math.max(0.5, len * 0.42);
+    sizeY = Number(target.height) || 1.5;
+    sizeX = isNS ? wid : len;
+    sizeZ = isNS ? len : wid;
+  } else {
+    sizeY = Number(target.height) || 1.5;
+    const wid = Number(target.collisionWidth ?? target.width ?? 1.0);
+    const dep = Number(target.collisionDepth ?? target.depth ?? wid);
+    sizeX = isNS ? wid : dep;
+    sizeZ = isNS ? dep : wid;
+  }
+
+  const anchorTx = obj.anchorTx ?? obj.tx;
+  const anchorTz = obj.anchorTz ?? obj.tz;
+  if (WALL_SLOT_KINDS.has(obj.kind)) {
+    return {
+      footprint: { tx: anchorTx, tz: anchorTz, w: 1, d: 1 },
+      pose: { x: (anchorTx + 0.5) * tileSizeM, y: 0, z: (anchorTz + 0.5) * tileSizeM, facing },
+      bounds: { sizeX, sizeY, sizeZ },
+      fromScaleRule: true,
+    };
+  }
+
+  const w = Math.max(1, Math.ceil(sizeX / tileSizeM));
+  const d = Math.max(1, Math.ceil(sizeZ / tileSizeM));
+  const tx = anchorTx - Math.floor((w - 1) / 2);
+  const tz = anchorTz - Math.floor((d - 1) / 2);
+
   return {
-    ...v,
-    tags: [...v.tags],
+    footprint: { tx, tz, w, d },
+    pose: { x: (tx + w * 0.5) * tileSizeM, y: 0, z: (tz + d * 0.5) * tileSizeM, facing },
+    bounds: { sizeX, sizeY, sizeZ },
+    fromScaleRule: true,
   };
 }
 
-function circleIntersectsAabb2D(cx, cz, radius, minX, minZ, maxX, maxZ) {
-  const nearestX = Math.max(minX, Math.min(cx, maxX));
-  const nearestZ = Math.max(minZ, Math.min(cz, maxZ));
-  const dx = cx - nearestX;
-  const dz = cz - nearestZ;
-  return dx * dx + dz * dz < radius * radius;
+export function applyScaleFootprints(objects, scaleTargets = {}, tileSizeM = 2) {
+  for (const obj of objects) {
+    const res = resolveObjectBounds(obj, scaleTargets, tileSizeM);
+    obj.footprint = res.footprint;
+    obj.tx = res.footprint.tx;
+    obj.tz = res.footprint.tz;
+    obj.w = res.footprint.w;
+    obj.d = res.footprint.d;
+    obj.pose = res.pose;
+    obj.bounds = res.bounds;
+    obj.fromScaleRule = res.fromScaleRule;
+  }
+}
+
+function buildHollowWallSegments(bldg, slotTileSet, tileSizeM, heightM) {
+  const { tx, tz, w, d } = bldg.footprint;
+  const segments = [];
+  let segIdx = 0;
+
+  const flush = (tiles) => {
+    if (!tiles.length) return;
+    let minX = Infinity;
+    let minZ = Infinity;
+    let maxX = -Infinity;
+    let maxZ = -Infinity;
+    for (const [x, z] of tiles) {
+      if (x < minX) minX = x;
+      if (z < minZ) minZ = z;
+      if (x > maxX) maxX = x;
+      if (z > maxZ) maxZ = z;
+    }
+    segIdx += 1;
+    segments.push({
+      id: `${bldg.id}__wall_${segIdx}`,
+      objectId: bldg.id,
+      kind: 'building_wall',
+      tags: [...bldg.tags],
+      minX: minX * tileSizeM,
+      minY: 0,
+      minZ: minZ * tileSizeM,
+      maxX: (maxX + 1) * tileSizeM,
+      maxY: heightM,
+      maxZ: (maxZ + 1) * tileSizeM,
+      blocksMove: true,
+      blocksSight: true,
+      blocksCamera: true,
+    });
+  };
+
+  const scan = (coords) => {
+    let run = [];
+    for (const [x, z] of coords) {
+      if (slotTileSet.has(`${x},${z}`)) {
+        flush(run);
+        run = [];
+      } else {
+        run.push([x, z]);
+      }
+    }
+    flush(run);
+  };
+
+  const north = [];
+  const south = [];
+  for (let x = tx; x < tx + w; x += 1) {
+    north.push([x, tz]);
+    south.push([x, tz + d - 1]);
+  }
+  const west = [];
+  const east = [];
+  for (let z = tz + 1; z < tz + d - 1; z += 1) {
+    west.push([tx, z]);
+    east.push([tx + w - 1, z]);
+  }
+  scan(north);
+  scan(south);
+  scan(west);
+  scan(east);
+  return segments;
 }
 
 export function createCollisionWorld(state, navGrid) {
@@ -25,61 +170,55 @@ export function createCollisionWorld(state, navGrid) {
   const collCfg = state.config?.collision || {};
   const scaleTargets = state.config?.scale?.targets || {};
 
-  const maxStepTiles = Number(collCfg.sweepMaxStepTiles) || 0.25;
-  const maxStepM = maxStepTiles * tileSizeM;
+  const maxStepM = (Number(collCfg.sweepMaxStepTiles) || 0.25) * tileSizeM;
   const roofThicknessM = Number(collCfg.roofThicknessM) || 0.35;
   const roofOverhangM = Number(collCfg.roofOverhangM) || 0.1;
 
   let ruleVolumes = [];
-
-  function resolveHeight(obj) {
-    const target = obj.sizeId ? scaleTargets[obj.sizeId] : null;
-    if (obj.kind === 'building') {
-      const floors = obj.props?.floors ?? target?.floors ?? 1;
-      const storeyH = target?.storeyHeight ?? 3.5;
-      return storeyH * floors;
-    }
-    if (target && Number.isFinite(target.height)) {
-      return target.height;
-    }
-    if (obj.kind === 'army_wall') return 2.4;
-    if (obj.kind === 'tree') return 10.0;
-    if (obj.kind === 'vehicle') return 1.6;
-    return 1.5;
-  }
+  let moveBlockerVolumes = [];
 
   // === BUILD_RULE_VOLUMES ===
   function rebuildVolumes() {
     const next = [];
+    const slotTilesByBldg = new Map();
 
     for (const obj of state.objects) {
+      if ((obj.kind === 'door' || obj.kind === 'window') && obj.props?.buildingId) {
+        const bid = obj.props.buildingId;
+        if (!slotTilesByBldg.has(bid)) slotTilesByBldg.set(bid, new Set());
+        slotTilesByBldg.get(bid).add(`${obj.tx},${obj.tz}`);
+      }
+    }
+
+    for (const obj of state.objects) {
+      const bounds = obj.bounds || resolveObjectBounds(obj, scaleTargets, tileSizeM).bounds;
       const { tx, tz, w, d } = obj.footprint;
       const minX = tx * tileSizeM;
       const minZ = tz * tileSizeM;
       const maxX = (tx + w) * tileSizeM;
       const maxZ = (tz + d) * tileSizeM;
-      const heightM = resolveHeight(obj);
 
       if (obj.kind === 'building') {
-        const blocksMove = isObjectBlockingMove(obj, 'survivor');
-        const blocksSight = isObjectBlockingSight(obj);
-        // Footprint volume (walls / hull)
-        next.push({
-          id: `${obj.id}__footprint`,
-          objectId: obj.id,
-          kind: 'building_footprint',
-          tags: [...obj.tags],
-          minX,
-          minY: 0,
-          minZ,
-          maxX,
-          maxY: heightM,
-          maxZ,
-          blocksMove,
-          blocksSight,
-          blocksCamera: true,
-        });
-        // Roof volume ALWAYS stays in getRuleVolumes() even if hidden visually
+        const heightM = bounds.sizeY;
+        if (obj.props?.hollow) {
+          next.push(...buildHollowWallSegments(obj, slotTilesByBldg.get(obj.id) || new Set(), tileSizeM, heightM));
+        } else {
+          next.push({
+            id: `${obj.id}__footprint`,
+            objectId: obj.id,
+            kind: 'building_footprint',
+            tags: [...obj.tags],
+            minX,
+            minY: 0,
+            minZ,
+            maxX,
+            maxY: heightM,
+            maxZ,
+            blocksMove: isObjectBlockingMove(obj, 'survivor'),
+            blocksSight: isObjectBlockingSight(obj),
+            blocksCamera: true,
+          });
+        }
         next.push({
           id: `${obj.id}__roof`,
           objectId: obj.id,
@@ -95,34 +234,40 @@ export function createCollisionWorld(state, navGrid) {
           blocksSight: true,
           blocksCamera: true,
         });
-      } else if (isObjectBlockingMove(obj, 'survivor') && obj.kind !== 'water_source') {
+      } else if (isObjectBlockingMove(obj, 'survivor')) {
+        if (obj.kind === 'water_source' && Array.isArray(obj.props?.tiles)) continue;
+        const halfX = bounds.sizeX * 0.5;
+        const halfZ = bounds.sizeZ * 0.5;
         next.push({
           id: `${obj.id}__vol`,
           objectId: obj.id,
           kind: obj.kind,
+          sizeId: obj.sizeId || null,
+          facing: obj.facing,
           tags: [...obj.tags],
-          minX,
+          minX: obj.pose.x - halfX,
           minY: 0,
-          minZ,
-          maxX,
-          maxY: heightM,
-          maxZ,
+          minZ: obj.pose.z - halfZ,
+          maxX: obj.pose.x + halfX,
+          maxY: bounds.sizeY,
+          maxZ: obj.pose.z + halfZ,
           blocksMove: true,
           blocksSight: isObjectBlockingSight(obj),
-          blocksCamera: obj.kind === 'army_wall',
+          blocksCamera: obj.kind === 'army_wall' || obj.kind === 'door' || obj.kind === 'window',
         });
       }
     }
 
     ruleVolumes = next;
+    moveBlockerVolumes = next.filter((v) => v.blocksMove);
   }
 
   function getRuleVolumes() {
-    return ruleVolumes.map(cloneVolume);
+    return ruleVolumes.map((v) => ({ ...v, tags: [...v.tags] }));
   }
 
-  // === CIRCLE_VS_BLOCKED_TILES ===
-  function findBlockingTile(cx, cz, radius, opts) {
+  // === CIRCLE_VS_BLOCKERS ===
+  function findBlockingHit(cx, cz, radius, opts) {
     const r = Math.max(0, Number(radius) || 0);
     if (cx - r < 0 || cz - r < 0 || cx + r > worldSizeM || cz + r > worldSizeM) {
       return { tx: Math.floor(cx / tileSizeM), tz: Math.floor(cz / tileSizeM), outOfBounds: true };
@@ -136,101 +281,68 @@ export function createCollisionWorld(state, navGrid) {
     for (let tz = minTz; tz <= maxTz; tz += 1) {
       for (let tx = minTx; tx <= maxTx; tx += 1) {
         if (navGrid.isWalkable(tx, tz, opts)) continue;
-        const boxMinX = tx * tileSizeM;
-        const boxMinZ = tz * tileSizeM;
-        const boxMaxX = boxMinX + tileSizeM;
-        const boxMaxZ = boxMinZ + tileSizeM;
-        if (r === 0) {
-          if (cx >= boxMinX && cx <= boxMaxX && cz >= boxMinZ && cz <= boxMaxZ) {
-            return { tx, tz, outOfBounds: false };
-          }
-        } else if (circleIntersectsAabb2D(cx, cz, r, boxMinX, boxMinZ, boxMaxX, boxMaxZ)) {
-          return { tx, tz, outOfBounds: false };
-        }
+        const bMinX = tx * tileSizeM;
+        const bMinZ = tz * tileSizeM;
+        const hit = r === 0
+          ? (cx >= bMinX && cx <= bMinX + tileSizeM && cz >= bMinZ && cz <= bMinZ + tileSizeM)
+          : circleIntersectsAabb2D(cx, cz, r, bMinX, bMinZ, bMinX + tileSizeM, bMinZ + tileSizeM);
+        if (hit) return { tx, tz, outOfBounds: false };
+      }
+    }
+
+    for (const v of moveBlockerVolumes) {
+      if (cx + r < v.minX || cx - r > v.maxX || cz + r < v.minZ || cz - r > v.maxZ) continue;
+      if (r === 0 || circleIntersectsAabb2D(cx, cz, r, v.minX, v.minZ, v.maxX, v.maxZ)) {
+        return { tx: Math.floor(cx / tileSizeM), tz: Math.floor(cz / tileSizeM), volumeId: v.id };
       }
     }
     return null;
   }
 
   function isCircleClear(x, z, radius = 0, options = {}) {
-    const opts = { mode: options?.mode === 'zombie' ? 'zombie' : 'survivor' };
-    return findBlockingTile(x, z, radius, opts) === null;
+    return findBlockingHit(x, z, radius, { mode: options?.mode === 'zombie' ? 'zombie' : 'survivor' }) === null;
   }
 
   // === SWEEP_MOVE ===
-  // Sub-steps <= 0.25 tile (0.5 m), circle vs blocked tiles, axis slide.
   function sweepMove(from, to, radius = 0.35, options = {}) {
     const opts = { mode: options?.mode === 'zombie' ? 'zombie' : 'survivor' };
     const r = Math.max(0, Number(radius) || 0);
-
     let curX = Number(from?.x ?? 0);
     let curZ = Number(from?.z ?? 0);
     const targetX = Number(to?.x ?? curX);
     const targetZ = Number(to?.z ?? curZ);
 
-    // If starting inside a blocked tile, do not step further into blockers
-    const startHit = findBlockingTile(curX, curZ, r, opts);
-    if (startHit) {
-      return {
-        x: curX,
-        z: curZ,
-        hit: true,
-        hitTile: { tx: startHit.tx, tz: startHit.tz },
-        steps: 0,
-      };
-    }
+    const startHit = findBlockingHit(curX, curZ, r, opts);
+    if (startHit) return { x: curX, z: curZ, hit: true, hitTile: { tx: startHit.tx, tz: startHit.tz }, steps: 0 };
 
     const totalDx = targetX - curX;
     const totalDz = targetZ - curZ;
     const totalDist = Math.hypot(totalDx, totalDz);
-    if (totalDist < 1e-9) {
-      return { x: curX, z: curZ, hit: false, hitTile: null, steps: 0 };
-    }
+    if (totalDist < 1e-9) return { x: curX, z: curZ, hit: false, hitTile: null, steps: 0 };
 
     const steps = Math.max(1, Math.ceil(totalDist / maxStepM));
     const stepDx = totalDx / steps;
     const stepDz = totalDz / steps;
-
     let hit = false;
     let hitTile = null;
 
     for (let i = 0; i < steps; i += 1) {
       const nextX = curX + stepDx;
       const nextZ = curZ + stepDz;
-
-      const directBlock = findBlockingTile(nextX, nextZ, r, opts);
-      if (!directBlock) {
+      const block = findBlockingHit(nextX, nextZ, r, opts);
+      if (!block) {
         curX = nextX;
         curZ = nextZ;
         continue;
       }
-
       hit = true;
-      hitTile = { tx: directBlock.tx, tz: directBlock.tz };
-
-      // Axis slide: try X only, then Z only
+      hitTile = { tx: block.tx, tz: block.tz };
       let slid = false;
-      if (Math.abs(stepDx) > 1e-9 && !findBlockingTile(nextX, curZ, r, opts)) {
-        curX = nextX;
-        slid = true;
-      }
-      if (Math.abs(stepDz) > 1e-9 && !findBlockingTile(curX, nextZ, r, opts)) {
-        curZ = nextZ;
-        slid = true;
-      }
-
-      if (!slid) {
-        break;
-      }
+      if (Math.abs(stepDx) > 1e-9 && !findBlockingHit(nextX, curZ, r, opts)) { curX = nextX; slid = true; }
+      if (Math.abs(stepDz) > 1e-9 && !findBlockingHit(curX, nextZ, r, opts)) { curZ = nextZ; slid = true; }
+      if (!slid) break;
     }
-
-    return {
-      x: curX,
-      z: curZ,
-      hit,
-      hitTile,
-      steps,
-    };
+    return { x: curX, z: curZ, hit, hitTile, steps };
   }
 
   // === IS_SEGMENT_CLEAR ===
@@ -241,29 +353,18 @@ export function createCollisionWorld(state, navGrid) {
     const az = Number(a?.z ?? 0);
     const bx = Number(b?.x ?? ax);
     const bz = Number(b?.z ?? az);
-
     const dist = Math.hypot(bx - ax, bz - az);
     const sampleStep = r > 0 ? Math.min(maxStepM, Math.max(0.15, r * 0.5)) : maxStepM;
     const steps = Math.max(1, Math.ceil(dist / sampleStep));
 
     for (let i = 0; i <= steps; i += 1) {
       const t = i / steps;
-      const px = ax + (bx - ax) * t;
-      const pz = az + (bz - az) * t;
-      if (findBlockingTile(px, pz, r, opts) !== null) {
-        return false;
-      }
+      if (findBlockingHit(ax + (bx - ax) * t, az + (bz - az) * t, r, opts) !== null) return false;
     }
     return true;
   }
 
   rebuildVolumes();
 
-  return {
-    rebuildVolumes,
-    getRuleVolumes,
-    isCircleClear,
-    sweepMove,
-    isSegmentClear,
-  };
+  return { rebuildVolumes, getRuleVolumes, isCircleClear, sweepMove, isSegmentClear };
 }

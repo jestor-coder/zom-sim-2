@@ -189,7 +189,7 @@
         const clock = createGameClock(config.time, { events });
         const world = createWorld(mapData, { config, clock, rng, events, log });
 
-        const report = runWorldCheck(world, { version: V2_VERSION, seed: rng.getSeed() });
+        const report = runWorldCheck(world, { version: V2_VERSION, seed: rng.getSeed(), config });
         lastReportText = formatWorldCheckReport(report);
 
         headingEl.textContent = `Zombie Sim World Check — ${report.version}`;

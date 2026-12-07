@@ -9,10 +9,15 @@ export const TAGS = Object.freeze({
   ENTRANCE: 'entrance',
   CLIMBABLE: 'climbable',
   CHOPPABLE: 'choppable',
+  JUNGLE_TREE: 'jungle_tree',
   LOOTABLE: 'lootable',
   CONTAINER: 'container',
   WATER_SOURCE: 'water_source',
+  POND: 'pond',
+  WELL: 'well',
+  WATER_FILTER: 'water_filter',
   LANDING_ZONE: 'landing_zone',
+  SPAWN_MARKER: 'spawn_marker',
   BREAKABLE: 'breakable',
   ARMY_WALL: 'army_wall',
   ARMY_GATE: 'army_gate',
@@ -28,10 +33,11 @@ export const REQUIRED_TAGS_BY_KIND = Object.freeze({
   building: [TAGS.BUILDING, TAGS.BLOCKS_MOVE, TAGS.BLOCKS_SIGHT],
   army_wall: [TAGS.ARMY_WALL, TAGS.BLOCKS_MOVE, TAGS.BREAKABLE],
   army_gate: [TAGS.ARMY_GATE, TAGS.ENTRANCE],
-  tree: [TAGS.CHOPPABLE, TAGS.BLOCKS_MOVE],
+  tree: ['tree', TAGS.BLOCKS_MOVE],
   vehicle: [TAGS.BLOCKS_MOVE, TAGS.LOOTABLE],
   water_source: [TAGS.WATER_SOURCE],
   landing_zone: [TAGS.LANDING_ZONE],
+  spawn_marker: [TAGS.SPAWN_MARKER],
   door: [TAGS.ENTRANCE],
   window: [TAGS.CLIMBABLE],
 });
@@ -58,29 +64,14 @@ export function isWindowPassable(obj) {
 export function isObjectBlockingMove(obj, mode = 'survivor') {
   if (!obj) return false;
   if (hasTag(obj, TAGS.RUG)) return false;
-
-  // Chopped tree stumps do not block movement
-  if (obj.kind === 'tree' && obj.props?.alive === false) {
-    return false;
-  }
-
-  // Climbable windows become walkable only when glass is broken AND not boarded
-  if (hasTag(obj, TAGS.CLIMBABLE)) {
-    return !isWindowPassable(obj);
-  }
-
-  // Doors / gates block if explicitly locked or closed-and-locked
+  if (obj.kind === 'tree' && obj.props?.alive === false) return false;
+  if (hasTag(obj, TAGS.CLIMBABLE)) return !isWindowPassable(obj);
   if (hasTag(obj, TAGS.ENTRANCE)) {
     if (obj.props?.locked === true) return true;
     if (mode === 'zombie' && obj.props?.zombieBlocked === true) return true;
     return hasTag(obj, TAGS.BLOCKS_MOVE);
   }
-
-  // Broken breakable segments (e.g. breached army wall / fence) stop blocking
-  if (hasTag(obj, TAGS.BREAKABLE) && obj.props?.broken === true) {
-    return false;
-  }
-
+  if (hasTag(obj, TAGS.BREAKABLE) && obj.props?.broken === true) return false;
   return hasTag(obj, TAGS.BLOCKS_MOVE);
 }
 

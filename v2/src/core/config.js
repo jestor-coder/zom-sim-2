@@ -33,6 +33,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
     targets: {
       refFigure: { mode: 'height', height: 1.75, width: 0.55, depth: 0.4 },
       sedan: { mode: 'length', length: 4.5, width: 1.85, height: 1.5 },
+      door: { mode: 'height', height: 2.1, width: 1.4, depth: 0.25 },
+      window: { mode: 'height', height: 1.4, width: 1.4, depth: 0.25 },
+      well: { mode: 'height', height: 2.0, width: 1.6, depth: 1.6 },
+      water_filter: { mode: 'height', height: 1.4, width: 1.2, depth: 0.9 },
     },
   },
   perception: {
@@ -70,6 +74,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     objects: {
       buildingDefault: '#d4a373',
       doorBar: '#78320a',
+      doorLocked: '#c53030',
+      windowGlass: '#63b3ed',
       army_wall: '#465037',
       army_gate: '#28a046',
       tree_small: '#2b6e35',
@@ -84,6 +90,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
       police_car: '#2c5282',
       pickup: '#c05621',
       army_truck: '#3b593b',
+      well: '#718096',
+      wellRoof: '#8b5a2b',
+      water_filter: '#38b2ac',
     },
   },
   render: {
@@ -113,6 +122,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     volumeWallColor: '#63b3ed',
     volumeRoofColor: '#f6ad55',
     volumePropColor: '#fc8181',
+    ipColor: '#f6e05e',
+    ipYOffset: 0.14,
   },
   scaleCheck: {
     sampleOrigin: [94, 96],
