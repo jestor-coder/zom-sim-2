@@ -368,7 +368,5 @@ export function formatWorldCheckReport(report) {
     const tag = r.pass ? 'PASS' : 'FAIL';
     lines.push(`${tag}  ${r.id}  ${r.title}  (${r.details})`);
   }
-  return lines.join('
-') + '
-';
+  return lines.join('\n') + '\n';
 }
