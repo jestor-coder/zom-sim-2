@@ -2,16 +2,17 @@
 // Pure generic map & world verification suite (no Three.js, no DOM, no window).
 // Zero hardcoded map coordinates or place names — works on ANY loaded map.
 
-import { TAGS, getMissingRequiredTags, isObjectBlockingMove } from '../world/worldIndex.js';
+import { TAGS, getMissingRequiredTags } from '../world/worldIndex.js';
 import {
   runSafe,
   validatePathSteps,
   findHomeStartTile,
   findOneTileThrust,
-  expectedRealSize,
   checkLootAndAntibiotics,
-  checkInteriors,
+  checkBlockerBounds,
   checkWallAndWindowAlignment,
+  checkBuildingFootprints,
+  checkInteriors,
 } from './worldCheckHelpers.js';
 
 // === RUN_WORLD_CHECK ===
@@ -19,7 +20,7 @@ export function runWorldCheck(world, options = {}) {
   const version = options.version || 'v2.L1.0';
   const mapInfo = world.getMapInfo();
   const seed = options.seed ?? world.getSeed();
-  const scaleTargets = options.config?.scale?.targets || {};
+  const renderedBounds = options.renderedBounds || null;
   const results = [];
 
   results.push(runSafe('WC-01', 'Map size, tileSizeM & grid coverage', () => {
@@ -248,33 +249,16 @@ export function runWorldCheck(world, options = {}) {
     return { pass: vols.length > 0 && roofs.length > 0 && fails.length === 0, details: fails.length ? fails.slice(0, 4).join('; ') : `${vols.length} vols (${roofs.length} roofs), wall, 1-tile & 36 radial sweeps OK` };
   }));
 
-  results.push(runSafe('WC-12B', 'Blocker collision boxes & footprints match real size (±10%)', () => {
-    const volByObj = new Map();
-    for (const v of world.getRuleVolumes()) if (v.blocksMove && v.objectId) volByObj.set(v.objectId, v);
-    const fails = []; let checked = 0; let rects = 0;
-    for (const o of world.getObjects()) {
-      if (o.kind === 'building' || !isObjectBlockingMove(o, 'survivor')) continue;
-      const exp = expectedRealSize(o, scaleTargets);
-      if (!exp) continue;
-      checked += 1;
-      const v = volByObj.get(o.id);
-      if (!v) { fails.push(`noVol:${o.id}`); continue; }
-      const vx = v.maxX - v.minX; const vy = v.maxY - v.minY; const vz = v.maxZ - v.minZ;
-      if (Math.abs(vx - exp.x) / exp.x > 0.1 || Math.abs(vy - exp.y) / exp.y > 0.1 || Math.abs(vz - exp.z) / exp.z > 0.1) {
-        fails.push(`size:${o.id}(${vx.toFixed(2)}x${vz.toFixed(2)} vs ${exp.x.toFixed(2)}x${exp.z.toFixed(2)})`);
-      }
-      if (o.kind !== 'door' && o.kind !== 'window') {
-        const ew = Math.max(1, Math.ceil(exp.x / mapInfo.tileSizeM));
-        const ed = Math.max(1, Math.ceil(exp.z / mapInfo.tileSizeM));
-        if (o.footprint.w !== ew || o.footprint.d !== ed) fails.push(`fp:${o.id}(${o.footprint.w}x${o.footprint.d}!=${ew}x${ed})`);
-        if (Math.abs(exp.x - exp.z) > 0.5) rects += 1;
-      }
-    }
-    return { pass: checked > 0 && rects > 0 && fails.length === 0, details: fails.length ? fails.slice(0, 4).join('; ') : `${checked} blockers (${rects} rectangles) within ±10% of settings.json` };
-  }));
+  results.push(runSafe('WC-12B', 'Blocker collision boxes & rendered meshes match real size (±10%)', () =>
+    checkBlockerBounds(world, options.config, renderedBounds)
+  ));
 
   results.push(runSafe('WC-12C', 'Wall & window volumes aligned with drawn meshes (<=0.2m)', () =>
-    checkWallAndWindowAlignment(world, options.config, options.renderedBounds || null)
+    checkWallAndWindowAlignment(world, options.config, renderedBounds)
+  ));
+
+  results.push(runSafe('WC-12D', 'Building rendered model bounds match footprint (<=0.3m)', () =>
+    checkBuildingFootprints(world, options.config, renderedBounds)
   ));
 
   results.push(runSafe('WC-18', 'Hollow furnished interiors, doorway clearance & floor reachability', () =>

@@ -98,7 +98,6 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null) {
   root.name = `map_${info.id}`;
   scene.add(root);
 
-  // 1. Ground terrain plane
   const terrainTex = buildTerrainCanvas(world, colors);
   const groundGeo = new THREE.PlaneGeometry(worldSizeM, worldSizeM);
   const groundMat = new THREE.MeshLambertMaterial({ map: terrainTex });
@@ -108,15 +107,30 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null) {
   root.add(groundMesh);
   disposables.push(terrainTex, groundGeo, groundMat);
 
-  // 2. Hollow buildings + Kenney exteriors + Kenney Furniture Kit interiors
-  const { records: buildingRecords, renderedWalls, renderedWindows } =
-    buildAllBuildings(root, world, config, gltfCache, disposables);
+  const {
+    records: buildingRecords,
+    renderedWalls,
+    renderedWindows,
+    renderedBuildings,
+    renderedBlockers,
+  } = buildAllBuildings(root, world, config, gltfCache, disposables);
 
-  // 3. Exterior instanced world objects (GLBs when loaded, real-size fallbacks otherwise)
   const instByAsset = new Map();
   const pushAsset = (key, tr) => {
     if (!instByAsset.has(key)) instByAsset.set(key, []);
     instByAsset.get(key).push(tr);
+  };
+  const recordFallbackBlocker = (obj, sx, sy, sz, y0 = 0, fitBox = false) => {
+    renderedBlockers.push({
+      id: obj.id, kind: obj.kind, fitBox,
+      minX: obj.pose.x - sx * 0.5, maxX: obj.pose.x + sx * 0.5,
+      minY: y0, maxY: y0 + sy,
+      minZ: obj.pose.z - sz * 0.5, maxZ: obj.pose.z + sz * 0.5,
+    });
+  };
+  const recordGlbBlocker = (obj, aKey, tr, fitBox = false) => {
+    const box = gltfCache.computeInstanceBox(aKey, tr);
+    if (box) renderedBlockers.push({ id: obj.id, kind: obj.kind, fitBox, ...box });
   };
 
   const fbWalls = []; const fbGates = []; const fbTreeTrunks = [];
@@ -133,22 +147,39 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null) {
       const h = b?.sizeY ?? 2.4;
       if (gltfCache?.has('army_wall')) {
         const rotY = alignRotationForBounds(gltfCache.getEntry('army_wall'), obj.facing, b?.sizeX ?? 2, b?.sizeZ ?? 0.4);
-        pushAsset('army_wall', { x: obj.pose.x, y: 0, z: obj.pose.z, rotY });
+        const tr = { x: obj.pose.x, y: 0, z: obj.pose.z, rotY };
+        pushAsset('army_wall', tr);
+        recordGlbBlocker(obj, 'army_wall', tr, false);
       } else {
-        fbWalls.push({ x: obj.pose.x, y: h * 0.5, z: obj.pose.z, sx: b?.sizeX ?? tileSizeM, sy: h, sz: b?.sizeZ ?? tileSizeM });
+        const sx = b?.sizeX ?? tileSizeM; const sz = b?.sizeZ ?? tileSizeM;
+        fbWalls.push({ x: obj.pose.x, y: h * 0.5, z: obj.pose.z, sx, sy: h, sz });
+        recordFallbackBlocker(obj, sx, h, sz, 0, false);
       }
     } else if (obj.kind === 'army_gate') {
       if (gltfCache?.has('army_gate')) pushAsset('army_gate', { x: obj.pose.x, y: 0, z: obj.pose.z, rotY: 0 });
       else fbGates.push({ x: obj.pose.x, y: 0.08, z: obj.pose.z, sx: tileSizeM * 0.9, sy: 0.16, sz: 0.5 });
     } else if (obj.kind === 'water_source' && obj.sizeId === 'well') {
-      if (gltfCache?.has('well')) pushAsset('well', { x: obj.pose.x, y: 0, z: obj.pose.z, rotY: 0 });
-      else {
-        fbWells.push({ x: obj.pose.x, y: 0.5, z: obj.pose.z, sx: b?.sizeX ?? 1.6, sy: 1.0, sz: b?.sizeZ ?? 1.6 });
-        fbWellRoofs.push({ x: obj.pose.x, y: 1.85, z: obj.pose.z, sx: (b?.sizeX ?? 1.6) + 0.2, sy: 0.3, sz: (b?.sizeZ ?? 1.6) + 0.2 });
+      if (gltfCache?.has('well')) {
+        const tr = { x: obj.pose.x, y: 0, z: obj.pose.z, rotY: 0 };
+        pushAsset('well', tr);
+        recordGlbBlocker(obj, 'well', tr, false);
+      } else {
+        const sx = b?.sizeX ?? 1.6; const sz = b?.sizeZ ?? 1.6;
+        fbWells.push({ x: obj.pose.x, y: 0.5, z: obj.pose.z, sx, sy: 1.0, sz });
+        fbWellRoofs.push({ x: obj.pose.x, y: 1.85, z: obj.pose.z, sx: sx + 0.2, sy: 0.3, sz: sz + 0.2 });
+        recordFallbackBlocker(obj, sx, 2.0, sz, 0, false);
       }
     } else if (obj.kind === 'water_source' && obj.sizeId === 'water_filter') {
-      if (gltfCache?.has('water_filter')) pushAsset('water_filter', { x: obj.pose.x, y: 0.08, z: obj.pose.z, rotY: 0 });
-      else fbFilters.push({ x: obj.pose.x, y: 0.08 + (b?.sizeY ?? 1.4) * 0.5, z: obj.pose.z, sx: b?.sizeX ?? 1.2, sy: b?.sizeY ?? 1.4, sz: b?.sizeZ ?? 0.9 });
+      if (gltfCache?.has('water_filter')) {
+        const rotY = alignRotationForBounds(gltfCache.getEntry('water_filter'), obj.facing, b?.sizeX ?? 1.2, b?.sizeZ ?? 0.9);
+        const tr = { x: obj.pose.x, y: 0.08, z: obj.pose.z, rotY };
+        pushAsset('water_filter', tr);
+        recordGlbBlocker(obj, 'water_filter', tr, true);
+      } else {
+        const sx = b?.sizeX ?? 1.2; const sy = b?.sizeY ?? 1.4; const sz = b?.sizeZ ?? 0.9;
+        fbFilters.push({ x: obj.pose.x, y: 0.08 + sy * 0.5, z: obj.pose.z, sx, sy, sz });
+        recordFallbackBlocker(obj, sx, sy, sz, 0.08, true);
+      }
     } else if (obj.kind === 'tree') {
       const sid = fbTrees[obj.sizeId] ? obj.sizeId : 'tree_medium';
       const tSpec = targets[sid] || { height: 10, heightRange: [9, 12] };
@@ -179,11 +210,15 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null) {
       vehIdx += 1;
       if (gltfCache?.has(aKey)) {
         const rotY = alignRotationForBounds(gltfCache.getEntry(aKey), obj.facing, b?.sizeX ?? 1.85, b?.sizeZ ?? 4.5);
-        pushAsset(aKey, { x: obj.pose.x, y: 0, z: obj.pose.z, rotY });
+        const tr = { x: obj.pose.x, y: 0, z: obj.pose.z, rotY };
+        pushAsset(aKey, tr);
+        recordGlbBlocker(obj, aKey, tr, false);
       } else {
         const vType = obj.sizeId || 'sedan';
+        const sx = b?.sizeX ?? 1.85; const sy = b?.sizeY ?? 1.5; const sz = b?.sizeZ ?? 4.5;
         if (!fbVehicles[vType]) fbVehicles[vType] = [];
-        fbVehicles[vType].push({ x: obj.pose.x, y: (b?.sizeY ?? 1.5) * 0.5, z: obj.pose.z, sx: b?.sizeX ?? 1.85, sy: b?.sizeY ?? 1.5, sz: b?.sizeZ ?? 4.5 });
+        fbVehicles[vType].push({ x: obj.pose.x, y: sy * 0.5, z: obj.pose.z, sx, sy, sz });
+        recordFallbackBlocker(obj, sx, sy, sz, 0, false);
       }
     } else if (obj.kind === 'spawn_marker') {
       const ringGeo = new THREE.RingGeometry(0.45, 0.72, 24);
@@ -230,7 +265,8 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null) {
       rec.interiorShell.visible = hideExterior || !rec.hasExteriorGlb;
       const dx = rec.centerX - cx;
       const dz = rec.centerZ - cz;
-      rec.furnitureGroup.visible = hideExterior || (dx * dx + dz * dz <= cullDistSq);
+      const showInterior = hideExterior || !rec.hasExteriorGlb;
+      rec.furnitureGroup.visible = showInterior && (hideExterior || (dx * dx + dz * dz <= cullDistSq));
     }
   }
 
@@ -244,7 +280,12 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null) {
     update,
     setCutawayRoofs,
     isCutawayRoofs: () => forceCutaway,
-    getRenderedWallWindowBounds: () => ({ walls: [...renderedWalls], windows: [...renderedWindows] }),
+    getRenderedBounds: () => ({
+      walls: [...renderedWalls],
+      windows: [...renderedWindows],
+      buildings: [...renderedBuildings],
+      blockers: [...renderedBlockers],
+    }),
     dispose,
   };
 }

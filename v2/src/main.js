@@ -107,7 +107,7 @@ async function boot() {
     version: V2_VERSION,
     seed: rng.getSeed(),
     config,
-    renderedBounds: mapRenderer.getRenderedWallWindowBounds(),
+    renderedBounds: mapRenderer.getRenderedBounds(),
   });
 
   const cameraRig = createCameraRig(worldRenderer.domElement, config, {

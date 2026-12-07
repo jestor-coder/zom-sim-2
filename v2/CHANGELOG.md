@@ -1,11 +1,12 @@
 # Changelog — Zombie Sim v2 Layer 1
 
-## v2.L1.0 — Step 7: Asset Manifest, GLTF Load, Auto-Scale, Instancing, Beauty Pass & Wall/Window Alignment Fix
-- **Bug fix (wall & window collision alignment):** Moved `building_wall`, `door`, and `window` rule volumes onto the exact outer rendered wall line (`wallThicknessM = 0.34 m`, watertight corners) in `src/world/collision.js`, and wired `mapRenderer.js` to draw building walls directly from those rule volumes (`0.000 m` offset).
-- Added **WC-12C** (`src/debug/worldCheck.js` + `src/debug/worldCheckHelpers.js`) failing if any wall or window collision volume is more than `0.2 m` from its drawn mesh (live Three.js bounds in `index.html`, canonical wall-line bounds in `check.html`).
-- Added `src/assets/manifest.js` (exact case-sensitive paths from `ASSETS.md`, zero folder scanning) and `src/assets/gltfCache.js` (`GLTFLoader`, `SkeletonUtils.clone`, `autoScale`, instanced sub-mesh baking, `ASSET_FAIL` fallback).
-- Upgraded `src/render/mapRenderer.js` & `src/render/scaleCheck.js` for instanced Kenney/Quaternius GLBs (buildings, cars, trees, bushes, lamps, army wall/gate, well, water filter, Furniture Kit interiors with 30 m culling, `Roofs` cutaway toggle).
-- Added `src/render/beautyPass.js` (readable entrance signboards + dense non-blocking instanced clutter), startup loading bar in `index.html`, live FPS/draw-call/asset-fail readout in `debugPanel.js`, and expanded `CREDITS.md`.
+## v2.L1.0 — Step 7 (Fix Pass): Building Footprint Fit, Furniture Exact Auto-Scale & JS String Safety
+- **Building footprint fit + `WC-12D`:** Updated `autoScale.js` and `gltfCache.js` so every building exterior (including Maple House and Houses 1–8) scales to its exact `town.json` footprint width and depth while keeping height proportional (`scaleY = min(scaleX, scaleZ)` with a `2.6 m` minimum clearance), aligned to `facing` and grounded at `y = 0`. Added `WC-12D` failing if any building's rendered model bounds are more than `0.3 m` off its footprint.
+- **Furniture exact `autoScale` + extended `WC-12B`:** Marked all furniture models (and `water_filter`) with `fitBox: true` in `manifest.js` so `autoScale.js` fits all 3 axes to `settings.json` (fixing oversized white/grey shop/house counters, cabinets, and fridges). Extended `WC-12B` to compare live rendered mesh bounds against each blocker's collision box (`±10%`).
+- **JS string literal fix:** Replaced accidental raw line breaks inside `worldCheck.js -> formatWorldCheckReport` with `\n` and enforced an automated JS string-literal newline scanner across all `.js` and `.html` files.
+
+## v2.L1.0 — Step 7: Asset Manifest, GLTF Load, Auto-Scale, Instancing, Beauty Pass & Wall/Window Alignment
+- Added `manifest.js`, `gltfCache.js`, `buildingRenderer.js`, `beautyPass.js`, `WC-12C`, loading bar, and expanded `CREDITS.md`.
 
 ## v2.L1.0 — Steps 1–6
 - Scaffold, clock, autoScale, `town.json` (permanent Police Station ↔ Warehouse swap), rule-driven footprints (`WC-12B`), doors, windows, hollow furnished interiors, loot tables (`WC-06`, `WC-18`), collapsible debug panel.

@@ -92,13 +92,7 @@ export function createGltfCache(autoScale, logger = null) {
       }
 
       if (def.kind === 'building') {
-        // Buildings scale per-footprint when instantiated, so keep raw scene reference
-        loadedByKey.set(key, {
-          key,
-          def,
-          rawScene: res.gltf.scene,
-          isBuilding: true,
-        });
+        loadedByKey.set(key, { key, def, rawScene: res.gltf.scene, isBuilding: true });
       } else if (def.skinned) {
         const prototype = cloneSkinned(res.gltf.scene);
         prototype.traverse((c) => {
@@ -109,33 +103,27 @@ export function createGltfCache(autoScale, logger = null) {
           assetKey: key,
           name: `proto_${key}`,
         });
+        norm.root.updateMatrixWorld(true);
+        const localBox = new THREE.Box3().setFromObject(norm.root);
         loadedByKey.set(key, {
-          key,
-          def,
-          normalized: norm.root,
-          measured: norm.measured,
-          spec: norm.spec,
-          check: norm.check,
-          skinned: true,
-          parts: null,
+          key, def, normalized: norm.root, localBox,
+          measured: norm.measured, spec: norm.spec, check: norm.check, skinned: true, parts: null,
         });
       } else {
         const prototype = res.gltf.scene.clone(true);
+        const fitBox = def.kind === 'furniture' || Boolean(def.fitBox);
         const norm = autoScale.normalizeModel(prototype, {
           sizeId: def.sizeId,
           assetKey: key,
           name: `proto_${key}`,
+          fitBox,
         });
+        norm.root.updateMatrixWorld(true);
+        const localBox = new THREE.Box3().setFromObject(norm.root);
         const parts = extractInstancedParts(norm.root);
         loadedByKey.set(key, {
-          key,
-          def,
-          normalized: norm.root,
-          measured: norm.measured,
-          spec: norm.spec,
-          check: norm.check,
-          skinned: false,
-          parts,
+          key, def, normalized: norm.root, localBox,
+          measured: norm.measured, spec: norm.spec, check: norm.check, skinned: false, parts,
         });
       }
     }
@@ -147,11 +135,7 @@ export function createGltfCache(autoScale, logger = null) {
       );
     }
 
-    return {
-      loaded: loadedByKey.size,
-      total: entries.length,
-      failed: [...failedKeys],
-    };
+    return { loaded: loadedByKey.size, total: entries.length, failed: [...failedKeys] };
   }
 
   function getEntry(key) {
@@ -169,7 +153,8 @@ export function createGltfCache(autoScale, logger = null) {
     return entry.normalized.clone(true);
   }
 
-  // Fit a building exterior GLB cleanly inside (widthM, depthM, maxHeightM) using autoScale
+  // Fit a building exterior GLB cleanly to its exact town.json (widthM, depthM) footprint,
+  // preserving proportional height and keeping its front door aligned to `facing`.
   function createBuildingInstance(key, { sizeId, widthM, depthM, floors, facing, name }) {
     const entry = loadedByKey.get(key);
     if (!entry || !entry.rawScene) return null;
@@ -179,35 +164,38 @@ export function createGltfCache(autoScale, logger = null) {
       if (c.isMesh) c.material = tuneMaterialForMobile(c.material);
     });
 
-    // Align longest horizontal side with building footprint aspect when appropriate
-    const rawBox = new THREE.Box3().setFromObject(rawClone);
-    const rawSize = new THREE.Vector3();
-    rawBox.getSize(rawSize);
-    const rawLongX = rawSize.x >= rawSize.z;
-    const fpLongX = widthM >= depthM;
-
     let rotY = 0;
     if (facing === 'N') rotY = Math.PI;
     else if (facing === 'E') rotY = Math.PI * 0.5;
     else if (facing === 'W') rotY = -Math.PI * 0.5;
-    const rotIsQuarter = facing === 'E' || facing === 'W';
-    const afterRotLongX = rotIsQuarter ? !rawLongX : rawLongX;
-    if (Math.abs(widthM - depthM) > 1.5 && Math.abs(rawSize.x - rawSize.z) > 0.15 && afterRotLongX !== fpLongX) {
-      rotY += Math.PI * 0.5;
-    }
-
     rawClone.rotation.y = rotY;
-    const norm = autoScale.normalizeModel(rawClone, {
+
+    return autoScale.normalizeModel(rawClone, {
       sizeId,
       assetKey: key,
       name: name || key,
       floors,
-      footprintM: { w: widthM * 0.96, d: depthM * 0.96 },
+      footprintM: { w: widthM, d: depthM },
     });
-    return norm;
   }
 
-  // Render an array of world transforms as GPU InstancedMeshes for a loaded GLB prototype
+  // Exact world-space AABB for an instanced asset placed with transform { x, y, z, rotY, sx, sy, sz }
+  function computeInstanceBox(key, tr) {
+    const entry = loadedByKey.get(key);
+    if (!entry || !entry.localBox) return null;
+    const dummy = new THREE.Object3D();
+    dummy.position.set(tr.x, tr.y || 0, tr.z);
+    dummy.rotation.set(0, tr.rotY || 0, 0);
+    dummy.scale.set(tr.sx ?? 1, tr.sy ?? 1, tr.sz ?? 1);
+    dummy.updateMatrix();
+    const box = entry.localBox.clone().applyMatrix4(dummy.matrix);
+    return {
+      minX: box.min.x, maxX: box.max.x,
+      minY: box.min.y, maxY: box.max.y,
+      minZ: box.min.z, maxZ: box.max.z,
+    };
+  }
+
   function addInstancedAsset(parent, key, instances, disposables) {
     const entry = loadedByKey.get(key);
     if (!entry || !entry.parts || !entry.parts.length || !instances.length) return false;
@@ -239,6 +227,7 @@ export function createGltfCache(autoScale, logger = null) {
     has,
     cloneInstance,
     createBuildingInstance,
+    computeInstanceBox,
     addInstancedAsset,
     getFailures: () => [...failedKeys],
     getStats: () => ({

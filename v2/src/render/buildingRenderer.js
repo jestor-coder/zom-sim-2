@@ -1,7 +1,8 @@
 // === BUILDING_RENDERER ===
 // Renders hollow enterable buildings directly from exact building_wall & window rule
-// volumes (0.000 m offset), Kenney GLB exterior shells (hideable when camera is inside
-// or Cutaway Roofs is active), and instanced Kenney Furniture Kit interiors with 30 m culling.
+// volumes (0.000 m offset), Kenney GLB exterior shells fitted to each building's
+// town.json footprint (hideable when camera is inside or Cutaway Roofs is active),
+// and auto-scaled Kenney Furniture Kit interiors with 30 m culling.
 
 import * as THREE from 'three';
 import { TAGS } from '../world/worldIndex.js';
@@ -55,11 +56,11 @@ export function alignRotationForBounds(entry, facing, targetSizeX, targetSizeZ) 
   else if (facing === 'E') rotY = Math.PI * 0.5;
   else if (facing === 'W') rotY = -Math.PI * 0.5;
   if (!entry?.measured) return rotY;
-  const protoLongX = entry.measured.width > entry.measured.depth + 0.05;
-  const protoLongZ = entry.measured.depth > entry.measured.width + 0.05;
+  const protoLongX = entry.measured.width > entry.measured.depth + 0.01;
+  const protoLongZ = entry.measured.depth > entry.measured.width + 0.01;
   if (!protoLongX && !protoLongZ) return rotY;
-  const wantLongX = targetSizeX > targetSizeZ + 0.05;
-  const wantLongZ = targetSizeZ > targetSizeX + 0.05;
+  const wantLongX = targetSizeX > targetSizeZ + 0.01;
+  const wantLongZ = targetSizeZ > targetSizeX + 0.01;
   if (!wantLongX && !wantLongZ) return rotY;
   const quarter = facing === 'E' || facing === 'W';
   const curLongX = quarter ? protoLongZ : protoLongX;
@@ -70,7 +71,7 @@ export function alignRotationForBounds(entry, facing, targetSizeX, targetSizeZ) 
 function buildOneBuilding(parent, b, houseIdx, ctx) {
   const {
     tileSizeM, colors, collCfg, gltfCache, wallVolsByBldg, doorsByBldg, winsByBldg,
-    furnByBldg, disposables, renderedWalls, renderedWindows,
+    furnByBldg, disposables, renderedWalls, renderedWindows, renderedBuildings, renderedBlockers,
   } = ctx;
   const { tx, tz, w, d } = b.footprint;
   const widthM = w * tileSizeM;
@@ -86,9 +87,9 @@ function buildOneBuilding(parent, b, houseIdx, ctx) {
   const winSillH = Number(collCfg.windowSillHeightM) || 0.9;
   const winHeadH = Number(collCfg.windowHeadHeightM) || 2.15;
 
-  // 1. Interior floor slab
+  // 1. Interior floor slab (slightly inset so it never z-fights exterior walls)
   const floorHex = colors.floors?.[b.props?.category] || colors.floors?.default || '#b5afa4';
-  const floorGeo = new THREE.BoxGeometry(widthM - 0.06, 0.08, depthM - 0.06);
+  const floorGeo = new THREE.BoxGeometry(widthM - 0.12, 0.08, depthM - 0.12);
   const floorMat = new THREE.MeshLambertMaterial({ color: new THREE.Color(floorHex) });
   const floorMesh = new THREE.Mesh(floorGeo, floorMat);
   floorMesh.position.set(b.pose.x, 0.04, b.pose.z);
@@ -146,7 +147,7 @@ function buildOneBuilding(parent, b, houseIdx, ctx) {
   addBoxes(interiorShell, glassBoxes, colors.objects.windowGlass || '#63b3ed', disposables, { transparent: true, opacity: 0.45 });
   addBoxes(interiorShell, lockBars, colors.objects.doorLocked || '#c53030', disposables);
 
-  // 3. Hideable exterior Kenney GLB shell (or labelled roof fallback on ASSET_FAIL)
+  // 3. Hideable exterior Kenney GLB shell fitted to exact (widthM, depthM) footprint
   const exteriorGroup = new THREE.Group();
   exteriorGroup.name = `${b.id}_exterior`;
   parent.add(exteriorGroup);
@@ -160,21 +161,31 @@ function buildOneBuilding(parent, b, houseIdx, ctx) {
 
   const hasExteriorGlb = Boolean(builtGltf?.root);
   if (hasExteriorGlb) {
-    builtGltf.root.position.set(b.pose.x, 0.08, b.pose.z);
+    builtGltf.root.position.set(b.pose.x, 0, b.pose.z);
     exteriorGroup.add(builtGltf.root);
+    builtGltf.root.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(builtGltf.root);
+    renderedBuildings.push({
+      id: b.id, hasGlb: true,
+      minX: box.min.x, maxX: box.max.x, minY: box.min.y, maxY: box.max.y, minZ: box.min.z, maxZ: box.max.z,
+    });
   } else {
     const roofH = 0.24;
     const sideMat = new THREE.MeshLambertMaterial({ color: new THREE.Color(colorHex).multiplyScalar(0.85) });
     const topTex = createRoofLabelTexture(b.props?.shortLabel || b.name || b.id, colorHex);
     const topMat = new THREE.MeshLambertMaterial({ map: topTex });
-    const roofGeo = new THREE.BoxGeometry(widthM + 0.14, roofH, depthM + 0.14);
+    const roofGeo = new THREE.BoxGeometry(widthM, roofH, depthM);
     const roofMesh = new THREE.Mesh(roofGeo, [sideMat, sideMat, topMat, sideMat, sideMat, sideMat]);
     roofMesh.position.set(b.pose.x, heightM + roofH * 0.5, b.pose.z);
     exteriorGroup.add(roofMesh);
     disposables.push(sideMat, topTex, topMat, roofGeo);
+    renderedBuildings.push({
+      id: b.id, hasGlb: false,
+      minX, maxX, minY: 0, maxY: heightM + roofH, minZ, maxZ,
+    });
   }
 
-  // 4. Instanced Kenney Furniture Kit per building (real-size fallback on ASSET_FAIL or rug)
+  // 4. Instanced auto-scaled Kenney Furniture Kit per building (real-size fallback on ASSET_FAIL or rug)
   const furnitureGroup = new THREE.Group();
   furnitureGroup.name = `${b.id}_furniture`;
   parent.add(furnitureGroup);
@@ -185,14 +196,29 @@ function buildOneBuilding(parent, b, houseIdx, ctx) {
     const fType = f.props?.furnitureType || f.sizeId || 'crate';
     const bd = f.bounds || { sizeX: 1, sizeY: 1, sizeZ: 1 };
     const aKey = pickFurnitureAssetKey(fType);
+    const isBlocker = f.tags.includes(TAGS.BLOCKS_MOVE) && !f.tags.includes(TAGS.RUG);
+
     if (aKey && gltfCache && gltfCache.has(aKey)) {
       if (!glbGroups.has(aKey)) glbGroups.set(aKey, []);
       const rotY = alignRotationForBounds(gltfCache.getEntry(aKey), f.facing, bd.sizeX, bd.sizeZ);
-      glbGroups.get(aKey).push({ x: f.pose.x, y: 0.08, z: f.pose.z, rotY });
+      const tr = { x: f.pose.x, y: 0.08, z: f.pose.z, rotY };
+      glbGroups.get(aKey).push(tr);
+      if (isBlocker) {
+        const box = gltfCache.computeInstanceBox(aKey, tr);
+        if (box) renderedBlockers.push({ id: f.id, kind: f.kind, fitBox: true, ...box });
+      }
     } else {
       const hex = colors.furniture?.[fType] || colors.furniture?.[f.sizeId] || '#8b6f47';
       if (!fallbackGroups.has(hex)) fallbackGroups.set(hex, []);
       fallbackGroups.get(hex).push({ x: f.pose.x, y: 0.08 + bd.sizeY * 0.5, z: f.pose.z, sx: bd.sizeX, sy: bd.sizeY, sz: bd.sizeZ });
+      if (isBlocker) {
+        renderedBlockers.push({
+          id: f.id, kind: f.kind, fitBox: true,
+          minX: f.pose.x - bd.sizeX * 0.5, maxX: f.pose.x + bd.sizeX * 0.5,
+          minY: 0.08, maxY: 0.08 + bd.sizeY,
+          minZ: f.pose.z - bd.sizeZ * 0.5, maxZ: f.pose.z + bd.sizeZ * 0.5,
+        });
+      }
     }
   }
   for (const [aKey, list] of glbGroups.entries()) gltfCache.addInstancedAsset(furnitureGroup, aKey, list, disposables);
@@ -209,6 +235,8 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
   const { tileSizeM } = world.getMapInfo();
   const renderedWalls = [];
   const renderedWindows = [];
+  const renderedBuildings = [];
+  const renderedBlockers = [];
 
   const wallVolsByBldg = new Map();
   for (const v of world.getRuleVolumes()) {
@@ -241,7 +269,8 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
 
   const ctx = {
     tileSizeM, colors: config.mapColors, collCfg: config.collision || {}, gltfCache,
-    wallVolsByBldg, doorsByBldg, winsByBldg, furnByBldg, disposables, renderedWalls, renderedWindows,
+    wallVolsByBldg, doorsByBldg, winsByBldg, furnByBldg, disposables,
+    renderedWalls, renderedWindows, renderedBuildings, renderedBlockers,
   };
 
   const records = [];
@@ -251,5 +280,5 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
     if (b.sizeId === 'house' && !b.tags.includes(TAGS.HOME_BASE)) houseIdx += 1;
   }
 
-  return { records, renderedWalls, renderedWindows };
+  return { records, renderedWalls, renderedWindows, renderedBuildings, renderedBlockers };
 }

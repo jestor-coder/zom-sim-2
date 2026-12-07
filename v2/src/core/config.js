@@ -29,12 +29,14 @@ export const DEFAULT_SETTINGS = Object.freeze({
     windowSillHeightM: 0.9,
     windowHeadHeightM: 2.15,
     wallAlignToleranceM: 0.2,
+    buildingAlignToleranceM: 0.3,
   },
   scale: {
     tolerancePct: 10,
     vehicleHeightWarnPct: 30,
     buildingHeightFlatRatio: 0.4,
     buildingHeightTallRatio: 1.15,
+    minBuildingHeightM: 2.6,
     targets: {
       refFigure: { mode: 'height', height: 1.75, width: 0.55, depth: 0.4 },
       sedan: { mode: 'length', length: 4.5, width: 1.85, height: 1.5 },
