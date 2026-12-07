@@ -496,12 +496,22 @@
     "ambientIntensity": 0.95,
     "sunColor": "#fff4d6",
     "sunIntensity": 1.35,
-    "sunPosition": [
-      60,
-      90,
-      45
-    ],
-    "nightMinAmbient": 0.28
+    "sunPosition": [60, 90, 45],
+    "nightMinAmbient": 0.34,
+    "sunArcRadiusM": 115,
+    "sunMaxHeightM": 96,
+    "moonHeightM": 68,
+    "keyframes": [
+      {"hour":0.0,"sky":"#131e36","ambient":"#4e6b9e","ambientIntensity":0.36,"sun":"#8bb0e8","sunIntensity":0.42},
+      {"hour":5.5,"sky":"#1a2947","ambient":"#5672a6","ambientIntensity":0.38,"sun":"#94b4e6","sunIntensity":0.4},
+      {"hour":6.8,"sky":"#e8a174","ambient":"#ffd7b8","ambientIntensity":0.7,"sun":"#ffae70","sunIntensity":0.98},
+      {"hour":8.2,"sky":"#87b8de","ambient":"#f7fbff","ambientIntensity":0.92,"sun":"#fff3d4","sunIntensity":1.32},
+      {"hour":12.5,"sky":"#7bb4e6","ambient":"#ffffff","ambientIntensity":0.98,"sun":"#fff9eb","sunIntensity":1.4},
+      {"hour":17.2,"sky":"#9bc0df","ambient":"#ffefd6","ambientIntensity":0.88,"sun":"#ffe0a8","sunIntensity":1.22},
+      {"hour":18.8,"sky":"#d97b4a","ambient":"#ffb88a","ambientIntensity":0.62,"sun":"#ff884d","sunIntensity":0.92},
+      {"hour":20.2,"sky":"#16233d","ambient":"#4e6b9e","ambientIntensity":0.36,"sun":"#8bb0e8","sunIntensity":0.42},
+      {"hour":24.0,"sky":"#131e36","ambient":"#4e6b9e","ambientIntensity":0.36,"sun":"#8bb0e8","sunIntensity":0.42}
+    ]
   },
   "camera": {
     "homeTarget": [
@@ -509,9 +519,9 @@
       0,
       95.4
     ],
-    "homeDistance": 46,
+    "homeDistance": 38,
     "homeYaw": 0.35,
-    "homePitch": 0.72,
+    "homePitch": 0.68,
     "minDistance": 3.5,
     "maxDistance": 210,
     "minPitch": 0.16,
@@ -520,6 +530,10 @@
     "rotateSpeed": 0.005,
     "zoomSpeed": 0.0015,
     "damping": 10,
-    "keyPanSpeed": 36
+    "keyPanSpeed": 36,
+    "smoothTime": 0.14,
+    "targetY": 0.5,
+    "clampMarginM": 0.3,
+    "minCameraYM": 0.8
   }
 }

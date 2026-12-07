@@ -1,6 +1,6 @@
 // === MAIN ===
 // Wiring only: loads settings, lootTables, map, and manifest GLBs with a loading bar,
-// builds world, renders modular town + clipped house roofs + beauty pass + debug popup.
+// builds world, renders modular town + day/night lighting + camera clamp + scale check.
 
 import { V2_VERSION } from './version.js';
 import { createConfig } from './core/config.js';
@@ -36,6 +36,7 @@ function readUrlParams() {
     seed: parseNum('seed'),
     map: params.get('map') || null,
     debug: params.get('debug') === '1',
+    scale: params.get('scale') === '1',
   };
 }
 
@@ -102,26 +103,36 @@ async function boot() {
 
   setProgress(98, 'Building town…');
   const worldRenderer = createWorldRenderer(stage, config);
-  const lighting = createLighting(worldRenderer.scene, config);
+  const lighting = createLighting(worldRenderer.scene, config, { worldSizeM: mapInfo.worldSizeM });
   const mapRenderer = createMapRenderer(worldRenderer.scene, world, config, rng, gltfCache, events);
   createBeautyPass(worldRenderer.scene, world, gltfCache, rng);
 
-  // Run World Check AFTER mapRenderer synced live mesh bounds into collision!
+  const renderedBounds = mapRenderer.getRenderedBounds();
+  const initialDebugOn = urlParams.debug || urlParams.scale;
+
+  const scaleCheck = createScaleCheck(worldRenderer.scene, config, autoScale, {
+    world,
+    gltfCache,
+    renderedBounds,
+    debugVisible: initialDebugOn,
+  });
+
   const worldCheckReport = runWorldCheck(world, {
     version: V2_VERSION,
     seed: rng.getSeed(),
     config,
     rawMap,
     lootTables,
-    renderedBounds: mapRenderer.getRenderedBounds(),
+    renderedBounds,
+    scaleReport: scaleCheck.getReport(),
   });
 
   const cameraRig = createCameraRig(worldRenderer.domElement, config, {
     worldBoundsM: mapInfo.worldSizeM,
     homeTarget: world.getHomeFocus(),
+    getRuleVolumes: () => world.getRuleVolumes(),
   });
 
-  const initialDebugOn = urlParams.debug;
   const overlays = createOverlays(worldRenderer.scene, config, {
     world,
     events,
@@ -130,11 +141,6 @@ async function boot() {
     navVisible: false,
     volumesVisible: false,
     ipVisible: false,
-  });
-  const scaleCheck = createScaleCheck(worldRenderer.scene, config, autoScale, {
-    world,
-    gltfCache,
-    debugVisible: initialDebugOn,
   });
 
   const breakablePopup = createBreakablePopup(hudRoot, worldRenderer.domElement, {
@@ -189,6 +195,7 @@ async function boot() {
     onToggleCutaway: () => { mapRenderer.setCutawayRoofs(!mapRenderer.isCutawayRoofs()); syncDebugUi(); },
   });
 
+  lighting.update(clock.getTime());
   hud.update(clock.getTime());
   syncDebugUi();
   setProgress(100, 'Ready');

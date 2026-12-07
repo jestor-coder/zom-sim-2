@@ -57,6 +57,7 @@ export function createGameClock(timeSettings = {}, options = {}) {
       day: dayIndex + 1,
       hour,
       minute,
+      hourFloat,
       phase,
       isNight: phase === 'night',
       speed,
@@ -101,13 +102,9 @@ export function createGameClock(timeSettings = {}, options = {}) {
 
   function setSpeed(nextSpeed) {
     const numeric = Number(nextSpeed);
-    if (!allowedSpeeds.includes(numeric)) {
-      return speed;
-    }
+    if (!allowedSpeeds.includes(numeric)) return speed;
     speed = numeric;
-    if (speed === 0) {
-      accumulator = 0;
-    }
+    if (speed === 0) accumulator = 0;
     return speed;
   }
 
@@ -128,29 +125,15 @@ export function createGameClock(timeSettings = {}, options = {}) {
   }
 
   function getState() {
-    return {
-      totalGameSeconds,
-      accumulator,
-      speed,
-    };
+    return { totalGameSeconds, accumulator, speed };
   }
 
   function loadState(state) {
     if (!state || !Number.isFinite(state.totalGameSeconds)) return;
     totalGameSeconds = Math.max(0, state.totalGameSeconds);
     accumulator = Number.isFinite(state.accumulator) ? Math.max(0, state.accumulator) : 0;
-    if (allowedSpeeds.includes(state.speed)) {
-      speed = state.speed;
-    }
+    if (allowedSpeeds.includes(state.speed)) speed = state.speed;
   }
 
-  return {
-    advance,
-    getTime,
-    setSpeed,
-    getSpeed,
-    setTime,
-    getState,
-    loadState,
-  };
+  return { advance, getTime, setSpeed, getSpeed, setTime, getState, loadState };
 }

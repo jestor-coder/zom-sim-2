@@ -15,6 +15,7 @@ import {
   checkInteriors,
 } from './worldCheckHelpers.js';
 import { checkBreakablesMultiSeed, checkItemChartAllowlist } from './worldCheckBreakables.js';
+import { checkClock, checkCameraClamp, checkScale } from './worldCheckStep8.js';
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
@@ -261,6 +262,18 @@ export function runWorldCheck(world, options = {}) {
 
   results.push(runSafe('WC-12D', 'Building rendered model bounds match footprint (<=0.3m)', () =>
     checkBuildingFootprints(world, options.config, renderedBounds)
+  ));
+
+  results.push(runSafe('WC-13', 'Clock: 240s@1x = 1 day, phases, clamp & ?day/?hour', () =>
+    checkClock(options.config)
+  ));
+
+  results.push(runSafe('WC-14', 'cameraClamp: random poses, hidden roofs & zero settle wobble', () =>
+    checkCameraClamp(world, options.config, seed)
+  ));
+
+  results.push(runSafe('WC-16', 'Scale: 1.75m ref figure, vehicles & buildings within ±10%', () =>
+    checkScale(world, options.config, options)
   ));
 
   results.push(runSafe('WC-18', 'Hollow furnished interiors, doorway clearance & floor reachability', () =>
