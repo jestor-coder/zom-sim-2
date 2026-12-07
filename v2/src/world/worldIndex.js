@@ -7,6 +7,7 @@ import { TAGS, hasTag, hasAnyTag, hasAllTags, getMissingRequiredTags, isObjectBl
 import { createNavGrid } from './navGrid.js';
 import { createPathfinder } from './pathfinding.js';
 import { createCollisionWorld, resolveObjectBounds, applyScaleFootprints } from './collision.js';
+import { generateFurnishings, resolveBuildingFurnishingKey } from './furnishing.js';
 import { createWorldMutators } from './mutators.js';
 import { createWorldQueries } from './query.js';
 
@@ -20,6 +21,8 @@ export {
   getMissingRequiredTags,
   isObjectBlockingMove,
   resolveObjectBounds,
+  generateFurnishings,
+  resolveBuildingFurnishingKey,
 };
 
 function buildIndexes(objects) {
@@ -40,18 +43,28 @@ function buildIndexes(objects) {
   return { objectsById, tileIndex };
 }
 
-export function createWorld(mapData, { config = null, clock = null, rng = null, events = null, log = null } = {}) {
+export function createWorld(
+  mapData,
+  { config = null, lootTables = null, clock = null, rng = null, events = null, log = null } = {}
+) {
   const scaleTargets = config?.scale?.targets || {};
-  applyScaleFootprints(mapData.objects, scaleTargets, mapData.tileSizeM);
+  const workingObjects = [...mapData.objects];
+  const workingMap = { ...mapData, objects: workingObjects };
 
-  const { objectsById, tileIndex } = buildIndexes(mapData.objects);
+  const furnishings = generateFurnishings(workingMap, config, lootTables, rng);
+  workingObjects.push(...furnishings);
+
+  applyScaleFootprints(workingObjects, scaleTargets, mapData.tileSizeM);
+  const { objectsById, tileIndex } = buildIndexes(workingObjects);
+
   const state = {
-    map: mapData,
-    objects: mapData.objects,
+    map: workingMap,
+    objects: workingObjects,
     places: mapData.places,
     objectsById,
     tileIndex,
     config,
+    lootTables,
     clock,
     rng,
     events,
@@ -68,7 +81,7 @@ export function createWorld(mapData, { config = null, clock = null, rng = null, 
     const navStats = navGrid.getStats();
     log.info(
       'WORLD',
-      `Loaded "${mapData.id}" (${mapData.size}x${mapData.size}, ${navStats.walkable} walkable / ${navStats.blocked} blocked tiles, ${collision.getRuleVolumes().length} rule volumes)`
+      `Loaded "${mapData.id}" (${mapData.size}x${mapData.size}, ${furnishings.length} furnishings, ${navStats.walkable} walkable / ${navStats.blocked} blocked tiles)`
     );
   }
 

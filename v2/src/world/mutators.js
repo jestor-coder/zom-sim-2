@@ -2,10 +2,14 @@
 // Single writer for all world state mutations (PURE: no Three.js, no DOM, no window).
 // Every mutator validates, logs one line, refreshes nav/collision caches, and emits world:changed.
 
+import { TAGS } from './tags.js';
+
 export function createWorldMutators(state, { navGrid, collision }) {
   function commitChange(type, id, details = {}, options = {}) {
-    navGrid.rebuild();
-    collision.rebuildVolumes();
+    if (!options.skipRebuild) {
+      navGrid.rebuild();
+      collision.rebuildVolumes();
+    }
     if (!options.silent) {
       if (state.log) state.log.info('MUTATE', `${type} ${id}`, details);
       if (state.events) state.events.emit('world:changed', { type, id, ...details });
@@ -101,5 +105,43 @@ export function createWorldMutators(state, { navGrid, collision }) {
     return true;
   }
 
-  return { setTag, setLocked, setGlass, setBoarded, setTreeAlive, setSegmentState };
+  function putInContainer(id, itemId, qty = 1, options = {}) {
+    const obj = getMutable(id);
+    const amount = Math.floor(Number(qty) || 0);
+    if (!obj || !obj.tags.includes(TAGS.LOOTABLE) || typeof itemId !== 'string' || !itemId || amount <= 0) {
+      return false;
+    }
+    if (!Array.isArray(obj.props.contents)) obj.props.contents = [];
+    const existing = obj.props.contents.find((e) => e.item === itemId);
+    if (existing) existing.qty += amount;
+    else obj.props.contents.push({ item: itemId, qty: amount });
+    commitChange('putInContainer', id, { item: itemId, qty: amount }, { ...options, skipRebuild: true });
+    return true;
+  }
+
+  function takeFromContainer(id, itemId, qty = 1, options = {}) {
+    const obj = getMutable(id);
+    const amount = Math.floor(Number(qty) || 0);
+    if (!obj || !obj.tags.includes(TAGS.LOOTABLE) || !Array.isArray(obj.props.contents) || amount <= 0) {
+      return 0;
+    }
+    const idx = obj.props.contents.findIndex((e) => e.item === itemId);
+    if (idx === -1) return 0;
+    const taken = Math.min(amount, obj.props.contents[idx].qty);
+    obj.props.contents[idx].qty -= taken;
+    if (obj.props.contents[idx].qty <= 0) obj.props.contents.splice(idx, 1);
+    commitChange('takeFromContainer', id, { item: itemId, qty: taken }, { ...options, skipRebuild: true });
+    return taken;
+  }
+
+  return {
+    setTag,
+    setLocked,
+    setGlass,
+    setBoarded,
+    setTreeAlive,
+    setSegmentState,
+    putInContainer,
+    takeFromContainer,
+  };
 }

@@ -12,6 +12,11 @@ export const TAGS = Object.freeze({
   JUNGLE_TREE: 'jungle_tree',
   LOOTABLE: 'lootable',
   CONTAINER: 'container',
+  FURNITURE: 'furniture',
+  SLEEPABLE: 'sleepable',
+  MEDICAL_CABINET: 'medical_cabinet',
+  WEAPON_LOCKER: 'weapon_locker',
+  TEAM_STASH: 'team_stash',
   WATER_SOURCE: 'water_source',
   POND: 'pond',
   WELL: 'well',
@@ -40,6 +45,7 @@ export const REQUIRED_TAGS_BY_KIND = Object.freeze({
   spawn_marker: [TAGS.SPAWN_MARKER],
   door: [TAGS.ENTRANCE],
   window: [TAGS.CLIMBABLE],
+  furniture: [TAGS.FURNITURE],
 });
 
 export function hasTag(obj, tag) {

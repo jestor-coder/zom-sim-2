@@ -1,5 +1,5 @@
 // === MAIN ===
-// Wiring only: loads settings + map data, builds world, renders map + debug overlays.
+// Wiring only: loads settings, lootTables, and map data; builds world & renders scene.
 
 import { V2_VERSION } from './version.js';
 import { createConfig } from './core/config.js';
@@ -7,7 +7,7 @@ import { createRng } from './core/rng.js';
 import { createEventBus } from './core/events.js';
 import { createLogger } from './core/log.js';
 import { createGameClock } from './clock/gameClock.js';
-import { loadMap, createWorld } from './world/worldIndex.js';
+import { loadMap, createWorld, TAGS } from './world/worldIndex.js';
 import { runWorldCheck } from './debug/worldCheck.js';
 import { createAutoScale } from './assets/autoScale.js';
 import { createWorldRenderer } from './render/worldRenderer.js';
@@ -35,20 +35,23 @@ function readUrlParams() {
   };
 }
 
-async function loadSettings() {
+async function fetchJsonSafe(url, fallback = {}) {
   try {
-    const res = await fetch('./data/settings.json', { cache: 'no-cache' });
+    const res = await fetch(url, { cache: 'no-cache' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
   } catch (err) {
-    console.warn('[v2] Falling back to default settings:', err);
-    return {};
+    console.warn(`[v2] Fallback for ${url}:`, err);
+    return fallback;
   }
 }
 
 async function boot() {
   const urlParams = readUrlParams();
-  const rawSettings = await loadSettings();
+  const [rawSettings, lootTables] = await Promise.all([
+    fetchJsonSafe('./data/settings.json', {}),
+    fetchJsonSafe('./data/lootTables.json', {}),
+  ]);
   const config = createConfig(rawSettings);
 
   const mapUrl = urlParams.map ? `./data/maps/${urlParams.map}.json` : config.defaultMapUrl;
@@ -66,9 +69,8 @@ async function boot() {
     startHour: urlParams.hour,
   });
 
-  const world = createWorld(mapData, { config, clock, rng, events, log });
+  const world = createWorld(mapData, { config, lootTables, clock, rng, events, log });
   const mapInfo = world.getMapInfo();
-  const navStats = world.getNavStats();
   const worldCheckReport = runWorldCheck(world, { version: V2_VERSION, seed: rng.getSeed(), config });
 
   events.on('clock:hour', ({ now }) => {
@@ -84,7 +86,7 @@ async function boot() {
   const autoScale = createAutoScale(config, log);
   const worldRenderer = createWorldRenderer(stage, config);
   const lighting = createLighting(worldRenderer.scene, config);
-  createMapRenderer(worldRenderer.scene, world, config, rng);
+  const mapRenderer = createMapRenderer(worldRenderer.scene, world, config, rng);
 
   const cameraRig = createCameraRig(worldRenderer.domElement, config, {
     worldBoundsM: mapInfo.worldSizeM,
@@ -110,9 +112,8 @@ async function boot() {
     seed: rng.getSeed(),
     mapInfo,
     counts: {
-      buildings: world.objectsWith('building').length,
-      walkable: navStats.walkable,
-      totalTiles: navStats.total,
+      buildings: world.objectsWith(TAGS.BUILDING).length,
+      furnishings: world.objectsWith(TAGS.FURNITURE).length,
       volumes: world.getRuleVolumes().length,
     },
   });
@@ -171,6 +172,7 @@ async function boot() {
 
     lighting.update(timeInfo);
     cameraRig.update(rawDt);
+    mapRenderer.update(cameraRig.getTarget());
     worldRenderer.render(cameraRig.camera);
     hud.update(timeInfo);
 

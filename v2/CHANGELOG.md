@@ -1,16 +1,14 @@
 # Changelog — Zombie Sim v2 Layer 1
 
+## v2.L1.0 — Step 6: Enterable Interiors, Furnishings, Loot Containers & Collapsible Debug Panel
+- Added pure map-agnostic `src/world/furnishing.js` and `settings.json -> furnishing` table placing real-sized furniture along walls with connectivity guarantees, non-blocking rugs, and seeded loot rolling from `data/lootTables.json` (7 guaranteed antibiotics: Hospital 4, Pharmacy 2, Police 1, Maple House 0; Maple House fridge + cupboard + team_stash starting supplies; locked Armoury ammo crates).
+- Implemented `putInContainer` and `takeFromContainer` mutators in `src/world/mutators.js`.
+- Upgraded `src/render/mapRenderer.js` to draw hollow buildings (interior floors, thin exterior walls, open doorway gaps, translucent window frames, separate camera-inside hideable roofs) and per-building real-size furniture groups with 30 m visual culling.
+- Added **WC-06** (containers, search IPs, 7 antibiotics, item exclusivity, mutator round-trip) and **WC-18** (hollow furnished interiors, doorway clearance, floor & container reachability) via `src/debug/worldCheck.js` + `src/debug/worldCheckHelpers.js`.
+- Added **Hide** button on `src/ui/debugPanel.js` collapsing the panel to just the tappable `ALL PASS`/`FAIL` badge.
+
 ## v2.L1.0 — Step 5: Rule-Driven Prop Footprints, Doors, Windows, IPs, Water Sources, Helipads & Spawns
-- **Step 4 bug fix (rule-driven, zero hand-sizing):** `resolveObjectBounds` / `applyScaleFootprints` in `src/world/collision.js` computes every prop's rotated `(sizeX, sizeY, sizeZ)` collision box and `ceil(size/tileSizeM)` nav footprint directly from `settings.json -> scale.targets` turned by `facing` (sedans/police cars 3×1 or 1×3, pickups 3×1, ambulance 2×3, army trucks 4×2 or 2×4, plus walls, trees, well, water filter, doors, windows).
-- Added **WC-12B** verifying every blocker's collision box and tile footprint matches its real size in `settings.json` within ±10% (rectangles included).
-- Upgraded `data/maps/town.json` (preserving the permanent Police Station ↔ Warehouse swap): 25 doors, 174 collinear windows, hollow building perimeter walls with walkable interiors, 130 reachable choppable trees + IPs, 3 water sources (pond, well, grocery water filter), helipad IPs, 3 spawn markers (Rex, Maya, Cole), and real-sized parking bays.
-- Enabled **WC-03, WC-04, WC-05, WC-07, WC-08, WC-12B** in `src/debug/worldCheck.js` and `v2/check.html`; added `IPs` debug overlay toggle and door/window/water-source/spawn visuals.
+- Rule-driven real-size rotated footprints & collision volumes from `settings.json -> scale.targets`, WC-03–05, WC-07–08, WC-12B, doors, windows, water sources, helipads, spawn markers.
 
-## v2.L1.0 — Step 4: Tags, Nav Grid, Pathfinding, Collision Volumes & World Check
-- Permanent Police Station ↔ Warehouse swap in `town.json`; added `lootTables.json`, `tags.js`, `navGrid.js`, `pathfinding.js`, `collision.js`, `mutators.js`, `worldCheck.js`, `check.html`.
-
-## v2.L1.0 — Step 3: Map Loader, `town.json` & Coloured Map Renderer
-- Added `town.json`, pure `mapLoader.js`/`query.js`/`worldIndex.js`, and `mapRenderer.js`.
-
-## v2.L1.0 — Step 2 & Step 1
-- Scaffold, clock, settings, `autoScale.js`, 1 m grid, 1.75 m reference figure, camera rig, HUD.
+## v2.L1.0 — Steps 1–4
+- Scaffold, clock, autoScale, `town.json` (with permanent Police Station ↔ Warehouse swap), navGrid, A*, collision volumes, and `check.html`.

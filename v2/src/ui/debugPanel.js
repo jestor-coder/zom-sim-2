@@ -1,5 +1,7 @@
 // === DEBUG_PANEL ===
-// Displays map metadata, Scale Check readout, and World Check summary when debug is active.
+// Displays map metadata, Scale Check readout, and World Check summary.
+// Includes a 'Hide' button that collapses the panel down to just the ALL PASS/FAIL badge;
+// tapping the badge re-opens the full panel.
 
 export function createDebugPanel(rootElement, { version, seed, mapInfo = null, counts = null }) {
   const panel = document.createElement('aside');
@@ -13,34 +15,65 @@ export function createDebugPanel(rootElement, { version, seed, mapInfo = null, c
   title.className = 'debug-title';
   title.textContent = `DEBUG  (${version} · seed ${seed})`;
 
-  const statusBadge = document.createElement('span');
+  const controls = document.createElement('div');
+  controls.className = 'debug-controls';
+
+  const statusBadge = document.createElement('button');
+  statusBadge.type = 'button';
   statusBadge.className = 'debug-status';
   statusBadge.textContent = 'PASS';
+  statusBadge.title = 'Tap to expand debug panel';
 
+  const hideBtn = document.createElement('button');
+  hideBtn.type = 'button';
+  hideBtn.className = 'debug-hide-btn';
+  hideBtn.textContent = 'Hide';
+  hideBtn.title = 'Collapse debug panel to badge';
+
+  controls.appendChild(statusBadge);
+  controls.appendChild(hideBtn);
   header.appendChild(title);
-  header.appendChild(statusBadge);
+  header.appendChild(controls);
   panel.appendChild(header);
+
+  const body = document.createElement('div');
+  body.className = 'debug-body';
 
   const mapLine = document.createElement('div');
   mapLine.className = 'debug-meta';
   if (mapInfo) {
     const objStr = counts
-      ? ` · ${counts.buildings} bldgs · ${counts.walkable}/${counts.totalTiles} walkable · ${counts.volumes} vols`
+      ? ` · ${counts.buildings} bldgs · ${counts.furnishings ?? 0} furn · ${counts.volumes} vols`
       : '';
     mapLine.textContent =
       `Map: ${mapInfo.id} (${mapInfo.size}×${mapInfo.size} @ ${mapInfo.tileSizeM}m)${objStr}`;
   }
-  panel.appendChild(mapLine);
+  body.appendChild(mapLine);
 
   const meta = document.createElement('div');
   meta.className = 'debug-meta';
-  panel.appendChild(meta);
+  body.appendChild(meta);
 
   const list = document.createElement('ul');
   list.className = 'debug-list';
-  panel.appendChild(list);
+  body.appendChild(list);
 
+  panel.appendChild(body);
   rootElement.appendChild(panel);
+
+  let collapsed = false;
+
+  function setCollapsed(nextCollapsed) {
+    collapsed = Boolean(nextCollapsed);
+    panel.classList.toggle('is-collapsed', collapsed);
+    statusBadge.setAttribute('aria-expanded', String(!collapsed));
+    statusBadge.title = collapsed ? 'Tap to open debug panel' : 'Debug status';
+  }
+
+  hideBtn.addEventListener('click', () => setCollapsed(true));
+  statusBadge.addEventListener('click', () => {
+    if (collapsed) setCollapsed(false);
+  });
 
   function setVisible(visible) {
     panel.hidden = !visible;
@@ -83,5 +116,11 @@ export function createDebugPanel(rootElement, { version, seed, mapInfo = null, c
     }
   }
 
-  return { element: panel, setVisible, renderReport };
+  return {
+    element: panel,
+    setVisible,
+    setCollapsed,
+    isCollapsed: () => collapsed,
+    renderReport,
+  };
 }

@@ -76,6 +76,21 @@
         "item": "bandage",
         "qty": 2,
         "containerTag": "cupboard"
+      },
+      {
+        "item": "canned_food",
+        "qty": 2,
+        "containerTag": "team_stash"
+      },
+      {
+        "item": "water_bottle",
+        "qty": 2,
+        "containerTag": "team_stash"
+      },
+      {
+        "item": "bandage",
+        "qty": 2,
+        "containerTag": "team_stash"
       }
     ]
   },
@@ -441,6 +456,54 @@
         {
           "item": "rifle",
           "weight": 10
+        }
+      ]
+    },
+    "maple_stash": {
+      "rolls": [
+        1,
+        2
+      ],
+      "entries": [
+        {
+          "item": "canned_food",
+          "weight": 35
+        },
+        {
+          "item": "water_bottle",
+          "weight": 35
+        },
+        {
+          "item": "bandage",
+          "weight": 20
+        },
+        {
+          "item": "flashlight",
+          "weight": 10
+        }
+      ]
+    },
+    "civic_cupboard": {
+      "rolls": [
+        1,
+        2
+      ],
+      "entries": [
+        {
+          "item": "water_bottle",
+          "weight": 35
+        },
+        {
+          "item": "bandage",
+          "weight": 30
+        },
+        {
+          "item": "flashlight",
+          "weight": 20
+        },
+        {
+          "item": "painkillers",
+          "weight": 15
         }
       ]
     }

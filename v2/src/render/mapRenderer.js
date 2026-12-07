@@ -1,16 +1,20 @@
 // === MAP_RENDERER ===
-// Renders any loaded map purely from world queries (terrain texture, building shells,
-// doors, windows, instanced walls/trees/bushes/lamps/vehicles/water sources/spawn markers).
+// Renders any loaded map purely from world queries: terrain texture, hollow buildings
+// (floors, thin walls, open doorway gaps, window frames, hideable roofs), real-size
+// furnished interiors with distance culling, and instanced world props.
 
 import * as THREE from 'three';
 import { TAGS } from '../world/worldIndex.js';
 
 const TILE_PX = 16;
+const WALL_THICK = 0.34;
+const DOOR_CLEAR_H = 2.15;
+const WIN_SILL_H = 0.9;
+const WIN_HEAD_H = 2.15;
 
 function buildTerrainCanvas(world, colors) {
   const { size } = world.getMapInfo();
   const grid = world.getTerrainGrid();
-
   const canvas = document.createElement('canvas');
   canvas.width = size * TILE_PX;
   canvas.height = size * TILE_PX;
@@ -27,19 +31,12 @@ function buildTerrainCanvas(world, colors) {
   for (let tz = 0; tz < size; tz += 1) {
     for (let tx = 0; tx < size; tx += 1) {
       if (grid[tz][tx] !== 'road') continue;
-      const roadE = tx + 1 < size && grid[tz][tx + 1] === 'road';
-      const roadW = tx > 0 && grid[tz][tx - 1] === 'road';
-      const roadS = tz + 1 < size && grid[tz + 1][tx] === 'road';
-      const roadN = tz > 0 && grid[tz - 1][tx] === 'road';
-      const isHorizPairTop = roadS && !(roadN && roadS);
-      const isVertPairLeft = roadE && !(roadW && roadE);
-
-      if ((roadE || roadW) && isHorizPairTop && !(roadN && roadE && roadW) && tx % 2 === 0) {
-        ctx.fillRect(tx * TILE_PX + 2, (tz + 1) * TILE_PX - 1, TILE_PX - 4, 2);
-      }
-      if ((roadN || roadS) && isVertPairLeft && !(roadW && roadN && roadS) && tz % 2 === 0) {
-        ctx.fillRect((tx + 1) * TILE_PX - 1, tz * TILE_PX + 2, 2, TILE_PX - 4);
-      }
+      const e = tx + 1 < size && grid[tz][tx + 1] === 'road';
+      const w = tx > 0 && grid[tz][tx - 1] === 'road';
+      const s = tz + 1 < size && grid[tz + 1][tx] === 'road';
+      const n = tz > 0 && grid[tz - 1][tx] === 'road';
+      if ((e || w) && s && !n && tx % 2 === 0) ctx.fillRect(tx * TILE_PX + 2, (tz + 1) * TILE_PX - 1, TILE_PX - 4, 2);
+      if ((n || s) && e && !w && tz % 2 === 0) ctx.fillRect((tx + 1) * TILE_PX - 1, tz * TILE_PX + 2, 2, TILE_PX - 4);
     }
   }
 
@@ -47,18 +44,16 @@ function buildTerrainCanvas(world, colors) {
     const { tx, tz, w, d } = pad.footprint;
     const cx = (tx + w * 0.5) * TILE_PX;
     const cz = (tz + d * 0.5) * TILE_PX;
-    const radius = Math.min(w, d) * TILE_PX * 0.42;
-
+    const r = Math.min(w, d) * TILE_PX * 0.42;
     ctx.fillStyle = colors.terrain.padRing || '#d2d2d7';
     ctx.beginPath();
-    ctx.arc(cx, cz, radius, 0, Math.PI * 2);
+    ctx.arc(cx, cz, r, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = colors.terrain.padMark || '#20242c';
     ctx.lineWidth = 3;
     ctx.stroke();
-
     ctx.fillStyle = colors.terrain.padMark || '#20242c';
-    ctx.font = `bold ${Math.round(radius * 1.15)}px sans-serif`;
+    ctx.font = `bold ${Math.round(r * 1.15)}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(pad.props?.label || 'H', cx, cz + 1);
@@ -77,58 +72,120 @@ function createRoofLabelTexture(text, bgHex) {
   canvas.height = 128;
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = bgHex;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillRect(0, 0, 256, 128);
   ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
   ctx.lineWidth = 10;
-  ctx.strokeRect(5, 5, canvas.width - 10, canvas.height - 10);
+  ctx.strokeRect(5, 5, 246, 118);
 
   const c = new THREE.Color(bgHex);
-  const lum = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
-  ctx.fillStyle = lum > 0.52 ? '#161b22' : '#f7fafc';
+  ctx.fillStyle = (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) > 0.52 ? '#161b22' : '#f7fafc';
   ctx.font = 'bold 28px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, canvas.width / 2, canvas.height / 2, canvas.width - 24);
+  ctx.fillText(text, 128, 64, 232);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
-function addInstancedBoxes(parent, items, colorHex, disposables) {
-  if (!items.length) return;
-  const geo = new THREE.BoxGeometry(1, 1, 1);
-  const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(colorHex) });
+function addInstanced(parent, geo, items, colorHex, disposables, matOpts = {}) {
+  if (!items.length) { geo.dispose(); return null; }
+  const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(colorHex), ...matOpts });
   const mesh = new THREE.InstancedMesh(geo, mat, items.length);
   const dummy = new THREE.Object3D();
-  items.forEach((item, idx) => {
-    dummy.position.set(item.x, item.y, item.z);
-    dummy.rotation.set(0, item.rotY || 0, 0);
-    dummy.scale.set(item.sx, item.sy, item.sz);
+  items.forEach((it, idx) => {
+    dummy.position.set(it.x, it.y, it.z);
+    dummy.rotation.set(0, it.rotY || 0, 0);
+    dummy.scale.set(it.sx, it.sy, it.sz);
     dummy.updateMatrix();
     mesh.setMatrixAt(idx, dummy.matrix);
   });
   mesh.instanceMatrix.needsUpdate = true;
   parent.add(mesh);
   disposables.push(geo, mat);
+  return mesh;
 }
 
-function addInstancedCylinders(parent, items, colorHex, radialSegments, disposables) {
-  if (!items.length) return;
-  const geo = new THREE.CylinderGeometry(0.45, 0.5, 1, radialSegments);
-  const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(colorHex) });
-  const mesh = new THREE.InstancedMesh(geo, mat, items.length);
-  const dummy = new THREE.Object3D();
-  items.forEach((item, idx) => {
-    dummy.position.set(item.x, item.y, item.z);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(item.sx, item.sy, item.sz);
-    dummy.updateMatrix();
-    mesh.setMatrixAt(idx, dummy.matrix);
-  });
-  mesh.instanceMatrix.needsUpdate = true;
-  parent.add(mesh);
-  disposables.push(geo, mat);
+const addBoxes = (p, items, hex, d, opts) => addInstanced(p, new THREE.BoxGeometry(1, 1, 1), items, hex, d, opts);
+const addCyls = (p, items, hex, seg, d) => addInstanced(p, new THREE.CylinderGeometry(0.45, 0.5, 1, seg), items, hex, d);
+
+// === BUILD_HOLLOW_BUILDING ===
+function buildHollowBuilding(parent, b, doorsMap, winsMap, tileSizeM, colors, disposables, glassItems, lockBarItems) {
+  const { tx, tz, w, d } = b.footprint;
+  const widthM = w * tileSizeM;
+  const depthM = d * tileSizeM;
+  const heightM = b.bounds?.sizeY ?? 3.5;
+  const minX = tx * tileSizeM;
+  const minZ = tz * tileSizeM;
+  const maxX = minX + widthM;
+  const maxZ = minZ + depthM;
+  const colorHex = b.props?.color || colors.objects.buildingDefault;
+
+  // 1. Interior floor slab
+  const floorHex = colors.floors?.[b.props?.category] || colors.floors?.default || '#b5afa4';
+  const floorGeo = new THREE.BoxGeometry(widthM - 0.08, 0.08, depthM - 0.08);
+  const floorMat = new THREE.MeshLambertMaterial({ color: new THREE.Color(floorHex) });
+  const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+  floorMesh.position.set(b.pose.x, 0.04, b.pose.z);
+  parent.add(floorMesh);
+  disposables.push(floorGeo, floorMat);
+
+  // 2. Thin perimeter walls with open doorway gaps and window openings
+  const wallBoxes = [];
+  const pushWallTile = (wx, wz, side) => {
+    const key = `${wx},${wz}`;
+    const isNS = side === 'N' || side === 'S';
+    const x = side === 'W' ? minX + WALL_THICK * 0.5 : (side === 'E' ? maxX - WALL_THICK * 0.5 : (wx + 0.5) * tileSizeM);
+    const z = side === 'N' ? minZ + WALL_THICK * 0.5 : (side === 'S' ? maxZ - WALL_THICK * 0.5 : (wz + 0.5) * tileSizeM);
+    const sx = isNS ? tileSizeM : WALL_THICK;
+    const sz = isNS ? WALL_THICK : tileSizeM;
+
+    const door = doorsMap.get(key);
+    if (door) {
+      const headerH = Math.max(0.3, heightM - DOOR_CLEAR_H);
+      wallBoxes.push({ x, y: DOOR_CLEAR_H + headerH * 0.5, z, sx, sy: headerH, sz });
+      if (door.props?.locked) {
+        lockBarItems.push({ x, y: 1.05, z, sx: isNS ? 1.35 : 0.18, sy: 0.22, sz: isNS ? 0.18 : 1.35 });
+      }
+      return;
+    }
+
+    const win = winsMap.get(key);
+    if (win) {
+      wallBoxes.push({ x, y: WIN_SILL_H * 0.5, z, sx, sy: WIN_SILL_H, sz });
+      const headH = Math.max(0.25, heightM - WIN_HEAD_H);
+      wallBoxes.push({ x, y: WIN_HEAD_H + headH * 0.5, z, sx, sy: headH, sz });
+      glassItems.push({
+        x, y: (WIN_SILL_H + WIN_HEAD_H) * 0.5, z,
+        sx: isNS ? tileSizeM * 0.78 : 0.1, sy: WIN_HEAD_H - WIN_SILL_H, sz: isNS ? 0.1 : tileSizeM * 0.78,
+      });
+      return;
+    }
+
+    wallBoxes.push({ x, y: heightM * 0.5, z, sx, sy: heightM, sz });
+  };
+
+  for (let x = tx; x < tx + w; x += 1) { pushWallTile(x, tz, 'N'); pushWallTile(x, tz + d - 1, 'S'); }
+  for (let z = tz + 1; z < tz + d - 1; z += 1) { pushWallTile(tx, z, 'W'); pushWallTile(tx + w - 1, z, 'E'); }
+  addBoxes(parent, wallBoxes, colorHex, disposables);
+
+  // 3. Separate hideable roof mesh with readable building label
+  const roofH = 0.24;
+  const sideMat = new THREE.MeshLambertMaterial({ color: new THREE.Color(colorHex).multiplyScalar(0.85) });
+  const topTex = createRoofLabelTexture(b.props?.shortLabel || b.name || b.id, colorHex);
+  const topMat = new THREE.MeshLambertMaterial({ map: topTex });
+  const roofGeo = new THREE.BoxGeometry(widthM + 0.14, roofH, depthM + 0.14);
+  const roofMesh = new THREE.Mesh(roofGeo, [sideMat, sideMat, topMat, sideMat, sideMat, sideMat]);
+  roofMesh.position.set(b.pose.x, heightM + roofH * 0.5, b.pose.z);
+  parent.add(roofMesh);
+  disposables.push(sideMat, topTex, topMat, roofGeo);
+
+  const furnitureGroup = new THREE.Group();
+  furnitureGroup.name = `${b.id}_furniture`;
+  parent.add(furnitureGroup);
+
+  return { id: b.id, minX, maxX, minZ, maxZ, centerX: b.pose.x, centerZ: b.pose.z, roofMesh, furnitureGroup };
 }
 
 // === CREATE_MAP_RENDERER ===
@@ -137,6 +194,7 @@ export function createMapRenderer(scene, world, config, rng) {
   const { tileSizeM, worldSizeM } = info;
   const colors = config.mapColors;
   const targets = config.scale.targets;
+  const cullDistM = Number(config.render?.furnitureCullDistanceM) || 30;
   const disposables = [];
 
   const root = new THREE.Group();
@@ -149,73 +207,56 @@ export function createMapRenderer(scene, world, config, rng) {
   const groundMesh = new THREE.Mesh(groundGeo, groundMat);
   groundMesh.rotation.x = -Math.PI / 2;
   groundMesh.position.set(worldSizeM * 0.5, 0, worldSizeM * 0.5);
-  groundMesh.name = 'map_ground';
   root.add(groundMesh);
   disposables.push(terrainTex, groundGeo, groundMat);
 
-  const buildingGroup = new THREE.Group();
-  buildingGroup.name = 'map_buildings';
-  root.add(buildingGroup);
+  const allObjects = world.getObjects();
+  const doorsMap = new Map();
+  const winsMap = new Map();
+  const furnByBldg = new Map();
 
-  for (const b of world.objectsWith(TAGS.BUILDING)) {
-    const heightM = b.bounds?.sizeY ?? 3.5;
-    const widthM = b.footprint.w * tileSizeM;
-    const depthM = b.footprint.d * tileSizeM;
-    const colorHex = b.props?.color || colors.objects.buildingDefault;
-
-    const sideMat = new THREE.MeshLambertMaterial({ color: new THREE.Color(colorHex) });
-    const topTex = createRoofLabelTexture(b.props?.shortLabel || b.name || b.id, colorHex);
-    const topMat = new THREE.MeshLambertMaterial({ map: topTex });
-    disposables.push(sideMat, topTex, topMat);
-
-    const geo = new THREE.BoxGeometry(widthM, heightM, depthM);
-    const mesh = new THREE.Mesh(geo, [sideMat, sideMat, topMat, sideMat, sideMat, sideMat]);
-    mesh.position.set(b.pose.x, heightM * 0.5, b.pose.z);
-    mesh.name = b.id;
-    buildingGroup.add(mesh);
-    disposables.push(geo);
+  for (const obj of allObjects) {
+    if (obj.kind === 'door') doorsMap.set(`${obj.tx},${obj.tz}`, obj);
+    else if (obj.kind === 'window') winsMap.set(`${obj.tx},${obj.tz}`, obj);
+    else if (obj.kind === 'furniture' && obj.props?.buildingId) {
+      const bid = obj.props.buildingId;
+      if (!furnByBldg.has(bid)) furnByBldg.set(bid, []);
+      furnByBldg.get(bid).push(obj);
+    }
   }
 
-  const wallItems = [];
-  const gateItems = [];
-  const doorOpenItems = [];
-  const doorLockedItems = [];
-  const windowItems = [];
-  const treeCanopyBySize = { tree_small: [], tree_medium: [], tree_large: [] };
-  const treeTrunks = [];
-  const bushItems = [];
-  const lampPoles = [];
-  const lampHeads = [];
-  const wellBases = [];
-  const wellRoofs = [];
-  const filterItems = [];
-  const vehiclesByType = {};
+  const buildingRecords = [];
+  const glassItems = [];
+  const lockBarItems = [];
+  const bldgGroup = new THREE.Group();
+  root.add(bldgGroup);
 
+  for (const b of world.objectsWith(TAGS.BUILDING)) {
+    const rec = buildHollowBuilding(bldgGroup, b, doorsMap, winsMap, tileSizeM, colors, disposables, glassItems, lockBarItems);
+    const byColor = new Map();
+    for (const f of furnByBldg.get(b.id) || []) {
+      const fType = f.props?.furnitureType || f.sizeId || 'crate';
+      const hex = colors.furniture?.[fType] || colors.furniture?.[f.sizeId] || '#8b6f47';
+      if (!byColor.has(hex)) byColor.set(hex, []);
+      const bd = f.bounds || { sizeX: 1, sizeY: 1, sizeZ: 1 };
+      byColor.get(hex).push({ x: f.pose.x, y: 0.08 + bd.sizeY * 0.5, z: f.pose.z, sx: bd.sizeX, sy: bd.sizeY, sz: bd.sizeZ });
+    }
+    for (const [hex, list] of byColor.entries()) addBoxes(rec.furnitureGroup, list, hex, disposables);
+    buildingRecords.push(rec);
+  }
+
+  addBoxes(root, glassItems, colors.objects.windowGlass || '#63b3ed', disposables, { transparent: true, opacity: 0.45 });
+  addBoxes(root, lockBarItems, colors.objects.doorLocked || '#c53030', disposables);
+
+  const wallItems = []; const gateItems = []; const treeTrunks = []; const bushItems = [];
+  const lampPoles = []; const lampHeads = []; const wellBases = []; const wellRoofs = [];
+  const filterItems = []; const vehiclesByType = {};
+  const treeCanopy = { tree_small: [], tree_medium: [], tree_large: [] };
   const treeRng = rng ? rng.fork('map_trees') : null;
-  const edgeShift = tileSizeM * 0.5 + 0.04;
 
-  for (const obj of world.getObjects()) {
+  for (const obj of allObjects) {
     const b = obj.bounds;
-    if (obj.kind === 'door') {
-      const isNS = obj.facing === 'N' || obj.facing === 'S';
-      let x = obj.pose.x;
-      let z = obj.pose.z;
-      if (obj.facing === 'N') z -= edgeShift;
-      if (obj.facing === 'S') z += edgeShift;
-      if (obj.facing === 'W') x -= edgeShift;
-      if (obj.facing === 'E') x += edgeShift;
-      const item = { x, y: (b?.sizeY ?? 2.1) * 0.5, z, sx: isNS ? (b?.sizeX ?? 1.4) : 0.2, sy: b?.sizeY ?? 2.1, sz: isNS ? 0.2 : (b?.sizeZ ?? 1.4) };
-      (obj.props?.locked ? doorLockedItems : doorOpenItems).push(item);
-    } else if (obj.kind === 'window') {
-      const isNS = obj.facing === 'N' || obj.facing === 'S';
-      let x = obj.pose.x;
-      let z = obj.pose.z;
-      if (obj.facing === 'N') z -= edgeShift;
-      if (obj.facing === 'S') z += edgeShift;
-      if (obj.facing === 'W') x -= edgeShift;
-      if (obj.facing === 'E') x += edgeShift;
-      windowItems.push({ x, y: 1.55, z, sx: isNS ? (b?.sizeX ?? 1.4) : 0.16, sy: b?.sizeY ?? 1.4, sz: isNS ? 0.16 : (b?.sizeZ ?? 1.4) });
-    } else if (obj.kind === 'army_wall') {
+    if (obj.kind === 'army_wall') {
       const h = b?.sizeY ?? 2.4;
       wallItems.push({ x: obj.pose.x, y: h * 0.5, z: obj.pose.z, sx: b?.sizeX ?? tileSizeM, sy: h, sz: b?.sizeZ ?? tileSizeM });
     } else if (obj.kind === 'army_gate') {
@@ -224,16 +265,14 @@ export function createMapRenderer(scene, world, config, rng) {
       wellBases.push({ x: obj.pose.x, y: 0.5, z: obj.pose.z, sx: b?.sizeX ?? 1.6, sy: 1.0, sz: b?.sizeZ ?? 1.6 });
       wellRoofs.push({ x: obj.pose.x, y: 1.85, z: obj.pose.z, sx: (b?.sizeX ?? 1.6) + 0.2, sy: 0.3, sz: (b?.sizeZ ?? 1.6) + 0.2 });
     } else if (obj.kind === 'water_source' && obj.sizeId === 'water_filter') {
-      filterItems.push({ x: obj.pose.x, y: (b?.sizeY ?? 1.4) * 0.5, z: obj.pose.z, sx: b?.sizeX ?? 1.2, sy: b?.sizeY ?? 1.4, sz: b?.sizeZ ?? 0.9 });
+      filterItems.push({ x: obj.pose.x, y: 0.08 + (b?.sizeY ?? 1.4) * 0.5, z: obj.pose.z, sx: b?.sizeX ?? 1.2, sy: b?.sizeY ?? 1.4, sz: b?.sizeZ ?? 0.9 });
     } else if (obj.kind === 'tree') {
-      const sid = treeCanopyBySize[obj.sizeId] ? obj.sizeId : 'tree_medium';
+      const sid = treeCanopy[obj.sizeId] ? obj.sizeId : 'tree_medium';
       const tSpec = targets[sid] || { height: 10, heightRange: [9, 12] };
       const h = (tSpec.heightRange && treeRng) ? treeRng.range(tSpec.heightRange[0], tSpec.heightRange[1]) : (tSpec.height ?? 10);
-      const trunkH = h * 0.34;
-      const canopyH = h * 0.66;
-      const canopyDia = Math.min(tileSizeM * 1.15, h * 0.32);
+      const trunkH = h * 0.34; const canopyH = h * 0.66; const dia = Math.min(tileSizeM * 1.15, h * 0.32);
       treeTrunks.push({ x: obj.pose.x, y: trunkH * 0.5, z: obj.pose.z, sx: 0.42, sy: trunkH, sz: 0.42 });
-      treeCanopyBySize[sid].push({ x: obj.pose.x, y: trunkH + canopyH * 0.5, z: obj.pose.z, sx: canopyDia, sy: canopyH, sz: canopyDia });
+      treeCanopy[sid].push({ x: obj.pose.x, y: trunkH + canopyH * 0.5, z: obj.pose.z, sx: dia, sy: canopyH, sz: dia });
     } else if (obj.kind === 'bush') {
       const h = b?.sizeY ?? 1.0;
       bushItems.push({ x: obj.pose.x, y: h * 0.5, z: obj.pose.z, sx: b?.sizeX ?? 1.15, sy: h, sz: b?.sizeZ ?? 1.15 });
@@ -244,44 +283,47 @@ export function createMapRenderer(scene, world, config, rng) {
     } else if (obj.kind === 'vehicle') {
       const vType = obj.sizeId || 'sedan';
       if (!vehiclesByType[vType]) vehiclesByType[vType] = [];
-      vehiclesByType[vType].push({
-        x: obj.pose.x,
-        y: (b?.sizeY ?? 1.5) * 0.5,
-        z: obj.pose.z,
-        sx: b?.sizeX ?? 1.85,
-        sy: b?.sizeY ?? 1.5,
-        sz: b?.sizeZ ?? 4.5,
-      });
+      vehiclesByType[vType].push({ x: obj.pose.x, y: (b?.sizeY ?? 1.5) * 0.5, z: obj.pose.z, sx: b?.sizeX ?? 1.85, sy: b?.sizeY ?? 1.5, sz: b?.sizeZ ?? 4.5 });
     } else if (obj.kind === 'spawn_marker') {
       const ringGeo = new THREE.RingGeometry(0.45, 0.72, 24);
       ringGeo.rotateX(-Math.PI / 2);
       const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(obj.props?.color || '#ffd966'), side: THREE.DoubleSide });
       const ring = new THREE.Mesh(ringGeo, ringMat);
-      ring.position.set(obj.pose.x, 0.06, obj.pose.z);
-      ring.name = obj.id;
+      ring.position.set(obj.pose.x, 0.1, obj.pose.z);
       root.add(ring);
       disposables.push(ringGeo, ringMat);
     }
   }
 
-  addInstancedBoxes(root, wallItems, colors.objects.army_wall, disposables);
-  addInstancedBoxes(root, gateItems, colors.objects.army_gate, disposables);
-  addInstancedBoxes(root, doorOpenItems, colors.objects.doorBar, disposables);
-  addInstancedBoxes(root, doorLockedItems, colors.objects.doorLocked || '#c53030', disposables);
-  addInstancedBoxes(root, windowItems, colors.objects.windowGlass || '#63b3ed', disposables);
-  addInstancedCylinders(root, wellBases, colors.objects.well || '#718096', 10, disposables);
-  addInstancedBoxes(root, wellRoofs, colors.objects.wellRoof || '#8b5a2b', disposables);
-  addInstancedBoxes(root, filterItems, colors.objects.water_filter || '#38b2ac', disposables);
-  addInstancedCylinders(root, treeTrunks, colors.objects.treeTrunk, 6, disposables);
-  addInstancedCylinders(root, treeCanopyBySize.tree_small, colors.objects.tree_small, 7, disposables);
-  addInstancedCylinders(root, treeCanopyBySize.tree_medium, colors.objects.tree_medium, 7, disposables);
-  addInstancedCylinders(root, treeCanopyBySize.tree_large, colors.objects.tree_large, 7, disposables);
-  addInstancedCylinders(root, bushItems, colors.objects.bush, 6, disposables);
-  addInstancedBoxes(root, lampPoles, colors.objects.lampPole, disposables);
-  addInstancedBoxes(root, lampHeads, colors.objects.streetlamp, disposables);
-
+  addBoxes(root, wallItems, colors.objects.army_wall, disposables);
+  addBoxes(root, gateItems, colors.objects.army_gate, disposables);
+  addCyls(root, wellBases, colors.objects.well || '#718096', 10, disposables);
+  addBoxes(root, wellRoofs, colors.objects.wellRoof || '#8b5a2b', disposables);
+  addBoxes(root, filterItems, colors.objects.water_filter || '#38b2ac', disposables);
+  addCyls(root, treeTrunks, colors.objects.treeTrunk, 6, disposables);
+  addCyls(root, treeCanopy.tree_small, colors.objects.tree_small, 7, disposables);
+  addCyls(root, treeCanopy.tree_medium, colors.objects.tree_medium, 7, disposables);
+  addCyls(root, treeCanopy.tree_large, colors.objects.tree_large, 7, disposables);
+  addCyls(root, bushItems, colors.objects.bush, 6, disposables);
+  addBoxes(root, lampPoles, colors.objects.lampPole, disposables);
+  addBoxes(root, lampHeads, colors.objects.streetlamp, disposables);
   for (const [vType, items] of Object.entries(vehiclesByType)) {
-    addInstancedBoxes(root, items, colors.objects[vType] || colors.objects.sedan, disposables);
+    addBoxes(root, items, colors.objects[vType] || colors.objects.sedan, disposables);
+  }
+
+  // === UPDATE_ROOFS_AND_CULLING ===
+  function update(cameraTarget) {
+    if (!cameraTarget) return;
+    const cx = cameraTarget.x;
+    const cz = cameraTarget.z;
+    const cullDistSq = cullDistM * cullDistM;
+    for (const rec of buildingRecords) {
+      const inside = cx >= rec.minX && cx <= rec.maxX && cz >= rec.minZ && cz <= rec.maxZ;
+      rec.roofMesh.visible = !inside;
+      const dx = rec.centerX - cx;
+      const dz = rec.centerZ - cz;
+      rec.furnitureGroup.visible = inside || (dx * dx + dz * dz <= cullDistSq);
+    }
   }
 
   function dispose() {
@@ -289,5 +331,5 @@ export function createMapRenderer(scene, world, config, rng) {
     scene.remove(root);
   }
 
-  return { root, dispose };
+  return { root, update, dispose };
 }

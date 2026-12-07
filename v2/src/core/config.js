@@ -37,6 +37,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
       window: { mode: 'height', height: 1.4, width: 1.4, depth: 0.25 },
       well: { mode: 'height', height: 2.0, width: 1.6, depth: 1.6 },
       water_filter: { mode: 'height', height: 1.4, width: 1.2, depth: 0.9 },
+      bench: { mode: 'length', length: 1.8, width: 0.55, height: 0.85 },
+      rug: { mode: 'length', length: 2.0, width: 1.4, height: 0.04 },
     },
   },
   perception: {
@@ -53,6 +55,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     backpackSlots: 12,
   },
   items: {},
+  furnishing: {},
   mapColors: {
     terrain: {
       jungle: '#1c4e28',
@@ -94,6 +97,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
       wellRoof: '#8b5a2b',
       water_filter: '#38b2ac',
     },
+    floors: { default: '#b5afa4' },
+    furniture: {},
   },
   render: {
     maxPixelRatio: 2,

@@ -175,8 +175,12 @@
 
       try {
         const params = readParams();
-        const settingsRes = await fetch('./data/settings.json', { cache: 'no-cache' });
+        const [settingsRes, lootRes] = await Promise.all([
+          fetch('./data/settings.json', { cache: 'no-cache' }),
+          fetch('./data/lootTables.json', { cache: 'no-cache' }),
+        ]);
         const rawSettings = settingsRes.ok ? await settingsRes.json() : {};
+        const lootTables = lootRes.ok ? await lootRes.json() : {};
         const config = createConfig(rawSettings);
 
         const mapUrl = params.map ? `./data/maps/${params.map}.json` : config.defaultMapUrl;
@@ -187,7 +191,7 @@
         const events = createEventBus();
         const log = createLogger();
         const clock = createGameClock(config.time, { events });
-        const world = createWorld(mapData, { config, clock, rng, events, log });
+        const world = createWorld(mapData, { config, lootTables, clock, rng, events, log });
 
         const report = runWorldCheck(world, { version: V2_VERSION, seed: rng.getSeed(), config });
         lastReportText = formatWorldCheckReport(report);

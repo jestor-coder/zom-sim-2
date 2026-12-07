@@ -3,70 +3,15 @@
 // Zero hardcoded map coordinates or place names — works on ANY loaded map.
 
 import { TAGS, getMissingRequiredTags, isObjectBlockingMove } from '../world/worldIndex.js';
-
-function runSafe(id, title, fn) {
-  try {
-    const res = fn();
-    return { id, title, pass: Boolean(res.pass), details: String(res.details || '') };
-  } catch (err) {
-    return { id, title, pass: false, details: `EXCEPTION: ${err?.message || String(err)}` };
-  }
-}
-
-function validatePathSteps(world, path, opts) {
-  if (!Array.isArray(path) || path.length === 0) return 'empty path';
-  for (let i = 0; i < path.length; i += 1) {
-    const s = path[i];
-    if (!world.isWalkable(s.tx, s.tz, opts)) return `blocked (${s.tx},${s.tz})@${i}`;
-    if (i > 0) {
-      const p = path[i - 1];
-      const dx = s.tx - p.tx;
-      const dz = s.tz - p.tz;
-      if (Math.abs(dx) > 1 || Math.abs(dz) > 1) return `jump (${p.tx},${p.tz})->(${s.tx},${s.tz})`;
-      if (dx !== 0 && dz !== 0 && (!world.isWalkable(p.tx + dx, p.tz, opts) || !world.isWalkable(p.tx, p.tz + dz, opts))) {
-        return `corner-cut (${p.tx},${p.tz})->(${s.tx},${s.tz})`;
-      }
-    }
-  }
-  return null;
-}
-
-function findHomeStartTile(world) {
-  const homes = world.objectsWith(TAGS.HOME_BASE);
-  const pool = homes.length ? homes : world.objectsWith(TAGS.BUILDING);
-  for (const b of pool) {
-    const t = world.getEntranceTile(b);
-    if (t && world.isWalkable(t.tx, t.tz)) return t;
-  }
-  return null;
-}
-
-function findOneTileThrust(world, objs, bothSides) {
-  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-  for (const obj of objs) {
-    if (obj.footprint.w !== 1 || obj.footprint.d !== 1 || world.isWalkable(obj.tx, obj.tz)) continue;
-    for (const [dx, dz] of dirs) {
-      if (!world.isWalkable(obj.tx - dx, obj.tz - dz)) continue;
-      if (bothSides && !world.isWalkable(obj.tx + dx, obj.tz + dz)) continue;
-      return { obj, fromTx: obj.tx - dx, fromTz: obj.tz - dz, dx, dz };
-    }
-  }
-  return null;
-}
-
-function expectedRealSize(obj, scaleTargets) {
-  const t = obj.sizeId ? scaleTargets[obj.sizeId] : null;
-  if (!t || t.mode === 'building') return null;
-  const isNS = ['N', 'S'].includes(String(obj.facing || 'S').toUpperCase());
-  if (t.mode === 'length') {
-    const len = Number(t.length);
-    const wid = Number(t.width ?? len * 0.42);
-    return { x: isNS ? wid : len, y: Number(t.height ?? 1.5), z: isNS ? len : wid };
-  }
-  const wid = Number(t.collisionWidth ?? t.width ?? 1.0);
-  const dep = Number(t.collisionDepth ?? t.depth ?? wid);
-  return { x: isNS ? wid : dep, y: Number(t.height ?? 1.5), z: isNS ? dep : wid };
-}
+import {
+  runSafe,
+  validatePathSteps,
+  findHomeStartTile,
+  findOneTileThrust,
+  expectedRealSize,
+  checkLootAndAntibiotics,
+  checkInteriors,
+} from './worldCheckHelpers.js';
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
@@ -165,6 +110,10 @@ export function runWorldCheck(world, options = {}) {
     return { pass: fails.length === 0, details: fails.length ? fails.slice(0, 4).join('; ') : `${trees.length} choppable trees reachable` };
   }));
 
+  results.push(runSafe('WC-06', 'Loot containers have search IPs, tables/contents & 7 antibiotics', () =>
+    checkLootAndAntibiotics(world)
+  ));
+
   results.push(runSafe('WC-07', 'Water sources have reachable access IPs (pond, well, filter)', () => {
     const start = findHomeStartTile(world);
     const sources = world.objectsWith(TAGS.WATER_SOURCE);
@@ -260,7 +209,7 @@ export function runWorldCheck(world, options = {}) {
         }
       }
     }
-    const adjPool = [...world.objectsWith(TAGS.CHOPPABLE).slice(0, 6), ...world.objectsWith(TAGS.LOOTABLE).slice(0, 8)];
+    const adjPool = [...world.objectsWith(TAGS.CHOPPABLE).slice(0, 6), ...world.objectsWith(TAGS.LOOTABLE).filter((o) => o.kind === 'vehicle').slice(0, 8)];
     for (const o of adjPool) {
       const p = world.findPath(start, { tx: o.tx, tz: o.tz }, { adjacent: true });
       count += 1;
@@ -322,6 +271,10 @@ export function runWorldCheck(world, options = {}) {
     }
     return { pass: checked > 0 && rects > 0 && fails.length === 0, details: fails.length ? fails.slice(0, 4).join('; ') : `${checked} blockers (${rects} rectangles) within ±10% of settings.json` };
   }));
+
+  results.push(runSafe('WC-18', 'Hollow furnished interiors, doorway clearance & floor reachability', () =>
+    checkInteriors(world, options.config)
+  ));
 
   const allPass = results.every((r) => r.pass);
   return { version, mapId: mapInfo.id, seed, date: options.date || new Date().toISOString(), allPass, summary: allPass ? 'ALL PASS' : 'FAIL', results };
