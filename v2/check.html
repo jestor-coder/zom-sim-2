@@ -144,7 +144,7 @@
     import { createEventBus } from './src/core/events.js';
     import { createLogger } from './src/core/log.js';
     import { createGameClock } from './src/clock/gameClock.js';
-    import { loadMap, createWorld } from './src/world/worldIndex.js';
+    import { parseMap, createWorld } from './src/world/worldIndex.js';
     import { runWorldCheck, formatWorldCheckReport } from './src/debug/worldCheck.js';
 
     const headingEl = document.getElementById('wc-heading');
@@ -184,7 +184,10 @@
         const config = createConfig(rawSettings);
 
         const mapUrl = params.map ? `./data/maps/${params.map}.json` : config.defaultMapUrl;
-        const mapData = await loadMap(mapUrl);
+        const mapRes = await fetch(mapUrl, { cache: 'no-cache' });
+        if (!mapRes.ok) throw new Error(`HTTP ${mapRes.status}`);
+        const rawMap = await mapRes.json();
+        const mapData = parseMap(rawMap);
         const seed = params.seed ?? mapData.seedDefault ?? config.seedDefault;
 
         const rng = createRng(seed);
@@ -193,7 +196,7 @@
         const clock = createGameClock(config.time, { events });
         const world = createWorld(mapData, { config, lootTables, clock, rng, events, log });
 
-        const report = runWorldCheck(world, { version: V2_VERSION, seed: rng.getSeed(), config });
+        const report = runWorldCheck(world, { version: V2_VERSION, seed: rng.getSeed(), config, rawMap, lootTables });
         lastReportText = formatWorldCheckReport(report);
 
         headingEl.textContent = `Zombie Sim World Check — ${report.version}`;

@@ -19,6 +19,21 @@ export const DEFAULT_SETTINGS = Object.freeze({
     dusk: 18,
     nightStart: 20,
   },
+  buildings: {
+    wallHeightM: 3.0,
+    roofSlabThicknessM: 0.28,
+    roofColors: {
+      maple_house: '#c98a32',
+      house: '#9e6b43',
+      hospital: '#cbdbe3',
+      police: '#3c5d9e',
+      shop: '#c97a3a',
+      civic: '#9c74a8',
+      warehouse: '#75594a',
+      army: '#566338',
+      default: '#7a828c',
+    },
+  },
   collision: {
     sweepMaxStepTiles: 0.25,
     defaultAgentRadiusM: 0.35,
@@ -30,6 +45,12 @@ export const DEFAULT_SETTINGS = Object.freeze({
     windowHeadHeightM: 2.15,
     wallAlignToleranceM: 0.2,
     buildingAlignToleranceM: 0.3,
+    meshCollisionTolerancePct: 5,
+  },
+  breakables: {
+    window: { hp: 30, state: 'intact', climbDelaySec: 1.2, brokenClimbDelaySec: 0, barricadeHp: 60 },
+    door: { hp: 50, state: 'intact', barricadeHp: 80 },
+    furniture: { hp: 40, state: 'intact', woodDrop: 2, byType: {} },
   },
   scale: {
     tolerancePct: 10,
@@ -40,8 +61,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     targets: {
       refFigure: { mode: 'height', height: 1.75, width: 0.55, depth: 0.4 },
       sedan: { mode: 'length', length: 4.5, width: 1.85, height: 1.5 },
-      door: { mode: 'height', height: 2.1, width: 1.4, depth: 0.34 },
-      window: { mode: 'height', height: 1.4, width: 1.4, depth: 0.34 },
+      door: { mode: 'height', height: 3.0, width: 2.0, depth: 0.34 },
+      window: { mode: 'height', height: 3.0, width: 2.0, depth: 0.34 },
       well: { mode: 'height', height: 2.0, width: 1.6, depth: 1.6 },
       water_filter: { mode: 'height', height: 1.4, width: 1.2, depth: 0.9 },
       bench: { mode: 'length', length: 1.8, width: 0.55, height: 0.85 },

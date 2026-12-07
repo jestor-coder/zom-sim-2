@@ -1,12 +1,12 @@
 # Zombie Sim v2 — Layer 1 (World Only)
 
-Current build: **v2.L1.0** (Step 7 — Asset Manifest, GLTF Auto-Scale, Exact Building Footprint Fit, Furniture Box Auto-Scale, Beauty Pass & Alignment Checks).
+Current build: **v2.L1.0** (Step 7 Fix 2 — Modular Buildings, Mesh-Based Collision, Breakables & Clipped House Roofs).
 
-## Included through Step 7
-- **Exact building footprint fit + `WC-12D`:** Every building exterior (Maple House, Houses 1–8, commercial, civic, industrial, army) fits its `town.json` footprint width and depth (`<= 0.3 m`, verified by `WC-12D`), keeping height proportional and doors aligned with `facing` and hollow walls.
-- **Exact furniture `autoScale` + extended `WC-12B`:** Every Kenney Furniture Kit model goes through `autoScale.js` to its `settings.json` dimensions on all 3 axes; `WC-12B` verifies both collision boxes and live rendered mesh bounds (`±10%`).
-- **Wall & window alignment + `WC-12C`:** Watertight `0.34 m` walls and windows sit directly on the rendered wall line (`<= 0.2 m`).
-- **Manifest, GLTF cache & beauty pass:** `73` explicit case-sensitive paths from `ASSETS.md`, startup loading bar, GPU instancing, 30 m furniture culling, `Roofs` cutaway toggle, readable building signboards, and non-blocking clutter.
+## Included through Step 7 Fix 2
+- **Modular Buildings (`src/render/buildingRenderer.js`, `buildingOpenings.js`):** Every building is built tile-by-tile from Kenney Furniture Kit pieces (`wall.glb`, `wallWindow.glb`, `wallDoorway.glb` + `doorway.glb`/`doorwayOpen.glb`, `wallCorner.glb`, `floorFull.glb`) scaled to `tileSizeM` × `wallHeightM`. Houses use Kenney suburban GLB roofs clipped above `wallHeightM` (`localClippingEnabled = true`, pitched fallback); all other buildings use flat category-coloured roof slabs.
+- **Collision = Mesh:** Every blocker's collision box is synced directly from its post-`autoScale` rendered mesh bounds (trunk-only for trees), verified to `±5%` by `WC-12B`.
+- **Breakables & Debug Tap Popup (`src/world/breakables.js`, `mutators.js`, `src/ui/breakablePopup.js`):** Windows, doors, and furniture carry `hp` and `state` (`intact`/`broken`/`barricaded`) from `settings.json -> breakables`; breaking updates collision, nav grid, floor wood/loot drops, and meshes live (`breakObject`, `barricade`, `resetBreakable`). Turn on `IPs` and tap any window, door, or furniture piece for Break / Barricade / Reset.
+- **World Checks (`v2/check.html`):** Runs `WC-01`–`WC-12D`, `WC-18`, and 5-seed `WC-19`.
 
 ## Running
 Serve the repository root via HTTP (or GitHub Pages) and open `v2/check.html` or `v2/index.html?debug=1`.

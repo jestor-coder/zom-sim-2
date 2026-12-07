@@ -14,6 +14,7 @@ import {
   buildHollowWallSegments,
 } from './collision.js';
 import { generateFurnishings, resolveBuildingFurnishingKey } from './furnishing.js';
+import { initBreakables, isBreakableObject, getFurnitureWoodDrop } from './breakables.js';
 import { createWorldMutators } from './mutators.js';
 import { createWorldQueries } from './query.js';
 
@@ -31,12 +32,13 @@ export {
   buildHollowWallSegments,
   generateFurnishings,
   resolveBuildingFurnishingKey,
+  isBreakableObject,
+  getFurnitureWoodDrop,
 };
 
 function buildIndexes(objects) {
   const objectsById = new Map();
   const tileIndex = new Map();
-
   for (const obj of objects) {
     objectsById.set(obj.id, obj);
     const { tx, tz, w, d } = obj.footprint;
@@ -57,13 +59,20 @@ export function createWorld(
 ) {
   const scaleTargets = config?.scale?.targets || {};
   const wallThicknessM = Number(config?.collision?.wallThicknessM) || 0.34;
-  const workingObjects = [...mapData.objects];
+  const wallHeightM = Number(config?.buildings?.wallHeightM) || 3.0;
+  const workingObjects = mapData.objects.map((o) => ({
+    ...o,
+    tags: [...o.tags],
+    interactionPoints: JSON.parse(JSON.stringify(o.interactionPoints || {})),
+    props: JSON.parse(JSON.stringify(o.props || {})),
+  }));
   const workingMap = { ...mapData, objects: workingObjects };
 
   const furnishings = generateFurnishings(workingMap, config, lootTables, rng);
   workingObjects.push(...furnishings);
 
-  applyScaleFootprints(workingObjects, scaleTargets, mapData.tileSizeM, wallThicknessM);
+  applyScaleFootprints(workingObjects, scaleTargets, mapData.tileSizeM, wallThicknessM, wallHeightM);
+  initBreakables(workingObjects, config);
   const { objectsById, tileIndex } = buildIndexes(workingObjects);
 
   const state = {

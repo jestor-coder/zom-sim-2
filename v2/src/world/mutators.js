@@ -3,8 +3,19 @@
 // Every mutator validates, logs one line, refreshes nav/collision caches, and emits world:changed.
 
 import { TAGS } from './tags.js';
+import { isBreakableObject, getFurnitureWoodDrop } from './breakables.js';
+
+function addItemToList(list, item, qty) {
+  const n = Math.max(1, Math.floor(Number(qty) || 1));
+  const hit = list.find((e) => e.item === item);
+  if (hit) hit.qty += n;
+  else list.push({ item, qty: n });
+}
 
 export function createWorldMutators(state, { navGrid, collision }) {
+  const tileSizeM = state.map.tileSizeM;
+  const breakCfg = state.config?.breakables || {};
+
   function commitChange(type, id, details = {}, options = {}) {
     if (!options.skipRebuild) {
       navGrid.rebuild();
@@ -18,6 +29,48 @@ export function createWorldMutators(state, { navGrid, collision }) {
 
   function getMutable(id) {
     return state.objectsById.get(id) || null;
+  }
+
+  function addDynamicObject(obj) {
+    state.objects.push(obj);
+    state.objectsById.set(obj.id, obj);
+    const { tx, tz, w, d } = obj.footprint;
+    for (let z = tz; z < tz + d; z += 1) {
+      for (let x = tx; x < tx + w; x += 1) {
+        const key = `${x},${z}`;
+        if (!state.tileIndex.has(key)) state.tileIndex.set(key, []);
+        state.tileIndex.get(key).push(obj);
+      }
+    }
+  }
+
+  function removeDynamicObject(id) {
+    const obj = state.objectsById.get(id);
+    if (!obj) return;
+    state.objectsById.delete(id);
+    const idx = state.objects.indexOf(obj);
+    if (idx !== -1) state.objects.splice(idx, 1);
+    const { tx, tz, w, d } = obj.footprint;
+    for (let z = tz; z < tz + d; z += 1) {
+      for (let x = tx; x < tx + w; x += 1) {
+        const key = `${x},${z}`;
+        const bucket = state.tileIndex.get(key);
+        if (!bucket) continue;
+        const bi = bucket.indexOf(obj);
+        if (bi !== -1) bucket.splice(bi, 1);
+      }
+    }
+  }
+
+  function syncDoorBuildingLock(doorObj, locked) {
+    if (doorObj.kind !== 'door' || !doorObj.props.buildingId) return;
+    const bldg = getMutable(doorObj.props.buildingId);
+    if (bldg && Array.isArray(bldg.props.doors)) {
+      for (const d of bldg.props.doors) {
+        if (d.id === doorObj.id) d.locked = locked;
+      }
+      bldg.props.locked = bldg.props.doors.every((d) => Boolean(d.locked));
+    }
   }
 
   function setTag(id, tag, enabled = true, options = {}) {
@@ -43,35 +96,32 @@ export function createWorldMutators(state, { navGrid, collision }) {
     const next = Boolean(locked);
     if (obj.props.locked === next) return true;
     obj.props.locked = next;
-
-    if (obj.kind === 'door' && obj.props.buildingId) {
-      const bldg = getMutable(obj.props.buildingId);
-      if (bldg && Array.isArray(bldg.props.doors)) {
-        for (const d of bldg.props.doors) {
-          if (d.id === obj.id) d.locked = next;
-        }
-        bldg.props.locked = bldg.props.doors.every((d) => Boolean(d.locked));
-      }
+    if (obj.kind === 'door') {
+      syncDoorBuildingLock(obj, next);
     } else if (obj.kind === 'building' && Array.isArray(obj.props.doorIds)) {
       for (const doorId of obj.props.doorIds) {
-        const doorObj = getMutable(doorId);
-        if (doorObj) doorObj.props.locked = next;
+        const d = getMutable(doorId);
+        if (d) d.props.locked = next;
       }
       if (Array.isArray(obj.props.doors)) {
         for (const d of obj.props.doors) d.locked = next;
       }
     }
-
-    commitChange('setLocked', id, { locked: next }, options);
+    commitChange('setLocked', id, { locked: next, buildingId: obj.props.buildingId || obj.id }, options);
     return true;
   }
 
   function setGlass(id, glassState, options = {}) {
     const obj = getMutable(id);
     if (!obj || (glassState !== 'intact' && glassState !== 'broken')) return false;
-    if (obj.props.glass === glassState) return true;
     obj.props.glass = glassState;
-    commitChange('setGlass', id, { glass: glassState }, options);
+    if (obj.kind === 'window' && obj.props.state !== 'barricaded') {
+      obj.props.state = glassState;
+      obj.props.climbDelaySec = glassState === 'broken'
+        ? (Number(breakCfg.window?.brokenClimbDelaySec) || 0)
+        : (Number(breakCfg.window?.climbDelaySec) || 1.2);
+    }
+    commitChange('setGlass', id, { glass: glassState, buildingId: obj.props.buildingId || null }, options);
     return true;
   }
 
@@ -79,9 +129,12 @@ export function createWorldMutators(state, { navGrid, collision }) {
     const obj = getMutable(id);
     if (!obj) return false;
     const next = Boolean(boarded);
-    if (obj.props.boarded === next) return true;
     obj.props.boarded = next;
-    commitChange('setBoarded', id, { boarded: next }, options);
+    if (obj.kind === 'window' || obj.kind === 'door') {
+      if (next) obj.props.state = 'barricaded';
+      else obj.props.state = obj.props.hp === 0 || obj.props.glass === 'broken' ? 'broken' : 'intact';
+    }
+    commitChange('setBoarded', id, { boarded: next, buildingId: obj.props.buildingId || null }, options);
     return true;
   }
 
@@ -105,16 +158,152 @@ export function createWorldMutators(state, { navGrid, collision }) {
     return true;
   }
 
+  // === BREAK_OBJECT ===
+  // Only windows, doors, and furniture can break. Walls, trees, and vehicles cannot.
+  function breakObject(id, options = {}) {
+    const obj = getMutable(id);
+    if (!isBreakableObject(obj)) return false;
+
+    const buildingId = obj.props?.buildingId || null;
+    const droppedItems = [];
+
+    if (obj.kind === 'window') {
+      obj.props.state = 'broken';
+      obj.props.hp = 0;
+      obj.props.glass = 'broken';
+      obj.props.boarded = false;
+      obj.props.barricadeHp = 0;
+      obj.props.climbDelaySec = Number(breakCfg.window?.brokenClimbDelaySec) || 0;
+    } else if (obj.kind === 'door') {
+      obj.props.state = 'broken';
+      obj.props.hp = 0;
+      obj.props.locked = false;
+      obj.props.boarded = false;
+      obj.props.barricadeHp = 0;
+      syncDoorBuildingLock(obj, false);
+    } else if (obj.kind === 'furniture') {
+      if (obj.props.state === 'broken') return true;
+      obj.props.state = 'broken';
+      obj.props.hp = 0;
+      obj.props.broken = true;
+
+      const woodQty = obj.props.woodDrop || getFurnitureWoodDrop(obj, breakCfg);
+      addItemToList(droppedItems, 'wood', woodQty);
+      if (Array.isArray(obj.props.contents) && obj.props.contents.length > 0) {
+        for (const entry of obj.props.contents) {
+          addItemToList(droppedItems, entry.item, entry.qty);
+        }
+        obj.props.contents = [];
+      }
+
+      const dropId = `drop_${obj.id}`;
+      removeDynamicObject(dropId);
+      const dropTx = obj.tx;
+      const dropTz = obj.tz;
+      addDynamicObject({
+        id: dropId,
+        kind: 'floor_drop',
+        name: `${obj.name || 'Debris'} Drops`,
+        tags: [TAGS.FLOOR_DROP, TAGS.LOOTABLE],
+        anchorTx: dropTx,
+        anchorTz: dropTz,
+        tx: dropTx,
+        tz: dropTz,
+        w: 1,
+        d: 1,
+        facing: 'S',
+        pose: { x: (dropTx + 0.5) * tileSizeM, y: 0, z: (dropTz + 0.5) * tileSizeM, facing: 'S' },
+        footprint: { tx: dropTx, tz: dropTz, w: 1, d: 1 },
+        bounds: { sizeX: 0.7, sizeY: 0.25, sizeZ: 0.7 },
+        sizeId: null,
+        asset: null,
+        interactionPoints: { search: { tx: dropTx, tz: dropTz, facing: 'S' } },
+        props: {
+          buildingId,
+          sourceObjectId: obj.id,
+          contents: droppedItems.map((e) => ({ ...e })),
+        },
+      });
+    }
+
+    commitChange('breakObject', id, { kind: obj.kind, buildingId, state: 'broken', droppedItems }, options);
+    return true;
+  }
+
+  // === BARRICADE ===
+  function barricade(id, options = {}) {
+    const obj = getMutable(id);
+    if (!obj || (obj.kind !== 'window' && obj.kind !== 'door')) return false;
+    obj.props.state = 'barricaded';
+    obj.props.boarded = true;
+    obj.props.barricadeHp = Number(breakCfg[obj.kind]?.barricadeHp) || 60;
+    commitChange('barricade', id, { kind: obj.kind, buildingId: obj.props.buildingId || null, state: 'barricaded' }, options);
+    return true;
+  }
+
+  // === RESET_BREAKABLE ===
+  function resetBreakable(id, options = {}) {
+    const obj = getMutable(id);
+    if (!isBreakableObject(obj)) return false;
+    const init = obj.props?._initialBreakable;
+    if (!init) return false;
+
+    obj.props.hp = init.hp;
+    obj.props.maxHp = init.maxHp;
+    obj.props.state = init.state;
+    obj.props.boarded = init.boarded;
+    obj.props.barricadeHp = 0;
+
+    if (obj.kind === 'window') {
+      obj.props.glass = init.glass || 'intact';
+      obj.props.climbDelaySec = init.climbDelaySec ?? 1.2;
+    } else if (obj.kind === 'door') {
+      obj.props.locked = init.locked;
+      syncDoorBuildingLock(obj, init.locked);
+    } else if (obj.kind === 'furniture') {
+      obj.props.broken = init.broken;
+      if (init.contents) {
+        obj.props.contents = init.contents.map((e) => ({ item: e.item, qty: e.qty }));
+      }
+      removeDynamicObject(`drop_${obj.id}`);
+    }
+
+    commitChange('resetBreakable', id, { kind: obj.kind, buildingId: obj.props.buildingId || null, state: obj.props.state }, options);
+    return true;
+  }
+
+  // === SYNC_MESH_BOUNDS ===
+  // Single writer syncing exact post-autoScale rendered mesh bounds into collision volumes.
+  function syncMeshBounds(boundsList, options = {}) {
+    if (!Array.isArray(boundsList)) return 0;
+    let updated = 0;
+    for (const entry of boundsList) {
+      if (!entry || !entry.id) continue;
+      const obj = getMutable(entry.id);
+      if (!obj) continue;
+      obj.meshBounds = {
+        minX: entry.minX,
+        minY: entry.minY,
+        minZ: entry.minZ,
+        maxX: entry.maxX,
+        maxY: entry.maxY,
+        maxZ: entry.maxZ,
+      };
+      updated += 1;
+    }
+    collision.rebuildVolumes();
+    if (!options.silent && state.log) {
+      state.log.info('COLLISION', `Synced ${updated} rendered mesh bounds into collision world`);
+    }
+    return updated;
+  }
+
   function putInContainer(id, itemId, qty = 1, options = {}) {
     const obj = getMutable(id);
     const amount = Math.floor(Number(qty) || 0);
-    if (!obj || !obj.tags.includes(TAGS.LOOTABLE) || typeof itemId !== 'string' || !itemId || amount <= 0) {
-      return false;
-    }
+    if (!obj || !obj.tags.includes(TAGS.LOOTABLE) || typeof itemId !== 'string' || !itemId || amount <= 0) return false;
     if (!Array.isArray(obj.props.contents)) obj.props.contents = [];
-    const existing = obj.props.contents.find((e) => e.item === itemId);
-    if (existing) existing.qty += amount;
-    else obj.props.contents.push({ item: itemId, qty: amount });
+    addItemToList(obj.props.contents, itemId, amount);
     commitChange('putInContainer', id, { item: itemId, qty: amount }, { ...options, skipRebuild: true });
     return true;
   }
@@ -122,9 +311,7 @@ export function createWorldMutators(state, { navGrid, collision }) {
   function takeFromContainer(id, itemId, qty = 1, options = {}) {
     const obj = getMutable(id);
     const amount = Math.floor(Number(qty) || 0);
-    if (!obj || !obj.tags.includes(TAGS.LOOTABLE) || !Array.isArray(obj.props.contents) || amount <= 0) {
-      return 0;
-    }
+    if (!obj || !obj.tags.includes(TAGS.LOOTABLE) || !Array.isArray(obj.props.contents) || amount <= 0) return 0;
     const idx = obj.props.contents.findIndex((e) => e.item === itemId);
     if (idx === -1) return 0;
     const taken = Math.min(amount, obj.props.contents[idx].qty);
@@ -141,6 +328,10 @@ export function createWorldMutators(state, { navGrid, collision }) {
     setBoarded,
     setTreeAlive,
     setSegmentState,
+    breakObject,
+    barricade,
+    resetBreakable,
+    syncMeshBounds,
     putInContainer,
     takeFromContainer,
   };

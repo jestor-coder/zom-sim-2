@@ -12,6 +12,7 @@ export const TAGS = Object.freeze({
   JUNGLE_TREE: 'jungle_tree',
   LOOTABLE: 'lootable',
   CONTAINER: 'container',
+  FLOOR_DROP: 'floor_drop',
   FURNITURE: 'furniture',
   SLEEPABLE: 'sleepable',
   MEDICAL_CABINET: 'medical_cabinet',
@@ -46,6 +47,7 @@ export const REQUIRED_TAGS_BY_KIND = Object.freeze({
   door: [TAGS.ENTRANCE],
   window: [TAGS.CLIMBABLE],
   furniture: [TAGS.FURNITURE],
+  floor_drop: [TAGS.FLOOR_DROP, TAGS.LOOTABLE],
 });
 
 export function hasTag(obj, tag) {
@@ -64,15 +66,19 @@ export function hasAllTags(obj, tags) {
 
 export function isWindowPassable(obj) {
   if (!hasTag(obj, TAGS.CLIMBABLE)) return false;
-  return obj.props?.glass === 'broken' && !obj.props?.boarded;
+  if (obj.props?.state === 'barricaded' || obj.props?.boarded === true) return false;
+  return obj.props?.state === 'broken' || obj.props?.glass === 'broken';
 }
 
 export function isObjectBlockingMove(obj, mode = 'survivor') {
   if (!obj) return false;
-  if (hasTag(obj, TAGS.RUG)) return false;
+  if (hasTag(obj, TAGS.RUG) || obj.kind === 'floor_drop') return false;
   if (obj.kind === 'tree' && obj.props?.alive === false) return false;
+  if (obj.kind === 'furniture' && (obj.props?.state === 'broken' || obj.props?.broken === true)) return false;
   if (hasTag(obj, TAGS.CLIMBABLE)) return !isWindowPassable(obj);
   if (hasTag(obj, TAGS.ENTRANCE)) {
+    if (obj.props?.state === 'barricaded' || obj.props?.boarded === true) return true;
+    if (obj.props?.state === 'broken') return false;
     if (obj.props?.locked === true) return true;
     if (mode === 'zombie' && obj.props?.zombieBlocked === true) return true;
     return hasTag(obj, TAGS.BLOCKS_MOVE);
@@ -84,6 +90,7 @@ export function isObjectBlockingMove(obj, mode = 'survivor') {
 export function isObjectBlockingSight(obj) {
   if (!obj) return false;
   if (obj.kind === 'tree' && obj.props?.alive === false) return false;
+  if (obj.kind === 'furniture' && (obj.props?.state === 'broken' || obj.props?.broken === true)) return false;
   if (hasTag(obj, TAGS.BREAKABLE) && obj.props?.broken === true) return false;
   return hasTag(obj, TAGS.BLOCKS_SIGHT);
 }

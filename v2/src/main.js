@@ -1,6 +1,6 @@
 // === MAIN ===
 // Wiring only: loads settings, lootTables, map, and manifest GLBs with a loading bar,
-// builds world, renders instanced town + beauty pass + debug overlays.
+// builds world, renders modular town + clipped house roofs + beauty pass + debug popup.
 
 import { V2_VERSION } from './version.js';
 import { createConfig } from './core/config.js';
@@ -8,7 +8,7 @@ import { createRng } from './core/rng.js';
 import { createEventBus } from './core/events.js';
 import { createLogger } from './core/log.js';
 import { createGameClock } from './clock/gameClock.js';
-import { loadMap, createWorld, TAGS } from './world/worldIndex.js';
+import { parseMap, createWorld, TAGS } from './world/worldIndex.js';
 import { runWorldCheck } from './debug/worldCheck.js';
 import { createAutoScale } from './assets/autoScale.js';
 import { createGltfCache } from './assets/gltfCache.js';
@@ -21,6 +21,7 @@ import { createScaleCheck } from './render/scaleCheck.js';
 import { createCameraRig } from './camera/cameraRig.js';
 import { createHud } from './ui/hud.js';
 import { createDebugPanel } from './ui/debugPanel.js';
+import { createBreakablePopup } from './ui/breakablePopup.js';
 
 function readUrlParams() {
   const params = new URLSearchParams(window.location.search);
@@ -67,7 +68,10 @@ async function boot() {
   const config = createConfig(rawSettings);
 
   const mapUrl = urlParams.map ? `./data/maps/${urlParams.map}.json` : config.defaultMapUrl;
-  const mapData = await loadMap(mapUrl);
+  const mapRes = await fetch(mapUrl, { cache: 'no-cache' });
+  if (!mapRes.ok) throw new Error(`Failed to load map "${mapUrl}": HTTP ${mapRes.status}`);
+  const rawMap = await mapRes.json();
+  const mapData = parseMap(rawMap);
 
   const seed = urlParams.seed ?? mapData.seedDefault ?? config.seedDefault;
   const rng = createRng(seed);
@@ -88,7 +92,7 @@ async function boot() {
   const hudRoot = document.getElementById('hud-root');
 
   const autoScale = createAutoScale(config, log);
-  const gltfCache = createGltfCache(autoScale, log);
+  const gltfCache = createGltfCache(autoScale, config, log);
 
   await gltfCache.loadAll((done, total, path) => {
     const pct = 10 + (done / Math.max(1, total)) * 85;
@@ -99,14 +103,16 @@ async function boot() {
   setProgress(98, 'Building town…');
   const worldRenderer = createWorldRenderer(stage, config);
   const lighting = createLighting(worldRenderer.scene, config);
-  const mapRenderer = createMapRenderer(worldRenderer.scene, world, config, rng, gltfCache);
+  const mapRenderer = createMapRenderer(worldRenderer.scene, world, config, rng, gltfCache, events);
   createBeautyPass(worldRenderer.scene, world, gltfCache, rng);
 
-  // Run World Check WITH live rendered wall & window mesh bounds for WC-12C
+  // Run World Check AFTER mapRenderer synced live mesh bounds into collision!
   const worldCheckReport = runWorldCheck(world, {
     version: V2_VERSION,
     seed: rng.getSeed(),
     config,
+    rawMap,
+    lootTables,
     renderedBounds: mapRenderer.getRenderedBounds(),
   });
 
@@ -118,6 +124,7 @@ async function boot() {
   const initialDebugOn = urlParams.debug;
   const overlays = createOverlays(worldRenderer.scene, config, {
     world,
+    events,
     worldSizeM: mapInfo.worldSizeM,
     gridVisible: initialDebugOn,
     navVisible: false,
@@ -128,6 +135,12 @@ async function boot() {
     world,
     gltfCache,
     debugVisible: initialDebugOn,
+  });
+
+  const breakablePopup = createBreakablePopup(hudRoot, worldRenderer.domElement, {
+    world,
+    camera: cameraRig.camera,
+    isEnabled: () => overlays.isIpVisible(),
   });
 
   const debugPanel = createDebugPanel(hudRoot, {
@@ -150,6 +163,7 @@ async function boot() {
     const volumesOn = overlays.isVolumesVisible();
     const ipOn = overlays.isIpVisible();
     const cutawayOn = mapRenderer.isCutawayRoofs();
+    if (!ipOn) breakablePopup.hide();
     if (hud) hud.setToggleStates({ gridOn, scaleOn, navOn, volumesOn, ipOn, cutawayOn });
     debugPanel.setVisible(scaleOn || gridOn || navOn || volumesOn || ipOn || cutawayOn);
     debugPanel.renderReport({

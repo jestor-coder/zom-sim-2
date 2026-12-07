@@ -1,7 +1,7 @@
 // === MAP_RENDERER ===
-// Renders terrain, coordinates buildingRenderer (hollow interiors + Kenney exteriors +
-// 30 m furniture culling), and batches exterior instanced GLBs (vehicles, trees, bushes,
-// street lamps, army walls/gates, water sources, spawn markers).
+// Renders terrain, modular buildings + clipped house roofs + 30 m furniture culling,
+// batches exterior instanced GLBs, syncs exact rendered mesh bounds into collision
+// (trunk-only for trees), and live-rebuilds buildings when breakables mutate.
 
 import * as THREE from 'three';
 import { TAGS } from '../world/worldIndex.js';
@@ -86,7 +86,7 @@ const addBoxes = (p, items, hex, d) => addInstanced(p, new THREE.BoxGeometry(1, 
 const addCyls = (p, items, hex, seg, d) => addInstanced(p, new THREE.CylinderGeometry(0.45, 0.5, 1, seg), items, hex, d);
 
 // === CREATE_MAP_RENDERER ===
-export function createMapRenderer(scene, world, config, rng, gltfCache = null) {
+export function createMapRenderer(scene, world, config, rng, gltfCache = null, events = null) {
   const info = world.getMapInfo();
   const { tileSizeM, worldSizeM } = info;
   const colors = config.mapColors;
@@ -109,8 +109,10 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null) {
 
   const {
     records: buildingRecords,
+    rebuildBuildingDynamic,
     renderedWalls,
     renderedWindows,
+    renderedDoors,
     renderedBuildings,
     renderedBlockers,
   } = buildAllBuildings(root, world, config, gltfCache, disposables);
@@ -120,17 +122,17 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null) {
     if (!instByAsset.has(key)) instByAsset.set(key, []);
     instByAsset.get(key).push(tr);
   };
-  const recordFallbackBlocker = (obj, sx, sy, sz, y0 = 0, fitBox = false) => {
+  const recordFallbackBlocker = (obj, sx, sy, sz, y0 = 0) => {
     renderedBlockers.push({
-      id: obj.id, kind: obj.kind, fitBox,
+      id: obj.id, kind: obj.kind,
       minX: obj.pose.x - sx * 0.5, maxX: obj.pose.x + sx * 0.5,
       minY: y0, maxY: y0 + sy,
       minZ: obj.pose.z - sz * 0.5, maxZ: obj.pose.z + sz * 0.5,
     });
   };
-  const recordGlbBlocker = (obj, aKey, tr, fitBox = false) => {
-    const box = gltfCache.computeInstanceBox(aKey, tr);
-    if (box) renderedBlockers.push({ id: obj.id, kind: obj.kind, fitBox, ...box });
+  const recordGlbBlocker = (obj, aKey, tr, opts = {}) => {
+    const box = gltfCache.computeInstanceBox(aKey, tr, opts);
+    if (box) renderedBlockers.push({ id: obj.id, kind: obj.kind, ...box });
   };
 
   const fbWalls = []; const fbGates = []; const fbTreeTrunks = [];
@@ -149,11 +151,11 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null) {
         const rotY = alignRotationForBounds(gltfCache.getEntry('army_wall'), obj.facing, b?.sizeX ?? 2, b?.sizeZ ?? 0.4);
         const tr = { x: obj.pose.x, y: 0, z: obj.pose.z, rotY };
         pushAsset('army_wall', tr);
-        recordGlbBlocker(obj, 'army_wall', tr, false);
+        recordGlbBlocker(obj, 'army_wall', tr);
       } else {
         const sx = b?.sizeX ?? tileSizeM; const sz = b?.sizeZ ?? tileSizeM;
         fbWalls.push({ x: obj.pose.x, y: h * 0.5, z: obj.pose.z, sx, sy: h, sz });
-        recordFallbackBlocker(obj, sx, h, sz, 0, false);
+        recordFallbackBlocker(obj, sx, h, sz, 0);
       }
     } else if (obj.kind === 'army_gate') {
       if (gltfCache?.has('army_gate')) pushAsset('army_gate', { x: obj.pose.x, y: 0, z: obj.pose.z, rotY: 0 });
@@ -162,23 +164,23 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null) {
       if (gltfCache?.has('well')) {
         const tr = { x: obj.pose.x, y: 0, z: obj.pose.z, rotY: 0 };
         pushAsset('well', tr);
-        recordGlbBlocker(obj, 'well', tr, false);
+        recordGlbBlocker(obj, 'well', tr);
       } else {
         const sx = b?.sizeX ?? 1.6; const sz = b?.sizeZ ?? 1.6;
         fbWells.push({ x: obj.pose.x, y: 0.5, z: obj.pose.z, sx, sy: 1.0, sz });
         fbWellRoofs.push({ x: obj.pose.x, y: 1.85, z: obj.pose.z, sx: sx + 0.2, sy: 0.3, sz: sz + 0.2 });
-        recordFallbackBlocker(obj, sx, 2.0, sz, 0, false);
+        recordFallbackBlocker(obj, sx, 2.0, sz, 0);
       }
     } else if (obj.kind === 'water_source' && obj.sizeId === 'water_filter') {
       if (gltfCache?.has('water_filter')) {
         const rotY = alignRotationForBounds(gltfCache.getEntry('water_filter'), obj.facing, b?.sizeX ?? 1.2, b?.sizeZ ?? 0.9);
         const tr = { x: obj.pose.x, y: 0.08, z: obj.pose.z, rotY };
         pushAsset('water_filter', tr);
-        recordGlbBlocker(obj, 'water_filter', tr, true);
+        recordGlbBlocker(obj, 'water_filter', tr);
       } else {
         const sx = b?.sizeX ?? 1.2; const sy = b?.sizeY ?? 1.4; const sz = b?.sizeZ ?? 0.9;
         fbFilters.push({ x: obj.pose.x, y: 0.08 + sy * 0.5, z: obj.pose.z, sx, sy, sz });
-        recordFallbackBlocker(obj, sx, sy, sz, 0.08, true);
+        recordFallbackBlocker(obj, sx, sy, sz, 0.08);
       }
     } else if (obj.kind === 'tree') {
       const sid = fbTrees[obj.sizeId] ? obj.sizeId : 'tree_medium';
@@ -188,11 +190,15 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null) {
       if (gltfCache?.has(aKey)) {
         const baseH = gltfCache.getEntry(aKey)?.measured?.height || tSpec.height || 10;
         const s = h / baseH;
-        pushAsset(aKey, { x: obj.pose.x, y: 0, z: obj.pose.z, rotY: treeRng ? treeRng.range(0, Math.PI * 2) : 0, sx: s, sy: s, sz: s });
+        const tr = { x: obj.pose.x, y: 0, z: obj.pose.z, rotY: treeRng ? treeRng.range(0, Math.PI * 2) : 0, sx: s, sy: s, sz: s };
+        pushAsset(aKey, tr);
+        // Trees: collision box is the trunk ONLY (not the canopy)
+        recordGlbBlocker(obj, aKey, tr, { trunkOnly: true });
       } else {
         const trunkH = h * 0.34; const canopyH = h * 0.66; const dia = Math.min(tileSizeM * 1.15, h * 0.32);
         fbTreeTrunks.push({ x: obj.pose.x, y: trunkH * 0.5, z: obj.pose.z, sx: 0.42, sy: trunkH, sz: 0.42 });
         fbTrees[sid].push({ x: obj.pose.x, y: trunkH + canopyH * 0.5, z: obj.pose.z, sx: dia, sy: canopyH, sz: dia });
+        recordFallbackBlocker(obj, 0.42, trunkH, 0.42, 0);
       }
     } else if (obj.kind === 'bush') {
       const aKey = (obj.tx + obj.tz) % 2 === 0 ? 'bush' : 'bush_large';
@@ -212,13 +218,13 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null) {
         const rotY = alignRotationForBounds(gltfCache.getEntry(aKey), obj.facing, b?.sizeX ?? 1.85, b?.sizeZ ?? 4.5);
         const tr = { x: obj.pose.x, y: 0, z: obj.pose.z, rotY };
         pushAsset(aKey, tr);
-        recordGlbBlocker(obj, aKey, tr, false);
+        recordGlbBlocker(obj, aKey, tr);
       } else {
         const vType = obj.sizeId || 'sedan';
         const sx = b?.sizeX ?? 1.85; const sy = b?.sizeY ?? 1.5; const sz = b?.sizeZ ?? 4.5;
         if (!fbVehicles[vType]) fbVehicles[vType] = [];
         fbVehicles[vType].push({ x: obj.pose.x, y: sy * 0.5, z: obj.pose.z, sx, sy, sz });
-        recordFallbackBlocker(obj, sx, sy, sz, 0, false);
+        recordFallbackBlocker(obj, sx, sy, sz, 0);
       }
     } else if (obj.kind === 'spawn_marker') {
       const ringGeo = new THREE.RingGeometry(0.45, 0.72, 24);
@@ -230,6 +236,9 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null) {
       disposables.push(ringGeo, ringMat);
     }
   }
+
+  // Sync ALL rendered blocker mesh bounds into the pure collision world (COLLISION = MESH)
+  world.syncMeshBounds(renderedBlockers);
 
   for (const [aKey, list] of instByAsset.entries()) gltfCache.addInstancedAsset(root, aKey, list, disposables);
   addBoxes(root, fbWalls, colors.objects.army_wall, disposables);
@@ -246,6 +255,14 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null) {
   addBoxes(root, fbLampHeads, colors.objects.streetlamp, disposables);
   for (const [vType, items] of Object.entries(fbVehicles)) addBoxes(root, items, colors.objects[vType] || colors.objects.sedan, disposables);
 
+  // Live visual rebuild whenever breakObject / barricade / resetBreakable mutates a building object
+  let unsubChanged = null;
+  if (events) {
+    unsubChanged = events.on('world:changed', (evt) => {
+      if (evt?.buildingId) rebuildBuildingDynamic(evt.buildingId, false);
+    });
+  }
+
   let forceCutaway = false;
 
   function setCutawayRoofs(enabled) {
@@ -260,17 +277,15 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null) {
     const cullDistSq = cullDistM * cullDistM;
     for (const rec of buildingRecords) {
       const inside = cx >= rec.minX && cx <= rec.maxX && cz >= rec.minZ && cz <= rec.maxZ;
-      const hideExterior = forceCutaway || inside;
-      rec.exteriorGroup.visible = !hideExterior;
-      rec.interiorShell.visible = hideExterior || !rec.hasExteriorGlb;
+      rec.roofGroup.visible = !(forceCutaway || inside);
       const dx = rec.centerX - cx;
       const dz = rec.centerZ - cz;
-      const showInterior = hideExterior || !rec.hasExteriorGlb;
-      rec.furnitureGroup.visible = showInterior && (hideExterior || (dx * dx + dz * dz <= cullDistSq));
+      rec.furnitureGroup.visible = inside || forceCutaway || (dx * dx + dz * dz <= cullDistSq);
     }
   }
 
   function dispose() {
+    if (unsubChanged) unsubChanged();
     for (const d of disposables) if (d && typeof d.dispose === 'function') d.dispose();
     scene.remove(root);
   }
@@ -283,6 +298,7 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null) {
     getRenderedBounds: () => ({
       walls: [...renderedWalls],
       windows: [...renderedWindows],
+      doors: [...renderedDoors],
       buildings: [...renderedBuildings],
       blockers: [...renderedBlockers],
     }),

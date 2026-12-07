@@ -1,43 +1,32 @@
 // === ASSET_MANIFEST ===
-// Explicit case-sensitive relative asset paths copied verbatim from ASSETS.md.
+// Explicit case-sensitive relative asset paths with full folders from ASSETS.md.
 // NEVER scans folders (GitHub Pages cannot list directories).
 
 export const ASSET_MANIFEST = Object.freeze({
-  // Reference figure (Quaternius rigged glTF — Kenney characters pack has 0 GLB)
+  // Reference figure (Quaternius rigged glTF in Characters/ subfolder)
   refFigure: { path: './assets/quaternius/zombie-kit/Characters/Characters_Matt.gltf', sizeId: 'refFigure', skinned: true },
 
-  // Suburban houses (9 distinct variants for Maple House + Houses 1–8)
-  house_maple: { path: './assets/kenney/suburban/building-type-a.glb', sizeId: 'house', kind: 'building' },
-  house_1: { path: './assets/kenney/suburban/building-type-b.glb', sizeId: 'house', kind: 'building' },
-  house_2: { path: './assets/kenney/suburban/building-type-c.glb', sizeId: 'house', kind: 'building' },
-  house_3: { path: './assets/kenney/suburban/building-type-d.glb', sizeId: 'house', kind: 'building' },
-  house_4: { path: './assets/kenney/suburban/building-type-e.glb', sizeId: 'house', kind: 'building' },
-  house_5: { path: './assets/kenney/suburban/building-type-f.glb', sizeId: 'house', kind: 'building' },
-  house_6: { path: './assets/kenney/suburban/building-type-g.glb', sizeId: 'house', kind: 'building' },
-  house_7: { path: './assets/kenney/suburban/building-type-h.glb', sizeId: 'house', kind: 'building' },
-  house_8: { path: './assets/kenney/suburban/building-type-i.glb', sizeId: 'house', kind: 'building' },
+  // Modular building pieces (Kenney Furniture Kit — used for ALL buildings)
+  mod_wall: { path: './assets/kenney/furniture/wall.glb', kind: 'modular_wall' },
+  mod_wallWindow: { path: './assets/kenney/furniture/wallWindow.glb', kind: 'modular_window' },
+  mod_wallDoorway: { path: './assets/kenney/furniture/wallDoorway.glb', kind: 'modular_doorway' },
+  mod_doorway: { path: './assets/kenney/furniture/doorway.glb', kind: 'modular_door' },
+  mod_doorwayOpen: { path: './assets/kenney/furniture/doorwayOpen.glb', kind: 'modular_door' },
+  mod_wallCorner: { path: './assets/kenney/furniture/wallCorner.glb', kind: 'modular_corner' },
+  mod_floorFull: { path: './assets/kenney/furniture/floorFull.glb', kind: 'modular_floor' },
 
-  // Commercial & civic buildings
-  bldg_hospital: { path: './assets/kenney/commercial/building-a.glb', sizeId: 'hospital', kind: 'building' },
-  bldg_police: { path: './assets/kenney/commercial/building-b.glb', sizeId: 'police', kind: 'building' },
-  bldg_grocery: { path: './assets/kenney/commercial/building-c.glb', sizeId: 'shop', kind: 'building' },
-  bldg_pharmacy: { path: './assets/kenney/commercial/building-d.glb', sizeId: 'shop', kind: 'building' },
-  bldg_diner: { path: './assets/kenney/commercial/building-e.glb', sizeId: 'shop', kind: 'building' },
-  bldg_cafe: { path: './assets/kenney/commercial/building-f.glb', sizeId: 'shop', kind: 'building' },
-  bldg_motel: { path: './assets/kenney/commercial/building-g.glb', sizeId: 'shop', kind: 'building' },
-  bldg_hardware: { path: './assets/kenney/commercial/building-h.glb', sizeId: 'shop', kind: 'building' },
-  bldg_garage: { path: './assets/kenney/commercial/building-i.glb', sizeId: 'shop', kind: 'building' },
-  bldg_gas: { path: './assets/kenney/commercial/building-j.glb', sizeId: 'shop', kind: 'building' },
-  bldg_townhall: { path: './assets/kenney/commercial/building-k.glb', sizeId: 'civic', kind: 'building' },
+  // House roofs ONLY (Maple House + Houses 1–8; clipped to render only above wallHeightM)
+  house_maple: { path: './assets/kenney/suburban/building-type-a.glb', sizeId: 'house', kind: 'house_roof' },
+  house_1: { path: './assets/kenney/suburban/building-type-b.glb', sizeId: 'house', kind: 'house_roof' },
+  house_2: { path: './assets/kenney/suburban/building-type-c.glb', sizeId: 'house', kind: 'house_roof' },
+  house_3: { path: './assets/kenney/suburban/building-type-d.glb', sizeId: 'house', kind: 'house_roof' },
+  house_4: { path: './assets/kenney/suburban/building-type-e.glb', sizeId: 'house', kind: 'house_roof' },
+  house_5: { path: './assets/kenney/suburban/building-type-f.glb', sizeId: 'house', kind: 'house_roof' },
+  house_6: { path: './assets/kenney/suburban/building-type-g.glb', sizeId: 'house', kind: 'house_roof' },
+  house_7: { path: './assets/kenney/suburban/building-type-h.glb', sizeId: 'house', kind: 'house_roof' },
+  house_8: { path: './assets/kenney/suburban/building-type-i.glb', sizeId: 'house', kind: 'house_roof' },
 
-  // Industrial, military & churchyard buildings
-  bldg_warehouse: { path: './assets/kenney/industrial/building-a.glb', sizeId: 'warehouse', kind: 'building' },
-  bldg_barracks: { path: './assets/kenney/industrial/building-b.glb', sizeId: 'barracks', kind: 'building' },
-  bldg_armoury: { path: './assets/kenney/industrial/building-c.glb', sizeId: 'armoury', kind: 'building' },
-  bldg_watchtower: { path: './assets/kenney/industrial/building-d.glb', sizeId: 'watchtower', kind: 'building' },
-  bldg_church: { path: './assets/kenney/graveyard/crypt-large.glb', sizeId: 'civic', kind: 'building' },
-
-  // Vehicles (Kenney Car Kit + Quaternius military/pickup)
+  // Vehicles (Kenney Car Kit + Quaternius Vehicles/ subfolder)
   veh_sedan: { path: './assets/kenney/cars/sedan.glb', sizeId: 'sedan' },
   veh_suv: { path: './assets/kenney/cars/suv.glb', sizeId: 'sedan' },
   veh_taxi: { path: './assets/kenney/cars/taxi.glb', sizeId: 'taxi' },
@@ -47,10 +36,10 @@ export const ASSET_MANIFEST = Object.freeze({
   veh_army_truck: { path: './assets/quaternius/zombie-kit/Vehicles/Vehicle_Truck_Armored.gltf', sizeId: 'army_truck' },
 
   // Nature (Kenney Nature Kit — embedded textures)
-  tree_small: { path: './assets/kenney/nature/tree_oak.glb', sizeId: 'tree_small' },
-  tree_medium: { path: './assets/kenney/nature/tree_pineDefaultA.glb', sizeId: 'tree_medium' },
-  tree_large: { path: './assets/kenney/nature/tree_pineTallA.glb', sizeId: 'tree_large' },
-  tree_jungle: { path: './assets/kenney/nature/tree_oak_dark.glb', sizeId: 'tree_large' },
+  tree_small: { path: './assets/kenney/nature/tree_oak.glb', sizeId: 'tree_small', kind: 'tree' },
+  tree_medium: { path: './assets/kenney/nature/tree_pineDefaultA.glb', sizeId: 'tree_medium', kind: 'tree' },
+  tree_large: { path: './assets/kenney/nature/tree_pineTallA.glb', sizeId: 'tree_large', kind: 'tree' },
+  tree_jungle: { path: './assets/kenney/nature/tree_oak_dark.glb', sizeId: 'tree_large', kind: 'tree' },
   bush: { path: './assets/kenney/nature/plant_bush.glb', sizeId: 'bush' },
   bush_large: { path: './assets/kenney/nature/plant_bushLarge.glb', sizeId: 'bush' },
 
@@ -70,7 +59,7 @@ export const ASSET_MANIFEST = Object.freeze({
   gravestone_cross: { path: './assets/kenney/graveyard/gravestone-cross.glb', sizeId: 'gravestone' },
   gravestone_round: { path: './assets/kenney/graveyard/gravestone-round.glb', sizeId: 'gravestone' },
 
-  // Kenney Furniture Kit (embedded textures — exact settings.json box fit via autoScale)
+  // Kenney Furniture Kit (embedded textures — exact settings.json autoScale fit)
   furn_bed: { path: './assets/kenney/furniture/bedSingle.glb', sizeId: 'bed', kind: 'furniture', fitBox: true },
   furn_hospital_bed: { path: './assets/kenney/furniture/bedSingle.glb', sizeId: 'hospital_bed', kind: 'furniture', fitBox: true },
   furn_sofa: { path: './assets/kenney/furniture/loungeSofa.glb', sizeId: 'sofa', kind: 'furniture', fitBox: true },
@@ -97,27 +86,18 @@ const SUBURBAN_POOL = [
   'house_1', 'house_2', 'house_3', 'house_4', 'house_5', 'house_6', 'house_7', 'house_8',
 ];
 
-export function pickBuildingAssetKey(bldg, index = 0) {
+export function isHouseBuilding(bldg) {
+  if (!bldg) return false;
+  const tags = Array.isArray(bldg.tags) ? bldg.tags : [];
+  return tags.includes('house') || tags.includes('home_base') ||
+    bldg.props?.category === 'maple_house' || bldg.sizeId === 'house';
+}
+
+export function pickHouseRoofAssetKey(bldg, index = 0) {
+  if (!isHouseBuilding(bldg)) return null;
   const tags = Array.isArray(bldg.tags) ? bldg.tags : [];
   if (tags.includes('home_base') || bldg.props?.category === 'maple_house') return 'house_maple';
-  if (tags.includes('hospital') || bldg.sizeId === 'hospital') return 'bldg_hospital';
-  if (tags.includes('police') || bldg.sizeId === 'police') return 'bldg_police';
-  if (tags.includes('pharmacy')) return 'bldg_pharmacy';
-  if (tags.includes('grocery')) return 'bldg_grocery';
-  if (tags.includes('diner')) return 'bldg_diner';
-  if (tags.includes('cafe')) return 'bldg_cafe';
-  if (tags.includes('motel')) return 'bldg_motel';
-  if (tags.includes('hardware')) return 'bldg_hardware';
-  if (tags.includes('garage')) return 'bldg_garage';
-  if (tags.includes('gas_station')) return 'bldg_gas';
-  if (tags.includes('town_hall')) return 'bldg_townhall';
-  if (tags.includes('church')) return 'bldg_church';
-  if (tags.includes('warehouse') || bldg.sizeId === 'warehouse') return 'bldg_warehouse';
-  if (bldg.sizeId === 'barracks') return 'bldg_barracks';
-  if (bldg.sizeId === 'armoury' || tags.includes('loot_hub')) return 'bldg_armoury';
-  if (bldg.sizeId === 'watchtower') return 'bldg_watchtower';
-  if (tags.includes('house') || bldg.sizeId === 'house') return SUBURBAN_POOL[index % SUBURBAN_POOL.length];
-  return 'bldg_grocery';
+  return SUBURBAN_POOL[index % SUBURBAN_POOL.length];
 }
 
 export function pickVehicleAssetKey(obj, index = 0) {

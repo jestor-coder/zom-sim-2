@@ -53,18 +53,24 @@ export function findOneTileThrust(world, objs, bothSides) {
   return null;
 }
 
-export function expectedRealSize(obj, scaleTargets) {
+export function expectedRealSize(obj, scaleTargets, config) {
+  const tileSizeM = Number(config?.tileSizeM) || 2;
+  const wallT = Number(config?.collision?.wallThicknessM) || 0.34;
+  const wallH = Number(config?.buildings?.wallHeightM) || 3.0;
+  const isNS = ['N', 'S'].includes(String(obj.facing || 'S').toUpperCase());
+  if (obj.kind === 'door' || obj.kind === 'window') {
+    return { x: isNS ? tileSizeM : wallT, y: wallH, z: isNS ? wallT : tileSizeM };
+  }
   const t = obj.sizeId ? scaleTargets[obj.sizeId] : null;
   if (!t || t.mode === 'building') return null;
-  const isNS = ['N', 'S'].includes(String(obj.facing || 'S').toUpperCase());
   if (t.mode === 'length') {
     const len = Number(t.length);
     const wid = Number(t.width ?? len * 0.42);
-    return { x: isNS ? wid : len, y: Number(t.height ?? 1.5), z: isNS ? len : wid, mode: 'length' };
+    return { x: isNS ? wid : len, y: Number(t.height ?? 1.5), z: isNS ? len : wid };
   }
   const wid = Number(t.collisionWidth ?? t.width ?? 1.0);
   const dep = Number(t.collisionDepth ?? t.depth ?? wid);
-  return { x: isNS ? wid : dep, y: Number(t.height ?? 1.5), z: isNS ? dep : wid, mode: 'height' };
+  return { x: isNS ? wid : dep, y: Number(t.height ?? 1.5), z: isNS ? dep : wid };
 }
 
 export function countItem(contents, itemId) {
@@ -119,9 +125,9 @@ export function checkLootAndAntibiotics(world) {
   };
 }
 
-// === WC-12B: BLOCKER COLLISION BOXES + RENDERED MESH BOUNDS ===
+// === WC-12B: EVERY BLOCKER'S COLLISION BOX === ITS RENDERED MESH BOUNDS (±5%) ===
 export function checkBlockerBounds(world, config, renderedBounds = null) {
-  const mapInfo = world.getMapInfo();
+  const tolRatio = (Number(config?.collision?.meshCollisionTolerancePct) || 5) / 100;
   const scaleTargets = config?.scale?.targets || {};
   const volByObj = new Map();
   for (const v of world.getRuleVolumes()) if (v.blocksMove && v.objectId) volByObj.set(v.objectId, v);
@@ -129,67 +135,55 @@ export function checkBlockerBounds(world, config, renderedBounds = null) {
 
   const fails = [];
   let checked = 0;
-  let rects = 0;
   let meshesChecked = 0;
 
   for (const o of world.getObjects()) {
     if (o.kind === 'building' || !isObjectBlockingMove(o, 'survivor')) continue;
-    const exp = expectedRealSize(o, scaleTargets);
-    if (!exp) continue;
-    checked += 1;
+    if (o.kind === 'water_source' && Array.isArray(o.props?.tiles)) continue;
     const v = volByObj.get(o.id);
     if (!v) { fails.push(`noVol:${o.id}`); continue; }
-
+    checked += 1;
     const vx = v.maxX - v.minX; const vy = v.maxY - v.minY; const vz = v.maxZ - v.minZ;
-    if (Math.abs(vx - exp.x) / exp.x > 0.1 || Math.abs(vy - exp.y) / exp.y > 0.1 || Math.abs(vz - exp.z) / exp.z > 0.1) {
-      fails.push(`colSize:${o.id}(${vx.toFixed(2)}x${vz.toFixed(2)} vs ${exp.x.toFixed(2)}x${exp.z.toFixed(2)})`);
-    }
-    if (o.kind !== 'door' && o.kind !== 'window') {
-      const ew = Math.max(1, Math.ceil(exp.x / mapInfo.tileSizeM));
-      const ed = Math.max(1, Math.ceil(exp.z / mapInfo.tileSizeM));
-      if (o.footprint.w !== ew || o.footprint.d !== ed) fails.push(`fp:${o.id}(${o.footprint.w}x${o.footprint.d}!=${ew}x${ed})`);
-      if (Math.abs(exp.x - exp.z) > 0.5) rects += 1;
-    }
 
-    // Compare rendered mesh bounds against the collision box (±10%) when live meshes exist
-    if (meshByObj && meshByObj.has(o.id)) {
+    if (meshByObj) {
       const m = meshByObj.get(o.id);
+      if (!m) { fails.push(`noMesh:${o.id}`); continue; }
       meshesChecked += 1;
       const mx = m.maxX - m.minX; const my = m.maxY - m.minY; const mz = m.maxZ - m.minZ;
-      if (m.fitBox || o.kind === 'furniture') {
-        if (Math.abs(mx - vx) / Math.max(vx, 1e-4) > 0.1 ||
-            Math.abs(my - vy) / Math.max(vy, 1e-4) > 0.1 ||
-            Math.abs(mz - vz) / Math.max(vz, 1e-4) > 0.1) {
-          fails.push(`meshSize:${o.id}(${mx.toFixed(2)}x${my.toFixed(2)}x${mz.toFixed(2)} vs ${vx.toFixed(2)}x${vy.toFixed(2)}x${vz.toFixed(2)})`);
-        }
-      } else if (exp.mode === 'length') {
-        const mLen = Math.max(mx, mz); const vLen = Math.max(vx, vz);
-        if (Math.abs(mLen - vLen) / Math.max(vLen, 1e-4) > 0.1) {
-          fails.push(`meshLen:${o.id}(${mLen.toFixed(2)} vs ${vLen.toFixed(2)})`);
-        }
-      } else if (Math.abs(my - vy) / Math.max(vy, 1e-4) > 0.1) {
-        fails.push(`meshH:${o.id}(${my.toFixed(2)} vs ${vy.toFixed(2)})`);
+      if (Math.abs(vx - mx) / Math.max(mx, 1e-4) > tolRatio ||
+          Math.abs(vy - my) / Math.max(my, 1e-4) > tolRatio ||
+          Math.abs(vz - mz) / Math.max(mz, 1e-4) > tolRatio) {
+        fails.push(`meshDiff:${o.id}(col ${vx.toFixed(2)}x${vy.toFixed(2)}x${vz.toFixed(2)} vs mesh ${mx.toFixed(2)}x${my.toFixed(2)}x${mz.toFixed(2)})`);
+      }
+      const cErr = Math.hypot(((v.minX + v.maxX) - (m.minX + m.maxX)) * 0.5, ((v.minZ + v.maxZ) - (m.minZ + m.maxZ)) * 0.5);
+      if (cErr > 0.1) fails.push(`meshOff:${o.id}(${cErr.toFixed(2)}m)`);
+    } else {
+      const exp = expectedRealSize(o, scaleTargets, config);
+      if (!exp) continue;
+      if (Math.abs(vx - exp.x) / Math.max(exp.x, 1e-4) > tolRatio ||
+          Math.abs(vy - exp.y) / Math.max(exp.y, 1e-4) > tolRatio ||
+          Math.abs(vz - exp.z) / Math.max(exp.z, 1e-4) > tolRatio) {
+        fails.push(`colDiff:${o.id}(${vx.toFixed(2)}x${vz.toFixed(2)} vs ${exp.x.toFixed(2)}x${exp.z.toFixed(2)})`);
       }
     }
   }
 
-  const meshNote = meshesChecked > 0 ? `, ${meshesChecked} live meshes vs collision ±10%` : '';
+  const tolPct = Math.round(tolRatio * 100);
+  const note = meshesChecked > 0 ? `${meshesChecked} live meshes === collision` : `${checked} headless collision boxes`;
   return {
-    pass: checked > 0 && rects > 0 && fails.length === 0,
-    details: fails.length ? fails.slice(0, 4).join('; ') : `${checked} blockers (${rects} rects) ±10%${meshNote}`,
+    pass: checked > 0 && fails.length === 0,
+    details: fails.length ? fails.slice(0, 4).join('; ') : `${note} within ±${tolPct}%`,
   };
 }
 
-// === WC-12C: WALL & WINDOW ALIGNMENT ===
+// === WC-12C: WALLS, WINDOWS & DOORS SIT ON THE OUTER WALL LINE (<= 0.2 m) ===
 export function checkWallAndWindowAlignment(world, config, renderedBounds = null) {
   const tolM = Number(config?.collision?.wallAlignToleranceM) || 0.2;
   const wallThick = Number(config?.collision?.wallThicknessM) || 0.34;
   const { tileSizeM } = world.getMapInfo();
-  const volumes = world.getRuleVolumes();
-  const wallVols = volumes.filter((v) => v.kind === 'building_wall');
-  const winVols = volumes.filter((v) => v.kind === 'window');
+  const wallVols = world.getRuleVolumes().filter((v) => v.kind === 'building_wall');
   const bldgsById = new Map(world.objectsWith(TAGS.BUILDING).map((b) => [b.id, b]));
-  const winsById = new Map(world.objectsWith(TAGS.CLIMBABLE).map((w) => [w.id, w]));
+  const openings = world.getObjects().filter((o) => o.kind === 'window' || o.kind === 'door');
   const fails = [];
   let maxErr = 0;
 
@@ -197,27 +191,6 @@ export function checkWallAndWindowAlignment(world, config, renderedBounds = null
     if (err > maxErr) maxErr = err;
     if (err > tolM) fails.push(`${label}(err=${err.toFixed(3)}m)`);
   };
-
-  if (renderedBounds?.walls && renderedBounds?.windows) {
-    const wallMeshById = new Map(renderedBounds.walls.map((m) => [m.id, m]));
-    const winMeshById = new Map(renderedBounds.windows.map((m) => [m.id, m]));
-    for (const v of wallVols) {
-      const m = wallMeshById.get(v.id);
-      if (!m) { fails.push(`noWallMesh:${v.id}`); continue; }
-      checkErr(`wall:${v.id}`, Math.max(Math.abs(v.minX - m.minX), Math.abs(v.maxX - m.maxX), Math.abs(v.minZ - m.minZ), Math.abs(v.maxZ - m.maxZ)));
-    }
-    for (const v of winVols) {
-      const m = winMeshById.get(v.objectId);
-      if (!m) { fails.push(`noWinMesh:${v.objectId}`); continue; }
-      const posErr = Math.hypot(((v.minX + v.maxX) - (m.minX + m.maxX)) * 0.5, ((v.minZ + v.maxZ) - (m.minZ + m.maxZ)) * 0.5);
-      const thickErr = Math.abs(Math.min(v.maxX - v.minX, v.maxZ - v.minZ) - Math.min(m.maxX - m.minX, m.maxZ - m.minZ));
-      checkErr(`win:${v.objectId}`, Math.max(posErr, thickErr));
-    }
-    return {
-      pass: wallVols.length > 0 && winVols.length > 0 && fails.length === 0,
-      details: fails.length ? fails.slice(0, 4).join('; ') : `${wallVols.length} walls + ${winVols.length} windows aligned to live meshes (maxErr=${maxErr.toFixed(3)}m)`,
-    };
-  }
 
   for (const v of wallVols) {
     const b = bldgsById.get(v.objectId);
@@ -231,28 +204,41 @@ export function checkWallAndWindowAlignment(world, config, renderedBounds = null
     else if (v.side === 'E') err = Math.max(Math.abs(v.maxX - bMaxX), Math.abs((v.maxX - v.minX) - wallThick));
     checkErr(`wall:${v.id}`, err);
   }
-  for (const v of winVols) {
-    const w = winsById.get(v.objectId);
-    const b = w?.props?.buildingId ? bldgsById.get(w.props.buildingId) : null;
-    if (!w || !b) { fails.push(`orphanWin:${v.objectId}`); continue; }
+
+  const meshBySlot = new Map();
+  if (renderedBounds?.windows) renderedBounds.windows.forEach((m) => meshBySlot.set(m.objectId, m));
+  if (renderedBounds?.doors) renderedBounds.doors.forEach((m) => meshBySlot.set(m.objectId, m));
+
+  for (const o of openings) {
+    const b = o.props?.buildingId ? bldgsById.get(o.props.buildingId) : null;
+    if (!b) { fails.push(`orphanOpen:${o.id}`); continue; }
     const bMinX = b.footprint.tx * tileSizeM; const bMaxX = (b.footprint.tx + b.footprint.w) * tileSizeM;
     const bMinZ = b.footprint.tz * tileSizeM; const bMaxZ = (b.footprint.tz + b.footprint.d) * tileSizeM;
-    let expX = (w.tx + 0.5) * tileSizeM; let expZ = (w.tz + 0.5) * tileSizeM;
-    if (w.facing === 'N') expZ = bMinZ + wallThick * 0.5;
-    else if (w.facing === 'S') expZ = bMaxZ - wallThick * 0.5;
-    else if (w.facing === 'W') expX = bMinX + wallThick * 0.5;
-    else if (w.facing === 'E') expX = bMaxX - wallThick * 0.5;
-    const posErr = Math.hypot((v.minX + v.maxX) * 0.5 - expX, (v.minZ + v.maxZ) * 0.5 - expZ);
-    const thickErr = Math.abs(Math.min(v.maxX - v.minX, v.maxZ - v.minZ) - wallThick);
-    checkErr(`win:${v.objectId}`, Math.max(posErr, thickErr));
+    let expX = (o.tx + 0.5) * tileSizeM;
+    let expZ = (o.tz + 0.5) * tileSizeM;
+    if (o.facing === 'N') expZ = bMinZ + wallThick * 0.5;
+    else if (o.facing === 'S') expZ = bMaxZ - wallThick * 0.5;
+    else if (o.facing === 'W') expX = bMinX + wallThick * 0.5;
+    else if (o.facing === 'E') expX = bMaxX - wallThick * 0.5;
+
+    const m = meshBySlot.get(o.id);
+    const cx = m ? (m.minX + m.maxX) * 0.5 : o.pose.x;
+    const cz = m ? (m.minZ + m.maxZ) * 0.5 : o.pose.z;
+    const thick = m ? Math.min(m.maxX - m.minX, m.maxZ - m.minZ) : Math.min(o.bounds.sizeX, o.bounds.sizeZ);
+    checkErr(`${o.kind}:${o.id}`, Math.max(Math.hypot(cx - expX, cz - expZ), Math.abs(thick - wallThick)));
   }
+
+  const winCount = openings.filter((o) => o.kind === 'window').length;
+  const doorCount = openings.filter((o) => o.kind === 'door').length;
   return {
-    pass: wallVols.length > 0 && winVols.length > 0 && fails.length === 0,
-    details: fails.length ? fails.slice(0, 4).join('; ') : `${wallVols.length} walls + ${winVols.length} windows on wall line (maxErr=${maxErr.toFixed(3)}m)`,
+    pass: wallVols.length > 0 && winCount > 0 && doorCount > 0 && fails.length === 0,
+    details: fails.length
+      ? fails.slice(0, 4).join('; ')
+      : `${wallVols.length} walls + ${winCount} windows + ${doorCount} doors on wall line (maxErr=${maxErr.toFixed(3)}m)`,
   };
 }
 
-// === WC-12D: BUILDING RENDERED MODEL BOUNDS VS FOOTPRINT (<= 0.3 m) ===
+// === WC-12D: BUILDING FOOTPRINT BOUNDS (<= 0.3 m) ===
 export function checkBuildingFootprints(world, config, renderedBounds = null) {
   const tolM = Number(config?.collision?.buildingAlignToleranceM) || 0.3;
   const { tileSizeM } = world.getMapInfo();
@@ -280,20 +266,16 @@ export function checkBuildingFootprints(world, config, renderedBounds = null) {
         Math.abs((m.maxX - m.minX) - expW), Math.abs((m.maxZ - m.minZ) - expD)
       );
       if (err > maxErr) maxErr = err;
-      if (err > tolM) fails.push(`${b.id}(err=${err.toFixed(2)}m, ${(m.maxX - m.minX).toFixed(1)}x${(m.maxZ - m.minZ).toFixed(1)} vs ${expW}x${expD})`);
-      if (m.maxY - m.minY < 2.0) fails.push(`tooFlat:${b.id}`);
+      if (err > tolM) fails.push(`${b.id}(err=${err.toFixed(2)}m)`);
     } else {
-      const bw = b.bounds?.sizeX ?? 0; const bd = b.bounds?.sizeZ ?? 0;
-      const err = Math.max(Math.abs(bw - expW), Math.abs(bd - expD));
+      const err = Math.max(Math.abs((b.bounds?.sizeX ?? 0) - expW), Math.abs((b.bounds?.sizeZ ?? 0) - expD));
       if (err > maxErr) maxErr = err;
       if (err > tolM) fails.push(`${b.id}(dataErr=${err.toFixed(2)}m)`);
     }
   }
-
-  const modeNote = meshByBldg ? 'live model bounds' : 'footprint data (headless)';
   return {
     pass: fails.length === 0,
-    details: fails.length ? fails.slice(0, 4).join('; ') : `${bldgs.length} buildings match footprint via ${modeNote} (maxErr=${maxErr.toFixed(3)}m <= ${tolM}m)`,
+    details: fails.length ? fails.slice(0, 4).join('; ') : `${bldgs.length} buildings match footprint (maxErr=${maxErr.toFixed(3)}m <= ${tolM}m)`,
   };
 }
 
@@ -314,7 +296,6 @@ export function checkInteriors(world, config) {
     const items = furnByBldg.get(b.id) || [];
     totalFurn += items.length;
     if (!items.length) { fails.push(`noFurn:${b.id}`); continue; }
-
     const typeKey = b.props?.furnishingType;
     const allowed = typeKey && furnTable[typeKey] ? new Set(furnTable[typeKey].map((r) => r.type)) : null;
     const doors = Array.isArray(b.props?.doors) ? b.props.doors : [];

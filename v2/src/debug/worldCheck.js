@@ -14,6 +14,7 @@ import {
   checkBuildingFootprints,
   checkInteriors,
 } from './worldCheckHelpers.js';
+import { checkBreakablesMultiSeed } from './worldCheckBreakables.js';
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
@@ -79,19 +80,16 @@ export function runWorldCheck(world, options = {}) {
       if (!world.isWalkable(ot.tx, ot.tz) || !world.isWalkable(it.tx, it.tz)) fails.push(`blockedSide:${w.id}`);
     }
     const s = wins[0]; const wt = s.props.wallTile;
-    const origG = s.props.glass; const origB = Boolean(s.props.boarded);
     let ruleOk = false;
     try {
       const b1 = !world.isWalkable(wt.tx, wt.tz);
-      world.setGlass(s.id, 'broken', { silent: true });
-      world.setBoarded(s.id, false, { silent: true });
+      world.breakObject(s.id, { silent: true });
       const b2 = world.isWalkable(wt.tx, wt.tz);
-      world.setBoarded(s.id, true, { silent: true });
+      world.barricade(s.id, { silent: true });
       const b3 = !world.isWalkable(wt.tx, wt.tz);
       ruleOk = b1 && b2 && b3;
     } finally {
-      world.setGlass(s.id, origG, { silent: true });
-      world.setBoarded(s.id, origB, { silent: true });
+      world.resetBreakable(s.id, { silent: true });
     }
     if (!ruleOk) fails.push('climbable rule failed');
     return { pass: fails.length === 0, details: fails.length ? fails.slice(0, 4).join('; ') : `${wins.length} windows collinear & rule verified` };
@@ -249,11 +247,11 @@ export function runWorldCheck(world, options = {}) {
     return { pass: vols.length > 0 && roofs.length > 0 && fails.length === 0, details: fails.length ? fails.slice(0, 4).join('; ') : `${vols.length} vols (${roofs.length} roofs), wall, 1-tile & 36 radial sweeps OK` };
   }));
 
-  results.push(runSafe('WC-12B', 'Blocker collision boxes & rendered meshes match real size (±10%)', () =>
+  results.push(runSafe('WC-12B', 'Blocker collision boxes equal rendered mesh bounds (±5%)', () =>
     checkBlockerBounds(world, options.config, renderedBounds)
   ));
 
-  results.push(runSafe('WC-12C', 'Wall & window volumes aligned with drawn meshes (<=0.2m)', () =>
+  results.push(runSafe('WC-12C', 'Walls, windows & doors aligned on outer wall line (<=0.2m)', () =>
     checkWallAndWindowAlignment(world, options.config, renderedBounds)
   ));
 
@@ -263,6 +261,10 @@ export function runWorldCheck(world, options = {}) {
 
   results.push(runSafe('WC-18', 'Hollow furnished interiors, doorway clearance & floor reachability', () =>
     checkInteriors(world, options.config)
+  ));
+
+  results.push(runSafe('WC-19', 'Breakables (5 seeds): door, window & furniture break/drop/reset', () =>
+    checkBreakablesMultiSeed(world, options)
   ));
 
   const allPass = results.every((r) => r.pass);

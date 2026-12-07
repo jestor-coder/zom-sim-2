@@ -21,6 +21,21 @@
     "dusk": 18,
     "nightStart": 20
   },
+  "buildings": {
+    "wallHeightM": 3.0,
+    "roofSlabThicknessM": 0.28,
+    "roofColors": {
+      "maple_house": "#c98a32",
+      "house": "#9e6b43",
+      "hospital": "#cbdbe3",
+      "police": "#3c5d9e",
+      "shop": "#c97a3a",
+      "civic": "#9c74a8",
+      "warehouse": "#75594a",
+      "army": "#566338",
+      "default": "#7a828c"
+    }
+  },
   "collision": {
     "sweepMaxStepTiles": 0.25,
     "defaultAgentRadiusM": 0.35,
@@ -31,7 +46,18 @@
     "windowSillHeightM": 0.9,
     "windowHeadHeightM": 2.15,
     "wallAlignToleranceM": 0.2,
-    "buildingAlignToleranceM": 0.3
+    "buildingAlignToleranceM": 0.3,
+    "meshCollisionTolerancePct": 5
+  },
+  "breakables": {
+    "window": {"hp": 30, "state": "intact", "climbDelaySec": 1.2, "brokenClimbDelaySec": 0, "barricadeHp": 60},
+    "door": {"hp": 50, "state": "intact", "barricadeHp": 80},
+    "furniture": {
+      "hp": 40,
+      "state": "intact",
+      "woodDrop": 2,
+      "byType": {"bed": 3, "hospital_bed": 2, "sofa": 2, "bench": 2, "table": 2, "desk": 2, "shelf": 2, "cupboard": 2, "medical_cabinet": 2, "wardrobe": 3, "kitchen_counter": 2, "shop_counter": 2, "chair": 1, "crate": 1, "ammo_crate": 1, "team_stash": 2, "fridge": 1, "locker": 1, "weapon_locker": 1, "weapon_rack": 2}
+    }
   },
   "scale": {
     "tolerancePct": 10,
@@ -52,7 +78,7 @@
       "ambulance": {"mode": "length", "length": 5.5, "width": 2.1, "height": 2.4},
       "truck": {"mode": "length", "length": 6.75, "lengthRange": [6.5, 7.0], "width": 2.4, "height": 2.5},
       "army_truck": {"mode": "length", "length": 6.75, "lengthRange": [6.5, 7.0], "width": 2.4, "height": 2.5},
-      "door": {"mode": "height", "height": 2.1, "width": 1.4, "depth": 0.34},
+      "door": {"mode": "height", "height": 3.0, "width": 2.0, "depth": 0.34},
       "house": {"mode": "building", "storeyHeight": 3.0, "floors": 1, "fitFootprint": true},
       "shop": {"mode": "building", "storeyHeight": 3.5, "floors": 1, "fitFootprint": true},
       "civic": {"mode": "building", "storeyHeight": 3.5, "floors": 1, "fitFootprint": true},
@@ -86,7 +112,7 @@
       "weapon_rack": {"mode": "height", "height": 2.0, "width": 1.2, "depth": 0.45},
       "ammo_crate": {"mode": "length", "length": 0.8, "width": 0.5, "height": 0.6},
       "crate": {"mode": "length", "length": 0.8, "width": 0.6, "height": 0.6},
-      "window": {"mode": "height", "height": 1.4, "width": 1.4, "depth": 0.34},
+      "window": {"mode": "height", "height": 3.0, "width": 2.0, "depth": 0.34},
       "well": {"mode": "height", "height": 2.0, "width": 1.6, "depth": 1.6},
       "water_filter": {"mode": "height", "height": 1.4, "width": 1.2, "depth": 0.9},
       "bench": {"mode": "length", "length": 1.8, "width": 0.55, "height": 0.85},

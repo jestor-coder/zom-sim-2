@@ -259,6 +259,55 @@
       color: #a0aec0;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
+    .break-popup {
+      position: fixed;
+      z-index: 25;
+      pointer-events: auto;
+      min-width: 220px;
+      max-width: 280px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(15, 22, 30, 0.94);
+      border: 1px solid rgba(246, 224, 94, 0.65);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+      font-size: 12px;
+    }
+    .break-popup-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+    .break-popup-title {
+      font-weight: 700;
+      color: #f7fafc;
+    }
+    .break-popup-close {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: #a0aec0;
+      font-size: 16px;
+      line-height: 1;
+      cursor: pointer;
+      padding: 0 4px;
+    }
+    .break-popup-info {
+      color: #cbd5e0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      margin-bottom: 8px;
+    }
+    .break-popup-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .break-btn-danger {
+      background: rgba(229, 62, 62, 0.3);
+      border-color: #fc8181;
+    }
   </style>
 </head>
 <body>

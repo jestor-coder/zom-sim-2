@@ -1,11 +1,19 @@
 // === OVERLAYS ===
 // Toggleable debug overlays: 1 m ground grid, nav walkable grid + sample paths,
-// rule collision volumes (exact rotated rectangles + walls + roofs), and interaction points.
+// rule collision volumes, and interaction points. Refreshes live on world:changed.
 
 import * as THREE from 'three';
 import { TAGS } from '../world/worldIndex.js';
 
 const FACING_VEC = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] };
+
+function disposeGroupChildren(group) {
+  group.traverse((obj) => {
+    if (obj.geometry) obj.geometry.dispose();
+    if (obj.material) obj.material.dispose();
+  });
+  while (group.children.length) group.remove(group.children[0]);
+}
 
 function buildGridLineSegments(sizeM, stepM, majorStepM, yOffset, minorMat, majorMat) {
   const minorVerts = [];
@@ -18,10 +26,8 @@ function buildGridLineSegments(sizeM, stepM, majorStepM, yOffset, minorMat, majo
     target.push(coord, yOffset, 0, coord, yOffset, sizeM);
     target.push(0, yOffset, coord, sizeM, yOffset, coord);
   }
-
   const group = new THREE.Group();
   group.name = 'overlay_grid_1m';
-
   if (minorVerts.length) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(minorVerts, 3));
@@ -35,10 +41,9 @@ function buildGridLineSegments(sizeM, stepM, majorStepM, yOffset, minorMat, majo
   return group;
 }
 
-function buildNavOverlay(world, ovCfg) {
-  const group = new THREE.Group();
-  group.name = 'overlay_nav_grid';
-  if (!world) return group;
+function populateNavGroup(group, world, ovCfg) {
+  disposeGroupChildren(group);
+  if (!world) return;
 
   const { size, tileSizeM } = world.getMapInfo();
   const walkableTiles = [];
@@ -50,17 +55,13 @@ function buildNavOverlay(world, ovCfg) {
     }
   }
 
-  const tileGeo = new THREE.PlaneGeometry(tileSizeM * 0.92, tileSizeM * 0.92);
-  tileGeo.rotateX(-Math.PI / 2);
   const dummy = new THREE.Object3D();
-
   const makeLayer = (tiles, colorHex) => {
     if (!tiles.length) return;
+    const tileGeo = new THREE.PlaneGeometry(tileSizeM * 0.92, tileSizeM * 0.92);
+    tileGeo.rotateX(-Math.PI / 2);
     const mat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(colorHex),
-      transparent: true,
-      opacity: ovCfg.navOpacity,
-      depthWrite: false,
+      color: new THREE.Color(colorHex), transparent: true, opacity: ovCfg.navOpacity, depthWrite: false,
     });
     const inst = new THREE.InstancedMesh(tileGeo, mat, tiles.length);
     tiles.forEach(([tx, tz], i) => {
@@ -98,13 +99,11 @@ function buildNavOverlay(world, ovCfg) {
       group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), pathMat));
     }
   }
-  return group;
 }
 
-function buildVolumesOverlay(world, ovCfg) {
-  const group = new THREE.Group();
-  group.name = 'overlay_rule_volumes';
-  if (!world) return group;
+function populateVolumesGroup(group, world, ovCfg) {
+  disposeGroupChildren(group);
+  if (!world) return;
 
   const vertsByKind = { wall: [], roof: [], prop: [] };
   const pushBox = (arr, v) => {
@@ -136,13 +135,11 @@ function buildVolumesOverlay(world, ovCfg) {
   addLines(vertsByKind.wall, ovCfg.volumeWallColor);
   addLines(vertsByKind.roof, ovCfg.volumeRoofColor);
   addLines(vertsByKind.prop, ovCfg.volumePropColor);
-  return group;
 }
 
-function buildInteractionPointsOverlay(world, ovCfg) {
-  const group = new THREE.Group();
-  group.name = 'overlay_interaction_points';
-  if (!world) return group;
+function populateIpGroup(group, world, ovCfg) {
+  disposeGroupChildren(group);
+  if (!world) return;
 
   const points = [];
   const lineVerts = [];
@@ -176,52 +173,70 @@ function buildInteractionPointsOverlay(world, ovCfg) {
     arrowGeo.setAttribute('position', new THREE.Float32BufferAttribute(lineVerts, 3));
     group.add(new THREE.LineSegments(arrowGeo, new THREE.LineBasicMaterial({ color: new THREE.Color('#ffffff') })));
   }
-  return group;
 }
 
 export function createOverlays(scene, config, initial = {}) {
   const ovCfg = config.overlays;
   const sizeM = Number(initial.worldSizeM) || config.render.groundSizeM;
   const world = initial.world || null;
+  const events = initial.events || null;
 
   const root = new THREE.Group();
   root.name = 'debug_overlays';
   scene.add(root);
 
   const minorMat = new THREE.LineBasicMaterial({
-    color: new THREE.Color(ovCfg.gridMinorColor),
-    transparent: true,
-    opacity: ovCfg.gridMinorOpacity,
-    depthWrite: false,
+    color: new THREE.Color(ovCfg.gridMinorColor), transparent: true, opacity: ovCfg.gridMinorOpacity, depthWrite: false,
   });
   const majorMat = new THREE.LineBasicMaterial({
-    color: new THREE.Color(ovCfg.gridMajorColor),
-    transparent: true,
-    opacity: ovCfg.gridMajorOpacity,
-    depthWrite: false,
+    color: new THREE.Color(ovCfg.gridMajorColor), transparent: true, opacity: ovCfg.gridMajorOpacity, depthWrite: false,
   });
 
   const gridGroup = buildGridLineSegments(sizeM, ovCfg.gridStepM, ovCfg.gridMajorStepM, ovCfg.gridYOffset, minorMat, majorMat);
   gridGroup.visible = Boolean(initial.gridVisible);
   root.add(gridGroup);
 
-  const navGroup = buildNavOverlay(world, ovCfg);
+  const navGroup = new THREE.Group();
+  navGroup.name = 'overlay_nav_grid';
   navGroup.visible = Boolean(initial.navVisible);
+  populateNavGroup(navGroup, world, ovCfg);
   root.add(navGroup);
 
-  const volumesGroup = buildVolumesOverlay(world, ovCfg);
+  const volumesGroup = new THREE.Group();
+  volumesGroup.name = 'overlay_rule_volumes';
   volumesGroup.visible = Boolean(initial.volumesVisible);
+  populateVolumesGroup(volumesGroup, world, ovCfg);
   root.add(volumesGroup);
 
-  const ipGroup = buildInteractionPointsOverlay(world, ovCfg);
+  const ipGroup = new THREE.Group();
+  ipGroup.name = 'overlay_interaction_points';
   ipGroup.visible = Boolean(initial.ipVisible);
+  populateIpGroup(ipGroup, world, ovCfg);
   root.add(ipGroup);
 
-  function dispose() {
-    root.traverse((obj) => {
-      if (obj.geometry) obj.geometry.dispose();
-      if (obj.material) obj.material.dispose();
+  let navDirty = false;
+  let volDirty = false;
+  let ipDirty = false;
+
+  function refreshVisible() {
+    if (navDirty && navGroup.visible) { populateNavGroup(navGroup, world, ovCfg); navDirty = false; }
+    if (volDirty && volumesGroup.visible) { populateVolumesGroup(volumesGroup, world, ovCfg); volDirty = false; }
+    if (ipDirty && ipGroup.visible) { populateIpGroup(ipGroup, world, ovCfg); ipDirty = false; }
+  }
+
+  let unsub = null;
+  if (events) {
+    unsub = events.on('world:changed', () => {
+      navDirty = true;
+      volDirty = true;
+      ipDirty = true;
+      refreshVisible();
     });
+  }
+
+  function dispose() {
+    if (unsub) unsub();
+    disposeGroupChildren(root);
     scene.remove(root);
   }
 
@@ -230,11 +245,11 @@ export function createOverlays(scene, config, initial = {}) {
     isGridVisible: () => gridGroup.visible,
     toggleGrid: () => { gridGroup.visible = !gridGroup.visible; return gridGroup.visible; },
     isNavVisible: () => navGroup.visible,
-    toggleNav: () => { navGroup.visible = !navGroup.visible; return navGroup.visible; },
+    toggleNav: () => { navGroup.visible = !navGroup.visible; refreshVisible(); return navGroup.visible; },
     isVolumesVisible: () => volumesGroup.visible,
-    toggleVolumes: () => { volumesGroup.visible = !volumesGroup.visible; return volumesGroup.visible; },
+    toggleVolumes: () => { volumesGroup.visible = !volumesGroup.visible; refreshVisible(); return volumesGroup.visible; },
     isIpVisible: () => ipGroup.visible,
-    toggleIp: () => { ipGroup.visible = !ipGroup.visible; return ipGroup.visible; },
+    toggleIp: () => { ipGroup.visible = !ipGroup.visible; refreshVisible(); return ipGroup.visible; },
     dispose,
   };
 }
