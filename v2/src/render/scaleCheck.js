@@ -118,6 +118,7 @@ function resolveAnchor(world, fallbackOrigin) {
 
 export function createScaleCheck(scene, config, autoScale, initial = {}) {
   const scCfg = config.scaleCheck;
+  const gltfCache = initial.gltfCache || null;
   const anchor = resolveAnchor(initial.world, scCfg.sampleOrigin);
 
   const debugGroup = new THREE.Group();
@@ -127,13 +128,18 @@ export function createScaleCheck(scene, config, autoScale, initial = {}) {
 
   const samples = [];
 
-  // 1. Sample 4.5 m sedan box on the street/front beside home_base
-  const rawSedan = createRawSampleSedanBox(scCfg.sedanColor);
-  const sedanRes = autoScale.normalizeModel(rawSedan, {
-    sizeId: 'sedan',
-    assetKey: 'step3_sample_sedan_box',
-    name: 'sample_sedan_4_5m',
-  });
+  // 1. Sample 4.5 m sedan (real GLB if loaded via gltfCache, else fallback box)
+  const sedanClone = gltfCache ? gltfCache.cloneInstance('veh_sedan') : null;
+  const sedanRes = sedanClone
+    ? (() => {
+        const entry = gltfCache.getEntry('veh_sedan');
+        return { root: sedanClone, scale: 1, spec: entry.spec, measured: entry.measured, check: entry.check };
+      })()
+    : autoScale.normalizeModel(createRawSampleSedanBox(scCfg.sedanColor), {
+        sizeId: 'sedan',
+        assetKey: 'sample_sedan_box',
+        name: 'sample_sedan_4_5m',
+      });
   sedanRes.root.position.set(anchor.x, 0, anchor.z - 2.4);
   debugGroup.add(sedanRes.root);
 
@@ -161,13 +167,18 @@ export function createScaleCheck(scene, config, autoScale, initial = {}) {
       `(target ${sedanRes.spec.target.length} × ${sedanRes.spec.target.height})`,
   });
 
-  // 2. 1.75 m reference figure beside the sedan & home entrance
-  const rawFigure = createRawMannequin(scCfg.figureColor, scCfg.figureAccent);
-  const figureRes = autoScale.normalizeModel(rawFigure, {
-    sizeId: 'refFigure',
-    assetKey: 'step3_ref_figure_mannequin',
-    name: 'ref_figure_1_75m',
-  });
+  // 2. 1.75 m reference figure (SkeletonUtils-cloned glTF if loaded, else mannequin)
+  const figClone = gltfCache ? gltfCache.cloneInstance('refFigure') : null;
+  const figureRes = figClone
+    ? (() => {
+        const entry = gltfCache.getEntry('refFigure');
+        return { root: figClone, scale: 1, spec: entry.spec, measured: entry.measured, check: entry.check };
+      })()
+    : autoScale.normalizeModel(createRawMannequin(scCfg.figureColor, scCfg.figureAccent), {
+        sizeId: 'refFigure',
+        assetKey: 'ref_figure_mannequin',
+        name: 'ref_figure_1_75m',
+      });
   figureRes.root.position.set(anchor.x, 0, anchor.z);
   debugGroup.add(figureRes.root);
 

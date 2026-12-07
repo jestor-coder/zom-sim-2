@@ -11,6 +11,7 @@ import {
   expectedRealSize,
   checkLootAndAntibiotics,
   checkInteriors,
+  checkWallAndWindowAlignment,
 } from './worldCheckHelpers.js';
 
 // === RUN_WORLD_CHECK ===
@@ -271,6 +272,10 @@ export function runWorldCheck(world, options = {}) {
     }
     return { pass: checked > 0 && rects > 0 && fails.length === 0, details: fails.length ? fails.slice(0, 4).join('; ') : `${checked} blockers (${rects} rectangles) within ±10% of settings.json` };
   }));
+
+  results.push(runSafe('WC-12C', 'Wall & window volumes aligned with drawn meshes (<=0.2m)', () =>
+    checkWallAndWindowAlignment(world, options.config, options.renderedBounds || null)
+  ));
 
   results.push(runSafe('WC-18', 'Hollow furnished interiors, doorway clearance & floor reachability', () =>
     checkInteriors(world, options.config)

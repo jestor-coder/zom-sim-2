@@ -24,6 +24,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
     defaultAgentRadiusM: 0.35,
     roofThicknessM: 0.35,
     roofOverhangM: 0.1,
+    wallThicknessM: 0.34,
+    doorClearHeightM: 2.15,
+    windowSillHeightM: 0.9,
+    windowHeadHeightM: 2.15,
+    wallAlignToleranceM: 0.2,
   },
   scale: {
     tolerancePct: 10,
@@ -33,8 +38,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     targets: {
       refFigure: { mode: 'height', height: 1.75, width: 0.55, depth: 0.4 },
       sedan: { mode: 'length', length: 4.5, width: 1.85, height: 1.5 },
-      door: { mode: 'height', height: 2.1, width: 1.4, depth: 0.25 },
-      window: { mode: 'height', height: 1.4, width: 1.4, depth: 0.25 },
+      door: { mode: 'height', height: 2.1, width: 1.4, depth: 0.34 },
+      window: { mode: 'height', height: 1.4, width: 1.4, depth: 0.34 },
       well: { mode: 'height', height: 2.0, width: 1.6, depth: 1.6 },
       water_filter: { mode: 'height', height: 1.4, width: 1.2, depth: 0.9 },
       bench: { mode: 'length', length: 1.8, width: 0.55, height: 0.85 },
@@ -46,138 +51,68 @@ export const DEFAULT_SETTINGS = Object.freeze({
     zombie: { dayM: 15, nightM: 8 },
     noise: { footstep: 5, chop: 25, shout: 25, gunshot: 60, hammer: 20 },
   },
-  build: {
-    path: ['wood', 'concrete', 'steel'],
-    hp: [60, 120, 200],
-  },
-  inventory: {
-    slots: 8,
-    backpackSlots: 12,
-  },
+  build: { path: ['wood', 'concrete', 'steel'], hp: [60, 120, 200] },
+  inventory: { slots: 8, backpackSlots: 12 },
   items: {},
   furnishing: {},
   mapColors: {
     terrain: {
-      jungle: '#1c4e28',
-      forest_edge: '#46824b',
-      lawn: '#96c878',
-      yard: '#b9dc8c',
-      park: '#78be78',
-      road: '#46484e',
-      roadDash: '#e2c856',
-      sidewalk: '#bebeb9',
-      park_lot: '#787d87',
-      graveyard: '#969696',
-      army_ground: '#969b82',
-      pad: '#5a5f69',
-      padRing: '#d2d2d7',
-      padMark: '#20242c',
-      water: '#5aa0dc',
+      jungle: '#1c4e28', forest_edge: '#46824b', lawn: '#96c878', yard: '#b9dc8c',
+      park: '#78be78', road: '#46484e', roadDash: '#e2c856', sidewalk: '#bebeb9',
+      park_lot: '#787d87', graveyard: '#969696', army_ground: '#969b82',
+      pad: '#5a5f69', padRing: '#d2d2d7', padMark: '#20242c', water: '#5aa0dc',
     },
     objects: {
-      buildingDefault: '#d4a373',
-      doorBar: '#78320a',
-      doorLocked: '#c53030',
-      windowGlass: '#63b3ed',
-      army_wall: '#465037',
-      army_gate: '#28a046',
-      tree_small: '#2b6e35',
-      tree_medium: '#1e5c2c',
-      tree_large: '#144220',
-      treeTrunk: '#5c4028',
-      bush: '#2e6e32',
-      streetlamp: '#fff078',
-      lampPole: '#59626e',
-      sedan: '#d23c3c',
-      ambulance: '#f0f4f8',
-      police_car: '#2c5282',
-      pickup: '#c05621',
-      army_truck: '#3b593b',
-      well: '#718096',
-      wellRoof: '#8b5a2b',
-      water_filter: '#38b2ac',
+      buildingDefault: '#d4a373', doorBar: '#78320a', doorLocked: '#c53030',
+      windowGlass: '#63b3ed', army_wall: '#465037', army_gate: '#28a046',
+      tree_small: '#2b6e35', tree_medium: '#1e5c2c', tree_large: '#144220',
+      treeTrunk: '#5c4028', bush: '#2e6e32', streetlamp: '#fff078', lampPole: '#59626e',
+      sedan: '#d23c3c', ambulance: '#f0f4f8', police_car: '#2c5282',
+      pickup: '#c05621', army_truck: '#3b593b', well: '#718096',
+      wellRoof: '#8b5a2b', water_filter: '#38b2ac',
     },
     floors: { default: '#b5afa4' },
     furniture: {},
   },
   render: {
-    maxPixelRatio: 2,
-    fov: 55,
-    near: 0.2,
-    far: 600,
-    groundSizeM: 192,
-    groundColor: '#3b5e3c',
-    skyColor: '#87b8de',
+    maxPixelRatio: 2, fov: 55, near: 0.2, far: 600,
+    groundSizeM: 192, groundColor: '#3b5e3c', skyColor: '#87b8de',
     furnitureCullDistanceM: 30,
   },
   overlays: {
-    gridStepM: 1,
-    gridMajorStepM: 5,
-    gridMinorColor: '#b8d6b8',
-    gridMajorColor: '#f4f9d2',
-    gridMinorOpacity: 0.35,
-    gridMajorOpacity: 0.72,
-    gridYOffset: 0.025,
-    navWalkableColor: '#48bb78',
-    navBlockedColor: '#f56565',
-    navOpacity: 0.34,
-    navYOffset: 0.04,
-    pathColor: '#ffd166',
-    pathYOffset: 0.18,
-    volumeWallColor: '#63b3ed',
-    volumeRoofColor: '#f6ad55',
-    volumePropColor: '#fc8181',
-    ipColor: '#f6e05e',
-    ipYOffset: 0.14,
+    gridStepM: 1, gridMajorStepM: 5, gridMinorColor: '#b8d6b8', gridMajorColor: '#f4f9d2',
+    gridMinorOpacity: 0.35, gridMajorOpacity: 0.72, gridYOffset: 0.025,
+    navWalkableColor: '#48bb78', navBlockedColor: '#f56565', navOpacity: 0.34,
+    navYOffset: 0.04, pathColor: '#ffd166', pathYOffset: 0.18,
+    volumeWallColor: '#63b3ed', volumeRoofColor: '#f6ad55', volumePropColor: '#fc8181',
+    ipColor: '#f6e05e', ipYOffset: 0.14,
   },
   scaleCheck: {
-    sampleOrigin: [94, 96],
-    sedanColor: '#d9534f',
-    figureColor: '#ffd166',
-    figureAccent: '#2b6cb0',
-    wireColor: '#63e6be',
-    figureOffsetZ: -2.2,
+    sampleOrigin: [94, 96], sedanColor: '#d9534f', figureColor: '#ffd166',
+    figureAccent: '#2b6cb0', wireColor: '#63e6be', figureOffsetZ: -2.2,
   },
   lighting: {
-    ambientColor: '#ffffff',
-    ambientIntensity: 0.68,
-    sunColor: '#fff4d6',
-    sunIntensity: 1.15,
-    sunPosition: [60, 90, 45],
-    nightMinAmbient: 0.28,
+    ambientColor: '#ffffff', ambientIntensity: 0.95, sunColor: '#fff4d6',
+    sunIntensity: 1.35, sunPosition: [60, 90, 45], nightMinAmbient: 0.28,
   },
   camera: {
-    homeTarget: [96, 0, 96],
-    homeDistance: 46,
-    homeYaw: 0.35,
-    homePitch: 0.72,
-    minDistance: 3.5,
-    maxDistance: 210,
-    minPitch: 0.16,
-    maxPitch: 1.38,
-    panSpeed: 0.0018,
-    rotateSpeed: 0.005,
-    zoomSpeed: 0.0015,
-    damping: 10,
-    keyPanSpeed: 36,
+    homeTarget: [96, 0, 96], homeDistance: 46, homeYaw: 0.35, homePitch: 0.72,
+    minDistance: 3.5, maxDistance: 210, minPitch: 0.16, maxPitch: 1.38,
+    panSpeed: 0.0018, rotateSpeed: 0.005, zoomSpeed: 0.0015, damping: 10, keyPanSpeed: 36,
   },
 });
 
-function isPlainObject(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
+function isPlainObject(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
 function deepMerge(base, override) {
   const result = { ...base };
   if (!isPlainObject(override)) return result;
-  for (const [key, val] of Object.entries(override)) {
-    if (isPlainObject(val) && isPlainObject(base[key])) {
-      result[key] = deepMerge(base[key], val);
-    } else if (Array.isArray(val)) {
-      result[key] = [...val];
-    } else if (val !== undefined) {
-      result[key] = val;
-    }
+  for (const [k, val] of Object.entries(override)) {
+    if (isPlainObject(val) && isPlainObject(base[k])) result[k] = deepMerge(base[k], val);
+    else if (Array.isArray(val)) result[k] = [...val];
+    else if (val !== undefined) result[k] = val;
   }
   return result;
 }

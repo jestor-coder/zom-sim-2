@@ -232,3 +232,98 @@ export function checkInteriors(world, config) {
       : `${bldgs.length} hollow interiors, ${totalFurn} furnishings (${totalContainers} containers), 100% floor & container paths OK`,
   };
 }
+
+export function checkWallAndWindowAlignment(world, config, renderedBounds = null) {
+  const tolM = Number(config?.collision?.wallAlignToleranceM) || 0.2;
+  const wallThick = Number(config?.collision?.wallThicknessM) || 0.34;
+  const { tileSizeM } = world.getMapInfo();
+  const volumes = world.getRuleVolumes();
+  const wallVols = volumes.filter((v) => v.kind === 'building_wall');
+  const winVols = volumes.filter((v) => v.kind === 'window');
+  const bldgsById = new Map(world.objectsWith(TAGS.BUILDING).map((b) => [b.id, b]));
+  const winsById = new Map(world.objectsWith(TAGS.CLIMBABLE).map((w) => [w.id, w]));
+  const fails = [];
+  let maxErr = 0;
+
+  const checkErr = (label, err) => {
+    if (err > maxErr) maxErr = err;
+    if (err > tolM) fails.push(`${label}(err=${err.toFixed(3)}m)`);
+  };
+
+  if (renderedBounds && renderedBounds.walls && renderedBounds.windows) {
+    const wallMeshById = new Map(renderedBounds.walls.map((m) => [m.id, m]));
+    const winMeshById = new Map(renderedBounds.windows.map((m) => [m.id, m]));
+
+    for (const v of wallVols) {
+      const m = wallMeshById.get(v.id);
+      if (!m) { fails.push(`noWallMesh:${v.id}`); continue; }
+      const err = Math.max(
+        Math.abs(v.minX - m.minX), Math.abs(v.maxX - m.maxX),
+        Math.abs(v.minZ - m.minZ), Math.abs(v.maxZ - m.maxZ)
+      );
+      checkErr(`wall:${v.id}`, err);
+    }
+    for (const v of winVols) {
+      const m = winMeshById.get(v.objectId);
+      if (!m) { fails.push(`noWinMesh:${v.objectId}`); continue; }
+      const vcx = (v.minX + v.maxX) * 0.5;
+      const vcz = (v.minZ + v.maxZ) * 0.5;
+      const mcx = (m.minX + m.maxX) * 0.5;
+      const mcz = (m.minZ + m.maxZ) * 0.5;
+      const vThick = Math.min(v.maxX - v.minX, v.maxZ - v.minZ);
+      const mThick = Math.min(m.maxX - m.minX, m.maxZ - m.minZ);
+      checkErr(`winPos:${v.objectId}`, Math.hypot(vcx - mcx, vcz - mcz));
+      checkErr(`winThick:${v.objectId}`, Math.abs(vThick - mThick));
+    }
+    return {
+      pass: wallVols.length > 0 && winVols.length > 0 && fails.length === 0,
+      details: fails.length
+        ? fails.slice(0, 4).join('; ')
+        : `${wallVols.length} walls + ${winVols.length} windows aligned to live drawn meshes (maxErr=${maxErr.toFixed(3)}m <= ${tolM}m)`,
+    };
+  }
+
+  // Headless / WebGL-free canonical wall-line verification (matches mapRenderer outer wall line)
+  for (const v of wallVols) {
+    const b = bldgsById.get(v.objectId);
+    if (!b) { fails.push(`orphanWall:${v.id}`); continue; }
+    const bMinX = b.footprint.tx * tileSizeM;
+    const bMaxX = (b.footprint.tx + b.footprint.w) * tileSizeM;
+    const bMinZ = b.footprint.tz * tileSizeM;
+    const bMaxZ = (b.footprint.tz + b.footprint.d) * tileSizeM;
+    let faceErr = 0;
+    let thickErr = 0;
+    if (v.side === 'N') { faceErr = Math.abs(v.minZ - bMinZ); thickErr = Math.abs((v.maxZ - v.minZ) - wallThick); }
+    else if (v.side === 'S') { faceErr = Math.abs(v.maxZ - bMaxZ); thickErr = Math.abs((v.maxZ - v.minZ) - wallThick); }
+    else if (v.side === 'W') { faceErr = Math.abs(v.minX - bMinX); thickErr = Math.abs((v.maxX - v.minX) - wallThick); }
+    else if (v.side === 'E') { faceErr = Math.abs(v.maxX - bMaxX); thickErr = Math.abs((v.maxX - v.minX) - wallThick); }
+    checkErr(`wall:${v.id}`, Math.max(faceErr, thickErr));
+  }
+
+  for (const v of winVols) {
+    const w = winsById.get(v.objectId);
+    const b = w?.props?.buildingId ? bldgsById.get(w.props.buildingId) : null;
+    if (!w || !b) { fails.push(`orphanWin:${v.objectId}`); continue; }
+    const bMinX = b.footprint.tx * tileSizeM;
+    const bMaxX = (b.footprint.tx + b.footprint.w) * tileSizeM;
+    const bMinZ = b.footprint.tz * tileSizeM;
+    const bMaxZ = (b.footprint.tz + b.footprint.d) * tileSizeM;
+    const vcx = (v.minX + v.maxX) * 0.5;
+    const vcz = (v.minZ + v.maxZ) * 0.5;
+    let expX = (w.tx + 0.5) * tileSizeM;
+    let expZ = (w.tz + 0.5) * tileSizeM;
+    if (w.facing === 'N') expZ = bMinZ + wallThick * 0.5;
+    else if (w.facing === 'S') expZ = bMaxZ - wallThick * 0.5;
+    else if (w.facing === 'W') expX = bMinX + wallThick * 0.5;
+    else if (w.facing === 'E') expX = bMaxX - wallThick * 0.5;
+    const vThick = Math.min(v.maxX - v.minX, v.maxZ - v.minZ);
+    checkErr(`win:${v.objectId}`, Math.max(Math.hypot(vcx - expX, vcz - expZ), Math.abs(vThick - wallThick)));
+  }
+
+  return {
+    pass: wallVols.length > 0 && winVols.length > 0 && fails.length === 0,
+    details: fails.length
+      ? fails.slice(0, 4).join('; ')
+      : `${wallVols.length} walls + ${winVols.length} windows on rendered wall line (maxErr=${maxErr.toFixed(3)}m <= ${tolM}m)`,
+  };
+}

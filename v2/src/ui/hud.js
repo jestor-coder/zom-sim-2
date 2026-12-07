@@ -16,6 +16,7 @@ export function createHud(rootElement, options) {
     onToggleNav,
     onToggleVolumes,
     onToggleIp,
+    onToggleCutaway,
   } = options;
 
   const bar = document.createElement('div');
@@ -66,6 +67,7 @@ export function createHud(rootElement, options) {
   const navBtn = addToggleBtn('Nav', 'Toggle nav walkable grid & paths', onToggleNav);
   const volBtn = addToggleBtn('Volumes', 'Toggle collision rule volumes', onToggleVolumes);
   const ipBtn = addToggleBtn('IPs', 'Toggle interaction points overlay', onToggleIp);
+  const cutBtn = addToggleBtn('Roofs', 'Toggle cutaway roofs to inspect interiors & volumes', onToggleCutaway);
 
   rootElement.appendChild(bar);
 
@@ -86,12 +88,13 @@ export function createHud(rootElement, options) {
     }
   }
 
-  function setToggleStates({ gridOn, scaleOn, navOn, volumesOn, ipOn }) {
+  function setToggleStates({ gridOn, scaleOn, navOn, volumesOn, ipOn, cutawayOn }) {
     if (gridBtn && typeof gridOn === 'boolean') gridBtn.classList.toggle('is-active', gridOn);
     if (scaleBtn && typeof scaleOn === 'boolean') scaleBtn.classList.toggle('is-active', scaleOn);
     if (navBtn && typeof navOn === 'boolean') navBtn.classList.toggle('is-active', navOn);
     if (volBtn && typeof volumesOn === 'boolean') volBtn.classList.toggle('is-active', volumesOn);
     if (ipBtn && typeof ipOn === 'boolean') ipBtn.classList.toggle('is-active', ipOn);
+    if (cutBtn && typeof cutawayOn === 'boolean') cutBtn.classList.toggle('is-active', cutawayOn);
   }
 
   return { element: bar, update, setToggleStates };

@@ -1,5 +1,6 @@
 // === MAIN ===
-// Wiring only: loads settings, lootTables, and map data; builds world & renders scene.
+// Wiring only: loads settings, lootTables, map, and manifest GLBs with a loading bar,
+// builds world, renders instanced town + beauty pass + debug overlays.
 
 import { V2_VERSION } from './version.js';
 import { createConfig } from './core/config.js';
@@ -10,8 +11,10 @@ import { createGameClock } from './clock/gameClock.js';
 import { loadMap, createWorld, TAGS } from './world/worldIndex.js';
 import { runWorldCheck } from './debug/worldCheck.js';
 import { createAutoScale } from './assets/autoScale.js';
+import { createGltfCache } from './assets/gltfCache.js';
 import { createWorldRenderer } from './render/worldRenderer.js';
 import { createMapRenderer } from './render/mapRenderer.js';
+import { createBeautyPass } from './render/beautyPass.js';
 import { createLighting } from './render/lighting.js';
 import { createOverlays } from './render/overlays.js';
 import { createScaleCheck } from './render/scaleCheck.js';
@@ -47,6 +50,15 @@ async function fetchJsonSafe(url, fallback = {}) {
 }
 
 async function boot() {
+  const loadEl = document.getElementById('loading-bar');
+  const loadFill = document.getElementById('load-fill');
+  const loadStatus = document.getElementById('load-status');
+  const setProgress = (pct, text) => {
+    if (loadFill) loadFill.style.width = `${Math.round(pct)}%`;
+    if (loadStatus) loadStatus.textContent = text;
+  };
+
+  setProgress(5, 'Loading settings & map…');
   const urlParams = readUrlParams();
   const [rawSettings, lootTables] = await Promise.all([
     fetchJsonSafe('./data/settings.json', {}),
@@ -71,22 +83,32 @@ async function boot() {
 
   const world = createWorld(mapData, { config, lootTables, clock, rng, events, log });
   const mapInfo = world.getMapInfo();
-  const worldCheckReport = runWorldCheck(world, { version: V2_VERSION, seed: rng.getSeed(), config });
-
-  events.on('clock:hour', ({ now }) => {
-    log.info('CLOCK', `Day ${now.day} ${String(now.hour).padStart(2, '0')}:00 (${now.phase})`);
-  });
-  events.on('clock:day', ({ now }) => {
-    log.info('CLOCK', `Day ${now.day} started`);
-  });
 
   const stage = document.getElementById('stage');
   const hudRoot = document.getElementById('hud-root');
 
   const autoScale = createAutoScale(config, log);
+  const gltfCache = createGltfCache(autoScale, log);
+
+  await gltfCache.loadAll((done, total, path) => {
+    const pct = 10 + (done / Math.max(1, total)) * 85;
+    const shortName = path.split('/').slice(-2).join('/');
+    setProgress(pct, `Assets ${done}/${total}: ${shortName}`);
+  });
+
+  setProgress(98, 'Building town…');
   const worldRenderer = createWorldRenderer(stage, config);
   const lighting = createLighting(worldRenderer.scene, config);
-  const mapRenderer = createMapRenderer(worldRenderer.scene, world, config, rng);
+  const mapRenderer = createMapRenderer(worldRenderer.scene, world, config, rng, gltfCache);
+  createBeautyPass(worldRenderer.scene, world, gltfCache, rng);
+
+  // Run World Check WITH live rendered wall & window mesh bounds for WC-12C
+  const worldCheckReport = runWorldCheck(world, {
+    version: V2_VERSION,
+    seed: rng.getSeed(),
+    config,
+    renderedBounds: mapRenderer.getRenderedWallWindowBounds(),
+  });
 
   const cameraRig = createCameraRig(worldRenderer.domElement, config, {
     worldBoundsM: mapInfo.worldSizeM,
@@ -104,6 +126,7 @@ async function boot() {
   });
   const scaleCheck = createScaleCheck(worldRenderer.scene, config, autoScale, {
     world,
+    gltfCache,
     debugVisible: initialDebugOn,
   });
 
@@ -126,8 +149,9 @@ async function boot() {
     const navOn = overlays.isNavVisible();
     const volumesOn = overlays.isVolumesVisible();
     const ipOn = overlays.isIpVisible();
-    if (hud) hud.setToggleStates({ gridOn, scaleOn, navOn, volumesOn, ipOn });
-    debugPanel.setVisible(scaleOn || gridOn || navOn || volumesOn || ipOn);
+    const cutawayOn = mapRenderer.isCutawayRoofs();
+    if (hud) hud.setToggleStates({ gridOn, scaleOn, navOn, volumesOn, ipOn, cutawayOn });
+    debugPanel.setVisible(scaleOn || gridOn || navOn || volumesOn || ipOn || cutawayOn);
     debugPanel.renderReport({
       scaleReport: scaleCheck.getReport(),
       worldCheckReport,
@@ -141,20 +165,20 @@ async function boot() {
   hud = createHud(hudRoot, {
     version: V2_VERSION,
     speeds: config.time.speeds,
-    onSpeedChange: (spd) => {
-      clock.setSpeed(spd);
-      hud.update(clock.getTime());
-    },
+    onSpeedChange: (spd) => { clock.setSpeed(spd); hud.update(clock.getTime()); },
     onHome: () => cameraRig.home(),
     onToggleGrid: () => { overlays.toggleGrid(); syncDebugUi(); },
     onToggleScaleCheck: () => { scaleCheck.toggle(); syncDebugUi(); },
     onToggleNav: () => { overlays.toggleNav(); syncDebugUi(); },
     onToggleVolumes: () => { overlays.toggleVolumes(); syncDebugUi(); },
     onToggleIp: () => { overlays.toggleIp(); syncDebugUi(); },
+    onToggleCutaway: () => { mapRenderer.setCutawayRoofs(!mapRenderer.isCutawayRoofs()); syncDebugUi(); },
   });
 
   hud.update(clock.getTime());
   syncDebugUi();
+  setProgress(100, 'Ready');
+  if (loadEl) loadEl.classList.add('is-done');
 
   window.addEventListener('resize', () => {
     worldRenderer.resize();
@@ -162,6 +186,9 @@ async function boot() {
   });
 
   let lastTs = performance.now();
+  let fpsFrames = 0;
+  let fpsAccum = 0;
+  const assetStats = gltfCache.getStats();
 
   function frame(nowTs) {
     const rawDt = Math.max(0, (nowTs - lastTs) / 1000);
@@ -169,12 +196,23 @@ async function boot() {
 
     clock.advance(rawDt);
     const timeInfo = clock.getTime();
-
     lighting.update(timeInfo);
     cameraRig.update(rawDt);
     mapRenderer.update(cameraRig.getTarget());
     worldRenderer.render(cameraRig.camera);
     hud.update(timeInfo);
+
+    fpsFrames += 1;
+    fpsAccum += rawDt;
+    if (fpsAccum >= 0.5) {
+      debugPanel.setPerfStats({
+        fps: fpsFrames / fpsAccum,
+        calls: worldRenderer.renderer.info.render.calls,
+        assetStats,
+      });
+      fpsFrames = 0;
+      fpsAccum = 0;
+    }
 
     requestAnimationFrame(frame);
   }

@@ -39,6 +39,10 @@ export function createDebugPanel(rootElement, { version, seed, mapInfo = null, c
   const body = document.createElement('div');
   body.className = 'debug-body';
 
+  const perfLine = document.createElement('div');
+  perfLine.className = 'debug-meta';
+  body.appendChild(perfLine);
+
   const mapLine = document.createElement('div');
   mapLine.className = 'debug-meta';
   if (mapInfo) {
@@ -116,11 +120,17 @@ export function createDebugPanel(rootElement, { version, seed, mapInfo = null, c
     }
   }
 
+  function setPerfStats({ fps, calls, assetStats }) {
+    const aStr = assetStats ? ` · Assets:${assetStats.loaded}/${assetStats.total} (fail:${assetStats.failedCount})` : '';
+    perfLine.textContent = `FPS:${Math.round(fps || 0)} · DrawCalls:${calls ?? 0}${aStr}`;
+  }
+
   return {
     element: panel,
     setVisible,
     setCollapsed,
     isCollapsed: () => collapsed,
     renderReport,
+    setPerfStats,
   };
 }

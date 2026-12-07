@@ -6,7 +6,13 @@ import { loadMap, parseMap } from './mapLoader.js';
 import { TAGS, hasTag, hasAnyTag, hasAllTags, getMissingRequiredTags, isObjectBlockingMove } from './tags.js';
 import { createNavGrid } from './navGrid.js';
 import { createPathfinder } from './pathfinding.js';
-import { createCollisionWorld, resolveObjectBounds, applyScaleFootprints } from './collision.js';
+import {
+  createCollisionWorld,
+  resolveObjectBounds,
+  applyScaleFootprints,
+  computeWallSlotPose,
+  buildHollowWallSegments,
+} from './collision.js';
 import { generateFurnishings, resolveBuildingFurnishingKey } from './furnishing.js';
 import { createWorldMutators } from './mutators.js';
 import { createWorldQueries } from './query.js';
@@ -21,6 +27,8 @@ export {
   getMissingRequiredTags,
   isObjectBlockingMove,
   resolveObjectBounds,
+  computeWallSlotPose,
+  buildHollowWallSegments,
   generateFurnishings,
   resolveBuildingFurnishingKey,
 };
@@ -48,13 +56,14 @@ export function createWorld(
   { config = null, lootTables = null, clock = null, rng = null, events = null, log = null } = {}
 ) {
   const scaleTargets = config?.scale?.targets || {};
+  const wallThicknessM = Number(config?.collision?.wallThicknessM) || 0.34;
   const workingObjects = [...mapData.objects];
   const workingMap = { ...mapData, objects: workingObjects };
 
   const furnishings = generateFurnishings(workingMap, config, lootTables, rng);
   workingObjects.push(...furnishings);
 
-  applyScaleFootprints(workingObjects, scaleTargets, mapData.tileSizeM);
+  applyScaleFootprints(workingObjects, scaleTargets, mapData.tileSizeM, wallThicknessM);
   const { objectsById, tileIndex } = buildIndexes(workingObjects);
 
   const state = {

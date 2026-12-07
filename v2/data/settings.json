@@ -25,7 +25,12 @@
     "sweepMaxStepTiles": 0.25,
     "defaultAgentRadiusM": 0.35,
     "roofThicknessM": 0.35,
-    "roofOverhangM": 0.1
+    "roofOverhangM": 0.1,
+    "wallThicknessM": 0.34,
+    "doorClearHeightM": 2.15,
+    "windowSillHeightM": 0.9,
+    "windowHeadHeightM": 2.15,
+    "wallAlignToleranceM": 0.2
   },
   "scale": {
     "tolerancePct": 10,
@@ -45,7 +50,7 @@
       "ambulance": {"mode": "length", "length": 5.5, "width": 2.1, "height": 2.4},
       "truck": {"mode": "length", "length": 6.75, "lengthRange": [6.5, 7.0], "width": 2.4, "height": 2.5},
       "army_truck": {"mode": "length", "length": 6.75, "lengthRange": [6.5, 7.0], "width": 2.4, "height": 2.5},
-      "door": {"mode": "height", "height": 2.1, "width": 1.4, "depth": 0.25},
+      "door": {"mode": "height", "height": 2.1, "width": 1.4, "depth": 0.34},
       "house": {"mode": "building", "storeyHeight": 3.0, "floors": 1, "fitFootprint": true},
       "shop": {"mode": "building", "storeyHeight": 3.5, "floors": 1, "fitFootprint": true},
       "civic": {"mode": "building", "storeyHeight": 3.5, "floors": 1, "fitFootprint": true},
@@ -79,11 +84,18 @@
       "weapon_rack": {"mode": "height", "height": 2.0, "width": 1.2, "depth": 0.45},
       "ammo_crate": {"mode": "length", "length": 0.8, "width": 0.5, "height": 0.6},
       "crate": {"mode": "length", "length": 0.8, "width": 0.6, "height": 0.6},
-      "window": {"mode": "height", "height": 1.4, "width": 1.4, "depth": 0.25},
+      "window": {"mode": "height", "height": 1.4, "width": 1.4, "depth": 0.34},
       "well": {"mode": "height", "height": 2.0, "width": 1.6, "depth": 1.6},
       "water_filter": {"mode": "height", "height": 1.4, "width": 1.2, "depth": 0.9},
       "bench": {"mode": "length", "length": 1.8, "width": 0.55, "height": 0.85},
-      "rug": {"mode": "length", "length": 2.0, "width": 1.4, "height": 0.04}
+      "rug": {"mode": "length", "length": 2.0, "width": 1.4, "height": 0.04},
+      "barrel": {"mode": "height", "height": 1.0, "width": 0.65, "depth": 0.65},
+      "cone": {"mode": "height", "height": 0.7, "width": 0.4, "depth": 0.4},
+      "dumpster": {"mode": "length", "length": 1.8, "width": 1.1, "height": 1.2},
+      "sign_stop": {"mode": "height", "height": 2.4, "width": 0.6, "depth": 0.15},
+      "gravestone": {"mode": "height", "height": 1.15, "width": 0.7, "depth": 0.25},
+      "planter": {"mode": "height", "height": 0.65, "width": 1.2, "depth": 0.6},
+      "tent": {"mode": "length", "length": 3.0, "width": 2.2, "height": 1.9}
     }
   },
   "perception": {
@@ -397,9 +409,9 @@
   },
   "lighting": {
     "ambientColor": "#ffffff",
-    "ambientIntensity": 0.68,
+    "ambientIntensity": 0.95,
     "sunColor": "#fff4d6",
-    "sunIntensity": 1.15,
+    "sunIntensity": 1.35,
     "sunPosition": [
       60,
       90,

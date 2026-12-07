@@ -1,14 +1,11 @@
 # Changelog — Zombie Sim v2 Layer 1
 
-## v2.L1.0 — Step 6: Enterable Interiors, Furnishings, Loot Containers & Collapsible Debug Panel
-- Added pure map-agnostic `src/world/furnishing.js` and `settings.json -> furnishing` table placing real-sized furniture along walls with connectivity guarantees, non-blocking rugs, and seeded loot rolling from `data/lootTables.json` (7 guaranteed antibiotics: Hospital 4, Pharmacy 2, Police 1, Maple House 0; Maple House fridge + cupboard + team_stash starting supplies; locked Armoury ammo crates).
-- Implemented `putInContainer` and `takeFromContainer` mutators in `src/world/mutators.js`.
-- Upgraded `src/render/mapRenderer.js` to draw hollow buildings (interior floors, thin exterior walls, open doorway gaps, translucent window frames, separate camera-inside hideable roofs) and per-building real-size furniture groups with 30 m visual culling.
-- Added **WC-06** (containers, search IPs, 7 antibiotics, item exclusivity, mutator round-trip) and **WC-18** (hollow furnished interiors, doorway clearance, floor & container reachability) via `src/debug/worldCheck.js` + `src/debug/worldCheckHelpers.js`.
-- Added **Hide** button on `src/ui/debugPanel.js` collapsing the panel to just the tappable `ALL PASS`/`FAIL` badge.
+## v2.L1.0 — Step 7: Asset Manifest, GLTF Load, Auto-Scale, Instancing, Beauty Pass & Wall/Window Alignment Fix
+- **Bug fix (wall & window collision alignment):** Moved `building_wall`, `door`, and `window` rule volumes onto the exact outer rendered wall line (`wallThicknessM = 0.34 m`, watertight corners) in `src/world/collision.js`, and wired `mapRenderer.js` to draw building walls directly from those rule volumes (`0.000 m` offset).
+- Added **WC-12C** (`src/debug/worldCheck.js` + `src/debug/worldCheckHelpers.js`) failing if any wall or window collision volume is more than `0.2 m` from its drawn mesh (live Three.js bounds in `index.html`, canonical wall-line bounds in `check.html`).
+- Added `src/assets/manifest.js` (exact case-sensitive paths from `ASSETS.md`, zero folder scanning) and `src/assets/gltfCache.js` (`GLTFLoader`, `SkeletonUtils.clone`, `autoScale`, instanced sub-mesh baking, `ASSET_FAIL` fallback).
+- Upgraded `src/render/mapRenderer.js` & `src/render/scaleCheck.js` for instanced Kenney/Quaternius GLBs (buildings, cars, trees, bushes, lamps, army wall/gate, well, water filter, Furniture Kit interiors with 30 m culling, `Roofs` cutaway toggle).
+- Added `src/render/beautyPass.js` (readable entrance signboards + dense non-blocking instanced clutter), startup loading bar in `index.html`, live FPS/draw-call/asset-fail readout in `debugPanel.js`, and expanded `CREDITS.md`.
 
-## v2.L1.0 — Step 5: Rule-Driven Prop Footprints, Doors, Windows, IPs, Water Sources, Helipads & Spawns
-- Rule-driven real-size rotated footprints & collision volumes from `settings.json -> scale.targets`, WC-03–05, WC-07–08, WC-12B, doors, windows, water sources, helipads, spawn markers.
-
-## v2.L1.0 — Steps 1–4
-- Scaffold, clock, autoScale, `town.json` (with permanent Police Station ↔ Warehouse swap), navGrid, A*, collision volumes, and `check.html`.
+## v2.L1.0 — Steps 1–6
+- Scaffold, clock, autoScale, `town.json` (permanent Police Station ↔ Warehouse swap), rule-driven footprints (`WC-12B`), doors, windows, hollow furnished interiors, loot tables (`WC-06`, `WC-18`), collapsible debug panel.
