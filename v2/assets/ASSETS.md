@@ -104,7 +104,7 @@ Buffers and images are embedded in each `.gltf` (no sidecar `.bin` or texture fi
 
 #### Characters (14) — use these for survivors and zombies
 
-Survivors: `Characters_Lis.gltf`, `Characters_Matt.gltf`, `Characters_Sam.gltf`, `Characters_Shaun.gltf`, plus `*_SingleWeapon.gltf` variants of each.  
+**Folder: `quaternius/zombie-kit/Characters/`** — Survivors: `Characters_Lis.gltf`, `Characters_Matt.gltf`, `Characters_Sam.gltf`, `Characters_Shaun.gltf`, plus `*_SingleWeapon.gltf` variants of each.  
 Dogs: `Characters_GermanShepherd.gltf`, `Characters_Pug.gltf`.  
 Zombies: `Zombie_Basic.gltf`, `Zombie_Chubby.gltf`, `Zombie_Ribcage.gltf`, `Zombie_Arm.gltf`.
 
@@ -126,7 +126,7 @@ Still **no medkit / first-aid**.
 
 #### Vehicles (6)
 
-`Vehicle_Pickup.gltf`, `Vehicle_Pickup_Armored.gltf`, `Vehicle_Truck.gltf`, `Vehicle_Truck_Armored.gltf`, `Vehicle_Sports.gltf`, `Vehicle_Sports_Armored.gltf`.
+**Folder: `quaternius/zombie-kit/Vehicles/`** — `Vehicle_Pickup.gltf`, `Vehicle_Pickup_Armored.gltf`, `Vehicle_Truck.gltf`, `Vehicle_Truck_Armored.gltf`, `Vehicle_Sports.gltf`, `Vehicle_Sports_Armored.gltf`.
 
 #### Environment (34)
 
