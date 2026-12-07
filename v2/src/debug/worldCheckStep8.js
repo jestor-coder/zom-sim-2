@@ -116,7 +116,10 @@ export function checkCameraClamp(world, config, seed = 1337) {
   const home = world.objectsWith(TAGS.HOME_BASE)[0];
   let hiddenRoofVerified = false;
 
-  for (const rv of roofs.slice(0, 15)) {
+  const homeRoof = home ? roofs.find((v) => v.objectId === home.id) : null;
+  const roofSample = roofs.slice(0, 15);
+  if (homeRoof && !roofSample.includes(homeRoof)) roofSample.push(homeRoof);
+  for (const rv of roofSample) {
     const cx = (rv.minX + rv.maxX) * 0.5;
     const cy = (rv.minY + rv.maxY) * 0.5;
     const cz = (rv.minZ + rv.maxZ) * 0.5;
