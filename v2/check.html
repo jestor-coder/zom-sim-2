@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Zombie Sim v2 — World Check</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 16px;
+      background: #10141b;
+      color: #edf2f7;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+    }
+    h1 { font-size: 18px; margin: 0 0 8px; }
+    .bar { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+    button, a.btn {
+      background: #1f2937;
+      color: #edf2f7;
+      border: 1px solid #3b4758;
+      border-radius: 6px;
+      padding: 6px 10px;
+      font: inherit;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .summary { font-weight: 700; padding: 8px 10px; border-radius: 6px; margin-bottom: 10px; }
+    .summary.pass { background: #133926; color: #7ef2b2; }
+    .summary.fail { background: #42181d; color: #ff9494; }
+    pre {
+      background: #171d27;
+      border: 1px solid #2b3545;
+      border-radius: 6px;
+      padding: 12px;
+      white-space: pre-wrap;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <h1 id="title">World Check</h1>
+  <div class="bar">
+    <button id="btn-run" type="button">Run</button>
+    <button id="btn-copy" type="button">Copy report</button>
+    <button id="btn-download" type="button">Download report</button>
+    <a class="btn" href="./index.html?debug=1">Open game</a>
+  </div>
+  <div id="summary" class="summary">Pending...</div>
+  <pre id="output"></pre>
+  <script type="module">
+    import { V2_VERSION } from './src/version.js';
+    import { normalizeConfig } from './src/core/config.js';
+    import { runWorldCheck, formatWorldCheckReport } from './src/debug/worldCheck.js';
+
+    const titleEl = document.getElementById('title');
+    const summaryEl = document.getElementById('summary');
+    const outputEl = document.getElementById('output');
+    titleEl.textContent = `World Check — ${V2_VERSION}`;
+
+    let lastReport = '';
+
+    async function loadSettings() {
+      try {
+        const res = await fetch('./data/settings.json');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return normalizeConfig(await res.json());
+      } catch {
+        return normalizeConfig({});
+      }
+    }
+
+    async function run() {
+      const config = await loadSettings();
+      const result = runWorldCheck({ config });
+      lastReport = formatWorldCheckReport(result, new Date().toISOString());
+      summaryEl.textContent = result.allPass ? 'ALL PASS (Step 1 checks)' : 'FAIL';
+      summaryEl.className = `summary ${result.allPass ? 'pass' : 'fail'}`;
+      outputEl.textContent = lastReport;
+    }
+
+    document.getElementById('btn-run').addEventListener('click', run);
+    document.getElementById('btn-copy').addEventListener('click', () => {
+      if (navigator.clipboard) navigator.clipboard.writeText(lastReport);
+    });
+    document.getElementById('btn-download').addEventListener('click', () => {
+      const blob = new Blob([lastReport], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `world-check-${V2_VERSION}.txt`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    run();
+  </script>
+</body>
+</html>

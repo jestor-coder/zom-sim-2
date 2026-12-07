@@ -1,0 +1,27 @@
+{
+  "tileSizeM": 2,
+  "time": {
+    "dayRealSeconds": 240,
+    "fixedDt": 0.03333333333333333,
+    "maxDt": 0.05,
+    "startDay": 1,
+    "startHour": 8,
+    "dawn": 6,
+    "dayStart": 8,
+    "dusk": 18,
+    "nightStart": 20
+  },
+  "render": {
+    "maxPixelRatio": 2,
+    "skyColor": "#87b8de",
+    "groundColor": "#5c7a4e",
+    "groundSizeM": 192
+  },
+  "camera": {
+    "fov": 55,
+    "near": 0.2,
+    "far": 600,
+    "startPos": { "x": 0, "y": 20, "z": 26 },
+    "startTarget": { "x": 0, "y": 0, "z": 0 }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "id": "town-stub",
+  "seedDefault": 1,
+  "size": 96,
+  "tileSizeM": 2,
+  "terrain": [],
+  "objects": [],
+  "places": []
+}
