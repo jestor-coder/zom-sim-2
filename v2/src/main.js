@@ -1,6 +1,6 @@
 // === MAIN ===
 // Wiring only: loads settings, lootTables, map, and manifest GLBs with a loading bar,
-// builds world, renders modular town + day/night lighting + camera clamp + recorder.
+// builds world, renders modular town + day/night lighting + camera clamp + recorder + bots.
 
 import { V2_VERSION } from './version.js';
 import { createConfig } from './core/config.js';
@@ -18,11 +18,14 @@ import { createBeautyPass } from './render/beautyPass.js';
 import { createLighting } from './render/lighting.js';
 import { createOverlays } from './render/overlays.js';
 import { createScaleCheck } from './render/scaleCheck.js';
+import { createBotRenderer } from './render/botRenderer.js';
 import { createCameraRig } from './camera/cameraRig.js';
 import { createRecorder } from './record/recorder.js';
+import { createBotManager } from './bots/botManager.js';
 import { createHud } from './ui/hud.js';
 import { createDebugPanel } from './ui/debugPanel.js';
 import { createBreakablePopup } from './ui/breakablePopup.js';
+import { createBotPanel } from './ui/botPanel.js';
 
 function readUrlParams() {
   const params = new URLSearchParams(window.location.search);
@@ -38,6 +41,7 @@ function readUrlParams() {
     map: params.get('map') || null,
     debug: params.get('debug') === '1',
     scale: params.get('scale') === '1',
+    bots: params.get('bots') === '1',
   };
 }
 
@@ -150,6 +154,33 @@ async function boot() {
     isEnabled: () => overlays.isIpVisible(),
   });
 
+  // === LAYER 1.5 TEST BOTS ===
+  const botManager = createBotManager(world, { config, clock, rng, log });
+  const botRenderer = createBotRenderer(worldRenderer.scene, world, gltfCache, events);
+  const botPanel = createBotPanel(hudRoot, {
+    botManager,
+    world,
+    version: V2_VERSION,
+    seed: rng.getSeed(),
+  });
+
+  if (urlParams.bots) botManager.spawn();
+
+  overlays.attachTapHandler(worldRenderer.domElement, cameraRig.camera, {
+    longPressMs: config.bots?.longPressMs ?? 450,
+    pickBotAt: (x, y, el, cam) => botRenderer.pickBotAt(x, y, el, cam),
+    onTapIp: (ip) => {
+      if (botManager.isSpawned()) {
+        botManager.sendNearestBotToIp(ip);
+        botPanel.update();
+      }
+    },
+    onLongPressBot: (bot, cx, cy) => {
+      breakablePopup.hide();
+      botPanel.showBotInspector(bot, cx, cy);
+    },
+  });
+
   let hud = null;
   const recorder = createRecorder(worldRenderer.domElement, hudRoot, {
     fps: 30,
@@ -172,6 +203,7 @@ async function boot() {
   });
 
   function syncDebugUi() {
+    const botsOn = botManager.isSpawned();
     const gridOn = overlays.isGridVisible();
     const scaleOn = scaleCheck.isVisible();
     const navOn = overlays.isNavVisible();
@@ -179,7 +211,7 @@ async function boot() {
     const ipOn = overlays.isIpVisible();
     const cutawayOn = mapRenderer.isCutawayRoofs();
     if (!ipOn) breakablePopup.hide();
-    if (hud) hud.setToggleStates({ gridOn, scaleOn, navOn, volumesOn, ipOn, cutawayOn });
+    if (hud) hud.setToggleStates({ botsOn, gridOn, scaleOn, navOn, volumesOn, ipOn, cutawayOn });
     debugPanel.setVisible(initialDebugOn || scaleOn || gridOn || navOn || volumesOn || ipOn || cutawayOn);
     debugPanel.renderReport({
       scaleReport: scaleCheck.getReport(),
@@ -189,6 +221,8 @@ async function boot() {
       volumesVisible: volumesOn,
       ipVisible: ipOn,
     });
+    botRenderer.sync(botManager.getBots());
+    botPanel.update();
   }
 
   hud = createHud(hudRoot, {
@@ -198,6 +232,7 @@ async function boot() {
     onSpeedChange: (spd) => { clock.setSpeed(spd); hud.update(clock.getTime()); },
     onHome: () => cameraRig.home(),
     onRecordToggle: () => recorder.toggle(),
+    onToggleBots: () => { botManager.toggle(); syncDebugUi(); },
     onToggleGrid: () => { overlays.toggleGrid(); syncDebugUi(); },
     onToggleScaleCheck: () => { scaleCheck.toggle(); syncDebugUi(); },
     onToggleNav: () => { overlays.toggleNav(); syncDebugUi(); },
@@ -228,6 +263,10 @@ async function boot() {
 
     clock.advance(rawDt);
     const timeInfo = clock.getTime();
+    botManager.update(rawDt);
+    botRenderer.sync(botManager.getBots());
+    botPanel.update();
+
     lighting.update(timeInfo);
     cameraRig.update(rawDt);
     mapRenderer.update(cameraRig.getTarget());

@@ -1,5 +1,5 @@
 {
-  "version": "v2.L1.0",
+  "version": "v2.L1.5",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -535,5 +535,44 @@
     "targetY": 0.5,
     "clampMarginM": 0.3,
     "minCameraYM": 0.8
+  },
+  "bots": {
+    "count": 4,
+    "walkSpeedMps": 2.4,
+    "radiusM": 0.35,
+    "maxHp": 100,
+    "maxSlots": 8,
+    "maxStack": 10,
+    "actionCooldownSec": 0.45,
+    "woodPerTree": 2,
+    "eatHealHp": 15,
+    "drinkHealHp": 5,
+    "longPressMs": 450,
+    "colors": [
+      "#ff7a8a",
+      "#68e8b8",
+      "#ffd966",
+      "#7aa7ff"
+    ],
+    "names": [
+      "Bot 1",
+      "Bot 2",
+      "Bot 3",
+      "Bot 4"
+    ],
+    "startingItems": [
+      {
+        "item": "empty_bottle",
+        "qty": 1
+      },
+      {
+        "item": "food",
+        "qty": 1
+      },
+      {
+        "item": "wood",
+        "qty": 1
+      }
+    ]
   }
 }

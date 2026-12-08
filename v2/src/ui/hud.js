@@ -1,6 +1,6 @@
 // === HUD ===
 // Renders version badge, day/time/phase readout, speed buttons (0/1/2/4), Home, Record,
-// and debug toggles (shown automatically on ?debug=1, or expandable via Debug button).
+// Bots toggle, and debug toggles (shown automatically on ?debug=1, or via Debug button).
 
 function pad2(n) {
   return String(Math.floor(n)).padStart(2, '0');
@@ -14,6 +14,7 @@ export function createHud(rootElement, options) {
     onSpeedChange,
     onHome,
     onRecordToggle,
+    onToggleBots,
     onToggleGrid,
     onToggleScaleCheck,
     onToggleNav,
@@ -66,6 +67,7 @@ export function createHud(rootElement, options) {
 
   addBtn(bar, 'Home', 'Frame home base', onHome, 'hud-home');
   const recBtn = addBtn(bar, '● Rec', 'Record seekable video clip', onRecordToggle, 'hud-rec');
+  const botsBtn = addBtn(bar, 'Bots', 'Spawn or despawn 4 scripted test bots', onToggleBots);
 
   const debugGroup = document.createElement('div');
   debugGroup.className = 'hud-debug-group';
@@ -75,7 +77,7 @@ export function createHud(rootElement, options) {
   const scaleBtn = addBtn(debugGroup, 'Scale', 'Toggle Scale Check figures & readout', onToggleScaleCheck);
   const navBtn = addBtn(debugGroup, 'Nav', 'Toggle nav walkable grid & paths', onToggleNav);
   const volBtn = addBtn(debugGroup, 'Volumes', 'Toggle collision rule volumes', onToggleVolumes);
-  const ipBtn = addBtn(debugGroup, 'IPs', 'Toggle interaction points & breakable tap popup', onToggleIp);
+  const ipBtn = addBtn(debugGroup, 'IPs', 'Toggle interaction points & tap-to-send', onToggleIp);
   const cutBtn = addBtn(debugGroup, 'Roofs', 'Toggle cutaway roofs', onToggleCutaway);
 
   if (!showDebugControls) {
@@ -111,7 +113,8 @@ export function createHud(rootElement, options) {
     recBtn.textContent = isRecording ? `■ ${elapsedLabel}` : '● Rec';
   }
 
-  function setToggleStates({ gridOn, scaleOn, navOn, volumesOn, ipOn, cutawayOn }) {
+  function setToggleStates({ botsOn, gridOn, scaleOn, navOn, volumesOn, ipOn, cutawayOn }) {
+    if (botsBtn && typeof botsOn === 'boolean') botsBtn.classList.toggle('is-active', botsOn);
     if (gridBtn && typeof gridOn === 'boolean') gridBtn.classList.toggle('is-active', gridOn);
     if (scaleBtn && typeof scaleOn === 'boolean') scaleBtn.classList.toggle('is-active', scaleOn);
     if (navBtn && typeof navOn === 'boolean') navBtn.classList.toggle('is-active', navOn);

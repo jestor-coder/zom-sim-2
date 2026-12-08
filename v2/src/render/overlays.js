@@ -1,6 +1,7 @@
 // === OVERLAYS ===
 // Toggleable debug overlays: 1 m ground grid, nav walkable grid + sample paths,
 // rule collision volumes, and interaction points. Refreshes live on world:changed.
+// Handles short-tap on an IP (when IPs overlay is on) and long-press on a bot.
 
 import * as THREE from 'three';
 import { TAGS } from '../world/worldIndex.js';
@@ -137,31 +138,35 @@ function populateVolumesGroup(group, world, ovCfg) {
   addLines(vertsByKind.prop, ovCfg.volumePropColor);
 }
 
-function populateIpGroup(group, world, ovCfg) {
+function populateIpGroup(group, world, ovCfg, ipRecords) {
   disposeGroupChildren(group);
+  ipRecords.length = 0;
   if (!world) return;
 
-  const points = [];
   const lineVerts = [];
   const y = ovCfg.ipYOffset || 0.14;
 
   for (const obj of world.getObjects()) {
     if (!obj.interactionPoints) continue;
-    for (const ip of Object.values(obj.interactionPoints)) {
+    for (const [useKey, ip] of Object.entries(obj.interactionPoints)) {
       if (!ip || !Number.isFinite(ip.tx) || !Number.isFinite(ip.tz)) continue;
       const c = world.tileToWorldCenter(ip.tx, ip.tz);
-      points.push(c);
+      ipRecords.push({
+        x: c.x, y, z: c.z,
+        tx: ip.tx, tz: ip.tz, facing: ip.facing || 'N',
+        objectId: obj.id, objectKind: obj.kind, use: useKey,
+      });
       const [dx, dz] = FACING_VEC[String(ip.facing || 'N').toUpperCase()] || [0, -1];
       lineVerts.push(c.x, y, c.z, c.x + dx * 0.75, y, c.z + dz * 0.75);
     }
   }
 
-  if (points.length) {
+  if (ipRecords.length) {
     const dotGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.08, 8);
     const dotMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(ovCfg.ipColor || '#f6e05e') });
-    const inst = new THREE.InstancedMesh(dotGeo, dotMat, points.length);
+    const inst = new THREE.InstancedMesh(dotGeo, dotMat, ipRecords.length);
     const dummy = new THREE.Object3D();
-    points.forEach((p, i) => {
+    ipRecords.forEach((p, i) => {
       dummy.position.set(p.x, y, p.z);
       dummy.updateMatrix();
       inst.setMatrixAt(i, dummy.matrix);
@@ -208,11 +213,29 @@ export function createOverlays(scene, config, initial = {}) {
   populateVolumesGroup(volumesGroup, world, ovCfg);
   root.add(volumesGroup);
 
+  const ipRecords = [];
   const ipGroup = new THREE.Group();
   ipGroup.name = 'overlay_interaction_points';
   ipGroup.visible = Boolean(initial.ipVisible);
-  populateIpGroup(ipGroup, world, ovCfg);
+  populateIpGroup(ipGroup, world, ovCfg, ipRecords);
   root.add(ipGroup);
+
+  // Brief highlight ring when tap-to-send targets an IP
+  const pingGeo = new THREE.RingGeometry(0.45, 0.7, 24);
+  pingGeo.rotateX(-Math.PI / 2);
+  const pingMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#68d391'), side: THREE.DoubleSide });
+  const pingMesh = new THREE.Mesh(pingGeo, pingMat);
+  pingMesh.visible = false;
+  root.add(pingMesh);
+  let pingTimer = null;
+
+  function highlightIp(ip) {
+    if (!ip) return;
+    pingMesh.position.set(ip.x, (ovCfg.ipYOffset || 0.14) + 0.04, ip.z);
+    pingMesh.visible = true;
+    if (pingTimer) clearTimeout(pingTimer);
+    pingTimer = setTimeout(() => { pingMesh.visible = false; }, 1200);
+  }
 
   let navDirty = false;
   let volDirty = false;
@@ -221,7 +244,7 @@ export function createOverlays(scene, config, initial = {}) {
   function refreshVisible() {
     if (navDirty && navGroup.visible) { populateNavGroup(navGroup, world, ovCfg); navDirty = false; }
     if (volDirty && volumesGroup.visible) { populateVolumesGroup(volumesGroup, world, ovCfg); volDirty = false; }
-    if (ipDirty && ipGroup.visible) { populateIpGroup(ipGroup, world, ovCfg); ipDirty = false; }
+    if (ipDirty && ipGroup.visible) { populateIpGroup(ipGroup, world, ovCfg, ipRecords); ipDirty = false; }
   }
 
   let unsub = null;
@@ -234,8 +257,105 @@ export function createOverlays(scene, config, initial = {}) {
     });
   }
 
+  // === TAP-TO-SEND & LONG-PRESS BOT HANDLER ===
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  const hitPt = new THREE.Vector3();
+
+  function pickIpAt(clientX, clientY, domElement, camera) {
+    if (!ipGroup.visible || !ipRecords.length) return null;
+    const rect = domElement.getBoundingClientRect();
+    ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(ndc, camera);
+
+    let best = null;
+    let bestDist = Infinity;
+    for (const rec of ipRecords) {
+      const box = new THREE.Box3(
+        new THREE.Vector3(rec.x - 0.55, 0, rec.z - 0.55),
+        new THREE.Vector3(rec.x + 0.55, 0.55, rec.z + 0.55)
+      );
+      const hit = raycaster.ray.intersectBox(box, hitPt);
+      if (!hit) continue;
+      const d = raycaster.ray.origin.distanceTo(hit);
+      if (d < bestDist) {
+        bestDist = d;
+        best = rec;
+      }
+    }
+    return best;
+  }
+
+  let detachTap = null;
+  function attachTapHandler(domElement, camera, handlers = {}) {
+    if (detachTap) detachTap();
+    const longPressMs = Number(handlers.longPressMs ?? config.bots?.longPressMs ?? 450);
+    let down = null;
+    let lpTimer = null;
+    let lpTriggered = false;
+
+    const clearTimer = () => {
+      if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
+    };
+
+    const onDown = (e) => {
+      if (e.button !== 0) return;
+      clearTimer();
+      lpTriggered = false;
+      down = { x: e.clientX, y: e.clientY, id: e.pointerId };
+      if (typeof handlers.pickBotAt === 'function' && typeof handlers.onLongPressBot === 'function') {
+        lpTimer = setTimeout(() => {
+          lpTimer = null;
+          if (!down) return;
+          const bot = handlers.pickBotAt(down.x, down.y, domElement, camera);
+          if (bot) {
+            lpTriggered = true;
+            handlers.onLongPressBot(bot, down.x, down.y);
+          }
+        }, longPressMs);
+      }
+    };
+
+    const onMove = (e) => {
+      if (!down || down.id !== e.pointerId) return;
+      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10) {
+        clearTimer();
+      }
+    };
+
+    const onUp = (e) => {
+      clearTimer();
+      if (!down || down.id !== e.pointerId) return;
+      const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+      down = null;
+      if (lpTriggered || moved > 10) return;
+      if (ipGroup.visible && typeof handlers.onTapIp === 'function') {
+        const ip = pickIpAt(e.clientX, e.clientY, domElement, camera);
+        if (ip) {
+          highlightIp(ip);
+          handlers.onTapIp(ip);
+        }
+      }
+    };
+
+    domElement.addEventListener('pointerdown', onDown);
+    domElement.addEventListener('pointermove', onMove);
+    domElement.addEventListener('pointerup', onUp);
+    domElement.addEventListener('pointercancel', onUp);
+    detachTap = () => {
+      clearTimer();
+      domElement.removeEventListener('pointerdown', onDown);
+      domElement.removeEventListener('pointermove', onMove);
+      domElement.removeEventListener('pointerup', onUp);
+      domElement.removeEventListener('pointercancel', onUp);
+    };
+  }
+
   function dispose() {
+    if (detachTap) detachTap();
     if (unsub) unsub();
+    if (pingTimer) clearTimeout(pingTimer);
     disposeGroupChildren(root);
     scene.remove(root);
   }
@@ -250,6 +370,8 @@ export function createOverlays(scene, config, initial = {}) {
     toggleVolumes: () => { volumesGroup.visible = !volumesGroup.visible; refreshVisible(); return volumesGroup.visible; },
     isIpVisible: () => ipGroup.visible,
     toggleIp: () => { ipGroup.visible = !ipGroup.visible; refreshVisible(); return ipGroup.visible; },
+    pickIpAt,
+    attachTapHandler,
     dispose,
   };
 }

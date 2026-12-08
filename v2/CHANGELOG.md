@@ -1,4 +1,19 @@
-# Changelog — Zombie Sim v2 Layer 1 (`v2.L1.0`)
+# Changelog — Zombie Sim v2 (`v2.L1.5`)
+
+## v2.L1.5 — Step 10: Test Bots (Layer 1.5) & MP4 Remux Recorder
+- **Version bumped** to `v2.L1.5` (`src/version.js`, `data/settings.json`).
+- **Recorder updated (user-provided verbatim):** Integrated `src/record/mp4Remux.js` (fragmented → normal seekable MP4), `src/record/mp4Duration.js` fallback, and updated `src/record/recorder.js` at 8 Mbps.
+- **Pure Bot Layer (`src/bots/` — zero Three.js/DOM, separated body vs brain for Layer 3 AI):**
+  - `botBody.js`: bot state (`x, z, facing, hp, inventory <= 8 slots, currentAction`), A* path movement at `settings.json -> bots.walkSpeedMps` with `world.sweepMove` mesh collision and stuck repathing.
+  - `botActions.js`: all 15 pure actions (`moveTo`, `openDoor`, `closeDoor`, `breakDoor`, `barricadeDoor`, `breakWindow`, `barricadeWindow`, `climbWindow`, `chopTree`, `fillWater`, `searchContainer`, `pickUp`, `drop`, `eat`, `drink`) returning `{ ok, reason }` strictly via existing mutators & breakables and strict 22 v2 item IDs.
+  - `testScript.js`: deterministic seeded-RNG brain cycling every action on nearest matching IP then random reachable IPs, plus one-shot tap-to-send override.
+  - `botManager.js`: spawns 4 bots at home base, ticks from game clock (pausing at 0x), supports tap-to-send nearest bot and unified world+bot `getSnapshot()` / `loadSnapshot()`.
+  - `botLog.js`: `[time] botN action target -> ok / FAIL reason` logger, per-action pass/fail counters, and key-free Download Log formatter.
+- **Rendering, Tap-to-Send & HUD (`src/render/botRenderer.js`, `overlays.js`, `src/ui/botPanel.js`, `hud.js`, `main.js`):**
+  - Renders 4 bots using `Characters_Matt` tinted 4 colours (`#ff7a8a`, `#68e8b8`, `#ffd966`, `#7aa7ff`) + outdoor `floor_drop` parcels.
+  - Short tap on an IP (when `IPs` overlay is on) sends the nearest bot to execute that IP's action; long-press on a bot shows its inventory and last 5 log lines.
+  - Added HUD `Bots` toggle (spawn/despawn) and collapsible per-action pass/fail panel with `Download Log`.
+- **World Checks (`src/debug/worldCheckBots.js`, `worldCheck.js`):** Added **WC-21** (4 bots spawn walkable & reach 5 random IPs), **WC-22** (all 15 actions pass valid & fail cleanly invalid), **WC-23** (pickup/drop round-trip & strict 22 v2 item IDs), and **WC-24** (mid-action snapshot save/load restores exact positions & inventories).
 
 ## v2.L1.0 — Step 9: Snapshot, Seekable Recorder, LOS/Perception, Final WC Suite & Lock Package
 - **User WC-14 fix merged:** Preserved the user-supplied `src/debug/worldCheckStep8.js` (always includes `home_base` roof in `WC-14` hidden-roof clamp check).

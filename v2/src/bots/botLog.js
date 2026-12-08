@@ -1,0 +1,135 @@
+// === BOT_LOG ===
+// Pure action logger and per-action pass/fail counter for test bots.
+// Zero Three.js, zero DOM, zero window. Never logs any API keys.
+
+export const TRACKED_ACTIONS = Object.freeze([
+  'moveTo',
+  'openDoor',
+  'closeDoor',
+  'breakDoor',
+  'barricadeDoor',
+  'breakWindow',
+  'barricadeWindow',
+  'climbWindow',
+  'chopTree',
+  'fillWater',
+  'searchContainer',
+  'pickUp',
+  'drop',
+  'eat',
+  'drink',
+]);
+
+function pad2(n) {
+  return String(Math.floor(n)).padStart(2, '0');
+}
+
+export function formatClockStamp(timeInfo) {
+  if (!timeInfo) return 'D1 08:00';
+  return `D${timeInfo.day ?? 1} ${pad2(timeInfo.hour ?? 8)}:${pad2(timeInfo.minute ?? 0)}`;
+}
+
+export function createBotLog(maxEntries = 1000) {
+  const entries = [];
+  const counts = {};
+
+  function resetCounts() {
+    for (const act of TRACKED_ACTIONS) {
+      counts[act] = { pass: 0, fail: 0 };
+    }
+  }
+  resetCounts();
+
+  function record(timeInfo, botId, action, target, result) {
+    const ok = Boolean(result?.ok);
+    const reason = String(result?.reason || (ok ? 'ok' : 'failed'));
+    const stamp = formatClockStamp(timeInfo);
+    const targetStr = target ? String(target) : '-';
+    const outcome = ok ? 'ok' : `FAIL ${reason}`;
+    const line = `[${stamp}] ${botId} ${action} ${targetStr} -> ${outcome}`;
+
+    if (!counts[action]) counts[action] = { pass: 0, fail: 0 };
+    if (ok) counts[action].pass += 1;
+    else counts[action].fail += 1;
+
+    const entry = {
+      seq: entries.length + 1,
+      time: stamp,
+      botId: String(botId),
+      action: String(action),
+      target: targetStr,
+      ok,
+      reason,
+      line,
+    };
+    entries.push(entry);
+    if (entries.length > maxEntries) entries.shift();
+    return entry;
+  }
+
+  function getCounts() {
+    const out = {};
+    for (const [k, v] of Object.entries(counts)) {
+      out[k] = { pass: v.pass, fail: v.fail };
+    }
+    return out;
+  }
+
+  function getEntries(limit = null) {
+    const src = Number.isFinite(limit) && limit > 0 ? entries.slice(-limit) : entries;
+    return src.map((e) => ({ ...e }));
+  }
+
+  function getBotEntries(botId, limit = 5) {
+    const list = entries.filter((e) => e.botId === botId);
+    const sliced = Number.isFinite(limit) && limit > 0 ? list.slice(-limit) : list;
+    return sliced.map((e) => ({ ...e }));
+  }
+
+  function getTotals() {
+    let pass = 0;
+    let fail = 0;
+    for (const v of Object.values(counts)) {
+      pass += v.pass;
+      fail += v.fail;
+    }
+    return { pass, fail, total: pass + fail };
+  }
+
+  function formatDownloadLog(meta = {}) {
+    const version = meta.version || 'v2.L1.5';
+    const seed = meta.seed ?? '-';
+    const mapId = meta.mapId || 'town';
+    const date = meta.date || new Date().toISOString();
+    const totals = getTotals();
+
+    const lines = [
+      `Zombie Sim Bot Test Log — ${version}`,
+      `Map: ${mapId} | Seed: ${seed} | Date: ${date}`,
+      `Totals: ${totals.pass} ok / ${totals.fail} FAIL (${totals.total} attempts)`,
+      '',
+      '--- Per-Action Pass / Fail ---',
+    ];
+    for (const [act, c] of Object.entries(counts)) {
+      lines.push(`${act.padEnd(16, ' ')}  ok:${String(c.pass).padStart(4, ' ')}  FAIL:${String(c.fail).padStart(4, ' ')}`);
+    }
+    lines.push('', '--- Log Lines ---');
+    for (const e of entries) lines.push(e.line);
+    return lines.join('\n') + '\n';
+  }
+
+  function clear() {
+    entries.length = 0;
+    resetCounts();
+  }
+
+  return {
+    record,
+    getCounts,
+    getEntries,
+    getBotEntries,
+    getTotals,
+    formatDownloadLog,
+    clear,
+  };
+}

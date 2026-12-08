@@ -17,10 +17,11 @@ import {
 import { checkBreakablesMultiSeed, checkItemChartAllowlist } from './worldCheckBreakables.js';
 import { checkClock, checkCameraClamp, checkScale } from './worldCheckStep8.js';
 import { checkSnapshotAndSeed, checkLosAndPerception } from './worldCheckStep9.js';
+import { checkBotsSpawnAndReach, checkBotActionsMatrix, checkBotInventoryRoundTrip, checkBotSnapshotMidAction } from './worldCheckBots.js';
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
-  const version = options.version || 'v2.L1.0';
+  const version = options.version || 'v2.L1.5';
   const mapInfo = world.getMapInfo();
   const seed = options.seed ?? world.getSeed();
   const renderedBounds = options.renderedBounds || null;
@@ -291,6 +292,22 @@ export function runWorldCheck(world, options = {}) {
 
   results.push(runSafe('WC-20', 'LOS & perception helpers (hasLineOfSight, inViewCone, whoHears)', () =>
     checkLosAndPerception(world, options.config)
+  ));
+
+  results.push(runSafe('WC-21', 'Bots: 4 spawn walkable & reach 5 random IPs within limit', () =>
+    checkBotsSpawnAndReach(options)
+  ));
+
+  results.push(runSafe('WC-22', 'Bots: all 15 actions succeed valid & fail cleanly invalid', () =>
+    checkBotActionsMatrix(options)
+  ));
+
+  results.push(runSafe('WC-23', 'Bots: pickup/drop round-trip & strict 22 v2 item IDs', () =>
+    checkBotInventoryRoundTrip(options)
+  ));
+
+  results.push(runSafe('WC-24', 'Bots: mid-action snapshot save/load restores pos & inv', () =>
+    checkBotSnapshotMidAction(options)
   ));
 
   const allPass = results.every((r) => r.pass);
