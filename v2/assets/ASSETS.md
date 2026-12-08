@@ -154,4 +154,4 @@ Useful props: `Barrel.gltf`, `Chest.gltf`, `Chest_Special.gltf`, `Couch.gltf`, `
 Previews, FBX, OBJ, Blend, DAE, isometric / side PNGs, and duplicate licences were left out of the unpack.
 
 ## Survivors (added 2026-12-08)
-`quaternius/survivors/` — Yeti.glb, MushroomKing.glb, Frog.glb from Quaternius Ultimate Monsters (poly.pizza, CC0; commercial OK, no credit needed). Same 43-bone `CharacterArmature` rig. Clips: `CharacterArmature|` Idle, Walk, Run, Punch, Weapon, HitReact, Death, Duck (use as pick-up), Jump, Jump_Idle, Jump_Land, Wave, Yes, No. Plain colour materials, so tint per survivor (Rex / Maya / Cole). Zombies stay from zombie-kit.
+`quaternius/survivors/` — NOT USED (2026-12-08: survivors use the zombie-kit humans Matt/Lis/Sam/Shaun instead). Yeti.glb, MushroomKing.glb, Frog.glb from Quaternius Ultimate Monsters (poly.pizza, CC0; commercial OK, no credit needed). Same 43-bone `CharacterArmature` rig. Clips: `CharacterArmature|` Idle, Walk, Run, Punch, Weapon, HitReact, Death, Duck (use as pick-up), Jump, Jump_Idle, Jump_Land, Wave, Yes, No. Plain colour materials, so tint per survivor (Rex / Maya / Cole). Zombies stay from zombie-kit.
