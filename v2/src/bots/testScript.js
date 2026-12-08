@@ -63,7 +63,27 @@ export function inferActionForIp(world, obj, useKey) {
   return 'moveTo';
 }
 
-function findNearestMatchingTask(body, world, action) {
+function getHomeStartTile(world) {
+  const home = world.objectsWith(TAGS.HOME_BASE)[0] || world.objectsWith(TAGS.BUILDING)[0];
+  if (!home) return null;
+  const ent = world.getEntranceTile(home);
+  return ent && world.isWalkable(ent.tx, ent.tz) ? ent : null;
+}
+
+function getHomeReachSet(world) {
+  const start = getHomeStartTile(world);
+  return start ? world.floodFill(start) : new Set();
+}
+
+function isReachableFromBoth(world, homeReach, curTile, ip) {
+  if (!ip || !Number.isFinite(ip.tx) || !Number.isFinite(ip.tz)) return false;
+  if (!world.isWalkable(ip.tx, ip.tz)) return false;
+  if (homeReach.size > 0 && !homeReach.has(`${ip.tx},${ip.tz}`)) return false;
+  const p = world.findPath(curTile, ip);
+  return Boolean(p && p.length > 0);
+}
+
+function findNearestMatchingTask(body, world, action, botLog) {
   const candidates = [];
   const objs = world.getObjects();
 
@@ -90,21 +110,27 @@ function findNearestMatchingTask(body, world, action) {
     } else if (action === 'openDoor' || action === 'closeDoor' || action === 'breakDoor' || action === 'barricadeDoor') {
       if (obj.kind === 'door') {
         const st = obj.props?.state || 'intact';
-        const ip = obj.interactionPoints?.enter || obj.interactionPoints?.exit;
-        if (!ip || !world.isWalkable(ip.tx, ip.tz)) continue;
-        if (action === 'openDoor' && st !== 'barricaded') candidates.push({ action, targetId: obj.id, ip });
-        if (action === 'closeDoor' && st === 'intact') candidates.push({ action, targetId: obj.id, ip });
-        if (action === 'breakDoor' && st !== 'broken') candidates.push({ action, targetId: obj.id, ip });
-        if (action === 'barricadeDoor' && st !== 'barricaded') candidates.push({ action, targetId: obj.id, ip });
+        const valid =
+          (action === 'openDoor' && st !== 'barricaded') ||
+          (action === 'closeDoor' && st === 'intact') ||
+          (action === 'breakDoor' && st !== 'broken') ||
+          (action === 'barricadeDoor' && st !== 'barricaded');
+        if (!valid) continue;
+        for (const ip of [obj.interactionPoints?.enter, obj.interactionPoints?.exit]) {
+          if (ip && world.isWalkable(ip.tx, ip.tz)) candidates.push({ action, targetId: obj.id, ip });
+        }
       }
     } else if (action === 'breakWindow' || action === 'climbWindow' || action === 'barricadeWindow') {
       if (obj.kind === 'window') {
         const st = obj.props?.state || 'intact';
-        const ip = obj.interactionPoints?.outside || obj.interactionPoints?.inside;
-        if (!ip || !world.isWalkable(ip.tx, ip.tz)) continue;
-        if (action === 'breakWindow' && st === 'intact') candidates.push({ action, targetId: obj.id, ip });
-        if (action === 'climbWindow' && st === 'broken') candidates.push({ action, targetId: obj.id, ip });
-        if (action === 'barricadeWindow' && st !== 'barricaded') candidates.push({ action, targetId: obj.id, ip });
+        const valid =
+          (action === 'breakWindow' && st === 'intact') ||
+          (action === 'climbWindow' && st === 'broken') ||
+          (action === 'barricadeWindow' && st !== 'barricaded');
+        if (!valid) continue;
+        for (const ip of [obj.interactionPoints?.outside, obj.interactionPoints?.inside]) {
+          if (ip && world.isWalkable(ip.tx, ip.tz)) candidates.push({ action, targetId: obj.id, ip });
+        }
       }
     }
   }
@@ -112,21 +138,36 @@ function findNearestMatchingTask(body, world, action) {
   if (!candidates.length) return null;
   candidates.sort((a, b) => ipDistanceSq(body, world, a.ip) - ipDistanceSq(body, world, b.ip));
 
+  const homeReach = getHomeReachSet(world);
   const curTile = body.getTile(world);
-  for (const cand of candidates.slice(0, 12)) {
-    const path = world.findPath(curTile, cand.ip);
-    if (path && path.length > 0) return cand;
+  let skipped = 0;
+
+  for (const cand of candidates.slice(0, 24)) {
+    if (isReachableFromBoth(world, homeReach, curTile, cand.ip)) {
+      return cand;
+    }
+    skipped += 1;
   }
-  return candidates[0];
+
+  if (skipped > 0 && botLog) {
+    const first = candidates[0];
+    botLog.record(world.getTime(), body.id, action, `${first.ip.tx},${first.ip.tz}`, {
+      ok: false,
+      reason: 'skipped_unreachable',
+    });
+  }
+  return null;
 }
 
-function pickRandomIpTask(body, world, rng) {
+function pickRandomIpTask(body, world, rng, botLog) {
+  const homeReach = getHomeReachSet(world);
   const pool = [];
   for (const obj of world.getObjects()) {
     if (!obj.interactionPoints) continue;
     for (const [useKey, ip] of Object.entries(obj.interactionPoints)) {
       if (!ip || !Number.isFinite(ip.tx) || !Number.isFinite(ip.tz)) continue;
       if (!world.isWalkable(ip.tx, ip.tz)) continue;
+      if (homeReach.size > 0 && !homeReach.has(`${ip.tx},${ip.tz}`)) continue;
       pool.push({ obj, useKey, ip });
     }
   }
@@ -139,6 +180,12 @@ function pickRandomIpTask(body, world, rng) {
     if (p && p.length > 0) {
       const action = inferActionForIp(world, picked.obj, picked.useKey);
       return { action, targetId: picked.obj.id, ip: { tx: picked.ip.tx, tz: picked.ip.tz } };
+    }
+    if (botLog) {
+      botLog.record(world.getTime(), body.id, 'moveTo', `${picked.ip.tx},${picked.ip.tz}`, {
+        ok: false,
+        reason: 'skipped_unreachable',
+      });
     }
   }
   return null;
@@ -274,7 +321,7 @@ export function createTestScript(startIndex = 0) {
       if (actName === 'eat' || actName === 'drink' || actName === 'drop') {
         nextTask = { action: actName, targetId: null, ip: null };
       } else {
-        nextTask = findNearestMatchingTask(body, world, actName);
+        nextTask = findNearestMatchingTask(body, world, actName, botLog);
         if (!nextTask && botLog) {
           botLog.record(world.getTime(), body.id, actName, '-', { ok: false, reason: 'no_matching_ip' });
           state.phase = 'cooldown';
@@ -283,7 +330,7 @@ export function createTestScript(startIndex = 0) {
         }
       }
     } else {
-      nextTask = pickRandomIpTask(body, world, rng);
+      nextTask = pickRandomIpTask(body, world, rng, botLog);
     }
 
     if (nextTask) {

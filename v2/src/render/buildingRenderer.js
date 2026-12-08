@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { TAGS } from '../world/worldIndex.js';
 import { addBoxes, alignRotationForBounds, pushWindowFrameTrim, rebuildBuildingDynamic } from './buildingOpenings.js';
 import { resolveBuildingStyle, buildCodeRoof } from './roofBuilder.js';
+import { DEFAULT_WINDOW_HOLE, transformHoleToWorld } from '../assets/wallHoleDetect.js';
 
 export { alignRotationForBounds };
 
@@ -51,8 +52,10 @@ function buildUpperStoreys(parent, b, style, wallTileCoords, openingKeys, ctx) {
 
   const hasModWall = Boolean(gltfCache?.has('mod_wall'));
   const hasModCorner = Boolean(gltfCache?.has('mod_wallCorner'));
-  const hasModWin = Boolean(gltfCache?.has('mod_wallWindow'));
-  const winHasGlass = Boolean(gltfCache?.getEntry('mod_wallWindow')?.hasGlassSubmesh);
+  const winEntry = gltfCache?.getEntry('mod_wallWindow') || null;
+  const hasModWin = Boolean(winEntry);
+  const winHasGlass = Boolean(winEntry?.hasGlassSubmesh);
+  const winHole = winEntry?.holeBounds || DEFAULT_WINDOW_HOLE;
 
   const upperWalls = [];
   const upperCorners = [];
@@ -76,18 +79,21 @@ function buildUpperStoreys(parent, b, style, wallTileCoords, openingKeys, ctx) {
       const isOpeningCol = openingKeys.has(`${wx},${wz}`);
 
       if (isOpeningCol) {
-        pushWindowFrameTrim(upperTrim, px, yBase, pz, isNS, wallT);
+        const wh = transformHoleToWorld(winHole, { x: px, z: pz }, yBase, rotWall, wallT);
+        pushWindowFrameTrim(upperTrim, wh, wallT);
         if (hasModWin) {
           upperWins.push({ x: px, y: yBase, z: pz, rotY: rotWall });
           if (!winHasGlass) {
-            upperGlass.push({ x: px, y: yBase + 1.52, z: pz, sx: isNS ? 1.35 : 0.08, sy: 1.2, sz: isNS ? 0.08 : 1.35 });
+            upperGlass.push({ x: wh.cx, y: wh.cy, z: wh.cz, sx: isNS ? wh.width * 0.94 : 0.08, sy: wh.height * 0.94, sz: isNS ? 0.08 : wh.width * 0.94 });
           }
         } else {
+          const sillH = Math.max(0.2, winHole.minY);
+          const topH = Math.max(0.2, wallHeightM - winHole.maxY);
           fbWalls.push(
-            { x: px, y: yBase + 0.45, z: pz, sx: isNS ? tileSizeM : wallT, sy: 0.9, sz: isNS ? wallT : tileSizeM },
-            { x: px, y: yBase + 2.58, z: pz, sx: isNS ? tileSizeM : wallT, sy: 0.85, sz: isNS ? wallT : tileSizeM }
+            { x: px, y: yBase + sillH * 0.5, z: pz, sx: isNS ? tileSizeM : wallT, sy: sillH, sz: isNS ? wallT : tileSizeM },
+            { x: px, y: yBase + winHole.maxY + topH * 0.5, z: pz, sx: isNS ? tileSizeM : wallT, sy: topH, sz: isNS ? wallT : tileSizeM }
           );
-          upperGlass.push({ x: px, y: yBase + 1.52, z: pz, sx: isNS ? 1.4 : wallT * 0.6, sy: 1.25, sz: isNS ? wallT * 0.6 : 1.4 });
+          upperGlass.push({ x: wh.cx, y: wh.cy, z: wh.cz, sx: isNS ? wh.width * 0.94 : wallT * 0.55, sy: wh.height * 0.94, sz: isNS ? wallT * 0.55 : wh.width * 0.94 });
         }
       } else if (isCorner && hasModCorner) {
         upperCorners.push({
@@ -132,6 +138,7 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
   const renderedDoors = [];
   const renderedBuildings = [];
   const renderedBlockers = [];
+  const renderedOpeningFrames = [];
 
   const wallVolsByBldg = new Map();
   for (const v of world.getRuleVolumes()) {
@@ -268,7 +275,7 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
 
   const dynCtx = {
     world, gltfCache, colors, tileSizeM, wallHeightM, wallT,
-    renderedDoors, renderedWindows, renderedBlockers,
+    renderedDoors, renderedWindows, renderedBlockers, renderedOpeningFrames,
   };
   for (const rec of records) rebuildBuildingDynamic(rec, dynCtx, true);
 
@@ -283,5 +290,6 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
     renderedDoors,
     renderedBuildings,
     renderedBlockers,
+    renderedOpeningFrames,
   };
 }

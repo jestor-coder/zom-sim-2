@@ -1,12 +1,14 @@
 // === BUILDING_OPENINGS ===
 // Renders and live-rebuilds per-building dynamic breakables: modular doorways
 // (wallDoorway.glb + doorway.glb / doorwayOpen.glb), modular windows (wallWindow.glb
-// with glass hidden when broken), darker door/window trim frames, wooden barricades,
-// furniture, and floor drops.
+// with glass hidden when broken), hole-aligned door/window trim frames, wooden barricades,
+// furniture, and floor drops. Every frame, glass pane, and barricade is positioned
+// directly from the detected wall-hole bounding box (zero fixed offsets).
 
 import * as THREE from 'three';
 import { TAGS } from '../world/worldIndex.js';
 import { pickFurnitureAssetKey } from '../assets/manifest.js';
+import { DEFAULT_WINDOW_HOLE, DEFAULT_DOOR_HOLE, transformHoleToWorld } from '../assets/wallHoleDetect.js';
 
 export function addBoxes(parent, items, colorHex, disposables, matOpts = {}) {
   if (!items.length) return null;
@@ -60,47 +62,71 @@ function clearGroup(group) {
   toDispose.forEach((d) => { if (d && typeof d.dispose === 'function') d.dispose(); });
 }
 
-export function pushWindowFrameTrim(trimList, x, yBase, z, isNS, wallT) {
-  const depth = wallT + 0.06;
-  const span = 1.44;
-  // Sill & header trim bars in darker building trim colour
-  trimList.push(
-    { x, y: yBase + 0.9, z, sx: isNS ? span : depth, sy: 0.09, sz: isNS ? depth : span },
-    { x, y: yBase + 2.15, z, sx: isNS ? span : depth, sy: 0.09, sz: isNS ? depth : span }
-  );
-  // Left & right jamb trim bars
-  for (const s of [-0.68, 0.68]) {
-    trimList.push({
-      x: isNS ? x + s : x,
-      y: yBase + 1.525,
-      z: isNS ? z : z + s,
-      sx: isNS ? 0.09 : depth,
-      sy: 1.28,
-      sz: isNS ? depth : 0.09,
-    });
+function computeBoxesUnion(boxes) {
+  let minX = Infinity; let maxX = -Infinity;
+  let minY = Infinity; let maxY = -Infinity;
+  let minZ = Infinity; let maxZ = -Infinity;
+  for (const b of boxes) {
+    minX = Math.min(minX, b.x - b.sx * 0.5);
+    maxX = Math.max(maxX, b.x + b.sx * 0.5);
+    minY = Math.min(minY, b.y - b.sy * 0.5);
+    maxY = Math.max(maxY, b.y + b.sy * 0.5);
+    minZ = Math.min(minZ, b.z - b.sz * 0.5);
+    maxZ = Math.max(maxZ, b.z + b.sz * 0.5);
   }
+  return { minX, maxX, minY, maxY, minZ, maxZ };
 }
 
-function pushDoorFrameTrim(trimList, x, z, isNS, wallT) {
+// === PUSH_WINDOW_FRAME_TRIM (from actual hole bounds) ===
+export function pushWindowFrameTrim(trimList, worldHole, wallT) {
+  const { cx, cy, cz, minY, maxY, width, height, isNS, cos, sin } = worldHole;
+  const depth = wallT + 0.06;
+  const barT = Math.min(0.09, Math.min(width, height) * 0.14);
+  const halfJamb = Math.max(0.05, width * 0.5 - barT * 0.5);
+
+  const pieces = [
+    { x: cx, y: minY + barT * 0.5, z: cz, sx: isNS ? width : depth, sy: barT, sz: isNS ? depth : width },
+    { x: cx, y: maxY - barT * 0.5, z: cz, sx: isNS ? width : depth, sy: barT, sz: isNS ? depth : width },
+    {
+      x: cx - halfJamb * cos, y: cy, z: cz + halfJamb * sin,
+      sx: isNS ? barT : depth, sy: height, sz: isNS ? depth : barT,
+    },
+    {
+      x: cx + halfJamb * cos, y: cy, z: cz - halfJamb * sin,
+      sx: isNS ? barT : depth, sy: height, sz: isNS ? depth : barT,
+    },
+  ];
+  for (const p of pieces) trimList.push(p);
+  return computeBoxesUnion(pieces);
+}
+
+// === PUSH_DOOR_FRAME_TRIM (from actual hole bounds) ===
+function pushDoorFrameTrim(trimList, worldHole, wallT) {
+  const { cx, cy, cz, maxY, width, height, isNS, cos, sin } = worldHole;
   const depth = wallT + 0.07;
-  trimList.push({ x, y: 2.2, z, sx: isNS ? 1.52 : depth, sy: 0.1, sz: isNS ? depth : 1.52 });
-  for (const s of [-0.72, 0.72]) {
-    trimList.push({
-      x: isNS ? x + s : x,
-      y: 1.1,
-      z: isNS ? z : z + s,
-      sx: isNS ? 0.1 : depth,
-      sy: 2.2,
-      sz: isNS ? depth : 0.1,
-    });
-  }
+  const barT = Math.min(0.1, Math.min(width, height) * 0.14);
+  const halfJamb = Math.max(0.05, width * 0.5 - barT * 0.5);
+
+  const pieces = [
+    { x: cx, y: maxY - barT * 0.5, z: cz, sx: isNS ? width : depth, sy: barT, sz: isNS ? depth : width },
+    {
+      x: cx - halfJamb * cos, y: cy, z: cz + halfJamb * sin,
+      sx: isNS ? barT : depth, sy: height, sz: isNS ? depth : barT,
+    },
+    {
+      x: cx + halfJamb * cos, y: cy, z: cz - halfJamb * sin,
+      sx: isNS ? barT : depth, sy: height, sz: isNS ? depth : barT,
+    },
+  ];
+  for (const p of pieces) trimList.push(p);
+  return computeBoxesUnion(pieces);
 }
 
 // === REBUILD_BUILDING_DYNAMIC ===
 export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
   const {
     world, gltfCache, colors, tileSizeM, wallHeightM, wallT,
-    renderedDoors, renderedWindows, renderedBlockers,
+    renderedDoors, renderedWindows, renderedBlockers, renderedOpeningFrames,
   } = ctx;
 
   clearGroup(rec.openingsGroup);
@@ -122,11 +148,19 @@ export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
   const fbWinWallBoxes = [];
   const dropBoxes = [];
 
-  const hasModDoorwayWall = Boolean(gltfCache?.has('mod_wallDoorway'));
-  const hasModDoor = Boolean(gltfCache?.has('mod_doorway'));
-  const hasModDoorOpen = Boolean(gltfCache?.has('mod_doorwayOpen'));
-  const hasModWin = Boolean(gltfCache?.has('mod_wallWindow'));
-  const winHasGlassSubmesh = Boolean(gltfCache?.getEntry('mod_wallWindow')?.hasGlassSubmesh);
+  const doorwayEntry = gltfCache?.getEntry('mod_wallDoorway') || null;
+  const doorClosedEntry = gltfCache?.getEntry('mod_doorway') || null;
+  const doorOpenEntry = gltfCache?.getEntry('mod_doorwayOpen') || null;
+  const winEntry = gltfCache?.getEntry('mod_wallWindow') || null;
+
+  const hasModDoorwayWall = Boolean(doorwayEntry);
+  const hasModDoor = Boolean(doorClosedEntry);
+  const hasModDoorOpen = Boolean(doorOpenEntry);
+  const hasModWin = Boolean(winEntry);
+  const winHasGlassSubmesh = Boolean(winEntry?.hasGlassSubmesh);
+
+  const doorHole = doorwayEntry?.holeBounds || DEFAULT_DOOR_HOLE;
+  const winHole = winEntry?.holeBounds || DEFAULT_WINDOW_HOLE;
 
   const furnGlb = new Map();
   const furnFb = new Map();
@@ -138,23 +172,35 @@ export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
 
     if (obj.kind === 'door') {
       const tr = { x: obj.pose.x, y: 0, z: obj.pose.z, rotY: rotWall };
+      const wh = transformHoleToWorld(doorHole, obj.pose, 0, rotWall, wallT);
       if (hasModDoorwayWall) wallDoorwayTrs.push(tr);
-      else fbDoorWallBoxes.push({ x: obj.pose.x, y: wallHeightM - 0.42, z: obj.pose.z, sx: isNS ? tileSizeM : wallT, sy: 0.85, sz: isNS ? wallT : tileSizeM });
+      else {
+        const topH = Math.max(0.25, wallHeightM - wh.maxY);
+        fbDoorWallBoxes.push({ x: obj.pose.x, y: wh.maxY + topH * 0.5, z: obj.pose.z, sx: isNS ? tileSizeM : wallT, sy: topH, sz: isNS ? wallT : tileSizeM });
+      }
 
-      pushDoorFrameTrim(trimBoxes, obj.pose.x, obj.pose.z, isNS, wallT);
+      const frameBox = pushDoorFrameTrim(trimBoxes, wh, wallT);
 
       if (state === 'broken') {
-        if (hasModDoorOpen) doorOpenTrs.push(tr);
+        if (hasModDoorOpen) {
+          const sx = wh.width / Math.max(doorOpenEntry.measured.width, 0.1);
+          const sy = wh.height / Math.max(doorOpenEntry.measured.height, 0.1);
+          doorOpenTrs.push({ x: wh.cx, y: wh.minY, z: wh.cz, rotY: rotWall, sx, sy, sz: 1 });
+        }
       } else if (hasModDoor) {
-        doorClosedTrs.push(tr);
+        const sx = wh.width / Math.max(doorClosedEntry.measured.width, 0.1);
+        const sy = wh.height / Math.max(doorClosedEntry.measured.height, 0.1);
+        doorClosedTrs.push({ x: wh.cx, y: wh.minY, z: wh.cz, rotY: rotWall, sx, sy, sz: 1 });
       } else if (obj.props?.locked) {
-        barricadeBoxes.push({ x: obj.pose.x, y: 1.05, z: obj.pose.z, sx: isNS ? 1.4 : 0.24, sy: 0.22, sz: isNS ? 0.24 : 1.4 });
+        barricadeBoxes.push({ x: wh.cx, y: wh.cy, z: wh.cz, sx: isNS ? wh.width : 0.24, sy: 0.2, sz: isNS ? 0.24 : wh.width });
       }
 
       if (state === 'barricaded' || obj.props?.boarded) {
+        const plankW = wh.width + 0.12;
+        const plankT = wallT + 0.12;
         barricadeBoxes.push(
-          { x: obj.pose.x, y: 0.75, z: obj.pose.z, sx: isNS ? 1.55 : wallT + 0.14, sy: 0.22, sz: isNS ? wallT + 0.14 : 1.55 },
-          { x: obj.pose.x, y: 1.45, z: obj.pose.z, sx: isNS ? 1.55 : wallT + 0.14, sy: 0.22, sz: isNS ? wallT + 0.14 : 1.55 }
+          { x: wh.cx, y: wh.minY + wh.height * 0.34, z: wh.cz, sx: isNS ? plankW : plankT, sy: 0.2, sz: isNS ? plankT : plankW },
+          { x: wh.cx, y: wh.minY + wh.height * 0.68, z: wh.cz, sx: isNS ? plankW : plankT, sy: 0.2, sz: isNS ? plankT : plankW }
         );
       }
 
@@ -167,31 +213,43 @@ export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
         };
         renderedDoors.push({ id: obj.id, objectId: obj.id, ...bnd });
         renderedBlockers.push({ id: obj.id, kind: 'door', ...bnd });
+        if (renderedOpeningFrames) {
+          renderedOpeningFrames.push({
+            id: obj.id, kind: 'door',
+            holeBox: { minX: wh.minX, maxX: wh.maxX, minY: wh.minY, maxY: wh.maxY, minZ: wh.minZ, maxZ: wh.maxZ },
+            frameBox,
+          });
+        }
       }
     } else if (obj.kind === 'window') {
       const tr = { x: obj.pose.x, y: 0, z: obj.pose.z, rotY: rotWall };
+      const wh = transformHoleToWorld(winHole, obj.pose, 0, rotWall, wallT);
       const isBroken = state === 'broken' || obj.props?.glass === 'broken';
-      pushWindowFrameTrim(trimBoxes, obj.pose.x, 0, obj.pose.z, isNS, wallT);
+      const frameBox = pushWindowFrameTrim(trimBoxes, wh, wallT);
 
       if (hasModWin) {
         (isBroken ? winBrokenTrs : winIntactTrs).push(tr);
         if (!isBroken && !winHasGlassSubmesh) {
-          glassPaneBoxes.push({ x: obj.pose.x, y: 1.52, z: obj.pose.z, sx: isNS ? 1.35 : 0.08, sy: 1.2, sz: isNS ? 0.08 : 1.35 });
+          glassPaneBoxes.push({ x: wh.cx, y: wh.cy, z: wh.cz, sx: isNS ? wh.width * 0.94 : 0.08, sy: wh.height * 0.94, sz: isNS ? 0.08 : wh.width * 0.94 });
         }
       } else {
+        const sillH = Math.max(0.2, wh.minY);
+        const topH = Math.max(0.2, wallHeightM - wh.maxY);
         fbWinWallBoxes.push(
-          { x: obj.pose.x, y: 0.45, z: obj.pose.z, sx: isNS ? tileSizeM : wallT, sy: 0.9, sz: isNS ? wallT : tileSizeM },
-          { x: obj.pose.x, y: 2.58, z: obj.pose.z, sx: isNS ? tileSizeM : wallT, sy: 0.85, sz: isNS ? wallT : tileSizeM }
+          { x: obj.pose.x, y: sillH * 0.5, z: obj.pose.z, sx: isNS ? tileSizeM : wallT, sy: sillH, sz: isNS ? wallT : tileSizeM },
+          { x: obj.pose.x, y: wh.maxY + topH * 0.5, z: obj.pose.z, sx: isNS ? tileSizeM : wallT, sy: topH, sz: isNS ? wallT : tileSizeM }
         );
         if (!isBroken) {
-          glassPaneBoxes.push({ x: obj.pose.x, y: 1.52, z: obj.pose.z, sx: isNS ? 1.4 : wallT * 0.6, sy: 1.25, sz: isNS ? wallT * 0.6 : 1.4 });
+          glassPaneBoxes.push({ x: wh.cx, y: wh.cy, z: wh.cz, sx: isNS ? wh.width * 0.94 : wallT * 0.55, sy: wh.height * 0.94, sz: isNS ? wallT * 0.55 : wh.width * 0.94 });
         }
       }
 
       if (state === 'barricaded' || obj.props?.boarded) {
+        const plankW = wh.width + 0.12;
+        const plankT = wallT + 0.12;
         barricadeBoxes.push(
-          { x: obj.pose.x, y: 1.2, z: obj.pose.z, sx: isNS ? 1.55 : wallT + 0.14, sy: 0.22, sz: isNS ? wallT + 0.14 : 1.55 },
-          { x: obj.pose.x, y: 1.75, z: obj.pose.z, sx: isNS ? 1.55 : wallT + 0.14, sy: 0.22, sz: isNS ? wallT + 0.14 : 1.55 }
+          { x: wh.cx, y: wh.minY + wh.height * 0.32, z: wh.cz, sx: isNS ? plankW : plankT, sy: 0.18, sz: isNS ? plankT : plankW },
+          { x: wh.cx, y: wh.minY + wh.height * 0.68, z: wh.cz, sx: isNS ? plankW : plankT, sy: 0.18, sz: isNS ? plankT : plankW }
         );
       }
 
@@ -204,6 +262,13 @@ export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
         };
         renderedWindows.push({ id: obj.id, objectId: obj.id, ...bnd });
         renderedBlockers.push({ id: obj.id, kind: 'window', ...bnd });
+        if (renderedOpeningFrames) {
+          renderedOpeningFrames.push({
+            id: obj.id, kind: 'window',
+            holeBox: { minX: wh.minX, maxX: wh.maxX, minY: wh.minY, maxY: wh.maxY, minZ: wh.minZ, maxZ: wh.maxZ },
+            frameBox,
+          });
+        }
       }
     } else if (obj.kind === 'furniture') {
       if (state === 'broken' || obj.props?.broken) continue;
@@ -239,7 +304,6 @@ export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
     }
   }
 
-  // Modular wall shells get building wall tint; doors & trim bars get darker trimColor
   if (wallDoorwayTrs.length) gltfCache.addInstancedAsset(rec.openingsGroup, 'mod_wallDoorway', wallDoorwayTrs, localDisposables, { tintHex: style.wallColor });
   if (doorClosedTrs.length) gltfCache.addInstancedAsset(rec.openingsGroup, 'mod_doorway', doorClosedTrs, localDisposables, { tintHex: style.trimColor });
   if (doorOpenTrs.length) gltfCache.addInstancedAsset(rec.openingsGroup, 'mod_doorwayOpen', doorOpenTrs, localDisposables, { tintHex: style.trimColor });

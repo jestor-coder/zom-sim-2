@@ -18,10 +18,11 @@ import { checkBreakablesMultiSeed, checkItemChartAllowlist } from './worldCheckB
 import { checkClock, checkCameraClamp, checkScale } from './worldCheckStep8.js';
 import { checkSnapshotAndSeed, checkLosAndPerception } from './worldCheckStep9.js';
 import { checkBotsSpawnAndReach, checkBotActionsMatrix, checkBotInventoryRoundTrip, checkBotSnapshotMidAction } from './worldCheckBots.js';
+import { checkOpeningFramesAligned, checkAllTownIpsReachable } from './worldCheckStep10Fix.js';
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
-  const version = options.version || 'v2.L1.5';
+  const version = options.version || 'v2.L1.6';
   const mapInfo = world.getMapInfo();
   const seed = options.seed ?? world.getSeed();
   const renderedBounds = options.renderedBounds || null;
@@ -308,6 +309,14 @@ export function runWorldCheck(world, options = {}) {
 
   results.push(runSafe('WC-24', 'Bots: mid-action snapshot save/load restores pos & inv', () =>
     checkBotSnapshotMidAction(options)
+  ));
+
+  results.push(runSafe('WC-25', 'Window & door frames match wall-hole bounds (<=0.05m, ±5%)', () =>
+    checkOpeningFramesAligned(world, options.config, renderedBounds)
+  ));
+
+  results.push(runSafe('WC-26', 'Every town IP is reachable from home base & collision-clear', () =>
+    checkAllTownIpsReachable(world, options.config)
   ));
 
   const allPass = results.every((r) => r.pass);

@@ -1,4 +1,11 @@
-# Changelog — Zombie Sim v2 (`v2.L1.5`)
+# Changelog — Zombie Sim v2 (`v2.L1.6`)
+
+## v2.L1.6 — Step 10 Fix 1: Hole-Aligned Frames, Well IP Fix, Reachable Bot Targets & WC-25/26
+- **Version bumped** to `v2.L1.6` (`src/version.js`, `data/settings.json`).
+- **Hole-aligned window/door frames + `WC-25` (`src/assets/wallHoleDetect.js`, `gltfCache.js`, `buildingOpenings.js`, `buildingRenderer.js`, `mapRenderer.js`):** Detects the actual opening bounding box inside normalized `wallWindow.glb` and `wallDoorway.glb` via 2D XY triangle projection; positions window/door frames, door panels (`doorway.glb`/`doorwayOpen.glb`), glass panes (hidden when broken), and barricade planks directly from the rotated hole centre and size (zero fixed offsets). Added **WC-25** asserting frame centre within `0.05 m` and size within `5%` of the wall hole.
+- **Well unreachable fix (`src/assets/manifest.js`):** Added `fitBox: true` on `well` (`kenney/survival/structure.glb`) so its `1.6 × 2.0 × 1.6 m` collision box stays strictly inside tile `(13, 83)` and never encroaches on its walkable IP at `(14, 83)`.
+- **Reachable-only bot targets + `WC-26` (`src/bots/testScript.js`, `botManager.js`, `worldCheckStep10Fix.js`):** Filtered `findNearestMatchingTask`, `pickRandomIpTask`, and `sendNearestBotToIp` to pick only IPs reachable by A* from both the home base and the bot's current tile (including interior door `exit` / window `inside` IPs), skipping and logging unreachable targets instead of falling back to an unreachable cell. Added **WC-26** verifying every town IP is reachable from home base and clear of blocker collision boxes.
+- **Preserved verbatim:** `recorder.js`, `mp4Duration.js`, `mp4Remux.js`, and `worldCheckStep8.js` remain untouched.
 
 ## v2.L1.5 — Step 10: Test Bots (Layer 1.5) & MP4 Remux Recorder
 - **Version bumped** to `v2.L1.5` (`src/version.js`, `data/settings.json`).

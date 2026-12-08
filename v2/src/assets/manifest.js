@@ -41,7 +41,7 @@ export const ASSET_MANIFEST = Object.freeze({
   planter: { path: './assets/kenney/suburban/planter.glb', sizeId: 'planter' },
   army_wall: { path: './assets/kenney/survival/fence-fortified.glb', sizeId: 'army_wall' },
   army_gate: { path: './assets/kenney/survival/fence-doorway.glb', sizeId: 'door' },
-  well: { path: './assets/kenney/survival/structure.glb', sizeId: 'well' },
+  well: { path: './assets/kenney/survival/structure.glb', sizeId: 'well', fitBox: true },
   water_filter: { path: './assets/kenney/survival/workbench.glb', sizeId: 'water_filter', fitBox: true },
   barrel: { path: './assets/kenney/survival/barrel.glb', sizeId: 'barrel' },
   box: { path: './assets/kenney/survival/box.glb', sizeId: 'crate' },

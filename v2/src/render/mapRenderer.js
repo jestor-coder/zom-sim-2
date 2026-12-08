@@ -115,6 +115,7 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
     renderedDoors,
     renderedBuildings,
     renderedBlockers,
+    renderedOpeningFrames,
   } = buildAllBuildings(root, world, config, gltfCache, disposables);
 
   const instByAsset = new Map();
@@ -307,6 +308,7 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
       doors: [...renderedDoors],
       buildings: [...renderedBuildings],
       blockers: [...renderedBlockers],
+      openingFrames: [...renderedOpeningFrames],
     }),
     dispose,
   };

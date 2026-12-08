@@ -129,22 +129,31 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
     }
   }
 
-  // === TAP-TO-SEND NEAREST BOT TO IP ===
+  // === TAP-TO-SEND NEAREST REACHABLE BOT TO IP ===
   function sendNearestBotToIp(ipInfo) {
     if (!spawned || !bots.length || !ipInfo) return { ok: false, reason: 'no_bots_spawned' };
     const ip = { tx: Math.floor(ipInfo.tx), tz: Math.floor(ipInfo.tz) };
-    const ipWorld = world.tileToWorldCenter(ip.tx, ip.tz);
-
-    let best = null;
-    let bestDist = Infinity;
-    for (const entry of bots) {
-      const d = Math.hypot(entry.body.x - ipWorld.x, entry.body.z - ipWorld.z);
-      if (d < bestDist) {
-        bestDist = d;
-        best = entry;
-      }
+    const home = world.objectsWith(TAGS.HOME_BASE)[0] || world.objectsWith(TAGS.BUILDING)[0];
+    const homeStart = home ? world.getEntranceTile(home) : null;
+    if (!world.isWalkable(ip.tx, ip.tz) || (homeStart && !world.findPath(homeStart, ip))) {
+      botLog.record(world.getTime(), 'tap', 'moveTo', `${ip.tx},${ip.tz}`, { ok: false, reason: 'skipped_unreachable_from_home' });
+      if (log) log.warn('BOTS', `Skipped unreachable IP (${ip.tx},${ip.tz}) from home base`);
+      return { ok: false, reason: 'unreachable_from_home' };
     }
-    if (!best) return { ok: false, reason: 'no_bot_found' };
+
+    const ipWorld = world.tileToWorldCenter(ip.tx, ip.tz);
+    const ranked = [...bots].sort(
+      (a, b) => Math.hypot(a.body.x - ipWorld.x, a.body.z - ipWorld.z) - Math.hypot(b.body.x - ipWorld.x, b.body.z - ipWorld.z)
+    );
+    const best = ranked.find((entry) => {
+      const p = world.findPath(entry.body.getTile(world), ip);
+      return Boolean(p && p.length > 0);
+    });
+    if (!best) {
+      botLog.record(world.getTime(), 'tap', 'moveTo', `${ip.tx},${ip.tz}`, { ok: false, reason: 'skipped_no_bot_path' });
+      if (log) log.warn('BOTS', `No bot has a valid A* path to (${ip.tx},${ip.tz})`);
+      return { ok: false, reason: 'unreachable' };
+    }
 
     const obj = ipInfo.objectId ? world.getObject(ipInfo.objectId) : null;
     const action = ipInfo.actionName || inferActionForIp(world, obj, ipInfo.use);
@@ -164,7 +173,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
 
   function getSnapshot() {
     return {
-      version: config?.version || 'v2.L1.5',
+      version: config?.version || 'v2.L1.6',
       spawned,
       world: world.getSnapshot(),
       bots: bots.map((e) => ({

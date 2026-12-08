@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { ASSET_MANIFEST } from './manifest.js';
+import { detectWallHole } from './wallHoleDetect.js';
 
 function tuneMaterialForMobile(mat, tintHex = null) {
   if (!mat) return mat;
@@ -151,11 +152,14 @@ function normalizeModularPiece(rawScene, def, { tileSizeM, wallHeightM, wallThic
     if (n > 0) cornerQuad = { x: sumX >= 0 ? 1 : -1, z: sumZ >= 0 ? 1 : -1 };
   }
 
+  const holeBounds = (def.kind === 'modular_window' || def.kind === 'modular_doorway')
+    ? detectWallHole(root, def.kind, { tileSizeM, wallHeightM, isGlassFn: isGlassMesh })
+    : null;
   const localBox = new THREE.Box3().setFromObject(root);
   const measuredSize = new THREE.Vector3();
   localBox.getSize(measuredSize);
   return {
-    root, localBox, cornerQuad,
+    root, localBox, cornerQuad, holeBounds,
     measured: { width: measuredSize.x, height: measuredSize.y, depth: measuredSize.z, length: Math.max(measuredSize.x, measuredSize.z) },
   };
 }
@@ -215,7 +219,7 @@ export function createGltfCache(autoScale, config, logger = null) {
         const full = extractInstancedParts(mod.root, { excludeGlass: false });
         const noGlass = def.kind === 'modular_window' ? extractInstancedParts(mod.root, { excludeGlass: true }) : null;
         loadedByKey.set(key, {
-          key, def, normalized: mod.root, localBox: mod.localBox, cornerQuad: mod.cornerQuad,
+          key, def, normalized: mod.root, localBox: mod.localBox, cornerQuad: mod.cornerQuad, holeBounds: mod.holeBounds,
           measured: mod.measured, parts: full.parts, partsNoGlass: noGlass?.parts || null, hasGlassSubmesh: full.hasGlass,
         });
       } else if (def.skinned) {
