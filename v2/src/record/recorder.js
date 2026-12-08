@@ -4,6 +4,7 @@
 // graceful no-MediaRecorder message, and the WC-17 3-second automated self-test.
 
 import { patchWebmDuration } from './webmDuration.js';
+import { patchMp4Duration } from './mp4Duration.js';
 
 const PREFERRED_MIMES = [
   'video/mp4;codecs=avc1.42E01E',
@@ -17,11 +18,7 @@ const PREFERRED_MIMES = [
 function pickMimeType() {
   if (typeof MediaRecorder === 'undefined') return null;
   if (typeof MediaRecorder.isTypeSupported !== 'function') return '';
-  // Android/desktop Chrome writes fragmented MP4 that phone galleries cut short,
-  // so use duration-patched WebM there; iPhone/iPad keep MP4 (Photos can't play WebM).
-  const isApple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) && !/Chrome|Android/.test(navigator.userAgent);
-  const order = isApple ? PREFERRED_MIMES : [...PREFERRED_MIMES.filter((m) => m.includes('webm')), ...PREFERRED_MIMES.filter((m) => m.includes('mp4'))];
-  for (const m of order) {
+  for (const m of PREFERRED_MIMES) {
     if (MediaRecorder.isTypeSupported(m)) return m;
   }
   return '';
@@ -146,7 +143,7 @@ export function createRecorder(canvas, rootElement, options = {}) {
 
       try {
         mediaRecorder = chosenMime
-          ? new MediaRecorder(activeStream, { mimeType: chosenMime, videoBitsPerSecond: 3500000 })
+          ? new MediaRecorder(activeStream, { mimeType: chosenMime, videoBitsPerSecond: 8000000 })
           : new MediaRecorder(activeStream);
       } catch (err) {
         activeStream.getTracks().forEach((t) => t.stop());
@@ -181,7 +178,7 @@ export function createRecorder(canvas, rootElement, options = {}) {
         const rawBlob = new Blob(chunks, { type: mime });
         chunks = [];
         const finalBlob = mime.toLowerCase().includes('mp4')
-          ? rawBlob
+          ? await patchMp4Duration(rawBlob, elapsedMs)
           : await patchWebmDuration(rawBlob, elapsedMs);
         resolve({ blob: finalBlob, elapsedMs, mimeType: finalBlob.type || mime });
       };
