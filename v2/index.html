@@ -308,6 +308,95 @@
       background: rgba(229, 62, 62, 0.3);
       border-color: #fc8181;
     }
+    .hud-debug-group {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .hud-debug-group[hidden] {
+      display: none;
+    }
+    .hud-rec.is-recording {
+      background: #c53030;
+      border-color: #fc8181;
+      color: #ffffff;
+    }
+    .debug-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .rec-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(8, 12, 18, 0.82);
+    }
+    .rec-modal[hidden] {
+      display: none;
+    }
+    .rec-card {
+      width: min(560px, 100%);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px;
+      border-radius: 12px;
+      background: #141d28;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    }
+    .rec-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .rec-title {
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .rec-video {
+      width: 100%;
+      max-height: 55vh;
+      border-radius: 8px;
+      background: #000000;
+    }
+    .rec-meta {
+      font-size: 12px;
+      color: #a0aec0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .rec-actions {
+      display: flex;
+      gap: 8px;
+    }
+    .rec-dl {
+      text-decoration: none;
+      display: inline-block;
+    }
+    .rec-toast {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 45;
+      pointer-events: none;
+      padding: 8px 14px;
+      border-radius: 8px;
+      background: rgba(15, 22, 30, 0.92);
+      border: 1px solid rgba(252, 129, 129, 0.55);
+      color: #fed7d7;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
   </style>
 </head>
 <body>

@@ -16,6 +16,7 @@ import {
 } from './worldCheckHelpers.js';
 import { checkBreakablesMultiSeed, checkItemChartAllowlist } from './worldCheckBreakables.js';
 import { checkClock, checkCameraClamp, checkScale } from './worldCheckStep8.js';
+import { checkSnapshotAndSeed, checkLosAndPerception } from './worldCheckStep9.js';
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
@@ -272,6 +273,10 @@ export function runWorldCheck(world, options = {}) {
     checkCameraClamp(world, options.config, seed)
   ));
 
+  results.push(runSafe('WC-15', 'Snapshot round-trip deep-equal & same-seed determinism', () =>
+    checkSnapshotAndSeed(world, options)
+  ));
+
   results.push(runSafe('WC-16', 'Scale: 1.75m ref figure, vehicles & buildings within ±10%', () =>
     checkScale(world, options.config, options)
   ));
@@ -282,6 +287,10 @@ export function runWorldCheck(world, options = {}) {
 
   results.push(runSafe('WC-19', 'Breakables (5 seeds): door, window & furniture break/drop/reset', () =>
     checkBreakablesMultiSeed(world, options)
+  ));
+
+  results.push(runSafe('WC-20', 'LOS & perception helpers (hasLineOfSight, inViewCone, whoHears)', () =>
+    checkLosAndPerception(world, options.config)
   ));
 
   const allPass = results.every((r) => r.pass);

@@ -1,6 +1,6 @@
 // === MAIN ===
 // Wiring only: loads settings, lootTables, map, and manifest GLBs with a loading bar,
-// builds world, renders modular town + day/night lighting + camera clamp + scale check.
+// builds world, renders modular town + day/night lighting + camera clamp + recorder.
 
 import { V2_VERSION } from './version.js';
 import { createConfig } from './core/config.js';
@@ -19,6 +19,7 @@ import { createLighting } from './render/lighting.js';
 import { createOverlays } from './render/overlays.js';
 import { createScaleCheck } from './render/scaleCheck.js';
 import { createCameraRig } from './camera/cameraRig.js';
+import { createRecorder } from './record/recorder.js';
 import { createHud } from './ui/hud.js';
 import { createDebugPanel } from './ui/debugPanel.js';
 import { createBreakablePopup } from './ui/breakablePopup.js';
@@ -149,6 +150,15 @@ async function boot() {
     isEnabled: () => overlays.isIpVisible(),
   });
 
+  let hud = null;
+  const recorder = createRecorder(worldRenderer.domElement, hudRoot, {
+    fps: 30,
+    version: V2_VERSION,
+    onStateChange: ({ recording }) => {
+      if (hud) hud.setRecordingState(recording, recorder.getElapsedLabel());
+    },
+  });
+
   const debugPanel = createDebugPanel(hudRoot, {
     version: V2_VERSION,
     seed: rng.getSeed(),
@@ -158,9 +168,8 @@ async function boot() {
       furnishings: world.objectsWith(TAGS.FURNITURE).length,
       volumes: world.getRuleVolumes().length,
     },
+    onRunWc17: () => recorder.runSelfTest(3000),
   });
-
-  let hud = null;
 
   function syncDebugUi() {
     const gridOn = overlays.isGridVisible();
@@ -171,7 +180,7 @@ async function boot() {
     const cutawayOn = mapRenderer.isCutawayRoofs();
     if (!ipOn) breakablePopup.hide();
     if (hud) hud.setToggleStates({ gridOn, scaleOn, navOn, volumesOn, ipOn, cutawayOn });
-    debugPanel.setVisible(scaleOn || gridOn || navOn || volumesOn || ipOn || cutawayOn);
+    debugPanel.setVisible(initialDebugOn || scaleOn || gridOn || navOn || volumesOn || ipOn || cutawayOn);
     debugPanel.renderReport({
       scaleReport: scaleCheck.getReport(),
       worldCheckReport,
@@ -185,8 +194,10 @@ async function boot() {
   hud = createHud(hudRoot, {
     version: V2_VERSION,
     speeds: config.time.speeds,
+    showDebugControls: initialDebugOn,
     onSpeedChange: (spd) => { clock.setSpeed(spd); hud.update(clock.getTime()); },
     onHome: () => cameraRig.home(),
+    onRecordToggle: () => recorder.toggle(),
     onToggleGrid: () => { overlays.toggleGrid(); syncDebugUi(); },
     onToggleScaleCheck: () => { scaleCheck.toggle(); syncDebugUi(); },
     onToggleNav: () => { overlays.toggleNav(); syncDebugUi(); },
@@ -222,6 +233,9 @@ async function boot() {
     mapRenderer.update(cameraRig.getTarget());
     worldRenderer.render(cameraRig.camera);
     hud.update(timeInfo);
+    if (recorder.isRecording()) {
+      hud.setRecordingState(true, recorder.getElapsedLabel());
+    }
 
     fpsFrames += 1;
     fpsAccum += rawDt;

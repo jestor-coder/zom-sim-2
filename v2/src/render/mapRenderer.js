@@ -259,7 +259,11 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
   let unsubChanged = null;
   if (events) {
     unsubChanged = events.on('world:changed', (evt) => {
-      if (evt?.buildingId) rebuildBuildingDynamic(evt.buildingId, false);
+      if (evt?.rebuildAll) {
+        for (const rec of buildingRecords) rebuildBuildingDynamic(rec.id, false);
+      } else if (evt?.buildingId) {
+        rebuildBuildingDynamic(evt.buildingId, false);
+      }
     });
   }
 

@@ -1,5 +1,6 @@
 // === HUD ===
-// Renders version badge, day/time/phase readout, speed buttons, Home, and debug toggles.
+// Renders version badge, day/time/phase readout, speed buttons (0/1/2/4), Home, Record,
+// and debug toggles (shown automatically on ?debug=1, or expandable via Debug button).
 
 function pad2(n) {
   return String(Math.floor(n)).padStart(2, '0');
@@ -9,8 +10,10 @@ export function createHud(rootElement, options) {
   const {
     version,
     speeds = [0, 1, 2, 4],
+    showDebugControls = false,
     onSpeedChange,
     onHome,
+    onRecordToggle,
     onToggleGrid,
     onToggleScaleCheck,
     onToggleNav,
@@ -49,7 +52,7 @@ export function createHud(rootElement, options) {
   }
   bar.appendChild(speedGroup);
 
-  function addToggleBtn(label, title, handler, extraClass = '') {
+  function addBtn(parent, label, title, handler, extraClass = '') {
     if (!handler) return null;
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -57,17 +60,31 @@ export function createHud(rootElement, options) {
     btn.textContent = label;
     btn.title = title;
     btn.addEventListener('click', handler);
-    bar.appendChild(btn);
+    parent.appendChild(btn);
     return btn;
   }
 
-  addToggleBtn('Home', 'Frame home base', onHome, 'hud-home');
-  const gridBtn = addToggleBtn('1m Grid', 'Toggle 1 metre ground grid', onToggleGrid);
-  const scaleBtn = addToggleBtn('Scale', 'Toggle Scale Check readout', onToggleScaleCheck);
-  const navBtn = addToggleBtn('Nav', 'Toggle nav walkable grid & paths', onToggleNav);
-  const volBtn = addToggleBtn('Volumes', 'Toggle collision rule volumes', onToggleVolumes);
-  const ipBtn = addToggleBtn('IPs', 'Toggle interaction points overlay', onToggleIp);
-  const cutBtn = addToggleBtn('Roofs', 'Toggle cutaway roofs to inspect interiors & volumes', onToggleCutaway);
+  addBtn(bar, 'Home', 'Frame home base', onHome, 'hud-home');
+  const recBtn = addBtn(bar, '● Rec', 'Record seekable video clip', onRecordToggle, 'hud-rec');
+
+  const debugGroup = document.createElement('div');
+  debugGroup.className = 'hud-debug-group';
+  debugGroup.hidden = !showDebugControls;
+
+  const gridBtn = addBtn(debugGroup, '1m Grid', 'Toggle 1 metre ground grid', onToggleGrid);
+  const scaleBtn = addBtn(debugGroup, 'Scale', 'Toggle Scale Check figures & readout', onToggleScaleCheck);
+  const navBtn = addBtn(debugGroup, 'Nav', 'Toggle nav walkable grid & paths', onToggleNav);
+  const volBtn = addBtn(debugGroup, 'Volumes', 'Toggle collision rule volumes', onToggleVolumes);
+  const ipBtn = addBtn(debugGroup, 'IPs', 'Toggle interaction points & breakable tap popup', onToggleIp);
+  const cutBtn = addBtn(debugGroup, 'Roofs', 'Toggle cutaway roofs', onToggleCutaway);
+
+  if (!showDebugControls) {
+    const dbgToggle = addBtn(bar, 'Debug', 'Show debug controls', () => {
+      debugGroup.hidden = !debugGroup.hidden;
+      dbgToggle.classList.toggle('is-active', !debugGroup.hidden);
+    });
+  }
+  bar.appendChild(debugGroup);
 
   rootElement.appendChild(bar);
 
@@ -88,6 +105,12 @@ export function createHud(rootElement, options) {
     }
   }
 
+  function setRecordingState(isRecording, elapsedLabel = '00:00') {
+    if (!recBtn) return;
+    recBtn.classList.toggle('is-recording', Boolean(isRecording));
+    recBtn.textContent = isRecording ? `■ ${elapsedLabel}` : '● Rec';
+  }
+
   function setToggleStates({ gridOn, scaleOn, navOn, volumesOn, ipOn, cutawayOn }) {
     if (gridBtn && typeof gridOn === 'boolean') gridBtn.classList.toggle('is-active', gridOn);
     if (scaleBtn && typeof scaleOn === 'boolean') scaleBtn.classList.toggle('is-active', scaleOn);
@@ -97,5 +120,5 @@ export function createHud(rootElement, options) {
     if (cutBtn && typeof cutawayOn === 'boolean') cutBtn.classList.toggle('is-active', cutawayOn);
   }
 
-  return { element: bar, update, setToggleStates };
+  return { element: bar, update, setRecordingState, setToggleStates };
 }

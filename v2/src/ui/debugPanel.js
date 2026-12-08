@@ -1,9 +1,12 @@
 // === DEBUG_PANEL ===
-// Displays map metadata, Scale Check readout, and World Check summary.
-// Includes a 'Hide' button that collapses the panel down to just the ALL PASS/FAIL badge;
-// tapping the badge re-opens the full panel.
+// Displays FPS/draw-calls, map metadata, Scale Check, World Check rows, WC-17 recorder
+// self-test button, and Copy/Download report buttons. Collapses to ALL PASS/FAIL badge.
 
-export function createDebugPanel(rootElement, { version, seed, mapInfo = null, counts = null }) {
+import { formatWorldCheckReport } from '../debug/worldCheck.js';
+
+export function createDebugPanel(rootElement, options) {
+  const { version, seed, mapInfo = null, counts = null, onRunWc17 = null } = options;
+
   const panel = document.createElement('aside');
   panel.className = 'debug-panel';
   panel.hidden = true;
@@ -30,10 +33,8 @@ export function createDebugPanel(rootElement, { version, seed, mapInfo = null, c
   hideBtn.textContent = 'Hide';
   hideBtn.title = 'Collapse debug panel to badge';
 
-  controls.appendChild(statusBadge);
-  controls.appendChild(hideBtn);
-  header.appendChild(title);
-  header.appendChild(controls);
+  controls.append(statusBadge, hideBtn);
+  header.append(title, controls);
   panel.appendChild(header);
 
   const body = document.createElement('div');
@@ -58,6 +59,33 @@ export function createDebugPanel(rootElement, { version, seed, mapInfo = null, c
   meta.className = 'debug-meta';
   body.appendChild(meta);
 
+  // Action bar: Run WC-17 (3s), Copy report, Download report
+  const actionRow = document.createElement('div');
+  actionRow.className = 'debug-actions';
+
+  const wc17Btn = document.createElement('button');
+  wc17Btn.type = 'button';
+  wc17Btn.className = 'debug-hide-btn';
+  wc17Btn.textContent = 'Run WC-17 (3s)';
+
+  const copyBtn = document.createElement('button');
+  copyBtn.type = 'button';
+  copyBtn.className = 'debug-hide-btn';
+  copyBtn.textContent = 'Copy';
+
+  const dlBtn = document.createElement('button');
+  dlBtn.type = 'button';
+  dlBtn.className = 'debug-hide-btn';
+  dlBtn.textContent = 'Download';
+
+  const noteEl = document.createElement('span');
+  noteEl.className = 'debug-meta';
+  noteEl.style.marginBottom = '0';
+
+  if (onRunWc17) actionRow.appendChild(wc17Btn);
+  actionRow.append(copyBtn, dlBtn, noteEl);
+  body.appendChild(actionRow);
+
   const list = document.createElement('ul');
   list.className = 'debug-list';
   body.appendChild(list);
@@ -66,6 +94,8 @@ export function createDebugPanel(rootElement, { version, seed, mapInfo = null, c
   rootElement.appendChild(panel);
 
   let collapsed = false;
+  let lastRenderArgs = null;
+  let wc17Result = null;
 
   function setCollapsed(nextCollapsed) {
     collapsed = Boolean(nextCollapsed);
@@ -75,16 +105,77 @@ export function createDebugPanel(rootElement, { version, seed, mapInfo = null, c
   }
 
   hideBtn.addEventListener('click', () => setCollapsed(true));
-  statusBadge.addEventListener('click', () => {
-    if (collapsed) setCollapsed(false);
+  statusBadge.addEventListener('click', () => { if (collapsed) setCollapsed(false); });
+
+  function buildFullReportText() {
+    if (!lastRenderArgs?.worldCheckReport) return '';
+    const base = lastRenderArgs.worldCheckReport;
+    const results = wc17Result ? [...base.results, wc17Result] : base.results;
+    const allPass = results.every((r) => r.pass);
+    return formatWorldCheckReport({ ...base, allPass, summary: allPass ? 'ALL PASS' : 'FAIL', results });
+  }
+
+  copyBtn.addEventListener('click', async () => {
+    const txt = buildFullReportText();
+    if (!txt) return;
+    try {
+      await navigator.clipboard.writeText(txt);
+      noteEl.textContent = 'Copied!';
+    } catch {
+      noteEl.textContent = 'Use Download';
+    }
   });
+
+  dlBtn.addEventListener('click', () => {
+    const txt = buildFullReportText();
+    if (!txt) return;
+    const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `world-check-${version}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+    noteEl.textContent = 'Downloaded';
+  });
+
+  if (onRunWc17) {
+    wc17Btn.addEventListener('click', async () => {
+      wc17Btn.disabled = true;
+      wc17Btn.textContent = 'Recording 3s…';
+      noteEl.textContent = '';
+      try {
+        const res = await onRunWc17();
+        wc17Result = {
+          id: 'WC-17',
+          title: 'Recorder: 3s clip, finite duration & seek',
+          pass: Boolean(res?.pass),
+          details: String(res?.details || ''),
+        };
+      } catch (err) {
+        wc17Result = {
+          id: 'WC-17',
+          title: 'Recorder: 3s clip, finite duration & seek',
+          pass: false,
+          details: err?.message || String(err),
+        };
+      } finally {
+        wc17Btn.disabled = false;
+        wc17Btn.textContent = 'Run WC-17 (3s)';
+        if (lastRenderArgs) renderReport(lastRenderArgs);
+      }
+    });
+  }
 
   function setVisible(visible) {
     panel.hidden = !visible;
   }
 
-  function renderReport({ scaleReport, worldCheckReport, gridVisible, navVisible, volumesVisible, ipVisible }) {
-    const allPass = Boolean(scaleReport?.allPass) && (!worldCheckReport || worldCheckReport.allPass);
+  function renderReport(args) {
+    lastRenderArgs = args;
+    const { scaleReport, worldCheckReport, gridVisible, navVisible, volumesVisible, ipVisible } = args;
+    const wc17Ok = !wc17Result || wc17Result.pass;
+    const allPass = Boolean(scaleReport?.allPass) && (!worldCheckReport || worldCheckReport.allPass) && wc17Ok;
     statusBadge.textContent = allPass ? 'ALL PASS' : 'FAIL';
     statusBadge.classList.toggle('is-pass', allPass);
     statusBadge.classList.toggle('is-fail', !allPass);
@@ -103,11 +194,13 @@ export function createDebugPanel(rootElement, { version, seed, mapInfo = null, c
       const text = document.createElement('span');
       text.className = 'debug-text';
       text.textContent = labelText;
-      li.appendChild(pill);
-      li.appendChild(text);
+      li.append(pill, text);
       list.appendChild(li);
     };
 
+    if (wc17Result) {
+      appendRow(wc17Result.pass, `${wc17Result.id} ${wc17Result.title} (${wc17Result.details})`);
+    }
     if (scaleReport) {
       for (const row of scaleReport.rows) {
         appendRow(row.pass, `${row.summary} · err ${row.errorPct.toFixed(1)}%`);

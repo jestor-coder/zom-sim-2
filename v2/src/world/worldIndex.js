@@ -13,6 +13,9 @@ import {
   computeWallSlotPose,
   buildHollowWallSegments,
 } from './collision.js';
+import { createLineOfSight } from './los.js';
+import { createPerception } from './perception.js';
+import { createSnapshotManager } from './snapshot.js';
 import { generateFurnishings, resolveBuildingFurnishingKey } from './furnishing.js';
 import {
   initBreakables,
@@ -44,9 +47,9 @@ export {
   APPROVED_ITEM_SET,
 };
 
-function buildIndexes(objects) {
-  const objectsById = new Map();
-  const tileIndex = new Map();
+function populateIndexes(objects, objectsById, tileIndex) {
+  objectsById.clear();
+  tileIndex.clear();
   for (const obj of objects) {
     objectsById.set(obj.id, obj);
     const { tx, tz, w, d } = obj.footprint;
@@ -58,7 +61,6 @@ function buildIndexes(objects) {
       }
     }
   }
-  return { objectsById, tileIndex };
 }
 
 export function createWorld(
@@ -81,7 +83,11 @@ export function createWorld(
 
   applyScaleFootprints(workingObjects, scaleTargets, mapData.tileSizeM, wallThicknessM, wallHeightM);
   initBreakables(workingObjects, config);
-  const { objectsById, tileIndex } = buildIndexes(workingObjects);
+
+  const objectsById = new Map();
+  const tileIndex = new Map();
+  const rebuildIndexes = () => populateIndexes(workingObjects, objectsById, tileIndex);
+  rebuildIndexes();
 
   const state = {
     map: workingMap,
@@ -100,8 +106,18 @@ export function createWorld(
   const navGrid = createNavGrid(state);
   const pathfinder = createPathfinder(navGrid, mapData.size);
   const collision = createCollisionWorld(state, navGrid);
+  const los = createLineOfSight(state, collision);
+  const perception = createPerception(state, los);
+  const snapshot = createSnapshotManager(state, { rebuildIndexes, navGrid, collision });
   const mutators = createWorldMutators(state, { navGrid, collision });
   const queries = createWorldQueries(state, { navGrid, pathfinder, collision });
+
+  const origSyncMeshBounds = mutators.syncMeshBounds;
+  mutators.syncMeshBounds = (boundsList, opts = {}) => {
+    const n = origSyncMeshBounds(boundsList, opts);
+    snapshot.captureBaseline();
+    return n;
+  };
 
   if (log) {
     const navStats = navGrid.getStats();
@@ -114,6 +130,11 @@ export function createWorld(
   return {
     ...queries,
     ...mutators,
+    ...los,
+    ...perception,
+    getSnapshot: snapshot.getSnapshot,
+    loadSnapshot: snapshot.loadSnapshot,
+    resetWorld: snapshot.resetWorld,
     getTime: () => (clock ? clock.getTime() : null),
     getSeed: () => (rng ? rng.getSeed() : mapData.seedDefault),
   };
