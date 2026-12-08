@@ -19,10 +19,17 @@ import { checkClock, checkCameraClamp, checkScale } from './worldCheckStep8.js';
 import { checkSnapshotAndSeed, checkLosAndPerception } from './worldCheckStep9.js';
 import { checkBotsSpawnAndReach, checkBotActionsMatrix, checkBotInventoryRoundTrip, checkBotSnapshotMidAction } from './worldCheckBots.js';
 import { checkOpeningFramesAligned, checkAllTownIpsReachable, checkDoorAwareWalking } from './worldCheckStep10Fix.js';
+import {
+  checkL2SurvivorModels,
+  checkL2SkeletonIndependence,
+  checkL2SurvivorHeight,
+  checkL2AnimatorFallback,
+  checkL2AnimatorPause,
+} from './worldCheckL2Step1.js';
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
-  const version = options.version || 'v2.L1.8';
+  const version = options.version || 'v2.L2.0';
   const mapInfo = world.getMapInfo();
   const seed = options.seed ?? world.getSeed();
   const renderedBounds = options.renderedBounds || null;
@@ -321,6 +328,27 @@ export function runWorldCheck(world, options = {}) {
 
   results.push(runSafe('WC-27', 'Door-aware walking: bot opens closed door & stops at barricaded', () =>
     checkDoorAwareWalking(options)
+  ));
+
+  // === LAYER 2 STEP 1 CHECKS ===
+  results.push(runSafe('WC-L2-01', 'L2: 4 survivor models load with SkinnedMesh & required clips', () =>
+    checkL2SurvivorModels(options)
+  ));
+
+  results.push(runSafe('WC-L2-02', 'L2: each bot has its own independent skeleton', () =>
+    checkL2SkeletonIndependence(options)
+  ));
+
+  results.push(runSafe('WC-L2-03', 'L2: survivor height is 1.75 m ± 0.05 after scaling', () =>
+    checkL2SurvivorHeight(options)
+  ));
+
+  results.push(runSafe('WC-L2-04', 'L2: animator falls back to Idle on unknown clip without throwing', () =>
+    checkL2AnimatorFallback(options)
+  ));
+
+  results.push(runSafe('WC-L2-05', 'L2: animation mixer stops advancing while paused', () =>
+    checkL2AnimatorPause(options)
   ));
 
   const allPass = results.every((r) => r.pass);

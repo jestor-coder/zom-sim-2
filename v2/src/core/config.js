@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L1.0',
+  version: 'v2.L2.0',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -18,6 +18,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
     dayStart: 8,
     dusk: 18,
     nightStart: 20,
+  },
+  anim: {
+    walkRefSpeed: 1.4,
+    runRefSpeed: 3.5,
+    fade: 0.2,
   },
   windows: {
     size: 1.0,
@@ -137,6 +142,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
     panSpeed: 0.0018, rotateSpeed: 0.005, zoomSpeed: 0.0015,
     smoothTime: 0.14, targetY: 0.5, clampMarginM: 0.3, minCameraYM: 0.8,
     damping: 10, keyPanSpeed: 36,
+  },
+  bots: {
+    runSpeedThreshold: 2.5,
   },
 });
 

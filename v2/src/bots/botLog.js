@@ -32,6 +32,10 @@ export function formatClockStamp(timeInfo) {
 export function createBotLog(maxEntries = 1000) {
   const entries = [];
   const counts = {};
+  const latestByBot = new Map();
+  const latestActionByBot = new Map();
+  const animInfo = new Map();
+  let seqCounter = 0;
 
   function resetCounts() {
     for (const act of TRACKED_ACTIONS) {
@@ -39,6 +43,18 @@ export function createBotLog(maxEntries = 1000) {
     }
   }
   resetCounts();
+
+  function setAnimInfo(botId, model, clipCount) {
+    animInfo.set(String(botId), {
+      botId: String(botId),
+      model: String(model || 'unknown'),
+      clips: Math.max(0, Math.floor(Number(clipCount) || 0)),
+    });
+  }
+
+  function getAnimInfo() {
+    return [...animInfo.values()].map((e) => ({ ...e }));
+  }
 
   function record(timeInfo, botId, action, target, result) {
     const ok = Boolean(result?.ok);
@@ -52,8 +68,9 @@ export function createBotLog(maxEntries = 1000) {
     if (ok) counts[action].pass += 1;
     else counts[action].fail += 1;
 
+    seqCounter += 1;
     const entry = {
-      seq: entries.length + 1,
+      seq: seqCounter,
       time: stamp,
       botId: String(botId),
       action: String(action),
@@ -63,6 +80,8 @@ export function createBotLog(maxEntries = 1000) {
       line,
     };
     entries.push(entry);
+    latestByBot.set(entry.botId, entry);
+    if (entry.action !== 'moveTo') latestActionByBot.set(entry.botId, entry);
     if (entries.length > maxEntries) entries.shift();
     return entry;
   }
@@ -86,6 +105,14 @@ export function createBotLog(maxEntries = 1000) {
     return sliced.map((e) => ({ ...e }));
   }
 
+  function getLatestForBot(botId) {
+    return latestByBot.get(String(botId)) || null;
+  }
+
+  function getLatestActionForBot(botId) {
+    return latestActionByBot.get(String(botId)) || null;
+  }
+
   function getTotals() {
     let pass = 0;
     let fail = 0;
@@ -97,7 +124,7 @@ export function createBotLog(maxEntries = 1000) {
   }
 
   function formatDownloadLog(meta = {}) {
-    const version = meta.version || 'v2.L1.5';
+    const version = meta.version || 'v2.L2.0';
     const seed = meta.seed ?? '-';
     const mapId = meta.mapId || 'town';
     const date = meta.date || new Date().toISOString();
@@ -107,9 +134,14 @@ export function createBotLog(maxEntries = 1000) {
       `Zombie Sim Bot Test Log — ${version}`,
       `Map: ${mapId} | Seed: ${seed} | Date: ${date}`,
       `Totals: ${totals.pass} ok / ${totals.fail} FAIL (${totals.total} attempts)`,
-      '',
-      '--- Per-Action Pass / Fail ---',
     ];
+    if (animInfo.size > 0) {
+      lines.push('', '--- Animations ---');
+      for (const rec of animInfo.values()) {
+        lines.push(`anim ${rec.botId} ${rec.model} clips=${rec.clips}`);
+      }
+    }
+    lines.push('', '--- Per-Action Pass / Fail ---');
     for (const [act, c] of Object.entries(counts)) {
       lines.push(`${act.padEnd(16, ' ')}  ok:${String(c.pass).padStart(4, ' ')}  FAIL:${String(c.fail).padStart(4, ' ')}`);
     }
@@ -120,14 +152,20 @@ export function createBotLog(maxEntries = 1000) {
 
   function clear() {
     entries.length = 0;
+    latestByBot.clear();
+    latestActionByBot.clear();
     resetCounts();
   }
 
   return {
     record,
+    setAnimInfo,
+    getAnimInfo,
     getCounts,
     getEntries,
     getBotEntries,
+    getLatestForBot,
+    getLatestActionForBot,
     getTotals,
     formatDownloadLog,
     clear,

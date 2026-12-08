@@ -2,7 +2,7 @@
 // Loads manifest GLBs/glTFs once, normalizes via autoScale (plus exact modular piece
 // normalization and trunk-only tree bounds), bakes instanced parts, supports per-building
 // material color tinting (multiply tint on Kenney colormap), clones skinned rigs via
-// SkeletonUtils.clone, and logs ASSET_FAIL on missing files.
+// SkeletonUtils.clone returning { object, clips } with shared clips, and logs ASSET_FAIL.
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -227,8 +227,10 @@ export function createGltfCache(autoScale, config, logger = null) {
         prototype.traverse((c) => { if (c.isMesh) c.material = tuneMaterialForMobile(c.material); });
         const norm = autoScale.normalizeModel(prototype, { sizeId: def.sizeId, assetKey: key, name: `proto_${key}` });
         norm.root.updateMatrixWorld(true);
+        const clips = Array.isArray(res.gltf.animations) ? res.gltf.animations : [];
         loadedByKey.set(key, {
-          key, def, normalized: norm.root, localBox: new THREE.Box3().setFromObject(norm.root),
+          key, def, normalized: norm.root, clips,
+          localBox: new THREE.Box3().setFromObject(norm.root),
           measured: norm.measured, spec: norm.spec, check: norm.check, skinned: true, parts: null,
         });
       } else {
@@ -303,7 +305,10 @@ export function createGltfCache(autoScale, config, logger = null) {
     cloneInstance: (key) => {
       const e = loadedByKey.get(key);
       if (!e || !e.normalized) return null;
-      return e.skinned ? cloneSkinned(e.normalized) : e.normalized.clone(true);
+      if (e.skinned) {
+        return { object: cloneSkinned(e.normalized), clips: e.clips || [] };
+      }
+      return e.normalized.clone(true);
     },
     computeInstanceBox,
     addInstancedAsset,

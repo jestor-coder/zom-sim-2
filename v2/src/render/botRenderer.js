@@ -1,10 +1,30 @@
 // === BOT_RENDERER ===
-// Renders the 4 test bots using Quaternius Characters_Matt (already in manifest.js as
-// 'refFigure'), cloned via gltfCache and tinted 4 distinct colours, plus outdoor floor_drop
-// parcels so dropped items appear and disappear visually in sync with world state.
+// Renders the 4 test bots using the 4 animated Quaternius survivor models
+// (Matt, Lis, Sam, Shaun) with independent skeletons, per-bot AnimationMixers,
+// speed-matched walk/run playback, action animations, and coloured name badges
+// (no body colour tint), plus outdoor floor_drop parcels.
 
 import * as THREE from 'three';
 import { TAGS } from '../world/worldIndex.js';
+import { ASSET_MANIFEST, SURVIVOR_MODEL_KEYS } from '../assets/manifest.js';
+import { createBotAnimator } from './botAnimator.js';
+
+const ONE_SHOT_LOOP_ACTIONS = new Set([
+  'chop', 'chopTree', 'breakWindow', 'breakDoor',
+  'barricade', 'barricadeDoor', 'barricadeWindow',
+]);
+
+function extractModelName(modelKey) {
+  const path = ASSET_MANIFEST[modelKey]?.path || modelKey;
+  const file = String(path).split('/').pop() || modelKey;
+  return file.replace(/\.gltf$|\.glb$/i, '');
+}
+
+function pickSurvivorModelKey(botId, fallbackIdx = 0) {
+  const match = String(botId || '').match(/(\d+)$/);
+  const idx = match ? Math.max(0, Number(match[1]) - 1) : fallbackIdx;
+  return SURVIVOR_MODEL_KEYS[idx % SURVIVOR_MODEL_KEYS.length];
+}
 
 function createFallbackBotMesh(colorHex) {
   const g = new THREE.Group();
@@ -50,27 +70,20 @@ function createBotBadge(text, colorHex) {
   sp.scale.set(0.95, 0.48, 1);
   sp.position.set(0, 2.25, 0);
   sp.renderOrder = 18;
-  return sp;
+  return { sprite: sp, tex, mat };
 }
 
-function applyTintToModel(root, colorHex) {
-  const tint = new THREE.Color(colorHex);
-  const white = new THREE.Color('#ffffff');
-  // Blend 55% toward bot colour so texture details stay visible while clearly tinted
-  const blended = white.clone().lerp(tint, 0.58);
-  root.traverse((child) => {
-    if (!child.isMesh || !child.material) return;
-    const cloneMat = (m) => {
-      const c = m.clone();
-      if (c.color) c.color.multiply(blended);
-      c.needsUpdate = true;
-      return c;
-    };
-    child.material = Array.isArray(child.material) ? child.material.map(cloneMat) : cloneMat(child.material);
-  });
-}
+export function createBotRenderer(scene, world, gltfCache, events = null, options = {}) {
+  const config = options.config || null;
+  const botLog = options.botLog || null;
+  const logger = options.log || null;
 
-export function createBotRenderer(scene, world, gltfCache, events = null) {
+  const animCfg = config?.anim || {};
+  const walkRefSpeed = Math.max(0.1, Number(animCfg.walkRefSpeed ?? 1.4));
+  const runRefSpeed = Math.max(0.1, Number(animCfg.runRefSpeed ?? 3.5));
+  const fadeSec = Math.max(0, Number(animCfg.fade ?? 0.2));
+  const runSpeedThreshold = Math.max(0.1, Number(config?.bots?.runSpeedThreshold ?? 2.5));
+
   const root = new THREE.Group();
   root.name = 'bots_group';
   scene.add(root);
@@ -79,21 +92,47 @@ export function createBotRenderer(scene, world, gltfCache, events = null) {
   outdoorDropGroup.name = 'outdoor_floor_drops';
   scene.add(outdoorDropGroup);
 
-  const botNodes = new Map(); // botId -> { group, botRef }
+  const botNodes = new Map(); // botId -> { group, bot, animator, prevX, prevZ, lastLogSeq, ... }
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const hitPt = new THREE.Vector3();
 
-  function buildBotNode(bot) {
+  // Pre-register the 4 survivor models & clip counts in botLog so Download Log always lists them
+  if (botLog && gltfCache) {
+    SURVIVOR_MODEL_KEYS.forEach((modelKey, i) => {
+      const entry = gltfCache.getEntry(modelKey);
+      const count = Array.isArray(entry?.clips) ? entry.clips.length : 0;
+      botLog.setAnimInfo(`bot${i + 1}`, extractModelName(modelKey), count);
+    });
+  }
+
+  function buildBotNode(bot, idx) {
     const group = new THREE.Group();
     group.name = `mesh_${bot.id}`;
+    const ownedDisposables = [];
 
-    const cloned = gltfCache ? gltfCache.cloneInstance('refFigure') : null;
-    if (cloned) {
-      applyTintToModel(cloned, bot.color);
-      group.add(cloned);
+    const modelKey = pickSurvivorModelKey(bot.id, idx);
+    const modelName = extractModelName(modelKey);
+    const cloned = gltfCache ? gltfCache.cloneInstance(modelKey) : null;
+    let animator = null;
+    let clipCount = 0;
+
+    if (cloned && cloned.object) {
+      group.add(cloned.object);
+      clipCount = Array.isArray(cloned.clips) ? cloned.clips.length : 0;
+      animator = createBotAnimator(cloned.object, cloned.clips || [], { fade: fadeSec, logger });
     } else {
-      group.add(createFallbackBotMesh(bot.color));
+      const fb = createFallbackBotMesh(bot.color);
+      fb.traverse((c) => {
+        if (c.geometry) ownedDisposables.push(c.geometry);
+        if (c.material) ownedDisposables.push(c.material);
+      });
+      group.add(fb);
+      animator = createBotAnimator(fb, [], { fade: fadeSec, logger });
+    }
+
+    if (botLog) {
+      botLog.setAnimInfo(bot.id, modelName, clipCount);
     }
 
     const ringGeo = new THREE.RingGeometry(0.36, 0.52, 20);
@@ -102,25 +141,41 @@ export function createBotRenderer(scene, world, gltfCache, events = null) {
     const ring = new THREE.Mesh(ringGeo, ringMat);
     ring.position.y = 0.05;
     group.add(ring);
+    ownedDisposables.push(ringGeo, ringMat);
 
     const shortLabel = bot.id.toUpperCase().replace('BOT', 'B');
-    group.add(createBotBadge(shortLabel, bot.color));
+    const badge = createBotBadge(shortLabel, bot.color);
+    group.add(badge.sprite);
+    ownedDisposables.push(badge.tex, badge.mat);
 
+    group.position.set(bot.x, 0, bot.z);
+    group.rotation.y = bot.facing;
     root.add(group);
-    return { group, bot };
+
+    const latest = botLog ? (botLog.getLatestActionForBot ? botLog.getLatestActionForBot(bot.id) : botLog.getLatestForBot(bot.id)) : null;
+    return {
+      group,
+      bot,
+      modelKey,
+      modelName,
+      animator,
+      ownedDisposables,
+      prevX: bot.x,
+      prevZ: bot.z,
+      lastLogSeq: latest ? latest.seq : 0,
+    };
+  }
+
+  function disposeBotNode(rec) {
+    if (rec.animator) rec.animator.dispose();
+    for (const d of rec.ownedDisposables) {
+      if (d && typeof d.dispose === 'function') d.dispose();
+    }
+    root.remove(rec.group);
   }
 
   function clearBotNodes() {
-    for (const rec of botNodes.values()) {
-      rec.group.traverse((c) => {
-        if (c.geometry && !c.userData.sharedGeo) c.geometry.dispose();
-        if (c.material) {
-          const mats = Array.isArray(c.material) ? c.material : [c.material];
-          mats.forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); });
-        }
-      });
-      root.remove(rec.group);
-    }
+    for (const rec of botNodes.values()) disposeBotNode(rec);
     botNodes.clear();
   }
 
@@ -153,7 +208,54 @@ export function createBotRenderer(scene, world, gltfCache, events = null) {
   }
   rebuildOutdoorDrops();
 
-  function sync(bots) {
+  function updateBotAnimation(rec, bot, simDt) {
+    if (!rec.animator) return;
+    if (simDt <= 0) {
+      rec.animator.update(0);
+      return;
+    }
+
+    const dx = bot.x - rec.prevX;
+    const dz = bot.z - rec.prevZ;
+    rec.prevX = bot.x;
+    rec.prevZ = bot.z;
+    const dist = Math.hypot(dx, dz);
+    const moveSpeed = dist / simDt;
+
+    // Detect freshly executed actions from botLog (covers one-tick testScript actions)
+    let triggeredClimb = false;
+    const latest = botLog ? (botLog.getLatestActionForBot ? botLog.getLatestActionForBot(bot.id) : botLog.getLatestForBot(bot.id)) : null;
+    if (latest && latest.seq !== rec.lastLogSeq) {
+      rec.lastLogSeq = latest.seq;
+      if (latest.action && latest.action !== 'moveTo') {
+        const animName = latest.ok ? latest.action : 'fail';
+        const isOneShotScriptAction = !bot.currentAction && ONE_SHOT_LOOP_ACTIONS.has(animName);
+        if (animName === 'climbWindow') triggeredClimb = true;
+        rec.animator.play(animName, {
+          loop: isOneShotScriptAction ? false : undefined,
+          fade: fadeSec,
+          timeScale: 1,
+        });
+      }
+    }
+
+    if (!triggeredClimb) {
+      if (moveSpeed > 0.05) {
+        const isRun = moveSpeed > runSpeedThreshold;
+        const refSpeed = isRun ? runRefSpeed : walkRefSpeed;
+        const timeScale = Math.min(3.5, Math.max(0.2, moveSpeed / refSpeed));
+        rec.animator.play(isRun ? 'run' : 'walk', { loop: true, fade: fadeSec, timeScale });
+      } else if (bot.currentAction && bot.currentAction.type && bot.currentAction.type !== 'moveTo') {
+        rec.animator.play(bot.currentAction.type, { fade: fadeSec, timeScale: 1 });
+      } else if (!rec.animator.isPlayingOneShot()) {
+        rec.animator.play('idle', { loop: true, fade: fadeSec, timeScale: 1 });
+      }
+    }
+
+    rec.animator.update(simDt);
+  }
+
+  function sync(bots, simDt = 0) {
     if (!Array.isArray(bots) || bots.length === 0) {
       if (botNodes.size > 0) clearBotNodes();
       return;
@@ -162,20 +264,22 @@ export function createBotRenderer(scene, world, gltfCache, events = null) {
     const activeIds = new Set(bots.map((b) => b.id));
     for (const [id, rec] of botNodes.entries()) {
       if (!activeIds.has(id)) {
-        root.remove(rec.group);
+        disposeBotNode(rec);
         botNodes.delete(id);
       }
     }
 
-    for (const bot of bots) {
+    for (let i = 0; i < bots.length; i += 1) {
+      const bot = bots[i];
       let rec = botNodes.get(bot.id);
       if (!rec) {
-        rec = buildBotNode(bot);
+        rec = buildBotNode(bot, i);
         botNodes.set(bot.id, rec);
       }
       rec.bot = bot;
       rec.group.position.set(bot.x, 0, bot.z);
       rec.group.rotation.y = bot.facing;
+      updateBotAnimation(rec, bot, simDt);
     }
   }
 
@@ -206,6 +310,20 @@ export function createBotRenderer(scene, world, gltfCache, events = null) {
     return bestBot;
   }
 
+  function getAnimReport() {
+    const out = [];
+    for (const rec of botNodes.values()) {
+      out.push({
+        botId: rec.bot.id,
+        model: rec.modelName,
+        modelKey: rec.modelKey,
+        clips: rec.animator ? rec.animator.getClipCount() : 0,
+        current: rec.animator ? rec.animator.current : 'idle',
+      });
+    }
+    return out;
+  }
+
   function dispose() {
     if (unsub) unsub();
     clearBotNodes();
@@ -219,5 +337,5 @@ export function createBotRenderer(scene, world, gltfCache, events = null) {
     scene.remove(outdoorDropGroup);
   }
 
-  return { root, sync, pickBotAt, rebuildOutdoorDrops, dispose };
+  return { root, sync, pickBotAt, rebuildOutdoorDrops, getAnimReport, dispose };
 }

@@ -77,7 +77,7 @@ function makeRefFigureInstance(gltfCache, autoScale, scCfg) {
   const cloned = gltfCache ? gltfCache.cloneInstance('refFigure') : null;
   if (cloned) {
     const entry = gltfCache.getEntry('refFigure');
-    return { root: cloned, measured: entry.measured, check: entry.check, target: entry.spec.target };
+    return { root: cloned.object || cloned, measured: entry.measured, check: entry.check, target: entry.spec.target };
   }
   const norm = autoScale.normalizeModel(createRawMannequin(scCfg.figureColor, scCfg.figureAccent), {
     sizeId: 'refFigure',

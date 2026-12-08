@@ -1,4 +1,13 @@
-# Changelog — Zombie Sim v2 (`v2.L1.8`)
+# Changelog — Zombie Sim v2 (`v2.L2.0`)
+
+## v2.L2.0 — Layer 2 Step 1: Human Survivor Models & Animations
+- **Version bumped** to `v2.L2.0` (`src/version.js`, `data/settings.json`).
+- **Manifest (`src/assets/manifest.js`):** Added `surv_matt`, `surv_lis`, `surv_sam`, `surv_shaun` (`skinned: true`, `sizeId: 'refFigure'` = 1.75 m) plus the 4 `*_SingleWeapon` variants (`surv_matt_SingleWeapon`, `surv_lis_SingleWeapon`, `surv_sam_SingleWeapon`, `surv_shaun_SingleWeapon`), loaded and cached for later steps.
+- **Skinned Cache (`src/assets/gltfCache.js`, `src/render/scaleCheck.js`):** Preserves `gltf.animations` on skinned entries and returns `{ object, clips }` from `cloneInstance` using `SkeletonUtils.clone` (independent skeletons, shared `clips`); updated `scaleCheck.js` to unwrap `cloned.object`.
+- **Bot Animator (`src/render/botAnimator.js`):** New per-bot `THREE.AnimationMixer` controller mapping `idle`, `walk`, `run`, `chop`/`breakWindow`/`breakDoor` (`Slash`), `barricade` (`Punch`), `searchContainer`/`pickUp`/`drop`/`fillWater` (`Duck`), `climbWindow` (`Jump`), `eat`/`drink` (`Yes`), `fail` (`No`), `hit` (`HitReact`), and `death` (`Death`, clamped). Unknown or missing clips fall back to `Idle` and log `"anim missing <name>"` once.
+- **Animated Bot Renderer (`src/render/botRenderer.js`, `src/main.js`, `data/settings.json`, `src/core/config.js`):** Assigns Matt, Lis, Sam, and Shaun to `bot1`–`bot4` without body colour tinting (keeping coloured badges and rings), drives walk/run playback speed from `settings.anim { walkRefSpeed: 1.4, runRefSpeed: 3.5, fade: 0.2 }` and `settings.bots.runSpeedThreshold: 2.5` using the exact game clock `simDt` (4x = 4x animation, 0x pause = frozen).
+- **Download Log & World Checks (`src/bots/botLog.js`, `src/debug/worldCheckL2Step1.js`, `src/debug/worldCheck.js`):** Added `"anim <botId> <model> clips=<count>"` lines to the Download Log and registered `WC-L2-01` through `WC-L2-05` (4 models + SkinnedMesh + clips, independent skeletons, 1.75 m ± 0.05 height, unknown-clip Idle fallback, pause freeze).
+- **Preserved untouched:** `testScript.js`, `botBody.js`, `botManager.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`, and all other locked Layer 1 files.
 
 ## v2.L1.8 — Step 10 Fix 3: Code-Built Square Windows & Updated WC-25
 - **Version bumped** to `v2.L1.8` (`src/version.js`, `data/settings.json`).

@@ -1,6 +1,6 @@
 // === MAIN ===
 // Wiring only: loads settings, lootTables, map, and manifest GLBs with a loading bar,
-// builds world, renders modular town + day/night lighting + camera clamp + recorder + bots.
+// builds world, renders modular town + day/night lighting + camera clamp + recorder + animated bots.
 
 import { V2_VERSION } from './version.js';
 import { createConfig } from './core/config.js';
@@ -18,6 +18,7 @@ import { createBeautyPass } from './render/beautyPass.js';
 import { createLighting } from './render/lighting.js';
 import { createOverlays } from './render/overlays.js';
 import { createScaleCheck } from './render/scaleCheck.js';
+import { buildL2Step1LiveProbe, computeSimDt } from './render/botAnimator.js';
 import { createBotRenderer } from './render/botRenderer.js';
 import { createCameraRig } from './camera/cameraRig.js';
 import { createRecorder } from './record/recorder.js';
@@ -122,6 +123,8 @@ async function boot() {
     debugVisible: initialDebugOn,
   });
 
+  const l2Step1Probe = buildL2Step1LiveProbe(gltfCache, config);
+
   const worldCheckReport = runWorldCheck(world, {
     version: V2_VERSION,
     seed: rng.getSeed(),
@@ -130,6 +133,7 @@ async function boot() {
     lootTables,
     renderedBounds,
     scaleReport: scaleCheck.getReport(),
+    l2Step1Probe,
   });
 
   const cameraRig = createCameraRig(worldRenderer.domElement, config, {
@@ -154,9 +158,13 @@ async function boot() {
     isEnabled: () => overlays.isIpVisible(),
   });
 
-  // === LAYER 1.5 TEST BOTS ===
+  // === LAYER 2 STEP 1 ANIMATED SURVIVOR TEST BOTS ===
   const botManager = createBotManager(world, { config, clock, rng, log });
-  const botRenderer = createBotRenderer(worldRenderer.scene, world, gltfCache, events);
+  const botRenderer = createBotRenderer(worldRenderer.scene, world, gltfCache, events, {
+    config,
+    botLog: botManager.botLog,
+    log,
+  });
   const botPanel = createBotPanel(hudRoot, {
     botManager,
     world,
@@ -221,7 +229,7 @@ async function boot() {
       volumesVisible: volumesOn,
       ipVisible: ipOn,
     });
-    botRenderer.sync(botManager.getBots());
+    botRenderer.sync(botManager.getBots(), 0);
     botPanel.update();
   }
 
@@ -256,15 +264,17 @@ async function boot() {
   let fpsFrames = 0;
   let fpsAccum = 0;
   const assetStats = gltfCache.getStats();
+  const maxDt = Number(config.time?.maxDt ?? 0.05);
 
   function frame(nowTs) {
     const rawDt = Math.max(0, (nowTs - lastTs) / 1000);
     lastTs = nowTs;
 
+    const simDt = computeSimDt(rawDt, clock.getSpeed(), maxDt);
     clock.advance(rawDt);
     const timeInfo = clock.getTime();
     botManager.update(rawDt);
-    botRenderer.sync(botManager.getBots());
+    botRenderer.sync(botManager.getBots(), simDt);
     botPanel.update();
 
     lighting.update(timeInfo);

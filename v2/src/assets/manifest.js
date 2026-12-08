@@ -3,9 +3,35 @@
 // NEVER scans folders (GitHub Pages cannot list directories).
 // All buildings use Kenney Furniture Kit modular pieces + procedural code roofs (zero solid building shells).
 
+export const SURVIVOR_MODEL_KEYS = Object.freeze([
+  'surv_matt',
+  'surv_lis',
+  'surv_sam',
+  'surv_shaun',
+]);
+
+export const SURVIVOR_WEAPON_MODEL_KEYS = Object.freeze([
+  'surv_matt_SingleWeapon',
+  'surv_lis_SingleWeapon',
+  'surv_sam_SingleWeapon',
+  'surv_shaun_SingleWeapon',
+]);
+
 export const ASSET_MANIFEST = Object.freeze({
   // Reference figure (Quaternius rigged glTF in Characters/ subfolder)
   refFigure: { path: './assets/quaternius/zombie-kit/Characters/Characters_Matt.gltf', sizeId: 'refFigure', skinned: true },
+
+  // Animated human survivors (Quaternius zombie kit, 1.75 m via refFigure sizeId)
+  surv_matt: { path: './assets/quaternius/zombie-kit/Characters/Characters_Matt.gltf', sizeId: 'refFigure', skinned: true },
+  surv_lis: { path: './assets/quaternius/zombie-kit/Characters/Characters_Lis.gltf', sizeId: 'refFigure', skinned: true },
+  surv_sam: { path: './assets/quaternius/zombie-kit/Characters/Characters_Sam.gltf', sizeId: 'refFigure', skinned: true },
+  surv_shaun: { path: './assets/quaternius/zombie-kit/Characters/Characters_Shaun.gltf', sizeId: 'refFigure', skinned: true },
+
+  // SingleWeapon survivor variants (loaded & cached now, equipped in later Layer 2 steps)
+  surv_matt_SingleWeapon: { path: './assets/quaternius/zombie-kit/Characters/Characters_Matt_SingleWeapon.gltf', sizeId: 'refFigure', skinned: true },
+  surv_lis_SingleWeapon: { path: './assets/quaternius/zombie-kit/Characters/Characters_Lis_SingleWeapon.gltf', sizeId: 'refFigure', skinned: true },
+  surv_sam_SingleWeapon: { path: './assets/quaternius/zombie-kit/Characters/Characters_Sam_SingleWeapon.gltf', sizeId: 'refFigure', skinned: true },
+  surv_shaun_SingleWeapon: { path: './assets/quaternius/zombie-kit/Characters/Characters_Shaun_SingleWeapon.gltf', sizeId: 'refFigure', skinned: true },
 
   // Modular building pieces (Kenney Furniture Kit — used for ALL buildings & upper storeys)
   mod_wall: { path: './assets/kenney/furniture/wall.glb', kind: 'modular_wall' },
