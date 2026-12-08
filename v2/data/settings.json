@@ -1,5 +1,5 @@
 {
-  "version": "v2.L1.7",
+  "version": "v2.L1.8",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -20,6 +20,11 @@
     "dayStart": 8,
     "dusk": 18,
     "nightStart": 20
+  },
+  "windows": {
+    "size": 1.0,
+    "sillHeight": 1.0,
+    "frameWidth": 0.08
   },
   "buildings": {
     "wallHeightM": 3.0,

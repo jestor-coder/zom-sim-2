@@ -22,13 +22,15 @@ function getHomeStart(world) {
   return null;
 }
 
-// === WC-25: WINDOW & DOOR FRAME ALIGNMENT TO ACTUAL WALL-HOLE BOUNDS ===
+// === WC-25: WINDOW & DOOR FRAME ALIGNMENT (<= 0.01 m) + SQUARE WINDOW OPENINGS ===
 export function checkOpeningFramesAligned(world, config, renderedBounds = null) {
   const openings = world.getObjects().filter((o) => o.kind === 'window' || o.kind === 'door');
   if (!openings.length) return { pass: false, details: 'no windows or doors found' };
 
-  const maxCenterErrM = 0.05;
+  const maxCenterErrM = 0.01;
   const maxSizeRatio = 0.05;
+  const winSizeTarget = Number(config?.windows?.size ?? 1.0);
+  const sillTarget = Number(config?.windows?.sillHeight ?? 1.0);
   const frames = renderedBounds?.openingFrames;
 
   if (Array.isArray(frames) && frames.length > 0) {
@@ -36,6 +38,7 @@ export function checkOpeningFramesAligned(world, config, renderedBounds = null) 
     const fails = [];
     let maxCenterErr = 0;
     let maxSizePct = 0;
+    let squareChecked = 0;
 
     for (const o of openings) {
       const rec = byId.get(o.id);
@@ -67,31 +70,53 @@ export function checkOpeningFramesAligned(world, config, renderedBounds = null) 
       if (sizePct > maxSizePct) maxSizePct = sizePct;
 
       if (cErr > maxCenterErrM || spanErr > maxSizeRatio || heightErr > maxSizeRatio) {
-        fails.push(`${o.id}(cErr=${cErr.toFixed(3)}m,sz=${sizePct.toFixed(1)}%)`);
+        fails.push(`${o.id}(cErr=${cErr.toFixed(4)}m,sz=${sizePct.toFixed(1)}%)`);
+      }
+
+      if (o.kind === 'window') {
+        squareChecked += 1;
+        if (Math.abs(hSpan - hHeight) > 0.005 || Math.abs(hSpan - winSizeTarget) > 0.01) {
+          fails.push(`notSquare:${o.id}(${hSpan.toFixed(2)}x${hHeight.toFixed(2)})`);
+        }
+        if (Math.abs(hb.minY - sillTarget) > 0.01) {
+          fails.push(`sill:${o.id}(${hb.minY.toFixed(2)}!=${sillTarget})`);
+        }
       }
     }
 
     return {
-      pass: fails.length === 0,
+      pass: squareChecked > 0 && fails.length === 0,
       details: fails.length
         ? fails.slice(0, 4).join('; ')
-        : `${openings.length} frames aligned to wall holes (maxCenter=${maxCenterErr.toFixed(3)}m <= 0.05m, maxSize=${maxSizePct.toFixed(1)}% <= 5%)`,
+        : `${openings.length} frames (${squareChecked} square ${winSizeTarget}x${winSizeTarget}m windows) aligned (maxCenter=${maxCenterErr.toFixed(4)}m <= 0.01m, maxSize=${maxSizePct.toFixed(1)}%)`,
     };
   }
 
-  // Headless (check.html): verify every window/door opening pose & dimensions exist cleanly
+  // Headless (check.html): verify square window collision & opening numbers match settings.json -> windows
   const wallT = Number(config?.collision?.wallThicknessM) || 0.34;
   const fails = [];
+  let winCount = 0;
   for (const o of openings) {
     if (!o.pose || !o.bounds) { fails.push(`noPose:${o.id}`); continue; }
     const thick = Math.min(o.bounds.sizeX, o.bounds.sizeZ);
-    if (Math.abs(thick - wallT) > 0.05) fails.push(`thick:${o.id}`);
+    if (Math.abs(thick - wallT) > 0.01) fails.push(`thick:${o.id}`);
+    if (o.kind === 'window') {
+      winCount += 1;
+      const wSpan = Math.max(o.bounds.sizeX, o.bounds.sizeZ);
+      const wHeight = o.bounds.sizeY;
+      if (Math.abs(wSpan - wHeight) > 0.005 || Math.abs(wSpan - winSizeTarget) > 0.01) {
+        fails.push(`notSquare:${o.id}(${wSpan.toFixed(2)}x${wHeight.toFixed(2)})`);
+      }
+      if (Math.abs((o.bounds.minY ?? 0) - sillTarget) > 0.01) {
+        fails.push(`sill:${o.id}`);
+      }
+    }
   }
   return {
-    pass: fails.length === 0,
+    pass: winCount > 0 && fails.length === 0,
     details: fails.length
       ? fails.slice(0, 4).join('; ')
-      : `${openings.length} openings verified headless (live hole-to-frame check runs in index.html)`,
+      : `${winCount} square ${winSizeTarget}x${winSizeTarget}m windows (sill=${sillTarget}m) + ${openings.length - winCount} doors verified`,
   };
 }
 

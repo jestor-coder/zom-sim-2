@@ -9,7 +9,6 @@ export const ASSET_MANIFEST = Object.freeze({
 
   // Modular building pieces (Kenney Furniture Kit — used for ALL buildings & upper storeys)
   mod_wall: { path: './assets/kenney/furniture/wall.glb', kind: 'modular_wall' },
-  mod_wallWindow: { path: './assets/kenney/furniture/wallWindow.glb', kind: 'modular_window' },
   mod_wallDoorway: { path: './assets/kenney/furniture/wallDoorway.glb', kind: 'modular_doorway' },
   mod_doorway: { path: './assets/kenney/furniture/doorway.glb', kind: 'modular_door' },
   mod_doorwayOpen: { path: './assets/kenney/furniture/doorwayOpen.glb', kind: 'modular_door' },

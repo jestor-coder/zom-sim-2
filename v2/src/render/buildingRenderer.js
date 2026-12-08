@@ -5,9 +5,9 @@
 
 import * as THREE from 'three';
 import { TAGS } from '../world/worldIndex.js';
-import { addBoxes, alignRotationForBounds, pushWindowFrameTrim, rebuildBuildingDynamic } from './buildingOpenings.js';
+import { addBoxes, alignRotationForBounds, rebuildBuildingDynamic } from './buildingOpenings.js';
 import { resolveBuildingStyle, buildCodeRoof } from './roofBuilder.js';
-import { DEFAULT_WINDOW_HOLE, transformHoleToWorld } from '../assets/wallHoleDetect.js';
+import { appendCodeWindow, getWindowSpec, WINDOW_FRAME_COLOR } from './windowBuilder.js';
 
 export { alignRotationForBounds };
 
@@ -37,7 +37,7 @@ function addPerimeterBand(parent, poseX, poseZ, widthM, depthM, yCenter, heightM
 // === BUILD_UPPER_STOREYS ===
 // Visual-only stacked wall & window pieces aligned with ground floor (no nav, no collision).
 function buildUpperStoreys(parent, b, style, wallTileCoords, openingKeys, ctx) {
-  const { tileSizeM, wallHeightM, wallT, floorTrimH, gltfCache, colors, cornerQuad, disposables } = ctx;
+  const { tileSizeM, wallHeightM, wallT, floorTrimH, gltfCache, colors, cornerQuad, winSpec, disposables } = ctx;
   const { tx, tz, w, d } = b.footprint;
   const widthM = w * tileSizeM;
   const depthM = d * tileSizeM;
@@ -52,17 +52,13 @@ function buildUpperStoreys(parent, b, style, wallTileCoords, openingKeys, ctx) {
 
   const hasModWall = Boolean(gltfCache?.has('mod_wall'));
   const hasModCorner = Boolean(gltfCache?.has('mod_wallCorner'));
-  const winEntry = gltfCache?.getEntry('mod_wallWindow') || null;
-  const hasModWin = Boolean(winEntry);
-  const winHasGlass = Boolean(winEntry?.hasGlassSubmesh);
-  const winHole = winEntry?.holeBounds || DEFAULT_WINDOW_HOLE;
 
   const upperWalls = [];
   const upperCorners = [];
-  const upperWins = [];
-  const upperTrim = [];
+  const upperFrameBoxes = [];
   const upperGlass = [];
   const fbWalls = [];
+  const upperWinBuckets = { wallBoxes: fbWalls, frameBoxes: upperFrameBoxes, glassBoxes: upperGlass };
 
   for (let floorIdx = 1; floorIdx < style.storeys; floorIdx += 1) {
     const yBase = floorIdx * wallHeightM;
@@ -79,22 +75,19 @@ function buildUpperStoreys(parent, b, style, wallTileCoords, openingKeys, ctx) {
       const isOpeningCol = openingKeys.has(`${wx},${wz}`);
 
       if (isOpeningCol) {
-        const wh = transformHoleToWorld(winHole, { x: px, z: pz }, yBase, rotWall, wallT);
-        pushWindowFrameTrim(upperTrim, wh, wallT);
-        if (hasModWin) {
-          upperWins.push({ x: px, y: yBase, z: pz, rotY: rotWall });
-          if (!winHasGlass) {
-            upperGlass.push({ x: wh.cx, y: wh.cy, z: wh.cz, sx: isNS ? wh.width * 0.94 : 0.08, sy: wh.height * 0.94, sz: isNS ? 0.08 : wh.width * 0.94 });
-          }
-        } else {
-          const sillH = Math.max(0.2, winHole.minY);
-          const topH = Math.max(0.2, wallHeightM - winHole.maxY);
-          fbWalls.push(
-            { x: px, y: yBase + sillH * 0.5, z: pz, sx: isNS ? tileSizeM : wallT, sy: sillH, sz: isNS ? wallT : tileSizeM },
-            { x: px, y: yBase + winHole.maxY + topH * 0.5, z: pz, sx: isNS ? tileSizeM : wallT, sy: topH, sz: isNS ? wallT : tileSizeM }
-          );
-          upperGlass.push({ x: wh.cx, y: wh.cy, z: wh.cz, sx: isNS ? wh.width * 0.94 : wallT * 0.55, sy: wh.height * 0.94, sz: isNS ? wallT * 0.55 : wh.width * 0.94 });
-        }
+        appendCodeWindow(upperWinBuckets, {
+          cx: px,
+          cz: pz,
+          yBase,
+          facing: side,
+          tileSizeM,
+          wallHeightM,
+          wallT,
+          winSpec,
+          state: 'intact',
+          glass: 'intact',
+          boarded: false,
+        });
       } else if (isCorner && hasModCorner) {
         upperCorners.push({
           x: (wx + 0.5) * tileSizeM, y: yBase, z: (wz + 0.5) * tileSizeM,
@@ -115,9 +108,8 @@ function buildUpperStoreys(parent, b, style, wallTileCoords, openingKeys, ctx) {
 
   if (upperWalls.length) gltfCache.addInstancedAsset(upperGroup, 'mod_wall', upperWalls, disposables, { tintHex: style.wallColor });
   if (upperCorners.length) gltfCache.addInstancedAsset(upperGroup, 'mod_wallCorner', upperCorners, disposables, { tintHex: style.wallColor });
-  if (upperWins.length) gltfCache.addInstancedAsset(upperGroup, 'mod_wallWindow', upperWins, disposables, { tintHex: style.wallColor });
   addBoxes(upperGroup, fbWalls, style.wallColor, disposables);
-  addBoxes(upperGroup, upperTrim, style.trimColor, disposables);
+  addBoxes(upperGroup, upperFrameBoxes, WINDOW_FRAME_COLOR, disposables);
   addBoxes(upperGroup, upperGlass, colors.objects.windowGlass || '#63b3ed', disposables, { transparent: true, opacity: 0.45 });
 
   return upperGroup;
@@ -169,7 +161,8 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
 
   const records = [];
   const recordById = new Map();
-  const upperCtx = { tileSizeM, wallHeightM, wallT, floorTrimH, gltfCache, colors, cornerQuad, disposables };
+  const winSpec = getWindowSpec(config);
+  const upperCtx = { tileSizeM, wallHeightM, wallT, floorTrimH, gltfCache, colors, cornerQuad, winSpec, disposables };
 
   for (const b of world.objectsWith(TAGS.BUILDING)) {
     const { tx, tz, w, d } = b.footprint;
@@ -274,7 +267,7 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
   }
 
   const dynCtx = {
-    world, gltfCache, colors, tileSizeM, wallHeightM, wallT,
+    world, config, gltfCache, colors, tileSizeM, wallHeightM, wallT,
     renderedDoors, renderedWindows, renderedBlockers, renderedOpeningFrames,
   };
   for (const rec of records) rebuildBuildingDynamic(rec, dynCtx, true);

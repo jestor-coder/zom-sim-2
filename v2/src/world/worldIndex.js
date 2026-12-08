@@ -82,7 +82,7 @@ export function createWorld(
   const furnishings = generateFurnishings(workingMap, config, lootTables, rng);
   workingObjects.push(...furnishings);
 
-  applyScaleFootprints(workingObjects, scaleTargets, mapData.tileSizeM, wallThicknessM, wallHeightM);
+  applyScaleFootprints(workingObjects, scaleTargets, mapData.tileSizeM, wallThicknessM, wallHeightM, config?.windows || null);
   initBreakables(workingObjects, config);
 
   const objectsById = new Map();

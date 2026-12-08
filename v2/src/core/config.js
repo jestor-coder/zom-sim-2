@@ -19,6 +19,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
     dusk: 18,
     nightStart: 20,
   },
+  windows: {
+    size: 1.0,
+    sillHeight: 1.0,
+    frameWidth: 0.08,
+  },
   buildings: {
     wallHeightM: 3.0,
     roofSlabThicknessM: 0.28,

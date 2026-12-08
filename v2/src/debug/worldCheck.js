@@ -22,7 +22,7 @@ import { checkOpeningFramesAligned, checkAllTownIpsReachable, checkDoorAwareWalk
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
-  const version = options.version || 'v2.L1.7';
+  const version = options.version || 'v2.L1.8';
   const mapInfo = world.getMapInfo();
   const seed = options.seed ?? world.getSeed();
   const renderedBounds = options.renderedBounds || null;
@@ -311,7 +311,7 @@ export function runWorldCheck(world, options = {}) {
     checkBotSnapshotMidAction(options)
   ));
 
-  results.push(runSafe('WC-25', 'Window & door frames match wall-hole bounds (<=0.05m, ±5%)', () =>
+  results.push(runSafe('WC-25', 'Frames match openings (<=0.01m) & windows are square (width==height)', () =>
     checkOpeningFramesAligned(world, options.config, renderedBounds)
   ));
 

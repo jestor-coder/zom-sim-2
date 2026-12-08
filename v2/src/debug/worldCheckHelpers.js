@@ -58,7 +58,11 @@ export function expectedRealSize(obj, scaleTargets, config) {
   const wallT = Number(config?.collision?.wallThicknessM) || 0.34;
   const wallH = Number(config?.buildings?.wallHeightM) || 3.0;
   const isNS = ['N', 'S'].includes(String(obj.facing || 'S').toUpperCase());
-  if (obj.kind === 'door' || obj.kind === 'window') {
+  if (obj.kind === 'window') {
+    const winSize = Number(config?.windows?.size ?? 1.0);
+    return { x: isNS ? winSize : wallT, y: winSize, z: isNS ? wallT : winSize };
+  }
+  if (obj.kind === 'door') {
     return { x: isNS ? tileSizeM : wallT, y: wallH, z: isNS ? wallT : tileSizeM };
   }
   const t = obj.sizeId ? scaleTargets[obj.sizeId] : null;

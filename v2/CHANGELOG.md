@@ -1,4 +1,15 @@
-# Changelog — Zombie Sim v2 (`v2.L1.7`)
+# Changelog — Zombie Sim v2 (`v2.L1.8`)
+
+## v2.L1.8 — Step 10 Fix 3: Code-Built Square Windows & Updated WC-25
+- **Version bumped** to `v2.L1.8` (`src/version.js`, `data/settings.json`).
+- **Code-built square window wall (`src/render/windowBuilder.js`, `buildingOpenings.js`, `buildingRenderer.js`, `manifest.js`):** Replaced `wallWindow.glb` and separate window frame placement with a single procedural builder driven by `settings.json -> windows { size: 1.0, sillHeight: 1.0, frameWidth: 0.08 }`:
+  - 4 wall boxes around a centred `1.0 × 1.0 m` square opening at `1.0 m` sill height (matching wall thickness, wall height, and seeded building colour).
+  - 4 thin brown frame boxes (`0.08 m` wide, deeper than the wall) placed flush on the opening's edges with zero gap or offset.
+  - Intact = single transparent glass pane inside the frame; Broken = glass removed plus jagged glass shards; Barricaded = 3 wooden planks across the opening.
+  - Shared by ground floor and multi-storey upper floors.
+- **Unified window collision & IPs (`src/world/collision.js`, `worldIndex.js`, `worldCheckHelpers.js`):** Window collision boxes (`1.0 × 1.0 × 0.34 m` at `y = 1.0..2.0 m`) and window IP opening metadata derive directly from `settings.json -> windows`.
+- **Updated `WC-25` (`src/debug/worldCheckStep10Fix.js`, `worldCheck.js`):** Asserts frame centre equals opening centre within `0.01 m` and every window opening is square (`width == height`).
+- **Preserved untouched:** `recorder.js`, `mp4Duration.js`, `mp4Remux.js`, `worldCheckStep8.js`, and `testScript.js`.
 
 ## v2.L1.7 — Step 10 Fix 2: Door-Aware Walking & WC-27
 - **Version bumped** to `v2.L1.7` (`src/version.js`, `data/settings.json`).

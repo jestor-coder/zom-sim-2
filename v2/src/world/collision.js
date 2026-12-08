@@ -29,41 +29,22 @@ export function computeWallSlotPose(tx, tz, facing, tileSizeM = 2, wallThickness
 }
 
 // === RESOLVE_OBJECT_BOUNDS ===
-export function resolveObjectBounds(obj, scaleTargets = {}, tileSizeM = 2, wallThicknessM = 0.34, wallHeightM = 3.0) {
+export function resolveObjectBounds(obj, scaleTargets = {}, tileSizeM = 2, wallThicknessM = 0.34, wallHeightM = 3.0, windowCfg = null) {
   const facing = String(obj.facing || 'S').toUpperCase();
   const isNS = facing === 'N' || facing === 'S';
   const target = obj.sizeId ? scaleTargets[obj.sizeId] : null;
 
   if (obj.kind === 'water_source' && Array.isArray(obj.props?.tiles)) {
     const { tx, tz, w, d } = obj.footprint;
-    return {
-      footprint: { tx, tz, w, d },
-      pose: { x: (tx + w * 0.5) * tileSizeM, y: 0, z: (tz + d * 0.5) * tileSizeM, facing },
-      bounds: { sizeX: w * tileSizeM, sizeY: 0.5, sizeZ: d * tileSizeM },
-      fromScaleRule: false,
-    };
+    return { footprint: { tx, tz, w, d }, pose: { x: (tx + w * 0.5) * tileSizeM, y: 0, z: (tz + d * 0.5) * tileSizeM, facing }, bounds: { sizeX: w * tileSizeM, sizeY: 0.5, sizeZ: d * tileSizeM }, fromScaleRule: false };
   }
-
   if (obj.kind === 'building') {
     const { tx, tz, w, d } = obj.footprint;
-    const heightM = Number(wallHeightM) || 3.0;
-    return {
-      footprint: { tx, tz, w, d },
-      pose: { x: (tx + w * 0.5) * tileSizeM, y: 0, z: (tz + d * 0.5) * tileSizeM, facing },
-      bounds: { sizeX: w * tileSizeM, sizeY: heightM, sizeZ: d * tileSizeM },
-      fromScaleRule: false,
-    };
+    return { footprint: { tx, tz, w, d }, pose: { x: (tx + w * 0.5) * tileSizeM, y: 0, z: (tz + d * 0.5) * tileSizeM, facing }, bounds: { sizeX: w * tileSizeM, sizeY: Number(wallHeightM) || 3.0, sizeZ: d * tileSizeM }, fromScaleRule: false };
   }
-
   if (MAP_FOOTPRINT_KINDS.has(obj.kind) || !target || target.mode === 'building') {
     const { tx, tz, w, d } = obj.footprint;
-    const heightM = target?.height ?? 0.5;
-    return {
-      footprint: { tx, tz, w, d },
-      pose: { x: (tx + w * 0.5) * tileSizeM, y: 0, z: (tz + d * 0.5) * tileSizeM, facing },
-      bounds: { sizeX: w * tileSizeM, sizeY: heightM, sizeZ: d * tileSizeM },
-      fromScaleRule: false,
-    };
+    return { footprint: { tx, tz, w, d }, pose: { x: (tx + w * 0.5) * tileSizeM, y: 0, z: (tz + d * 0.5) * tileSizeM, facing }, bounds: { sizeX: w * tileSizeM, sizeY: target?.height ?? 0.5, sizeZ: d * tileSizeM }, fromScaleRule: false };
   }
 
   const anchorTx = obj.anchorTx ?? obj.tx;
@@ -71,14 +52,20 @@ export function resolveObjectBounds(obj, scaleTargets = {}, tileSizeM = 2, wallT
   if (WALL_SLOT_KINDS.has(obj.kind)) {
     const slotThickness = Number(wallThicknessM) || 0.34;
     const slotHeight = Number(wallHeightM) || 3.0;
+    const pose = computeWallSlotPose(anchorTx, anchorTz, facing, tileSizeM, slotThickness);
+    if (obj.kind === 'window') {
+      const winSize = Math.min(Number(windowCfg?.size ?? 1.0), tileSizeM - 0.1);
+      const sillH = Number(windowCfg?.sillHeight ?? 1.0);
+      const fw = Number(windowCfg?.frameWidth ?? 0.08);
+      return {
+        footprint: { tx: anchorTx, tz: anchorTz, w: 1, d: 1 }, pose,
+        bounds: { sizeX: isNS ? winSize : slotThickness, sizeY: winSize, sizeZ: isNS ? slotThickness : winSize, minY: sillH, openingSize: winSize, sillHeight: sillH, frameWidth: fw },
+        fromScaleRule: true,
+      };
+    }
     return {
-      footprint: { tx: anchorTx, tz: anchorTz, w: 1, d: 1 },
-      pose: computeWallSlotPose(anchorTx, anchorTz, facing, tileSizeM, slotThickness),
-      bounds: {
-        sizeX: isNS ? tileSizeM : slotThickness,
-        sizeY: slotHeight,
-        sizeZ: isNS ? slotThickness : tileSizeM,
-      },
+      footprint: { tx: anchorTx, tz: anchorTz, w: 1, d: 1 }, pose,
+      bounds: { sizeX: isNS ? tileSizeM : slotThickness, sizeY: slotHeight, sizeZ: isNS ? slotThickness : tileSizeM },
       fromScaleRule: true,
     };
   }
@@ -113,9 +100,9 @@ export function resolveObjectBounds(obj, scaleTargets = {}, tileSizeM = 2, wallT
   };
 }
 
-export function applyScaleFootprints(objects, scaleTargets = {}, tileSizeM = 2, wallThicknessM = 0.34, wallHeightM = 3.0) {
+export function applyScaleFootprints(objects, scaleTargets = {}, tileSizeM = 2, wallThicknessM = 0.34, wallHeightM = 3.0, windowCfg = null) {
   for (const obj of objects) {
-    const res = resolveObjectBounds(obj, scaleTargets, tileSizeM, wallThicknessM, wallHeightM);
+    const res = resolveObjectBounds(obj, scaleTargets, tileSizeM, wallThicknessM, wallHeightM, windowCfg);
     obj.footprint = res.footprint;
     obj.tx = res.footprint.tx;
     obj.tz = res.footprint.tz;
@@ -124,6 +111,21 @@ export function applyScaleFootprints(objects, scaleTargets = {}, tileSizeM = 2, 
     obj.pose = res.pose;
     obj.bounds = res.bounds;
     obj.fromScaleRule = res.fromScaleRule;
+    if (obj.kind === 'window' && obj.interactionPoints) {
+      const opening = {
+        cx: res.pose.x, cy: (res.bounds.minY ?? 1.0) + res.bounds.sizeY * 0.5, cz: res.pose.z,
+        size: res.bounds.openingSize ?? res.bounds.sizeY, sillHeight: res.bounds.sillHeight ?? res.bounds.minY ?? 1.0, frameWidth: res.bounds.frameWidth ?? 0.08,
+      };
+      obj.props.opening = opening;
+      const isNSWin = res.pose.facing === 'N' || res.pose.facing === 'S';
+      for (const ip of Object.values(obj.interactionPoints)) {
+        if (!ip || !Number.isFinite(ip.tx) || !Number.isFinite(ip.tz)) continue;
+        ip.x = isNSWin ? opening.cx : (ip.tx + 0.5) * tileSizeM;
+        ip.y = opening.sillHeight;
+        ip.z = isNSWin ? (ip.tz + 0.5) * tileSizeM : opening.cz;
+        ip.openingSize = opening.size;
+      }
+    }
   }
 }
 
@@ -193,6 +195,7 @@ export function createCollisionWorld(state, navGrid) {
   const collCfg = state.config?.collision || {};
   const scaleTargets = state.config?.scale?.targets || {};
   const wallHeightM = Number(state.config?.buildings?.wallHeightM) || 3.0;
+  const windowCfg = state.config?.windows || null;
 
   const maxStepM = (Number(collCfg.sweepMaxStepTiles) || 0.25) * tileSizeM;
   const roofThicknessM = Number(collCfg.roofThicknessM) || 0.35;
@@ -216,7 +219,7 @@ export function createCollisionWorld(state, navGrid) {
     }
 
     for (const obj of state.objects) {
-      const bounds = obj.bounds || resolveObjectBounds(obj, scaleTargets, tileSizeM, wallThicknessM, wallHeightM).bounds;
+      const bounds = obj.bounds || resolveObjectBounds(obj, scaleTargets, tileSizeM, wallThicknessM, wallHeightM, windowCfg).bounds;
       const { tx, tz, w, d } = obj.footprint;
       const minX = tx * tileSizeM;
       const minZ = tz * tileSizeM;
@@ -259,10 +262,10 @@ export function createCollisionWorld(state, navGrid) {
           facing: obj.facing,
           tags: [...obj.tags],
           minX: mb ? mb.minX : obj.pose.x - halfX,
-          minY: mb ? mb.minY : 0,
+          minY: mb ? mb.minY : (bounds.minY ?? 0),
           minZ: mb ? mb.minZ : obj.pose.z - halfZ,
           maxX: mb ? mb.maxX : obj.pose.x + halfX,
-          maxY: mb ? mb.maxY : bounds.sizeY,
+          maxY: mb ? mb.maxY : (bounds.minY ?? 0) + bounds.sizeY,
           maxZ: mb ? mb.maxZ : obj.pose.z + halfZ,
           fromMesh: Boolean(mb),
           blocksMove: true,
