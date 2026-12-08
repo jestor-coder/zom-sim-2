@@ -17,7 +17,11 @@ const PREFERRED_MIMES = [
 function pickMimeType() {
   if (typeof MediaRecorder === 'undefined') return null;
   if (typeof MediaRecorder.isTypeSupported !== 'function') return '';
-  for (const m of PREFERRED_MIMES) {
+  // Android/desktop Chrome writes fragmented MP4 that phone galleries cut short,
+  // so use duration-patched WebM there; iPhone/iPad keep MP4 (Photos can't play WebM).
+  const isApple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) && !/Chrome|Android/.test(navigator.userAgent);
+  const order = isApple ? PREFERRED_MIMES : [...PREFERRED_MIMES.filter((m) => m.includes('webm')), ...PREFERRED_MIMES.filter((m) => m.includes('mp4'))];
+  for (const m of order) {
     if (MediaRecorder.isTypeSupported(m)) return m;
   }
   return '';
