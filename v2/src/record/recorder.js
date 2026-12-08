@@ -5,6 +5,7 @@
 
 import { patchWebmDuration } from './webmDuration.js';
 import { patchMp4Duration } from './mp4Duration.js';
+import { remuxFragmentedMp4 } from './mp4Remux.js';
 
 const PREFERRED_MIMES = [
   'video/mp4;codecs=avc1.42E01E',
@@ -178,7 +179,7 @@ export function createRecorder(canvas, rootElement, options = {}) {
         const rawBlob = new Blob(chunks, { type: mime });
         chunks = [];
         const finalBlob = mime.toLowerCase().includes('mp4')
-          ? await patchMp4Duration(rawBlob, elapsedMs)
+          ? ((await remuxFragmentedMp4(rawBlob).catch(() => null)) || await patchMp4Duration(rawBlob, elapsedMs))
           : await patchWebmDuration(rawBlob, elapsedMs);
         resolve({ blob: finalBlob, elapsedMs, mimeType: finalBlob.type || mime });
       };
