@@ -181,12 +181,9 @@ function pickRandomIpTask(body, world, rng, botLog) {
       const action = inferActionForIp(world, picked.obj, picked.useKey);
       return { action, targetId: picked.obj.id, ip: { tx: picked.ip.tx, tz: picked.ip.tz } };
     }
-    if (botLog) {
-      botLog.record(world.getTime(), body.id, 'moveTo', `${picked.ip.tx},${picked.ip.tz}`, {
-        ok: false,
-        reason: 'skipped_unreachable',
-      });
-    }
+  }
+  if (botLog) {
+    botLog.record(world.getTime(), body.id, 'moveTo', '-', { ok: false, reason: 'skipped_unreachable_15_tries' });
   }
   return null;
 }
@@ -298,6 +295,30 @@ export function createTestScript(startIndex = 0) {
         state.cooldownSec = cooldownDefault;
       }
       return;
+    }
+
+    // === UNSTUCK ===
+    // A bot can trap itself (e.g. walks into a house, then closes the door behind it).
+    // If its tile can't be reached from home base, log it and snap it to the nearest tile that can.
+    {
+      const reach = getHomeReachSet(world);
+      const cur = body.getTile(world);
+      if (reach.size > 0 && cur && !reach.has(`${cur.tx},${cur.tz}`)) {
+        let best = null;
+        let bestD = Infinity;
+        for (const key of reach) {
+          const [tx, tz] = key.split(',').map(Number);
+          const d = (tx - cur.tx) ** 2 + (tz - cur.tz) ** 2;
+          if (d < bestD) { bestD = d; best = { tx, tz }; }
+        }
+        if (best) {
+          const pos = world.tileToWorldCenter(best.tx, best.tz);
+          body.x = pos.x;
+          body.z = pos.z;
+          body.clearPath();
+          if (botLog) botLog.record(world.getTime(), body.id, 'unstuck', `${cur.tx},${cur.tz}`, { ok: false, reason: `trapped_moved_to_${best.tx},${best.tz}` });
+        }
+      }
     }
 
     // Idle: check manual tap-to-send override first
