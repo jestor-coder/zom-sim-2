@@ -3,7 +3,8 @@
 // Separated from the brain (testScript.js) so Layer 3 AI plugs directly into this body.
 // Zero Three.js, zero DOM, zero window.
 
-import { APPROVED_ITEM_SET } from '../world/worldIndex.js';
+import { APPROVED_ITEM_SET, isClosedDoor } from '../world/worldIndex.js';
+import { openDoor } from './botActions.js';
 
 function cloneInv(list) {
   return list.map((slot) => ({ item: slot.item, qty: slot.qty }));
@@ -21,6 +22,7 @@ export function createBotBody(opts = {}) {
   const maxStack = Math.max(1, Number(botCfg.maxStack ?? 10));
   const walkSpeedMps = Math.max(0.5, Number(botCfg.walkSpeedMps ?? 2.4));
   const radiusM = Math.max(0.15, Number(botCfg.radiusM ?? 0.35));
+  const defaultBotLog = opts.botLog || null;
 
   const body = {
     id: String(opts.id || 'bot1'),
@@ -141,13 +143,34 @@ export function createBotBody(opts = {}) {
 
   // === STEP_MOVEMENT ===
   // Moves along current A* path at walkSpeedMps using world.sweepMove (mesh collision).
-  function stepMovement(world, dt) {
+  // Automatically stops at closed doors on the next step, runs openDoor (logged), leaves
+  // the door open, and continues walking on the next tick.
+  function stepMovement(world, dt, options = {}) {
     if (!body.path.length || body.pathIndex >= body.path.length) {
       return { moving: false, arrived: true, blocked: false };
     }
 
     const safeDt = Math.max(0, Math.min(Number(dt) || 0, 0.1));
     const wp = body.path[body.pathIndex];
+    const logSink = options.botLog || defaultBotLog;
+
+    // Door-aware walking: if next step is a closed intact door, stop at the door & open it
+    const closedDoor = world.objectAt(wp.tx, wp.tz).find((o) => isClosedDoor(o));
+    if (closedDoor) {
+      const curTile = world.worldToTile(body.x, body.z);
+      const tileDist = Math.abs(curTile.tx - closedDoor.tx) + Math.abs(curTile.tz - closedDoor.tz);
+      if (tileDist <= 1) {
+        body.facePoint(closedDoor.pose.x, closedDoor.pose.z);
+        const openRes = openDoor(body, world, closedDoor.id);
+        if (logSink) logSink.record(world.getTime(), body.id, 'openDoor', closedDoor.id, openRes);
+        body.stuckTimeSec = 0;
+        if (openRes.ok) {
+          return { moving: true, arrived: false, blocked: false, openedDoor: closedDoor.id };
+        }
+        clearPath();
+        return { moving: false, arrived: false, blocked: true };
+      }
+    }
     const target = world.tileToWorldCenter(wp.tx, wp.tz);
     const dx = target.x - body.x;
     const dz = target.z - body.z;

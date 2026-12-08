@@ -1,5 +1,5 @@
 {
-  "version": "v2.L1.6",
+  "version": "v2.L1.7",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -539,6 +539,7 @@
   "bots": {
     "count": 4,
     "walkSpeedMps": 2.4,
+    "closedDoorCost": 2.5,
     "radiusM": 0.35,
     "maxHp": 100,
     "maxSlots": 8,

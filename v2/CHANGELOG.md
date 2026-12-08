@@ -1,4 +1,11 @@
-# Changelog — Zombie Sim v2 (`v2.L1.6`)
+# Changelog — Zombie Sim v2 (`v2.L1.7`)
+
+## v2.L1.7 — Step 10 Fix 2: Door-Aware Walking & WC-27
+- **Version bumped** to `v2.L1.7` (`src/version.js`, `data/settings.json`).
+- **Pathfinding (`src/world/tags.js`, `navGrid.js`, `pathfinding.js`, `worldIndex.js`):** Added `isClosedDoor(obj)` and `CELL_CLOSED_DOOR` in `navGrid.js`: intact unlocked non-barricaded closed doors are walkable for survivor pathfinding with a small extra A* step cost (`settings.json -> bots.closedDoorCost = 2.5`), broken/open doors remain free (`+0`), and barricaded or locked doors remain blocked.
+- **Door-aware bot movement (`src/bots/botBody.js`, `botManager.js`):** When the next waypoint on a bot's path is a closed door, `stepMovement` stops at the door, faces it, runs `openDoor` (logged to `botLog`), leaves it open behind the bot, and continues walking on the next tick. Works without touching `testScript.js`.
+- **World Check `WC-27` (`src/debug/worldCheckStep10Fix.js`, `worldCheck.js`):** Verifies a bot inside a house with the door closed paths out by itself, auto-opens the door (logged), leaves it open behind it, and cannot path through a barricaded door.
+- **Preserved untouched:** `recorder.js`, `mp4Duration.js`, `mp4Remux.js`, `worldCheckStep8.js`, and `testScript.js`.
 
 ## v2.L1.6 — Step 10 Fix 1: Hole-Aligned Frames, Well IP Fix, Reachable Bot Targets & WC-25/26
 - **Version bumped** to `v2.L1.6` (`src/version.js`, `data/settings.json`).

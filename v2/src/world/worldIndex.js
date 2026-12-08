@@ -3,7 +3,7 @@
 // Later layers import world functionality exclusively from this module.
 
 import { loadMap, parseMap } from './mapLoader.js';
-import { TAGS, hasTag, hasAnyTag, hasAllTags, getMissingRequiredTags, isObjectBlockingMove } from './tags.js';
+import { TAGS, hasTag, hasAnyTag, hasAllTags, getMissingRequiredTags, isObjectBlockingMove, isClosedDoor } from './tags.js';
 import { createNavGrid } from './navGrid.js';
 import { createPathfinder } from './pathfinding.js';
 import {
@@ -36,6 +36,7 @@ export {
   hasAllTags,
   getMissingRequiredTags,
   isObjectBlockingMove,
+  isClosedDoor,
   resolveObjectBounds,
   computeWallSlotPose,
   buildHollowWallSegments,

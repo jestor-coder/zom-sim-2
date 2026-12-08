@@ -86,6 +86,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
         facing: 0,
         config,
         startingItems,
+        botLog,
       });
       // Stagger starting index in action cycle so all 4 bots diversify immediately
       const brain = createTestScript(i * 3);
@@ -173,7 +174,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
 
   function getSnapshot() {
     return {
-      version: config?.version || 'v2.L1.6',
+      version: config?.version || 'v2.L1.7',
       spawned,
       world: world.getSnapshot(),
       bots: bots.map((e) => ({
@@ -200,6 +201,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
           z: rec.body.z,
           facing: rec.body.facing,
           config,
+          botLog,
         });
         body.restore(rec.body);
         const brain = createTestScript(0);

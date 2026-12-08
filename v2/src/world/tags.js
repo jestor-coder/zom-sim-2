@@ -64,6 +64,14 @@ export function hasAllTags(obj, tags) {
   return tags.every((t) => obj.tags.includes(t));
 }
 
+export function isClosedDoor(obj) {
+  if (!obj || obj.kind !== 'door') return false;
+  if (obj.props?.state === 'broken') return false;
+  if (obj.props?.state === 'barricaded' || obj.props?.boarded === true) return false;
+  if (obj.props?.locked === true) return false;
+  return hasTag(obj, TAGS.BLOCKS_MOVE);
+}
+
 export function isWindowPassable(obj) {
   if (!hasTag(obj, TAGS.CLIMBABLE)) return false;
   if (obj.props?.state === 'barricaded' || obj.props?.boarded === true) return false;

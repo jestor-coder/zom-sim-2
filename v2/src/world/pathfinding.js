@@ -190,7 +190,8 @@ export function createPathfinder(navGrid, size) {
         const nIdx = toIndex(nx, nz);
         if (closed[nIdx]) continue;
 
-        const tentativeG = baseG + stepCost;
+        const extraCost = typeof navGrid.getStepExtraCost === 'function' ? navGrid.getStepExtraCost(nx, nz, opts) : 0;
+        const tentativeG = baseG + stepCost + extraCost;
         if (tentativeG < gScore[nIdx]) {
           gScore[nIdx] = tentativeG;
           cameFrom[nIdx] = curIdx;
