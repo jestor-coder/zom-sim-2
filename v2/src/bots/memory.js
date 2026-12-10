@@ -211,6 +211,18 @@ export function createMemory(initial = null) {
 
     const worldVersion = options?.worldVersion;
     const sightKey = `${isNight ? 1 : 0}:${hasFlashlight ? 1 : 0}`;
+    let zombiesSeen = 0;
+    const liveZombies = Array.isArray(options?.zombies) ? options.zombies : [];
+    const aliveZombieIds = new Set();
+    for (const z of liveZombies) {
+      if (!z || z.dead || z.hp <= 0) continue;
+      aliveZombieIds.add(z.id);
+      if (perc.inViewCone(origin, facingVec, { x: z.x, z: z.z }, coneOpts)) {
+        objects.set(z.id, { id: z.id, kind: 'zombie', x: Number(z.x), z: Number(z.z), state: String(z.state || 'WANDER'), seenAt: now });
+        zombiesSeen += 1;
+      }
+    }
+
     if (!force && worldVersion !== undefined && worldVersion === lastWorldVersion &&
         sightKey === lastSightKey && lastFacing !== null &&
         Math.hypot(origin.x - lastOriginX, origin.z - lastOriginZ) < 0.05 &&
@@ -220,7 +232,7 @@ export function createMemory(initial = null) {
         if (entry) entry.seenAt = now;
       }
       prune(now, memCfg);
-      return { scanned: true, seen: lastSeenIds.length };
+      return { scanned: true, seen: lastSeenIds.length + zombiesSeen, zombiesSeen };
     }
     lastFacing = facingRad;
     lastWorldVersion = worldVersion ?? null;
@@ -251,19 +263,17 @@ export function createMemory(initial = null) {
     }
     lastSeenIds = seenIds;
 
-    // Remove remembered objects that no longer exist when their remembered spot is inside view now
     for (const [id, entry] of objects.entries()) {
-      if (presentIds.has(id)) continue;
+      if (presentIds.has(id) || aliveZombieIds.has(id)) continue;
       if (perc.inViewCone(origin, facingVec, { x: entry.x, z: entry.z }, coneOpts)) {
         objects.delete(id);
       }
     }
 
     prune(now, memCfg);
-    return { scanned: true, seen: seenCount };
+    return { scanned: true, seen: seenCount + zombiesSeen, zombiesSeen };
   }
 
-  // === HEAR ===
   function hear(event, gameTimeSec, config = null) {
     if (!event) return null;
     const memCfg = resolveMemConfig(config);
@@ -280,7 +290,6 @@ export function createMemory(initial = null) {
     return cloneNoise(rec);
   }
 
-  // === QUERIES (copies only) ===
   function recall(kind = null, fromOrigin = null) {
     const ox = Number.isFinite(fromOrigin?.x) ? fromOrigin.x : lastOriginX;
     const oz = Number.isFinite(fromOrigin?.z) ? fromOrigin.z : lastOriginZ;
@@ -298,22 +307,16 @@ export function createMemory(initial = null) {
     return list;
   }
 
-  function knows(id) {
-    return objects.has(String(id));
-  }
+  const knows = (id) => objects.has(String(id));
 
   function get(id) {
     const found = objects.get(String(id));
     return found ? cloneEntry(found) : null;
   }
 
-  function getNoises() {
-    return noises.map(cloneNoise);
-  }
+  const getNoises = () => noises.map(cloneNoise);
 
-  function count() {
-    return objects.size + noises.length;
-  }
+  const count = () => objects.size + noises.length;
 
   function update(id, patch, gameTimeSec = null) {
     const key = String(id || '');

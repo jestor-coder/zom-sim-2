@@ -229,6 +229,39 @@ export function createOverlays(scene, config, initial = {}) {
   root.add(pingMesh);
   let pingTimer = null;
 
+  const debugMode = Boolean(initial.debugMode);
+  const zombiePathMat = new THREE.LineBasicMaterial({ color: new THREE.Color('#fc8181') });
+  let zombiePathLines = null;
+  let lastZombieSig = '';
+
+  function syncZombiePaths(zombies) {
+    if (!debugMode || !world) return;
+    const verts = [];
+    const y = (ovCfg.pathYOffset || 0.18) + 0.04;
+    let sig = '';
+    if (Array.isArray(zombies)) {
+      for (const z of zombies) {
+        if (!z || z.dead || !Array.isArray(z.path) || z.pathIndex >= z.path.length) continue;
+        sig += `${z.id}:${z.pathIndex}/${z.path.length}:${z.x.toFixed(1)},${z.z.toFixed(1)};`;
+        let px = z.x; let pz = z.z;
+        for (let i = z.pathIndex; i < z.path.length; i += 1) {
+          const c = world.tileToWorldCenter(z.path[i].tx, z.path[i].tz);
+          verts.push(px, y, pz, c.x, y, c.z);
+          px = c.x; pz = c.z;
+        }
+      }
+    }
+    if (sig === lastZombieSig) return;
+    lastZombieSig = sig;
+    if (zombiePathLines) { zombiePathLines.geometry.dispose(); root.remove(zombiePathLines); zombiePathLines = null; }
+    if (verts.length) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+      zombiePathLines = new THREE.LineSegments(geo, zombiePathMat);
+      root.add(zombiePathLines);
+    }
+  }
+
   function highlightIp(ip) {
     if (!ip) return;
     pingMesh.position.set(ip.x, (ovCfg.ipYOffset || 0.14) + 0.04, ip.z);
@@ -248,14 +281,7 @@ export function createOverlays(scene, config, initial = {}) {
   }
 
   let unsub = null;
-  if (events) {
-    unsub = events.on('world:changed', () => {
-      navDirty = true;
-      volDirty = true;
-      ipDirty = true;
-      refreshVisible();
-    });
-  }
+  if (events) unsub = events.on('world:changed', () => { navDirty = volDirty = ipDirty = true; refreshVisible(); });
 
   // === TAP-TO-SEND & LONG-PRESS BOT HANDLER ===
   const raycaster = new THREE.Raycaster();
@@ -279,10 +305,7 @@ export function createOverlays(scene, config, initial = {}) {
       const hit = raycaster.ray.intersectBox(box, hitPt);
       if (!hit) continue;
       const d = raycaster.ray.origin.distanceTo(hit);
-      if (d < bestDist) {
-        bestDist = d;
-        best = rec;
-      }
+      if (d < bestDist) { bestDist = d; best = rec; }
     }
     return best;
   }
@@ -295,9 +318,7 @@ export function createOverlays(scene, config, initial = {}) {
     let lpTimer = null;
     let lpTriggered = false;
 
-    const clearTimer = () => {
-      if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
-    };
+    const clearTimer = () => { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; } };
 
     const onDown = (e) => {
       if (e.button !== 0) return;
@@ -317,12 +338,7 @@ export function createOverlays(scene, config, initial = {}) {
       }
     };
 
-    const onMove = (e) => {
-      if (!down || down.id !== e.pointerId) return;
-      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10) {
-        clearTimer();
-      }
-    };
+    const onMove = (e) => { if (down && down.id === e.pointerId && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10) clearTimer(); };
 
     const onUp = (e) => {
       clearTimer();
@@ -332,10 +348,11 @@ export function createOverlays(scene, config, initial = {}) {
       if (lpTriggered || moved > 10) return;
       if (ipGroup.visible && typeof handlers.onTapIp === 'function') {
         const ip = pickIpAt(e.clientX, e.clientY, domElement, camera);
-        if (ip) {
-          highlightIp(ip);
-          handlers.onTapIp(ip);
-        }
+        if (ip) { highlightIp(ip); handlers.onTapIp(ip); return; }
+      }
+      if (typeof handlers.pickZombieAt === 'function' && typeof handlers.onTapZombie === 'function') {
+        const z = handlers.pickZombieAt(e.clientX, e.clientY, domElement, camera);
+        if (z) handlers.onTapZombie(z, e.clientX, e.clientY);
       }
     };
 
@@ -352,13 +369,7 @@ export function createOverlays(scene, config, initial = {}) {
     };
   }
 
-  function dispose() {
-    if (detachTap) detachTap();
-    if (unsub) unsub();
-    if (pingTimer) clearTimeout(pingTimer);
-    disposeGroupChildren(root);
-    scene.remove(root);
-  }
+  function dispose() { if (detachTap) detachTap(); if (unsub) unsub(); if (pingTimer) clearTimeout(pingTimer); zombiePathMat.dispose(); disposeGroupChildren(root); scene.remove(root); }
 
   return {
     root,
@@ -371,6 +382,7 @@ export function createOverlays(scene, config, initial = {}) {
     isIpVisible: () => ipGroup.visible,
     toggleIp: () => { ipGroup.visible = !ipGroup.visible; refreshVisible(); return ipGroup.visible; },
     pickIpAt,
+    syncZombiePaths,
     attachTapHandler,
     dispose,
   };

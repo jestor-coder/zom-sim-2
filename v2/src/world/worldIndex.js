@@ -83,7 +83,7 @@ export function createWorld(
   workingObjects.push(...furnishings);
 
   applyScaleFootprints(workingObjects, scaleTargets, mapData.tileSizeM, wallThicknessM, wallHeightM, config?.windows || null);
-  initBreakables(workingObjects, config);
+  initBreakables(workingObjects, config, rng);
 
   const objectsById = new Map();
   const tileIndex = new Map();

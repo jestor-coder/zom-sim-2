@@ -17,6 +17,13 @@ export const SURVIVOR_WEAPON_MODEL_KEYS = Object.freeze([
   'surv_shaun_SingleWeapon',
 ]);
 
+export const ZOMBIE_MODEL_KEYS = Object.freeze([
+  'zomb_basic',
+  'zomb_chubby',
+  'zomb_ribcage',
+  'zomb_arm',
+]);
+
 export const ASSET_MANIFEST = Object.freeze({
   // Reference figure (Quaternius rigged glTF in Characters/ subfolder)
   refFigure: { path: './assets/quaternius/zombie-kit/Characters/Characters_Matt.gltf', sizeId: 'refFigure', skinned: true },
@@ -32,6 +39,12 @@ export const ASSET_MANIFEST = Object.freeze({
   surv_lis_SingleWeapon: { path: './assets/quaternius/zombie-kit/Characters/Characters_Lis_SingleWeapon.gltf', sizeId: 'refFigure', skinned: true },
   surv_sam_SingleWeapon: { path: './assets/quaternius/zombie-kit/Characters/Characters_Sam_SingleWeapon.gltf', sizeId: 'refFigure', skinned: true },
   surv_shaun_SingleWeapon: { path: './assets/quaternius/zombie-kit/Characters/Characters_Shaun_SingleWeapon.gltf', sizeId: 'refFigure', skinned: true },
+
+  // Animated zombies (Quaternius zombie kit, 1.75 m via zombie sizeId)
+  zomb_basic: { path: './assets/quaternius/zombie-kit/Characters/Zombie_Basic.gltf', sizeId: 'zombie', skinned: true },
+  zomb_chubby: { path: './assets/quaternius/zombie-kit/Characters/Zombie_Chubby.gltf', sizeId: 'zombie', skinned: true },
+  zomb_ribcage: { path: './assets/quaternius/zombie-kit/Characters/Zombie_Ribcage.gltf', sizeId: 'zombie', skinned: true },
+  zomb_arm: { path: './assets/quaternius/zombie-kit/Characters/Zombie_Arm.gltf', sizeId: 'zombie', skinned: true },
 
   // Modular building pieces (Kenney Furniture Kit — used for ALL buildings & upper storeys)
   mod_wall: { path: './assets/kenney/furniture/wall.glb', kind: 'modular_wall' },

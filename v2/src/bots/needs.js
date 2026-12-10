@@ -9,6 +9,7 @@ const DEFAULT_NEEDS = Object.freeze({
   thirstPerGameHour: 6,
   energyPerGameHour: 3,
   fearDecayPerGameHour: 20,
+  fearPerZombieSeen: 60,
   starveHpPerGameHour: 5,
   restPerGameHour: 20,
   lowAt: 30,
@@ -26,6 +27,7 @@ function resolveNeedsConfig(config) {
     thirstPerGameHour: Number(n.thirstPerGameHour ?? DEFAULT_NEEDS.thirstPerGameHour),
     energyPerGameHour: Number(n.energyPerGameHour ?? DEFAULT_NEEDS.energyPerGameHour),
     fearDecayPerGameHour: Number(n.fearDecayPerGameHour ?? DEFAULT_NEEDS.fearDecayPerGameHour),
+    fearPerZombieSeen: Number(n.fearPerZombieSeen ?? DEFAULT_NEEDS.fearPerZombieSeen),
     starveHpPerGameHour: Number(n.starveHpPerGameHour ?? DEFAULT_NEEDS.starveHpPerGameHour),
     restPerGameHour: Number(n.restPerGameHour ?? DEFAULT_NEEDS.restPerGameHour),
     lowAt: Number(n.lowAt ?? DEFAULT_NEEDS.lowAt),
@@ -75,8 +77,8 @@ function checkRiseThreshold(prev, next, highAt, criticalAt, botLog, stamp, bodyI
 }
 
 // === TICK_NEEDS ===
-export function tickNeeds(body, gameSec, config = null, botLog = null, stamp = null) {
-  if (!body) return getNeeds(body);
+export function tickNeeds(body, gameSec, config = null, botLog = null, stamp = null, opts = null) {
+  if (!body || body.dead) return getNeeds(body);
   const sec = Number(gameSec) || 0;
   if (sec <= 0) return getNeeds(body);
 
@@ -92,7 +94,10 @@ export function tickNeeds(body, gameSec, config = null, botLog = null, stamp = n
   body.thirst = clamp(prevThirst - cfg.thirstPerGameHour * hours, 0, 100);
   const isResting = Boolean(body.currentAction && body.currentAction.resting === true);
   body.energy = isResting ? prevEnergy : clamp(prevEnergy - cfg.energyPerGameHour * hours, 0, 100);
-  body.fear = clamp(prevFear - cfg.fearDecayPerGameHour * hours, 0, 100);
+  const zombiesSeen = Math.max(0, Number(opts?.zombiesSeen || 0));
+  const fearGain = zombiesSeen > 0 ? cfg.fearPerZombieSeen * zombiesSeen * (sec / 60) : 0;
+  const fearDecay = zombiesSeen > 0 ? 0 : cfg.fearDecayPerGameHour * hours;
+  body.fear = clamp(prevFear + fearGain - fearDecay, 0, 100);
 
   let starveCount = 0;
   if (body.hunger <= 0) starveCount += 1;
@@ -100,6 +105,14 @@ export function tickNeeds(body, gameSec, config = null, botLog = null, stamp = n
   if (starveCount > 0) {
     const curHp = Math.max(0, Number(body.hp ?? body.maxHp ?? 100));
     body.hp = Math.max(0, curHp - cfg.starveHpPerGameHour * starveCount * hours);
+    if (body.hp <= 0 && !body.dead) {
+      body.dead = true;
+      body.deathCause = body.thirst <= 0 ? 'dehydration' : 'starvation';
+      body.running = false;
+      if (typeof body.clearPath === 'function') body.clearPath();
+      body.currentAction = { type: 'death' };
+      if (botLog) botLog.record(stamp, body.id, 'death', body.deathCause, { ok: true, reason: body.deathCause });
+    }
   }
 
   checkDropThreshold(prevHunger, body.hunger, cfg.lowAt, cfg.criticalAt, botLog, stamp, body.id, 'hunger');

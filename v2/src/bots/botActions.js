@@ -123,6 +123,7 @@ export function openDoor(body, world, targetId) {
   if (obj.props?.locked) world.setLocked(targetId, false);
   world.setTag(targetId, TAGS.BLOCKS_MOVE, false);
   world.setTag(targetId, 'door_open', true);
+  if (typeof world.emitNoise === 'function') world.emitNoise({ x: obj.pose.x, z: obj.pose.z, kind: 'door', sourceId: body.id });
   return { ok: true, reason: 'door_opened' };
 }
 
@@ -139,6 +140,7 @@ export function closeDoor(body, world, targetId) {
   body.facePoint(obj.pose.x, obj.pose.z);
   world.setTag(targetId, 'door_open', false);
   world.setTag(targetId, TAGS.BLOCKS_MOVE, true);
+  if (typeof world.emitNoise === 'function') world.emitNoise({ x: obj.pose.x, z: obj.pose.z, kind: 'door', sourceId: body.id });
   return { ok: true, reason: 'door_closed' };
 }
 
@@ -151,6 +153,7 @@ export function breakDoor(body, world, targetId) {
 
   body.facePoint(obj.pose.x, obj.pose.z);
   const ok = world.breakObject(targetId);
+  if (ok && typeof world.emitNoise === 'function') world.emitNoise({ x: obj.pose.x, z: obj.pose.z, kind: 'chop', sourceId: body.id });
   return ok ? { ok: true, reason: 'door_broken' } : { ok: false, reason: 'break_rejected' };
 }
 
@@ -183,6 +186,7 @@ export function breakWindow(body, world, targetId) {
 
   body.facePoint(obj.pose.x, obj.pose.z);
   const ok = world.breakObject(targetId);
+  if (ok && typeof world.emitNoise === 'function') world.emitNoise({ x: obj.pose.x, z: obj.pose.z, kind: 'chop', sourceId: body.id });
   return ok ? { ok: true, reason: 'window_broken' } : { ok: false, reason: 'break_rejected' };
 }
 
@@ -244,6 +248,7 @@ export function chopTree(body, world, targetId, config = null) {
   body.facePoint(obj.pose.x, obj.pose.z);
   const ok = world.setTreeAlive(targetId, false);
   if (!ok) return { ok: false, reason: 'chop_rejected' };
+  if (typeof world.emitNoise === 'function') world.emitNoise({ x: body.x, z: body.z, kind: 'chop', sourceId: body.id });
 
   const woodQty = Math.max(1, Math.floor(Number(config?.bots?.woodPerTree ?? 2)));
   const added = body.addItem('wood', woodQty);

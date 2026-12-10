@@ -20,9 +20,11 @@ import { createOverlays } from './render/overlays.js';
 import { createScaleCheck } from './render/scaleCheck.js';
 import { buildL2Step1LiveProbe, computeSimDt } from './render/botAnimator.js';
 import { createBotRenderer } from './render/botRenderer.js';
+import { createZombieRenderer, buildL2Step4LiveProbe } from './render/zombieRenderer.js';
 import { createCameraRig } from './camera/cameraRig.js';
 import { createRecorder } from './record/recorder.js';
 import { createBotManager } from './bots/botManager.js';
+import { createZombieManager } from './zombies/zombieManager.js';
 import { createHud } from './ui/hud.js';
 import { createDebugPanel } from './ui/debugPanel.js';
 import { createBreakablePopup } from './ui/breakablePopup.js';
@@ -44,6 +46,7 @@ function readUrlParams() {
     scale: params.get('scale') === '1',
     bots: params.get('bots') === '1',
     brain: params.get('brain') || null,
+    zombies: params.get('zombies') !== '0',
   };
 }
 
@@ -125,6 +128,7 @@ async function boot() {
   });
 
   const l2Step1Probe = buildL2Step1LiveProbe(gltfCache, config);
+  const l2Step4Probe = buildL2Step4LiveProbe(gltfCache);
 
   const worldCheckReport = runWorldCheck(world, {
     version: V2_VERSION,
@@ -135,6 +139,7 @@ async function boot() {
     renderedBounds,
     scaleReport: scaleCheck.getReport(),
     l2Step1Probe,
+    l2Step4Probe,
   });
 
   const cameraRig = createCameraRig(worldRenderer.domElement, config, {
@@ -147,6 +152,7 @@ async function boot() {
     world,
     events,
     worldSizeM: mapInfo.worldSizeM,
+    debugMode: urlParams.debug,
     gridVisible: initialDebugOn,
     navVisible: false,
     volumesVisible: false,
@@ -166,14 +172,22 @@ async function boot() {
     botLog: botManager.botLog,
     log,
   });
+  const zombieManager = createZombieManager(world, {
+    config, clock, rng, events, botLog: botManager.botLog, log, enabled: urlParams.zombies,
+  });
+  const zombieRenderer = createZombieRenderer(worldRenderer.scene, gltfCache, { config, log });
   const botPanel = createBotPanel(hudRoot, {
     botManager,
+    zombieManager,
     world,
     version: V2_VERSION,
     seed: rng.getSeed(),
   });
 
-  if (urlParams.bots) botManager.spawn();
+  if (urlParams.bots) {
+    botManager.spawn();
+    zombieManager.spawn(botManager.getBots());
+  }
 
   overlays.attachTapHandler(worldRenderer.domElement, cameraRig.camera, {
     longPressMs: config.bots?.longPressMs ?? 450,
@@ -184,8 +198,14 @@ async function boot() {
         botPanel.update();
       }
     },
+    pickZombieAt: (x, y, el, cam) => zombieRenderer.pickZombieAt(x, y, el, cam),
+    onTapZombie: (z, cx, cy) => {
+      breakablePopup.hide();
+      botPanel.showZombieInspector(z, cx, cy);
+    },
     onLongPressBot: (bot, cx, cy) => {
       breakablePopup.hide();
+      botPanel.hideZombieInspector();
       botPanel.showBotInspector(bot, cx, cy);
     },
   });
@@ -231,6 +251,8 @@ async function boot() {
       ipVisible: ipOn,
     });
     botRenderer.sync(botManager.getBots(), 0);
+    zombieRenderer.sync(zombieManager.getZombies(), 0);
+    overlays.syncZombiePaths(zombieManager.getZombies());
     botPanel.update();
   }
 
@@ -241,7 +263,7 @@ async function boot() {
     onSpeedChange: (spd) => { clock.setSpeed(spd); hud.update(clock.getTime()); },
     onHome: () => cameraRig.home(),
     onRecordToggle: () => recorder.toggle(),
-    onToggleBots: () => { botManager.toggle(); syncDebugUi(); },
+    onToggleBots: () => { const on = botManager.toggle(); if (on) zombieManager.spawn(botManager.getBots()); else zombieManager.despawn(); syncDebugUi(); },
     onToggleGrid: () => { overlays.toggleGrid(); syncDebugUi(); },
     onToggleScaleCheck: () => { scaleCheck.toggle(); syncDebugUi(); },
     onToggleNav: () => { overlays.toggleNav(); syncDebugUi(); },
@@ -274,8 +296,12 @@ async function boot() {
     const simDt = computeSimDt(rawDt, clock.getSpeed(), maxDt);
     clock.advance(rawDt);
     const timeInfo = clock.getTime();
-    botManager.update(rawDt);
+    const liveZombies = zombieManager.getZombies();
+    botManager.update(rawDt, liveZombies);
+    zombieManager.update(rawDt, botManager.getBots());
     botRenderer.sync(botManager.getBots(), simDt);
+    zombieRenderer.sync(zombieManager.getZombies(), simDt);
+    overlays.syncZombiePaths(zombieManager.getZombies());
     botPanel.update();
 
     lighting.update(timeInfo);

@@ -312,8 +312,39 @@ export function createWorldMutators(state, { navGrid, collision }) {
     return taken;
   }
 
+  function damageBreakable(id, amount, options = {}) {
+    const obj = getMutable(id);
+    if (!isBreakableObject(obj)) return { ok: false, reason: 'not_breakable' };
+    const dmg = Math.max(0, Number(amount) || 0);
+    if (dmg <= 0) return { ok: false, reason: 'invalid_damage' };
+
+    if (obj.props.state === 'barricaded' || obj.props.boarded) {
+      const curB = Math.max(0, Number(obj.props.barricadeHp ?? breakCfg[obj.kind]?.barricadeHp ?? 60));
+      const nextB = Math.max(0, curB - dmg);
+      obj.props.barricadeHp = nextB;
+      if (nextB <= 0) {
+        setBoarded(id, false, options);
+        return { ok: true, unboarded: true, broken: obj.props.state === 'broken', hp: obj.props.hp, barricadeHp: 0 };
+      }
+      return { ok: true, unboarded: false, broken: false, hp: obj.props.hp, barricadeHp: nextB };
+    }
+
+    if (obj.props.state === 'broken') {
+      return { ok: true, broken: true, hp: 0, barricadeHp: 0, reason: 'already_broken' };
+    }
+
+    const curHp = Math.max(0, Number(obj.props.hp ?? breakCfg[obj.kind]?.hp ?? 30));
+    const nextHp = Math.max(0, curHp - dmg);
+    obj.props.hp = nextHp;
+    if (nextHp <= 0) {
+      breakObject(id, options);
+      return { ok: true, broken: true, hp: 0, barricadeHp: 0 };
+    }
+    return { ok: true, broken: false, hp: nextHp, barricadeHp: 0 };
+  }
+
   return {
     setTag, setLocked, setGlass, setBoarded, setTreeAlive, setSegmentState,
-    breakObject, barricade, resetBreakable, syncMeshBounds, putInContainer, takeFromContainer,
+    breakObject, barricade, resetBreakable, damageBreakable, syncMeshBounds, putInContainer, takeFromContainer,
   };
 }

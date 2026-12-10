@@ -70,11 +70,19 @@ export function createBotLog(maxEntries = 1000) {
       line = `[${stamp}] need ${botId} ${targetStr}`;
     } else if (action === 'goal') {
       line = `[${stamp}] goal ${botId} ${targetStr}`;
+    } else if (action === 'zombie') {
+      line = `[${stamp}] zombie ${botId} ${targetStr}`;
+    } else if (action === 'bite') {
+      line = `[${stamp}] bite ${botId} ${targetStr}`;
+    } else if (action === 'death') {
+      line = `[${stamp}] death ${botId} ${targetStr}`;
+    } else if (action === 'noise') {
+      line = `[${stamp}] noise ${targetStr}`;
     } else {
       line = `[${stamp}] ${botId} ${action} ${targetStr} -> ${outcome}`;
     }
 
-    if (action !== 'need' && action !== 'goal') {
+    if (action !== 'need' && action !== 'goal' && action !== 'zombie' && action !== 'bite' && action !== 'death' && action !== 'noise') {
       if (!counts[action]) counts[action] = { pass: 0, fail: 0 };
       if (ok) counts[action].pass += 1;
       else counts[action].fail += 1;
@@ -93,7 +101,7 @@ export function createBotLog(maxEntries = 1000) {
     };
     entries.push(entry);
     latestByBot.set(entry.botId, entry);
-    if (entry.action !== 'moveTo' && entry.action !== 'vault' && entry.action !== 'need' && entry.action !== 'goal' && entry.action !== 'rest') {
+    if (entry.action !== 'moveTo' && entry.action !== 'vault' && entry.action !== 'need' && entry.action !== 'goal' && entry.action !== 'rest' && entry.action !== 'zombie' && entry.action !== 'bite' && entry.action !== 'death' && entry.action !== 'noise') {
       latestActionByBot.set(entry.botId, entry);
     }
     if (entries.length > maxEntries) entries.shift();
@@ -138,7 +146,7 @@ export function createBotLog(maxEntries = 1000) {
   }
 
   function formatDownloadLog(meta = {}) {
-    const version = meta.version || 'v2.L2.5';
+    const version = meta.version || 'v2.L2.9';
     const seed = meta.seed ?? '-';
     const mapId = meta.mapId || 'town';
     const date = meta.date || new Date().toISOString();
@@ -154,6 +162,13 @@ export function createBotLog(maxEntries = 1000) {
       for (const rec of animInfo.values()) {
         lines.push(`anim ${rec.botId} ${rec.model} clips=${rec.clips}`);
       }
+    }
+    if (meta.zombieStats) {
+      const zs = meta.zombieStats;
+      lines.push('', '--- Zombies ---');
+      lines.push(`alive: ${zs.alive} / ${zs.total}`);
+      const stParts = Object.entries(zs.stateTimeSec || {}).map(([k, v]) => `${k}=${Number(v).toFixed(1)}s`);
+      if (stParts.length) lines.push(`stateTime: ${stParts.join(' ')}`);
     }
     lines.push('', '--- Per-Action Pass / Fail ---');
     for (const [act, c] of Object.entries(counts)) {

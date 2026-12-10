@@ -53,7 +53,7 @@ function ensureStyles() {
   document.head.appendChild(style);
 }
 
-export function createBotPanel(rootElement, { botManager, world, version, seed }) {
+export function createBotPanel(rootElement, { botManager, zombieManager = null, world, version, seed }) {
   ensureStyles();
 
   // === PASS/FAIL SUMMARY PANEL ===
@@ -126,6 +126,7 @@ export function createBotPanel(rootElement, { botManager, world, version, seed }
       version,
       seed,
       mapId: world.getMapInfo().id,
+      zombieStats: zombieManager ? zombieManager.getStats() : null,
     });
     const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -207,8 +208,9 @@ export function createBotPanel(rootElement, { botManager, world, version, seed }
     insTitle.append(dot, document.createTextNode(`${bot.name} (${bot.id})`));
 
     const tile = bot.getTile(world);
-    const actStr = bot.currentAction ? `${bot.currentAction.type}` : 'idle';
-    insMeta.textContent = `HP ${Math.round(bot.hp)}/${bot.maxHp} · (${tile.tx},${tile.tz}) · ${actStr}`;
+    const goalNow = typeof botManager.getBotGoal === 'function' ? botManager.getBotGoal(bot.id) : null;
+    const statusTag = bot.dead ? 'dead' : (goalNow?.name === 'flee' ? 'fleeing' : (goalNow?.name === 'hide' || bot.currentAction?.hiding ? 'hiding' : (bot.currentAction?.type || 'idle')));
+    insMeta.textContent = `HP ${Math.round(bot.hp)}/${bot.maxHp} · (${tile.tx},${tile.tz}) · ${statusTag}`;
 
     const needs = getNeeds(bot);
     for (const [key, els] of needEls.entries()) {
@@ -218,8 +220,7 @@ export function createBotPanel(rootElement, { botManager, world, version, seed }
       els.val.textContent = String(v);
     }
 
-    const goal = typeof botManager.getBotGoal === 'function' ? botManager.getBotGoal(bot.id) : null;
-    insGoal.textContent = goal ? `Goal: ${goal.name} (score ${goal.score})` : 'Goal: idle';
+    insGoal.textContent = goalNow ? `Goal: ${goalNow.name} (score ${goalNow.score})` : 'Goal: idle';
 
     const memCount = bot.memory ? bot.memory.count() : 0;
     insMem.textContent = `remembers ${memCount} things`;
@@ -253,6 +254,50 @@ export function createBotPanel(rootElement, { botManager, world, version, seed }
     inspect.style.top = `${Math.round(top)}px`;
     inspect.hidden = false;
     renderInspector();
+  }
+
+  // === TAP-ON-ZOMBIE INSPECTOR POPUP ===
+  const zPopup = document.createElement('div');
+  zPopup.className = 'bot-inspect';
+  zPopup.style.borderColor = 'rgba(252,129,129,0.75)';
+  zPopup.hidden = true;
+  const zHead = document.createElement('div');
+  zHead.className = 'bot-inspect-head';
+  const zTitle = document.createElement('span');
+  zTitle.style.fontWeight = '700';
+  const zClose = document.createElement('button');
+  zClose.type = 'button';
+  zClose.className = 'break-popup-close';
+  zClose.textContent = '×';
+  zHead.append(zTitle, zClose);
+  const zBody = document.createElement('div');
+  zBody.className = 'bot-inspect-sec';
+  zPopup.append(zHead, zBody);
+  rootElement.appendChild(zPopup);
+
+  let inspectedZombieId = null;
+  function hideZombieInspector() { inspectedZombieId = null; zPopup.hidden = true; }
+  zClose.addEventListener('click', hideZombieInspector);
+
+  function renderZombieInspector() {
+    if (!inspectedZombieId || !zombieManager) return;
+    const z = zombieManager.getZombie(inspectedZombieId);
+    if (!z) { hideZombieInspector(); return; }
+    zTitle.textContent = `${z.id} (${z.modelKey})`;
+    const stLabel = z.subMode ? `${z.state}/${z.subMode}` : z.state;
+    const tLabel = z.targetLabel || z.targetId || 'none';
+    const tile = z.getTile(world);
+    zBody.textContent = `State: ${stLabel} · Target: ${tLabel} · HP ${Math.round(z.hp)}/${z.maxHp} · (${tile.tx},${tile.tz})`;
+  }
+
+  function showZombieInspector(zombie, clientX, clientY) {
+    if (!zombie) return;
+    hideInspector();
+    inspectedZombieId = zombie.id;
+    zPopup.style.left = `${Math.round(Math.max(12, Math.min(window.innerWidth - 312, clientX + 10)))}px`;
+    zPopup.style.top = `${Math.round(Math.max(60, Math.min(window.innerHeight - 140, clientY - 24)))}px`;
+    zPopup.hidden = false;
+    renderZombieInspector();
   }
 
   let lastLogSeq = -1;
@@ -290,12 +335,15 @@ export function createBotPanel(rootElement, { botManager, world, version, seed }
     }
 
     if (inspectedBotId) renderInspector();
+    if (inspectedZombieId) renderZombieInspector();
   }
 
   return {
     update,
     showBotInspector,
     hideInspector,
-    dispose: () => { panel.remove(); inspect.remove(); },
+    showZombieInspector,
+    hideZombieInspector,
+    dispose: () => { panel.remove(); inspect.remove(); zPopup.remove(); },
   };
 }

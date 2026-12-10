@@ -40,7 +40,7 @@ export function createPerception(state, los) {
   const percCfg = state.config?.perception || {};
   const survCfg = percCfg.survivor || { dayM: 40, coneDeg: 120, nightM: 15, flashlightM: 25, closeM: 3 };
   const zombCfg = percCfg.zombie || { dayM: 15, nightM: 8 };
-  const noiseCfg = percCfg.noise || { footstep: 5, chop: 25, shout: 25, gunshot: 60, hammer: 20 };
+  const noiseCfg = percCfg.noise || { footstep: 5, chop: 25, shout: 25, gunshot: 60, hammer: 20, door: 8 };
 
   function inViewCone(rawOrigin, facing, rawTarget, options = {}) {
     const origin = toPoint(rawOrigin, tileSizeM);
@@ -93,12 +93,14 @@ export function createPerception(state, los) {
           .filter((o) => o.tags.includes(TAGS.SPAWN_MARKER))
           .map((o) => ({ id: o.id, name: o.name, x: o.pose.x, z: o.pose.z }));
 
+    const checkLos = Boolean(event.checkLos);
     const heard = [];
     for (const listener of pool) {
       const pt = toPoint(listener, tileSizeM);
       if (!pt) continue;
       const dist = Math.hypot(pt.x - origin.x, pt.z - origin.z);
       if (dist <= radius) {
+        if (checkLos && !los.hasLineOfSight(origin, pt)) continue;
         heard.push({ ...listener, distance: dist });
       }
     }

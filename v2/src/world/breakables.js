@@ -3,6 +3,7 @@
 // plus the locked v2 22-item chart allowlist. Walls, trees, and vehicles are NOT breakable.
 
 import { TAGS } from './tags.js';
+import { createRng } from '../core/rng.js';
 
 export const BREAKABLE_KINDS = Object.freeze(new Set(['window', 'door', 'furniture']));
 
@@ -60,7 +61,11 @@ export function getFurnitureBreakDrop(obj, breakCfg = {}) {
   return { item: fallbackItem, qty: fallbackQty };
 }
 
-export function initBreakables(objects, config) {
+export function initBreakables(objects, config, rng = null) {
+  const closedDoorChance = Math.max(0, Math.min(1, Number(config?.world?.doorsClosedAtStart ?? 0.5)));
+  const doorRng = rng && typeof rng.fork === 'function'
+    ? rng.fork('doors_start')
+    : createRng(Number(config?.seedDefault) || 1337);
   const breakCfg = config?.breakables || {};
   const winCfg = breakCfg.window || { hp: 30, state: 'intact', climbDelaySec: 1.2, brokenClimbDelaySec: 0, barricadeHp: 60 };
   const doorCfg = breakCfg.door || { hp: 50, state: 'intact', barricadeHp: 80 };
@@ -88,6 +93,12 @@ export function initBreakables(objects, config) {
       obj.props.state = obj.props.state || doorCfg.state || 'intact';
       obj.props.boarded = Boolean(obj.props.boarded);
       obj.props.barricadeHp = 0;
+      if (!obj.props.locked && obj.props.state === 'intact' && closedDoorChance > 0) {
+        if (doorRng.next() < closedDoorChance) {
+          if (!obj.tags.includes(TAGS.BLOCKS_MOVE)) obj.tags.push(TAGS.BLOCKS_MOVE);
+          obj.tags = obj.tags.filter((t) => t !== 'door_open');
+        }
+      }
     } else if (obj.kind === 'furniture') {
       const hp = Number(furnCfg.hp) || 40;
       const drop = getFurnitureBreakDrop(obj, breakCfg);

@@ -30,6 +30,7 @@ export function createBotBody(opts = {}) {
   const maxSlots = Math.max(1, Number(botCfg.maxSlots ?? opts.config?.inventory?.slots ?? 8));
   const maxStack = Math.max(1, Number(botCfg.maxStack ?? 10));
   const walkSpeedMps = Math.max(0.5, Number(botCfg.walkSpeedMps ?? 2.4));
+  const runSpeedMps = Math.max(walkSpeedMps, Number(botCfg.runSpeedMps ?? 3.0));
   const radiusM = Math.max(0.15, Number(botCfg.radiusM ?? 0.35));
   const vaultDurationSec = Math.max(0.1, Number(animCfg.vaultDuration ?? 0.9));
   const defaultBotLog = opts.botLog || null;
@@ -43,6 +44,10 @@ export function createBotBody(opts = {}) {
     facing: Number(opts.facing ?? 0),
     hp: Math.min(maxHp, Math.max(0, Number(opts.hp ?? maxHp))),
     maxHp,
+    dead: Boolean(opts.dead),
+    deathCause: opts.deathCause || null,
+    running: Boolean(opts.running),
+    runSpeedMps,
     hunger: Number(opts.hunger ?? 70),
     thirst: Number(opts.thirst ?? 70),
     energy: Number(opts.energy ?? 100),
@@ -59,6 +64,7 @@ export function createBotBody(opts = {}) {
     pathIndex: 0,
     stuckTimeSec: 0,
     repathedOnce: false,
+    footstepNoiseTimer: 0,
   };
 
   function getTile(world) {
@@ -175,6 +181,7 @@ export function createBotBody(opts = {}) {
 
   // === STEP_MOVEMENT ===
   function stepMovement(world, dt, options = {}) {
+    if (body.dead) return { moving: false, arrived: false, blocked: false };
     const safeDt = Math.max(0, Math.min(Number(dt) || 0, 0.1));
     const logSink = options.botLog || defaultBotLog;
 
@@ -252,13 +259,23 @@ export function createBotBody(opts = {}) {
     }
 
     body.facing = Math.atan2(dx, dz);
-    const stepLen = Math.min(dist, body.walkSpeedMps * safeDt);
+    const moveSpeed = body.running ? body.runSpeedMps : body.walkSpeedMps;
+    const stepLen = Math.min(dist, moveSpeed * safeDt);
     const nextPos = { x: body.x + (dx / dist) * stepLen, z: body.z + (dz / dist) * stepLen };
 
     const res = world.sweepMove({ x: body.x, z: body.z }, nextPos, body.radiusM);
     const moved = Math.hypot(res.x - body.x, res.z - body.z);
-    body.x = res.x;
-    body.z = res.z;
+    if (Number.isFinite(res.x) && Number.isFinite(res.z)) {
+      body.x = res.x;
+      body.z = res.z;
+    }
+    if (body.running && moved > 0.03) {
+      body.footstepNoiseTimer = Math.max(0, (body.footstepNoiseTimer || 0) - safeDt);
+      if (body.footstepNoiseTimer <= 0 && typeof world.emitNoise === 'function') {
+        body.footstepNoiseTimer = 0.5;
+        world.emitNoise({ x: body.x, z: body.z, kind: 'footstep', sourceId: body.id });
+      }
+    }
 
     if (Math.hypot(target.x - body.x, target.z - body.z) <= 0.2) {
       body.pathIndex += 1;
@@ -298,7 +315,7 @@ export function createBotBody(opts = {}) {
     return {
       id: body.id, name: body.name, color: body.color,
       x: body.x, z: body.z, facing: body.facing,
-      hp: body.hp, maxHp: body.maxHp,
+      hp: body.hp, maxHp: body.maxHp, dead: body.dead, deathCause: body.deathCause, running: body.running,
       hunger: body.hunger, thirst: body.thirst, energy: body.energy, fear: body.fear,
       memory: body.memory.serialize(),
       inventory: cloneInv(body.inventory),
@@ -316,6 +333,9 @@ export function createBotBody(opts = {}) {
     body.facing = Number(data.facing ?? body.facing);
     body.hp = Number(data.hp ?? body.hp);
     body.maxHp = Number(data.maxHp ?? body.maxHp);
+    body.dead = Boolean(data.dead);
+    body.deathCause = data.deathCause || null;
+    body.running = Boolean(data.running);
     body.hunger = Number(data.hunger ?? body.hunger);
     body.thirst = Number(data.thirst ?? body.thirst);
     body.energy = Number(data.energy ?? 100);

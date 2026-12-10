@@ -1,4 +1,18 @@
-# Changelog — Zombie Sim v2 (`v2.L2.8`)
+# Changelog — Zombie Sim v2 (`v2.L2.9`)
+
+
+## v2.L2.9 fix — fear rises on sight
+- needs.fearPerZombieSeen 10 -> 60 (WC-L2-23: a glance only gave +3 fear).
+
+## v2.L2.9 — Layer 2 Step 4: Zombies, Noise, Survivor Flee/Hide & Closed Starting Doors
+- **Version bumped** to `v2.L2.9` (`src/version.js`, `data/settings.json`, `src/core/config.js`).
+- **Zombies (`src/zombies/zombieBody.js`, `zombieVerbs.js`, `zombieBrain.js`, `zombieManager.js`):** Added full zombie body (`sweepMove`, zombie nav mode, zero wall tunneling) and state machine (`WANDER` with `INVESTIGATE` sub-mode → `NOTICE` → `CHASE` → `BREAK_BARRICADE` → `ENTER_OPENING` → `ATTACK` → `LOSE_TARGET`). Zombies spawn `>= 40 m` from survivors on outdoor walkable tiles (`count: 6`, `?zombies=0` disables), use zombie perception (`dayM: 15`, `nightM: 8`, LOS), chip & break closed/barricaded doors and windows via mutators (`damageBreakable`, `breakDoor`, `breakWindow`), enter opened gaps immediately without retargeting other walls, deal `damage: 8` every `1.5 s` logging `bite <zombieId> <botId> hp <hp>`, and save/restore in snapshots.
+- **Noise & Perception (`src/world/perception.js`, `src/bots/perceptionCache.js`, `src/bots/botActions.js`, `src/bots/botBody.js`, `src/bots/botManager.js`):** Emits `chop` noise on chopping/breaking doors & windows, `door` (`8 m`) on opening/closing doors, and `footstep` (`5 m`) while running; zombies hear noises within radius when LOS is not fully blocked; rate-limits `noise <kind> <radius> <source>` logs to once per source per game minute.
+- **Survivor Fear, Flee, Hide & Death (`src/bots/memory.js`, `needs.js`, `needsTargets.js`, `needsBrain.js`, `botBody.js`):** Survivors remember seen zombies, gain `fearPerZombieSeen` (`10`) per seen zombie per game minute, run at `bots.runSpeedMps` (`3.0`) under new `flee` goal to a remembered building away from the threat and close the door behind them, stay indoors under `hide` (barricading the door if `wood >= 2` and a zombie is nearby), close the door before resting, and stop on death (`death <botId> <cause>`) playing the clamped `Death` clip.
+- **Doors at Start (`src/world/breakables.js`, `src/world/worldIndex.js`, `src/world/mutators.js`):** Seeded `world.doorsClosedAtStart` (`0.5`) closes half of unlocked doors at map load (`blocksMove` on); added `damageBreakable` mutator.
+- **Zombie Renderer, Overlays & UI (`src/assets/manifest.js`, `src/render/zombieRenderer.js`, `botRenderer.js`, `overlays.js`, `src/ui/botPanel.js`, `src/bots/botLog.js`, `src/main.js`):** Added Quaternius `Zombie_Basic`, `Zombie_Chubby`, `Zombie_Ribcage`, and `Zombie_Arm` (`1.75 m`, independent `SkeletonUtils` skeletons, `Walk`/`Run`/`Punch`/`Idle_Attack`/`Idle`/`Death` clips), red zombie debug paths (`?debug=1` only), bot `fleeing`/`hiding` status, tap-on-zombie info popup, and Download Log `--- Zombies ---` section + `zombie`/`bite`/`death`/`noise` log lines.
+- **World Check (`src/debug/worldCheckL2Step4.js`, `src/debug/worldCheck.js`):** Added `WC-L2-19` through `WC-L2-25`.
+- **Preserved untouched:** `testScript.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`, `buildingOpenings.js`, `mapRenderer.js`, and all v2.L2.3/L2.L2.6/L2.L2.7/L2.L2.8 fixes.
 
 ## v2.L2.8 — Open doors show the door panel
 - buildingOpenings.js: open (not broken) doors draw a wooden door panel swung 90 deg inward at the hinge side.

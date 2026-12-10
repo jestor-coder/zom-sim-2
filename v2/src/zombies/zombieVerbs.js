@@ -1,0 +1,169 @@
+// === ZOMBIE_VERBS ===
+// Pure zombie action verbs (every verb returns { ok, reason }) and opening/blocker helpers.
+// Zero Three.js, zero DOM, zero window.
+
+import { TAGS } from '../world/worldIndex.js';
+import { breakDoor, breakWindow } from '../bots/botActions.js';
+
+export function resolveZombieCfg(config) {
+  const z = config?.zombies || {};
+  return {
+    walkSpeedMps: Math.max(0.2, Number(z.walkSpeedMps ?? 1.0)),
+    chaseSpeedMps: Math.max(0.5, Number(z.chaseSpeedMps ?? 2.2)),
+    wanderRadiusM: Math.max(6, Number(z.wanderRadiusM ?? 30)),
+    noticeSec: Math.max(0.05, Number(z.noticeSec ?? 1.5)),
+    replanSec: Math.max(0.2, Number(z.replanSec ?? 2)),
+    attackRangeM: Math.max(0.5, Number(z.attackRangeM ?? 1.1)),
+    damage: Math.max(1, Number(z.damage ?? 8)),
+    attackEverySec: Math.max(0.2, Number(z.attackEverySec ?? 1.5)),
+    loseAfterSec: Math.max(1, Number(z.loseAfterSec ?? 20)),
+    barricadeDamage: Math.max(1, Number(z.barricadeDamage ?? 15)),
+    fearOnBite: Math.max(0, Number(z.fearOnBite ?? 20)),
+  };
+}
+
+export function moveZombieTo(body, world, targetTile, options = {}) {
+  if (!body || !world || !targetTile) return { ok: false, reason: 'invalid_target' };
+  const cur = body.getTile(world);
+  if (cur.tx === targetTile.tx && cur.tz === targetTile.tz) {
+    body.clearPath();
+    return { ok: true, reason: 'already_there', steps: 1 };
+  }
+  const path = world.findPath(cur, targetTile, { mode: 'zombie', adjacent: Boolean(options.adjacent) });
+  if (!path || path.length === 0) return { ok: false, reason: 'unreachable' };
+  body.setPath(path, { type: 'moveTo', targetIp: { tx: targetTile.tx, tz: targetTile.tz } });
+  return { ok: true, reason: 'moving', steps: path.length };
+}
+
+export function attackBarricade(body, world, targetId, config = null) {
+  const obj = world.getObject(targetId);
+  if (!obj || (obj.kind !== 'door' && obj.kind !== 'window')) return { ok: false, reason: 'not_breakable_opening' };
+  const bt = body.getTile(world);
+  if (Math.abs(bt.tx - obj.tx) + Math.abs(bt.tz - obj.tz) > 1) return { ok: false, reason: 'too_far' };
+  if (world.isWalkable(obj.tx, obj.tz, { mode: 'zombie' })) return { ok: true, reason: 'already_open', broken: true };
+
+  body.facePoint(obj.pose.x, obj.pose.z);
+  const cfg = resolveZombieCfg(config);
+  if (typeof world.emitNoise === 'function') {
+    world.emitNoise({ x: obj.pose.x, z: obj.pose.z, kind: 'chop', sourceId: body.id });
+  }
+
+  const isBoarded = Boolean(obj.props?.boarded || obj.props?.state === 'barricaded');
+  const curHp = Number(obj.props?.hp ?? 30);
+  if (!isBoarded && curHp <= cfg.barricadeDamage) {
+    const res = obj.kind === 'door' ? breakDoor(body, world, targetId) : breakWindow(body, world, targetId);
+    return { ok: res.ok, reason: res.reason, broken: Boolean(res.ok) };
+  }
+
+  if (typeof world.damageBreakable === 'function') {
+    const dmgRes = world.damageBreakable(targetId, cfg.barricadeDamage);
+    return { ok: Boolean(dmgRes?.ok), reason: dmgRes?.broken ? 'opening_broken' : 'damaged', broken: Boolean(dmgRes?.broken) };
+  }
+  const res = obj.kind === 'door' ? breakDoor(body, world, targetId) : breakWindow(body, world, targetId);
+  return { ok: res.ok, reason: res.reason, broken: Boolean(res.ok) };
+}
+
+export function biteSurvivor(body, target, world, config = null, botLog = null) {
+  if (!body || !target || target.dead || target.hp <= 0) return { ok: false, reason: 'invalid_target' };
+  const cfg = resolveZombieCfg(config);
+  const dist = Math.hypot(target.x - body.x, target.z - body.z);
+  if (dist > cfg.attackRangeM * 1.2) return { ok: false, reason: 'out_of_range' };
+
+  body.facePoint(target.x, target.z);
+  target.hp = Math.max(0, Number(target.hp) - cfg.damage);
+  target.fear = Math.min(100, Number(target.fear || 0) + cfg.fearOnBite);
+  const hpRound = Math.round(target.hp);
+
+  if (botLog) botLog.record(world.getTime(), body.id, 'bite', `${target.id} hp ${hpRound}`, { ok: true, reason: 'bite' });
+  if (typeof world.emitNoise === 'function') world.emitNoise({ x: target.x, z: target.z, kind: 'shout', sourceId: target.id });
+  if (target.hp <= 0 && !target.dead) {
+    target.dead = true;
+    target.deathCause = body.id;
+    target.running = false;
+    target.clearPath();
+    target.currentAction = { type: 'death' };
+    if (botLog) botLog.record(world.getTime(), target.id, 'death', body.id, { ok: true, reason: 'killed_by_zombie' });
+  }
+  return { ok: true, reason: 'bitten', hp: target.hp };
+}
+
+function findBuildingContaining(world, tile) {
+  for (const b of world.objectsWith(TAGS.BUILDING)) {
+    const fp = b.footprint;
+    if (tile.tx >= fp.tx && tile.tx < fp.tx + fp.w && tile.tz >= fp.tz && tile.tz < fp.tz + fp.d) return b;
+  }
+  return null;
+}
+
+function pickSidesForOpening(body, world, obj) {
+  const out = obj.props?.outsideTile;
+  const ins = obj.props?.insideTile;
+  if (!out || !ins) return null;
+  const outW = world.tileToWorldCenter(out.tx, out.tz);
+  const inW = world.tileToWorldCenter(ins.tx, ins.tz);
+  return Math.hypot(body.x - outW.x, body.z - outW.z) <= Math.hypot(body.x - inW.x, body.z - inW.z)
+    ? { approach: out, through: ins }
+    : { approach: ins, through: out };
+}
+
+export function findOpeningOrBlocker(body, world, curTile, targetTile) {
+  const bldg = findBuildingContaining(world, targetTile);
+  if (bldg) {
+    const ids = [...(bldg.props?.doorIds || []), ...(bldg.props?.windowIds || [])];
+    const openCandidates = [];
+    const blockedCandidates = [];
+    for (const id of ids) {
+      const obj = world.getObject(id);
+      if (!obj) continue;
+      const sides = pickSidesForOpening(body, world, obj);
+      if (!sides) continue;
+      const dist = Math.hypot(obj.pose.x - body.x, obj.pose.z - body.z);
+      if (world.isWalkable(obj.tx, obj.tz, { mode: 'zombie' })) openCandidates.push({ obj, sides, dist });
+      else blockedCandidates.push({ obj, sides, dist });
+    }
+    // Opening rule: NEVER retarget a barricade while any reachable opening exists!
+    openCandidates.sort((a, b) => a.dist - b.dist);
+    for (const c of openCandidates) {
+      if (world.findPath(curTile, c.sides.approach, { mode: 'zombie' })) {
+        return { kind: 'opening', obj: c.obj, approach: c.sides.approach, through: c.sides.through };
+      }
+    }
+    blockedCandidates.sort((a, b) => a.dist - b.dist);
+    for (const c of blockedCandidates) {
+      if (world.findPath(curTile, c.sides.approach, { mode: 'zombie' })) {
+        return { kind: 'blocker', obj: c.obj, approach: c.sides.approach, through: c.sides.through };
+      }
+    }
+  }
+
+  const survPath = world.findPath(curTile, targetTile, { mode: 'survivor', adjacent: true });
+  if (survPath) {
+    for (const step of survPath) {
+      const blocker = world.objectAt(step.tx, step.tz).find(
+        (o) => (o.kind === 'door' || o.kind === 'window') && !world.isWalkable(o.tx, o.tz, { mode: 'zombie' })
+      );
+      if (blocker) {
+        const sides = pickSidesForOpening(body, world, blocker);
+        if (sides && world.findPath(curTile, sides.approach, { mode: 'zombie' })) {
+          return { kind: 'blocker', obj: blocker, approach: sides.approach, through: sides.through };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+export function pickWanderTile(body, world, rng, wanderRadiusM) {
+  const cur = body.getTile(world);
+  const { size, tileSizeM } = world.getMapInfo();
+  const rTiles = Math.max(3, Math.floor(wanderRadiusM / Math.max(1, tileSizeM)));
+  const randInt = (lo, hi) => (rng ? rng.int(lo, hi) : lo + Math.floor((hi - lo) * 0.5));
+  for (let i = 0; i < 20; i += 1) {
+    const tx = Math.max(1, Math.min(size - 2, cur.tx + randInt(-rTiles, rTiles)));
+    const tz = Math.max(1, Math.min(size - 2, cur.tz + randInt(-rTiles, rTiles)));
+    if ((tx === cur.tx && tz === cur.tz) || Math.hypot(tx - cur.tx, tz - cur.tz) > rTiles) continue;
+    if (!world.isWalkable(tx, tz, { mode: 'zombie' })) continue;
+    if (world.findPath(cur, { tx, tz }, { mode: 'zombie' })) return { tx, tz };
+  }
+  return null;
+}

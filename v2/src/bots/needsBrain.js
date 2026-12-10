@@ -1,19 +1,14 @@
 // === NEEDS_BRAIN ===
 // Pure needs/utility brain for survivors. Picks ONE goal at a time strictly from
 // body needs and perceived/remembered objects (memory.js) — never reads full map lists.
-// Turns goals into botActions/rest steps with memory updates and retry blacklisting.
+// Supports flee, hide (close/barricade door), rest (closes door), eatFood, drinkWater, gatherWood, explore.
 // Zero Three.js, zero DOM, zero window.
 
-import { moveTo, chopTree, fillWater, searchContainer, pickUp, eat, drink } from './botActions.js';
+import { isClosedDoor } from '../world/worldIndex.js';
+import { moveTo, closeDoor, barricadeDoor, chopTree, fillWater, searchContainer, pickUp, eat, drink } from './botActions.js';
 import { executeBotAction } from './testScript.js';
 import { rest } from './rest.js';
-import {
-  findWaterTarget,
-  findFoodContainerTarget,
-  findTreeTarget,
-  findRestTarget,
-  pickExploreTile,
-} from './needsTargets.js';
+import { findNearestThreatZombie, pickExploreTile, scoreAndPickGoal } from './needsTargets.js';
 
 const SECONDS_PER_GAME_DAY = 24 * 60 * 60;
 
@@ -32,26 +27,27 @@ function resolveBrainConfig(config) {
     maxRetries: Math.max(1, Math.floor(Number(b.maxRetries ?? 2))),
     blacklistGameSec: Math.max(60, Number(b.blacklistGameMin ?? 60) * 60),
     restUntil: Math.max(30, Math.min(100, Number(b.restUntil ?? 90))),
+    fleeDistM: Math.max(4, Number(b.fleeDistM ?? 20)),
+    barricadeWood: Math.max(1, Math.floor(Number(b.barricadeWood ?? 2))),
     lowAt: Number(n.lowAt ?? 30),
     criticalAt: Number(n.criticalAt ?? 10),
     gameSecPerRealSec: SECONDS_PER_GAME_DAY / dayReal,
   };
 }
 
-// === CREATE_NEEDS_BRAIN ===
 export function createNeedsBrain(botIndex = 0) {
   const state = {
     botIndex: Math.max(0, Math.floor(Number(botIndex) || 0)),
-    goal: null,         // { name, score, need, needVal, targetId, ip, plan, preferBuildings }
-    step: 'idle',       // 'idle' | 'moving' | 'resting' | 'post_action'
-    nextVerb: null,     // queued follow-up verb ('drink' | 'eat')
+    goal: null,
+    step: 'idle',
+    nextVerb: null,
     rethinkTimer: 0,
     gameTimeSec: 0,
     overrideTask: null,
     overrideMoving: false,
     visited: [],
-    blacklist: {},      // { [id]: expireGameSec }
-    failStreaks: {},    // { [id]: consecutiveFails }
+    blacklist: {},
+    failStreaks: {},
     lastTileKey: '',
     sameTileGameSec: 0,
   };
@@ -81,13 +77,9 @@ export function createNeedsBrain(botIndex = 0) {
 
   function recordFailure(body, world, targetId, reason, cfg, config, terminal = false) {
     if (targetId && body.memory) {
-      if (reason === 'already_chopped' || reason === 'not_choppable_tree') {
-        body.memory.update(targetId, { kind: 'stump', state: 'chopped' }, state.gameTimeSec);
-      } else if (reason === 'container_locked' || reason === 'door_barricaded') {
-        body.memory.update(targetId, { state: 'locked' }, state.gameTimeSec);
-      } else if (reason === 'item_not_found' || reason === 'empty') {
-        body.memory.update(targetId, { state: 'empty' }, state.gameTimeSec);
-      }
+      if (reason === 'already_chopped' || reason === 'not_choppable_tree') body.memory.update(targetId, { kind: 'stump', state: 'chopped' }, state.gameTimeSec);
+      else if (reason === 'container_locked' || reason === 'door_barricaded') body.memory.update(targetId, { state: 'locked' }, state.gameTimeSec);
+      else if (reason === 'item_not_found' || reason === 'empty') body.memory.update(targetId, { state: 'empty' }, state.gameTimeSec);
       body.memory.scan(body, world, world, state.gameTimeSec, config, { force: true });
     }
     if (targetId) {
@@ -102,78 +94,50 @@ export function createNeedsBrain(botIndex = 0) {
     state.step = 'idle';
     state.nextVerb = null;
     state.rethinkTimer = 0;
-    if (body) { body.clearPath(); body.currentAction = null; }
+    if (body) { body.running = false; body.clearPath(); body.currentAction = null; }
   }
 
-  function scoreAndPickGoal(body, world, rng, cfg) {
-    const curTile = body.getTile(world);
-    const candidates = [];
-
-    if (body.thirst < cfg.lowAt) {
-      const score = (100 - body.thirst) + (body.thirst <= cfg.criticalAt ? cfg.criticalBonus : 0);
-      const val = Math.round(body.thirst);
-      if (body.hasItem('water_bottle', 1)) {
-        candidates.push({ name: 'drinkWater', score, need: 'thirst', needVal: val, targetId: null, ip: null, plan: 'drink' });
-      } else {
-        const ws = body.hasItem('empty_bottle', 1) ? findWaterTarget(body, world, curTile, isBlacklisted) : null;
-        candidates.push(ws
-          ? { name: 'drinkWater', score, need: 'thirst', needVal: val, targetId: ws.id, ip: ws.ip, plan: 'fill_drink' }
-          : { name: 'explore', score, need: 'thirst', needVal: val, targetId: null, ip: null, plan: 'explore', preferBuildings: true });
-      }
-    }
-
-    if (body.hunger < cfg.lowAt) {
-      const score = (100 - body.hunger) + (body.hunger <= cfg.criticalAt ? cfg.criticalBonus : 0);
-      const val = Math.round(body.hunger);
-      if (body.hasItem('food', 1)) {
-        candidates.push({ name: 'eatFood', score, need: 'hunger', needVal: val, targetId: null, ip: null, plan: 'eat' });
-      } else {
-        const cont = findFoodContainerTarget(body, world, curTile, isBlacklisted);
-        candidates.push(cont
-          ? { name: 'eatFood', score, need: 'hunger', needVal: val, targetId: cont.id, ip: cont.ip, plan: 'search_eat' }
-          : { name: 'explore', score, need: 'hunger', needVal: val, targetId: null, ip: null, plan: 'explore', preferBuildings: true });
-      }
-    }
-
-    const activeRest = state.goal?.name === 'rest' && state.step === 'resting' && body.energy < cfg.restUntil;
-    if (body.energy < cfg.lowAt || activeRest) {
-      let score = (100 - body.energy) + (body.energy <= cfg.criticalAt ? cfg.criticalBonus : 0);
-      if (activeRest) score = Math.max(score, Math.max(cfg.woodWish, cfg.exploreBase) + 5);
-      const val = Math.round(body.energy);
-      const shelter = findRestTarget(body, world, curTile, isBlacklisted);
-      candidates.push(shelter
-        ? { name: 'rest', score, need: 'energy', needVal: val, targetId: shelter.id, ip: shelter.ip, plan: shelter.insideNow ? 'rest_here' : 'enter_rest' }
-        : { name: 'explore', score, need: 'energy', needVal: val, targetId: null, ip: null, plan: 'explore', preferBuildings: false });
-    }
-
-    const woodQty = body.countItem('wood');
-    if (woodQty < cfg.woodTarget) {
-      const tree = findTreeTarget(body, world, curTile, isBlacklisted);
-      if (tree) candidates.push({ name: 'gatherWood', score: cfg.woodWish, need: 'wood', needVal: woodQty, targetId: tree.id, ip: tree.ip, plan: 'chop' });
-    }
-
-    candidates.push({ name: 'explore', score: cfg.exploreBase, need: 'explore', needVal: state.visited.length, targetId: null, ip: null, plan: 'explore', preferBuildings: false });
-
-    // === COMMIT: keep the running goal unless something clearly beats it (stops goal flip-flop) ===
-    if (state.goal && state.step !== 'idle') {
-      for (const c of candidates) if (c.name === state.goal.name) c.score += cfg.commitBonus;
-    }
-    let bestScore = -Infinity;
-    for (const c of candidates) if (c.score > bestScore) bestScore = c.score;
-    const tied = candidates.filter((c) => Math.abs(c.score - bestScore) < 1e-6);
-    return tied.length > 1 && rng ? rng.pick(tied) : tied[0];
+  function tryCloseDoorSafe(body, world, doorId, botLog) {
+    if (!doorId) return false;
+    const dObj = world.getObject(doorId);
+    if (!dObj || dObj.kind !== 'door' || isClosedDoor(dObj) || dObj.props?.state !== 'intact') return false;
+    const res = closeDoor(body, world, doorId);
+    if (botLog) botLog.record(world.getTime(), body.id, 'closeDoor', doorId, res);
+    return res.ok;
   }
 
   function finishArrival(body, world, botLog, config, cfg) {
     const g = state.goal;
     if (!g) return;
+    body.running = false;
 
-    if (g.plan === 'explore') {
+    if (g.plan === 'explore' || g.plan === 'flee_away') {
       if (body.memory) body.memory.scan(body, world, world, state.gameTimeSec, config, { force: true });
       clearGoal(body);
       return;
     }
+    if (g.plan === 'flee_shelter' || g.plan === 'hide_close') {
+      tryCloseDoorSafe(body, world, g.doorId, botLog);
+      state.step = 'hiding';
+      state.goal.name = 'hide';
+      state.goal.plan = 'hide_here';
+      body.clearPath();
+      body.currentAction = { type: 'idle', hiding: true, targetId: g.targetId };
+      return;
+    }
+    if (g.plan === 'hide_barricade') {
+      if (g.doorId && body.countItem('wood') >= cfg.barricadeWood) {
+        const bRes = barricadeDoor(body, world, g.doorId);
+        if (botLog) botLog.record(world.getTime(), body.id, 'barricadeDoor', g.doorId, bRes);
+      }
+      state.step = 'hiding';
+      state.goal.plan = 'hide_here';
+      body.clearPath();
+      body.currentAction = { type: 'idle', hiding: true, targetId: g.targetId };
+      return;
+    }
     if (g.plan === 'enter_rest') {
+      tryCloseDoorSafe(body, world, g.doorId, botLog);
       state.step = 'resting';
       body.clearPath();
       body.currentAction = { type: 'idle', resting: true, targetId: g.targetId };
@@ -231,7 +195,7 @@ export function createNeedsBrain(botIndex = 0) {
 
   function startGoal(body, world, rng, botLog, config, cfg, picked) {
     if (!picked) return;
-    if (state.goal && state.goal.name === picked.name && state.goal.targetId === picked.targetId && state.step !== 'idle') {
+    if (state.goal && state.goal.name === picked.name && state.goal.targetId === picked.targetId && state.goal.plan === picked.plan && state.step !== 'idle') {
       state.goal.score = picked.score;
       state.goal.needVal = picked.needVal;
       return;
@@ -252,6 +216,11 @@ export function createNeedsBrain(botIndex = 0) {
       body.currentAction = { type: 'idle', resting: true, targetId: picked.targetId };
       return;
     }
+    if (picked.plan === 'hide_here') {
+      state.step = 'hiding';
+      body.currentAction = { type: 'idle', hiding: true, targetId: picked.targetId };
+      return;
+    }
     const destIp = picked.plan === 'explore'
       ? pickExploreTile(body, world, rng, cfg, visitedSet, isBlacklisted, Boolean(picked.preferBuildings))
       : picked.ip;
@@ -261,6 +230,7 @@ export function createNeedsBrain(botIndex = 0) {
       clearGoal(body);
       return;
     }
+    body.running = picked.name === 'flee';
     const cur = body.getTile(world);
     if (cur.tx === destIp.tx && cur.tz === destIp.tz) { finishArrival(body, world, botLog, config, cfg); return; }
     const mv = moveTo(body, world, destIp, { targetId: picked.targetId });
@@ -284,9 +254,7 @@ export function createNeedsBrain(botIndex = 0) {
       const res = executeBotAction(body, world, task, config);
       const lbl = task.targetId || (task.ip ? `${task.ip.tx},${task.ip.tz}` : 'self');
       if (botLog) botLog.record(world.getTime(), body.id, task.action, lbl, res);
-      body.currentAction = null;
-      state.overrideTask = null;
-      state.overrideMoving = false;
+      body.currentAction = null; state.overrideTask = null; state.overrideMoving = false;
     };
     if (state.overrideMoving) {
       const st = body.stepMovement(world, dt, { botLog });
@@ -308,6 +276,7 @@ export function createNeedsBrain(botIndex = 0) {
   }
 
   function tick(body, world, dt, { rng = null, botLog = null, config = null, gameTimeSec = null, gameSec = null } = {}) {
+    if (!body || body.dead) return;
     const cfg = resolveBrainConfig(config);
     const stepGameSec = Number.isFinite(gameSec) ? Math.max(0, gameSec) : Math.max(0, (Number(dt) || 0) * cfg.gameSecPerRealSec);
     state.gameTimeSec = Number.isFinite(gameTimeSec) ? Number(gameTimeSec) : (state.gameTimeSec + stepGameSec);
@@ -317,15 +286,19 @@ export function createNeedsBrain(botIndex = 0) {
     markVisited(cur.tx, cur.tz);
     const tileKey = `${cur.tx},${cur.tz}`;
     if (tileKey !== state.lastTileKey) { state.lastTileKey = tileKey; state.sameTileGameSec = 0; }
-    else if (state.step !== 'resting') state.sameTileGameSec += stepGameSec;
+    else if (state.step !== 'resting' && state.step !== 'hiding') state.sameTileGameSec += stepGameSec;
 
     if (tickOverride(body, world, dt, botLog, config)) return;
 
     if (state.goal?.targetId && body.memory && !body.memory.knows(state.goal.targetId)) clearGoal(body);
-    if (state.step !== 'resting' && state.sameTileGameSec >= 1800) {
+    if (state.step !== 'resting' && state.step !== 'hiding' && state.sameTileGameSec >= 1800) {
       if (state.goal?.targetId) blacklistId(state.goal.targetId, cfg);
       clearGoal(body);
       state.sameTileGameSec = 0;
+    }
+
+    if (state.goal?.name !== 'flee' && state.goal?.name !== 'hide') {
+      if (findNearestThreatZombie(body, cfg.fleeDistM, state.gameTimeSec)) state.rethinkTimer = 0;
     }
 
     if (state.step === 'post_action' && state.nextVerb) {
@@ -339,8 +312,8 @@ export function createNeedsBrain(botIndex = 0) {
     state.rethinkTimer -= stepGameSec;
     if (!state.goal || state.step === 'idle' || state.rethinkTimer <= 0) {
       state.rethinkTimer = cfg.rethinkEveryGameSec;
-      const picked = scoreAndPickGoal(body, world, rng, cfg);
-      if (!state.goal || state.step === 'idle' || picked.name !== state.goal.name ||
+      const picked = scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted);
+      if (!state.goal || state.step === 'idle' || picked.name !== state.goal.name || picked.plan !== state.goal.plan ||
           (picked.targetId && picked.targetId !== state.goal.targetId && picked.score > state.goal.score + 10)) {
         if (state.step === 'resting' && state.goal?.name === 'rest' && picked.name !== 'rest' && botLog) {
           botLog.record(world.getTime(), body.id, 'rest', state.goal.targetId || 'shelter', { ok: true, reason: 'interrupted' });
@@ -352,7 +325,15 @@ export function createNeedsBrain(botIndex = 0) {
       state.goal.needVal = picked.needVal;
     }
 
+    if (state.step === 'hiding') {
+      body.running = false;
+      body.currentAction = { type: 'idle', hiding: true, targetId: state.goal?.targetId || null };
+      if (body.fear <= cfg.lowAt) clearGoal(body);
+      return;
+    }
+
     if (state.step === 'resting') {
+      body.running = false;
       body.currentAction = { type: 'idle', resting: true, targetId: state.goal?.targetId || null };
       const res = rest(body, stepGameSec, config);
       if (res.done || !res.ok) {
@@ -363,6 +344,7 @@ export function createNeedsBrain(botIndex = 0) {
     }
 
     if (state.step === 'moving') {
+      body.running = state.goal?.name === 'flee';
       const st = body.stepMovement(world, dt, { botLog });
       if (st.arrived) finishArrival(body, world, botLog, config, cfg);
       else if (st.blocked) {
@@ -375,10 +357,7 @@ export function createNeedsBrain(botIndex = 0) {
 
   function getGoal() {
     if (!state.goal) return null;
-    return {
-      name: state.goal.name, score: Math.round(state.goal.score),
-      targetId: state.goal.targetId || null, need: state.goal.need, needVal: state.goal.needVal,
-    };
+    return { name: state.goal.name, score: Math.round(state.goal.score), targetId: state.goal.targetId || null, need: state.goal.need, needVal: state.goal.needVal };
   }
 
   function serialize() { return JSON.parse(JSON.stringify(state)); }

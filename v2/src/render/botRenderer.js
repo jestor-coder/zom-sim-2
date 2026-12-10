@@ -144,9 +144,7 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
       animator = createBotAnimator(modelObj, [], { fade: fadeSec, logger });
     }
 
-    if (botLog) {
-      botLog.setAnimInfo(bot.id, modelName, clipCount);
-    }
+    if (botLog) botLog.setAnimInfo(bot.id, modelName, clipCount);
 
     const ringGeo = new THREE.RingGeometry(0.36, 0.52, 20);
     ringGeo.rotateX(-Math.PI / 2);
@@ -177,6 +175,7 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
       ownedDisposables,
       heldItemName: null,
       activeVaultRef: null,
+      playedDeath: false,
       prevX: bot.x,
       prevZ: bot.z,
       lastLogSeq: latest ? latest.seq : 0,
@@ -185,9 +184,7 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
 
   function disposeBotNode(rec) {
     if (rec.animator) rec.animator.dispose();
-    for (const d of rec.ownedDisposables) {
-      if (d && typeof d.dispose === 'function') d.dispose();
-    }
+    for (const d of rec.ownedDisposables) if (d && typeof d.dispose === 'function') d.dispose();
     root.remove(rec.group);
   }
 
@@ -220,9 +217,7 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
   }
 
   let unsub = null;
-  if (events) {
-    unsub = events.on('world:changed', () => rebuildOutdoorDrops());
-  }
+  if (events) unsub = events.on('world:changed', () => rebuildOutdoorDrops());
   rebuildOutdoorDrops();
 
   function syncHeldItem(rec) {
@@ -237,13 +232,21 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
   function updateBotAnimation(rec, bot, simDt) {
     if (!rec.animator) return;
 
-    // Visual-only vertical arc during a window vault (collision/body y stays 0)
     const visualY = bot.vault ? computeVaultVisualY(bot.vault, config) : 0;
     if (rec.modelObj) rec.modelObj.position.y = visualY;
     if (rec.badgeSprite) rec.badgeSprite.position.y = 2.25 + visualY;
 
     if (simDt <= 0) {
       rec.animator.update(0);
+      syncHeldItem(rec);
+      return;
+    }
+    if (bot.dead) {
+      if (!rec.playedDeath) {
+        rec.playedDeath = true;
+        rec.animator.play('death', { loop: false, fade: fadeSec, clampWhenFinished: true, returnToIdle: false });
+      }
+      rec.animator.update(simDt);
       syncHeldItem(rec);
       return;
     }
@@ -258,9 +261,7 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
     const latest = botLog ? (botLog.getLatestActionForBot ? botLog.getLatestActionForBot(bot.id) : botLog.getLatestForBot(bot.id)) : null;
 
     if (bot.vault) {
-      if (latest && latest.seq !== rec.lastLogSeq) {
-        rec.lastLogSeq = latest.seq;
-      }
+      if (latest && latest.seq !== rec.lastLogSeq) rec.lastLogSeq = latest.seq;
       if (rec.activeVaultRef !== bot.vault) {
         rec.activeVaultRef = bot.vault;
         const jumpDur = rec.animator.getClipDuration('Jump');
@@ -280,7 +281,6 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
 
     rec.activeVaultRef = null;
 
-    // Detect freshly executed actions from botLog (covers one-tick testScript actions)
     if (latest && latest.seq !== rec.lastLogSeq) {
       rec.lastLogSeq = latest.seq;
       if (latest.action && latest.action !== 'moveTo' && latest.action !== 'vault') {

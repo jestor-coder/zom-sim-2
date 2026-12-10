@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L2.8',
+  version: 'v2.L2.9',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -112,7 +112,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   perception: {
     survivor: { dayM: 40, coneDeg: 120, nightM: 15, flashlightM: 25, closeM: 3 },
     zombie: { dayM: 15, nightM: 8 },
-    noise: { footstep: 5, chop: 25, shout: 25, gunshot: 60, hammer: 20 },
+    noise: { footstep: 5, chop: 25, shout: 25, gunshot: 60, hammer: 20, door: 8 },
   },
   build: { path: ['wood', 'concrete', 'steel'], hp: [60, 120, 200] },
   inventory: { slots: 8, backpackSlots: 12 },
@@ -173,7 +173,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
     smoothTime: 0.14, targetY: 0.5, clampMarginM: 0.3, minCameraYM: 0.8,
     damping: 10, keyPanSpeed: 36,
   },
+  world: {
+    doorsClosedAtStart: 0.5,
+  },
   bots: {
+    runSpeedMps: 3.0,
     runSpeedThreshold: 2.5,
   },
   needs: {
@@ -181,6 +185,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     thirstPerGameHour: 6,
     energyPerGameHour: 3,
     fearDecayPerGameHour: 20,
+    fearPerZombieSeen: 60,
     starveHpPerGameHour: 5,
     restPerGameHour: 20,
     lowAt: 30,
@@ -204,6 +209,25 @@ export const DEFAULT_SETTINGS = Object.freeze({
     maxRetries: 2,
     blacklistGameMin: 60,
     restUntil: 90,
+    fleeDistM: 20,
+    barricadeWood: 2,
+  },
+  zombies: {
+    count: 6,
+    walkSpeedMps: 1.0,
+    chaseSpeedMps: 2.2,
+    wanderRadiusM: 30,
+    noticeSec: 1.5,
+    replanSec: 2,
+    attackRangeM: 1.1,
+    damage: 8,
+    attackEverySec: 1.5,
+    loseAfterSec: 20,
+    minSpawnDistM: 40,
+    hp: 100,
+    radiusM: 0.35,
+    barricadeDamage: 15,
+    fearOnBite: 20,
   },
 });
 

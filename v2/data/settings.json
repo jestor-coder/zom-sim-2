@@ -1,5 +1,5 @@
 {
-  "version": "v2.L2.8",
+  "version": "v2.L2.9",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -725,7 +725,8 @@
       "chop": 25,
       "shout": 25,
       "gunshot": 60,
-      "hammer": 20
+      "hammer": 20,
+      "door": 8
     }
   },
   "build": {
@@ -2355,7 +2356,8 @@
         "item": "wood",
         "qty": 1
       }
-    ]
+    ],
+    "runSpeedMps": 3.0
   },
   "needs": {
     "hungerPerGameHour": 2,
@@ -2365,7 +2367,8 @@
     "starveHpPerGameHour": 5,
     "lowAt": 30,
     "criticalAt": 10,
-    "restPerGameHour": 20
+    "restPerGameHour": 20,
+    "fearPerZombieSeen": 60
   },
   "memory": {
     "scanEveryGameSec": 30,
@@ -2377,13 +2380,35 @@
     "default": "needs",
     "rethinkEveryGameSec": 120,
     "criticalBonus": 30,
-      "commitBonus": 15,
+    "commitBonus": 15,
     "woodWish": 25,
     "woodTarget": 6,
     "exploreBase": 15,
     "exploreRadiusM": 60,
     "maxRetries": 2,
     "blacklistGameMin": 60,
-    "restUntil": 90
+    "restUntil": 90,
+    "fleeDistM": 20,
+    "barricadeWood": 2
+  },
+  "world": {
+    "doorsClosedAtStart": 0.5
+  },
+  "zombies": {
+    "count": 6,
+    "walkSpeedMps": 1.0,
+    "chaseSpeedMps": 2.2,
+    "wanderRadiusM": 30,
+    "noticeSec": 1.5,
+    "replanSec": 2,
+    "attackRangeM": 1.1,
+    "damage": 8,
+    "attackEverySec": 1.5,
+    "loseAfterSec": 20,
+    "minSpawnDistM": 40,
+    "hp": 100,
+    "radiusM": 0.35,
+    "barricadeDamage": 15,
+    "fearOnBite": 20
   }
 }
