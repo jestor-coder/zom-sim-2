@@ -163,7 +163,9 @@ export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
 
       const frameBox = pushDoorFrameTrim(trimBoxes, wh, wallT);
 
-      if (state === 'broken') {
+      // Open (walk-through) doors draw the open doorway; locked or blocksMove doors draw closed
+      const doorIsOpen = !obj.props?.locked && !(Array.isArray(obj.tags) && obj.tags.includes('blocksMove'));
+      if (state === 'broken' || (doorIsOpen && hasModDoorOpen)) {
         if (hasModDoorOpen) {
           const sx = wh.width / Math.max(doorOpenEntry.measured.width, 0.1);
           const sy = wh.height / Math.max(doorOpenEntry.measured.height, 0.1);

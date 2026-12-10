@@ -276,6 +276,10 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
         for (const rec of buildingRecords) rebuildBuildingDynamic(rec.id, false);
       } else if (evt?.buildingId) {
         rebuildBuildingDynamic(evt.buildingId, false);
+      } else if (evt?.type === 'setTag' && evt?.id) {
+        // Door opened/closed: redraw that building's doorway
+        const changed = world.getObject(evt.id);
+        if (changed?.kind === 'door' && changed.props?.buildingId) rebuildBuildingDynamic(changed.props.buildingId, false);
       }
     });
   }

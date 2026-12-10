@@ -1,4 +1,8 @@
-# Changelog — Zombie Sim v2 (`v2.L2.6`)
+# Changelog — Zombie Sim v2 (`v2.L2.7`)
+
+## v2.L2.7 — Doors draw open/closed correctly
+- buildingOpenings.js: unlocked doors without blocksMove draw the open doorway model (was: closed unless broken).
+- mapRenderer.js: setTag on a door rebuilds that building's openings so open/close shows live.
 
 ## v2.L2.6 — Needs brain fixes (WC-L2-17)
 - needsBrain: running goal gets `brain.commitBonus` (15) so equal-score critical goals no longer flip-flop.
