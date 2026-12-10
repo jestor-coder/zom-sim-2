@@ -75,6 +75,48 @@ export function createFollowCam(domElement, config, options = {}) {
     if (wasActive && !silent && onModeChange) onModeChange({ active: false, kind: null, id: null });
   }
 
+  function findNextLivingSurvivor(afterId = null) {
+    const all = getSurvivors();
+    const alive = all.filter((b) => b && !b.dead && b.hp > 0);
+    if (!alive.length) return null;
+    if (!afterId) return alive[0];
+    const allIdx = all.findIndex((b) => b && b.id === afterId);
+    if (allIdx === -1) return alive[0];
+    for (let step = 1; step <= all.length; step += 1) {
+      const cand = all[(allIdx + step) % all.length];
+      if (cand && !cand.dead && cand.hp > 0) return cand;
+    }
+    return null;
+  }
+
+  // === CYCLE_SURVIVOR_OR_FREE ===
+  // HUD camera button cycle: Free -> living survivors in order -> Free.
+  function cycleSurvivorOrFree() {
+    const all = getSurvivors();
+    const alive = all.filter((b) => b && !b.dead && b.hp > 0);
+    if (!alive.length) {
+      setOverview();
+      return false;
+    }
+    if (!active) return follow('bot', alive[0].id);
+    if (targetKind !== 'bot') {
+      setOverview();
+      return true;
+    }
+    const aliveIdx = alive.findIndex((b) => b.id === targetId);
+    if (aliveIdx === -1) {
+      const next = findNextLivingSurvivor(targetId);
+      if (next) return follow('bot', next.id);
+      setOverview();
+      return true;
+    }
+    if (aliveIdx + 1 < alive.length) {
+      return follow('bot', alive[aliveIdx + 1].id);
+    }
+    setOverview();
+    return true;
+  }
+
   function cycle(dir = 1) {
     const list = listCycleTargets();
     if (!list.length) { setOverview(); return false; }
@@ -154,8 +196,8 @@ export function createFollowCam(domElement, config, options = {}) {
     if (body.dead || body.hp <= 0) {
       deathTimer += safeDt;
       if (deathTimer >= cfg.deathHoldSec) {
-        const nextSurv = getSurvivors().find((b) => b && !b.dead && b.hp > 0);
-        if (nextSurv) follow('bot', nextSurv.id);
+        const nextSurv = findNextLivingSurvivor(targetKind === 'bot' ? targetId : null);
+        if (nextSurv && nextSurv.id !== targetId) follow('bot', nextSurv.id);
         else setOverview();
         return null;
       }
@@ -194,6 +236,7 @@ export function createFollowCam(domElement, config, options = {}) {
     follow,
     setOverview,
     cycle,
+    cycleSurvivorOrFree,
     update,
     resize,
     dispose,

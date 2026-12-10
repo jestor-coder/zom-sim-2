@@ -1,0 +1,70 @@
+// === HEAVY_CHECKS ===
+// Registry and on-demand runners for heavy World Checks (> ~1s on phones).
+// Startup skips these so phones never hang; the debug panel's "Run heavy checks" runs them.
+// Zero Three.js, zero DOM, zero window.
+
+import { runSafe } from './worldCheckHelpers.js';
+import { checkL2MemoryOnlyTargets, checkL2ThreeDaySurvival } from './worldCheckL2Step3.js';
+import { checkL2OneDayWithZombies } from './worldCheckL2Step4.js';
+import { checkL2TwoDayCombatRun, checkL2FollowCamIndoors } from './worldCheckL2Step5.js';
+
+export const HEAVY_CHECK_IDS = Object.freeze([
+  'WC-L2-16',
+  'WC-L2-17',
+  'WC-L2-24',
+  'WC-L2-32',
+  'WC-L2-33',
+]);
+
+const HEAVY_CHECK_SET = new Set(HEAVY_CHECK_IDS);
+
+export const HEAVY_SKIP_REASON = 'skipped (heavy, tap Run heavy checks)';
+
+export function isHeavyCheck(id) {
+  return HEAVY_CHECK_SET.has(String(id || ''));
+}
+
+export function makeSkippedHeavyResult(id, title) {
+  return {
+    id,
+    title,
+    pass: true,
+    skipped: true,
+    heavy: true,
+    details: HEAVY_SKIP_REASON,
+  };
+}
+
+function buildHeavySpecs(world, options) {
+  return [
+    { id: 'WC-L2-16', title: 'L2: brain never targets unremembered object id (1 game day)', fn: () => checkL2MemoryOnlyTargets(options) },
+    { id: 'WC-L2-17', title: 'L2: 3 game days headless (4 bots): no starve/stuck/retry loops', fn: () => checkL2ThreeDaySurvival(options) },
+    { id: 'WC-L2-24', title: 'L2: 1d headless 4b+6z walkable, no NaN, no stuck CHASE, snap OK', fn: () => checkL2OneDayWithZombies(options) },
+    { id: 'WC-L2-32', title: 'L2: 2d headless 4b+6z kill, ammo>=0, walkable, snap OK', fn: () => checkL2TwoDayCombatRun(options) },
+    { id: 'WC-L2-33', title: 'L2: follow cam indoors stays in building & clear of walls (200f)', fn: () => checkL2FollowCamIndoors(world, options.config) },
+  ];
+}
+
+export function runSingleHeavyCheck(id, world, options = {}) {
+  const spec = buildHeavySpecs(world, options).find((s) => s.id === id);
+  if (!spec) return null;
+  return { ...runSafe(spec.id, spec.title, spec.fn), heavy: true, skipped: false };
+}
+
+export function runHeavyWorldChecks(world, options = {}) {
+  return buildHeavySpecs(world, options).map((s) => ({ ...runSafe(s.id, s.title, s.fn), heavy: true, skipped: false }));
+}
+
+export async function runHeavyChecksMerged(report, world, options = {}) {
+  const nextResults = (report?.results || []).map((r) => ({ ...r }));
+  for (const id of HEAVY_CHECK_IDS) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const fresh = runSingleHeavyCheck(id, world, options);
+    if (!fresh) continue;
+    const idx = nextResults.findIndex((r) => r.id === id);
+    if (idx >= 0) nextResults[idx] = fresh;
+    else nextResults.push(fresh);
+  }
+  const allPass = nextResults.every((r) => r.pass);
+  return { ...report, results: nextResults, allPass, summary: allPass ? 'ALL PASS' : 'FAIL' };
+}

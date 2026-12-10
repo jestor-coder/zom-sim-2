@@ -1,4 +1,10 @@
-# Changelog — Zombie Sim v2 (`v2.L2.10`)
+# Changelog — Zombie Sim v2 (`v2.L2.11`)
+
+## v2.L2.11 — Step 5b Fix: On-Demand Heavy Checks & Single HUD Camera Button
+- **Version bumped** to `v2.L2.11` (`src/version.js`).
+- **Fast phone startup (`src/debug/heavyChecks.js`, `src/debug/worldCheck.js`, `src/ui/debugPanel.js`, `src/main.js`):** Marked heavy multi-day & 200-frame checks (`WC-L2-16`, `WC-L2-17`, `WC-L2-24`, `WC-L2-32`, `WC-L2-33`) as heavy so startup skips them (`SKIP`, never `FAIL`, with `"skipped (heavy, tap Run heavy checks)"`). Added a `"Run heavy checks"` button next to `"Run WC-17 (3s)"` in the debug panel that displays `"running..."` while running them and updates the PASS/FAIL rows afterward. All check functions remain exported and unchanged for headless tests.
+- **Single HUD camera cycle button (`src/ui/hud.js`, `src/camera/followCam.js`, `src/main.js`):** Removed the floating `◀ Overview ▶` camera bar and `setCameraBar`; added ONE normal-flow `🎥 Free` button inside `.hud-bar` (same `.hud-btn` style as `1x`/`2x`/`4x`, single-tap mobile responsive, names trimmed to 8 chars) cycling `🎥 Free` → living survivors in order → `🎥 Free` (staying on `🎥 Free` when bots are not spawned). Fixed death-follow handoff to jump to the next living survivor in order (or `Free` if none left), sharing `followCam` state with panel `🎥 Follow` buttons and `F`/`Esc`/`[`/`]` keys.
+- **Preserved untouched:** `testScript.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`, `needsTargets.js`, `worldCheckL2Step5.js`, and all locked L1/L2 files.
 
 ## v2.L2.10 — Layer 2 Step 5: Survivor Combat, Weapons/Armour & Third-Person Follow Camera
 - **Version bumped** to `v2.L2.10` (`src/version.js`, `data/settings.json`, `src/core/config.js`).

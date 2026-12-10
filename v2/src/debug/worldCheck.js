@@ -30,11 +30,8 @@ import {
   checkL2WindowVault,
 } from './worldCheckL2Step1.js';
 import {
-  checkL2NeedsRates,
-  checkL2NeedsSpeedAndPause,
-  checkL2MemoryVision,
-  checkL2MemoryUpdateAndStale,
-  checkL2NeedsAndMemorySnapshot,
+  checkL2NeedsRates, checkL2NeedsSpeedAndPause, checkL2MemoryVision,
+  checkL2MemoryUpdateAndStale, checkL2NeedsAndMemorySnapshot,
 } from './worldCheckL2Step2.js';
 import {
   checkL2DrinkWaterGoal, checkL2HungryExploreThenSearch,
@@ -42,10 +39,19 @@ import {
 } from './worldCheckL2Step3.js';
 import { runL2Step4Checks } from './worldCheckL2Step4.js';
 import { runL2Step5Checks } from './worldCheckL2Step5.js';
+import { HEAVY_CHECK_IDS, isHeavyCheck, makeSkippedHeavyResult, runHeavyWorldChecks } from './heavyChecks.js';
+export { HEAVY_CHECK_IDS, runHeavyWorldChecks };
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
-  const version = options.version || 'v2.L2.10';
+  const version = options.version || 'v2.L2.11';
+  const skipHeavy = Boolean(options.skipHeavy);
+  const runCheck = (id, title, fn) => {
+    if (skipHeavy && isHeavyCheck(id)) return makeSkippedHeavyResult(id, title);
+    const res = runSafe(id, title, fn);
+    if (isHeavyCheck(id)) res.heavy = true;
+    return res;
+  };
   const mapInfo = world.getMapInfo();
   const seed = options.seed ?? world.getSeed();
   const renderedBounds = options.renderedBounds || null;
@@ -366,13 +372,13 @@ export function runWorldCheck(world, options = {}) {
   // === LAYER 2 STEP 3 CHECKS ===
   results.push(runSafe('WC-L2-14', 'L2: thirsty bot w/ empty bottle & known water fills & drinks <= 2h', () => checkL2DrinkWaterGoal(options)));
   results.push(runSafe('WC-L2-15', 'L2: hungry bot explores w/o memory, searches after seeing container', () => checkL2HungryExploreThenSearch(options)));
-  results.push(runSafe('WC-L2-16', 'L2: brain never targets unremembered object id (1 game day)', () => checkL2MemoryOnlyTargets(options)));
-  results.push(runSafe('WC-L2-17', 'L2: 3 game days headless (4 bots): no starve/stuck/retry loops', () => checkL2ThreeDaySurvival(options)));
+  results.push(runCheck('WC-L2-16', 'L2: brain never targets unremembered object id (1 game day)', () => checkL2MemoryOnlyTargets(options)));
+  results.push(runCheck('WC-L2-17', 'L2: 3 game days headless (4 bots): no starve/stuck/retry loops', () => checkL2ThreeDaySurvival(options)));
   results.push(runSafe('WC-L2-18', 'L2: ?brain=test drives testScript & WC-21..24 pass', () => checkL2TestBrainSwitch(options)));
 
   // === LAYER 2 STEP 4 & 5 CHECKS ===
-  runL2Step4Checks(results, runSafe, options);
-  runL2Step5Checks(world, results, runSafe, options);
+  runL2Step4Checks(results, runCheck, options);
+  runL2Step5Checks(world, results, runCheck, options);
 
   const allPass = results.every((r) => r.pass);
   return { version, mapId: mapInfo.id, seed, date: options.date || new Date().toISOString(), allPass, summary: allPass ? 'ALL PASS' : 'FAIL', results };
@@ -383,8 +389,9 @@ export function formatWorldCheckReport(report) {
     `Zombie Sim World Check — ${report.version}`,
     `Map: ${report.mapId} | Seed: ${report.seed} | Date: ${report.date}`,
     `Summary: ${report.summary}`,
-    '',
   ];
-  for (const r of report.results) lines.push(`${r.pass ? 'PASS' : 'FAIL'}  ${r.id}  ${r.title}  (${r.details})`);
+  if (report.results.some((r) => r.skipped && (r.id === 'WC-L2-32' || r.id === 'WC-L2-33'))) lines.push('WC-L2-32/33: skipped (heavy, tap Run heavy checks)');
+  lines.push('');
+  for (const r of report.results) lines.push(`${r.skipped ? 'SKIP' : (r.pass ? 'PASS' : 'FAIL')}  ${r.id}  ${r.title}  (${r.details})`);
   return lines.join('\n') + '\n';
 }

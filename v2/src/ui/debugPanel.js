@@ -5,7 +5,7 @@
 import { formatWorldCheckReport } from '../debug/worldCheck.js';
 
 export function createDebugPanel(rootElement, options) {
-  const { version, seed, mapInfo = null, counts = null, onRunWc17 = null } = options;
+  const { version, seed, mapInfo = null, counts = null, onRunWc17 = null, onRunHeavyChecks = null } = options;
 
   const panel = document.createElement('aside');
   panel.className = 'debug-panel';
@@ -68,6 +68,11 @@ export function createDebugPanel(rootElement, options) {
   wc17Btn.className = 'debug-hide-btn';
   wc17Btn.textContent = 'Run WC-17 (3s)';
 
+  const heavyBtn = document.createElement('button');
+  heavyBtn.type = 'button';
+  heavyBtn.className = 'debug-hide-btn';
+  heavyBtn.textContent = 'Run heavy checks';
+
   const copyBtn = document.createElement('button');
   copyBtn.type = 'button';
   copyBtn.className = 'debug-hide-btn';
@@ -83,6 +88,7 @@ export function createDebugPanel(rootElement, options) {
   noteEl.style.marginBottom = '0';
 
   if (onRunWc17) actionRow.appendChild(wc17Btn);
+  if (onRunHeavyChecks) actionRow.appendChild(heavyBtn);
   actionRow.append(copyBtn, dlBtn, noteEl);
   body.appendChild(actionRow);
 
@@ -167,6 +173,30 @@ export function createDebugPanel(rootElement, options) {
     });
   }
 
+  // === RUN_HEAVY_CHECKS_BUTTON ===
+  if (onRunHeavyChecks) {
+    heavyBtn.addEventListener('click', async () => {
+      heavyBtn.disabled = true;
+      heavyBtn.textContent = 'running...';
+      noteEl.textContent = '';
+      try {
+        const updatedReport = await onRunHeavyChecks();
+        if (updatedReport && lastRenderArgs) {
+          lastRenderArgs = { ...lastRenderArgs, worldCheckReport: updatedReport };
+        }
+        const heavyRows = (lastRenderArgs?.worldCheckReport?.results || []).filter((r) => r.heavy && !r.skipped);
+        const allOk = heavyRows.length > 0 && heavyRows.every((r) => r.pass);
+        noteEl.textContent = allOk ? 'Heavy PASS' : 'Heavy FAIL';
+      } catch (err) {
+        noteEl.textContent = err?.message || 'Heavy check error';
+      } finally {
+        heavyBtn.disabled = false;
+        heavyBtn.textContent = 'Run heavy checks';
+        if (lastRenderArgs) renderReport(lastRenderArgs);
+      }
+    });
+  }
+
   function setVisible(visible) {
     panel.hidden = !visible;
   }
@@ -185,12 +215,12 @@ export function createDebugPanel(rootElement, options) {
 
     list.innerHTML = '';
 
-    const appendRow = (pass, labelText) => {
+    const appendRow = (pass, labelText, pillLabel = null) => {
       const li = document.createElement('li');
       li.className = 'debug-row';
       const pill = document.createElement('span');
       pill.className = `debug-pill ${pass ? 'is-pass' : 'is-fail'}`;
-      pill.textContent = pass ? 'PASS' : 'FAIL';
+      pill.textContent = pillLabel || (pass ? 'PASS' : 'FAIL');
       const text = document.createElement('span');
       text.className = 'debug-text';
       text.textContent = labelText;
@@ -208,7 +238,13 @@ export function createDebugPanel(rootElement, options) {
     }
     if (worldCheckReport) {
       for (const r of worldCheckReport.results) {
-        appendRow(r.pass, `${r.id} ${r.title}`);
+        if (r.skipped) {
+          appendRow(true, `${r.id}: ${r.details}`, 'SKIP');
+        } else if (r.heavy) {
+          appendRow(r.pass, `${r.id} ${r.title} (${r.details})`);
+        } else {
+          appendRow(r.pass, `${r.id} ${r.title}`);
+        }
       }
     }
   }

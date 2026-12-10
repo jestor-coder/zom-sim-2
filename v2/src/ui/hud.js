@@ -1,21 +1,15 @@
 // === HUD ===
 // Renders version badge, day/time/phase readout, speed buttons (0/1/2/4), Home, Record,
-// Bots toggle, and debug toggles (shown automatically on ?debug=1, or via Debug button).
-
-function ensureCamBarStyles() {
-  if (document.getElementById('v2-hud-cam-style')) return;
-  const st = document.createElement('style');
-  st.id = 'v2-hud-cam-style';
-  st.textContent = [
-    '.hud-cam-bar{position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:16;pointer-events:auto;display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border-radius:9px;background:rgba(12,18,26,0.86);border:1px solid rgba(255,255,255,0.16);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);font-size:11.5px;color:#edf2f7;box-shadow:0 3px 12px rgba(0,0,0,0.4);max-width:calc(100vw - 20px);}',
-    '.hud-cam-bar[hidden]{display:none;}',
-    '.hud-cam-label{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px;color:#9ae6b4;font-weight:700;}',
-  ].join('\n');
-  document.head.appendChild(st);
-}
+// Bots toggle, single-tap 🎥 camera cycle button (normal flow), and debug toggles.
 
 function pad2(n) {
   return String(Math.floor(n)).padStart(2, '0');
+}
+
+function shortCamName(name) {
+  const s = String(name || '').trim();
+  if (!s) return 'Free';
+  return s.length > 8 ? s.slice(0, 8) : s;
 }
 
 export function createHud(rootElement, options) {
@@ -27,17 +21,14 @@ export function createHud(rootElement, options) {
     onHome,
     onRecordToggle,
     onToggleBots,
+    onCycleCamera,
     onToggleGrid,
     onToggleScaleCheck,
     onToggleNav,
     onToggleVolumes,
     onToggleIp,
     onToggleCutaway,
-    onCamPrev,
-    onCamNext,
-    onCamOverview,
   } = options;
-  ensureCamBarStyles();
 
   const bar = document.createElement('div');
   bar.className = 'hud-bar';
@@ -85,6 +76,34 @@ export function createHud(rootElement, options) {
   const recBtn = addBtn(bar, '● Rec', 'Record seekable video clip', onRecordToggle, 'hud-rec');
   const botsBtn = addBtn(bar, 'Bots', 'Spawn or despawn 4 scripted test bots', onToggleBots);
 
+  // === CAMERA_CYCLE_BUTTON (normal flow inside HUD bar, single-tap on mobile) ===
+  let camBtn = null;
+  if (onCycleCamera) {
+    camBtn = document.createElement('button');
+    camBtn.type = 'button';
+    camBtn.className = 'hud-btn';
+    camBtn.style.touchAction = 'manipulation';
+    camBtn.textContent = '🎥 Free';
+    camBtn.title = 'Cycle camera: Free -> survivors -> Free';
+    let lastTapTs = 0;
+    const triggerCycle = (e) => {
+      const now = performance.now();
+      if (now - lastTapTs < 250) return;
+      lastTapTs = now;
+      e.stopPropagation();
+      onCycleCamera();
+    };
+    camBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+    camBtn.addEventListener('pointerup', (e) => {
+      if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+        e.preventDefault();
+        triggerCycle(e);
+      }
+    });
+    camBtn.addEventListener('click', triggerCycle);
+    bar.appendChild(camBtn);
+  }
+
   const debugGroup = document.createElement('div');
   debugGroup.className = 'hud-debug-group';
   debugGroup.hidden = !showDebugControls;
@@ -105,19 +124,6 @@ export function createHud(rootElement, options) {
   bar.appendChild(debugGroup);
 
   rootElement.appendChild(bar);
-
-  // === FOLLOW CAMERA BAR ===
-  const camBar = document.createElement('div');
-  camBar.className = 'hud-cam-bar';
-  camBar.hidden = true;
-  const prevBtn = addBtn(camBar, '◀', 'Previous survivor / zombie ([)', onCamPrev);
-  const camLabel = document.createElement('span');
-  camLabel.className = 'hud-cam-label';
-  camLabel.textContent = 'Overview';
-  camBar.appendChild(camLabel);
-  const nextBtn = addBtn(camBar, '▶', 'Next survivor / zombie (])', onCamNext);
-  const ovBtn = addBtn(camBar, 'Overview', 'Return to overview camera (Esc)', onCamOverview);
-  rootElement.appendChild(camBar);
 
   let lastRenderedKey = '';
 
@@ -153,17 +159,15 @@ export function createHud(rootElement, options) {
   }
 
   let lastCamKey = '';
-  function setCameraBar({ visible = false, following = false, label = 'Overview' } = {}) {
-    camBar.hidden = !visible;
-    const key = `${visible}|${following}|${label}`;
+  function setCameraButton({ following = false, name = 'Free' } = {}) {
+    if (!camBtn) return;
+    const label = following ? `🎥 ${shortCamName(name)}` : '🎥 Free';
+    const key = `${following}|${label}`;
     if (key === lastCamKey) return;
     lastCamKey = key;
-    camLabel.textContent = label;
-    camLabel.style.color = following ? '#9ae6b4' : '#cbd5e0';
-    if (ovBtn) ovBtn.classList.toggle('is-active', !following);
-    if (prevBtn) prevBtn.disabled = false;
-    if (nextBtn) nextBtn.disabled = false;
+    camBtn.textContent = label;
+    camBtn.classList.toggle('is-active', Boolean(following));
   }
 
-  return { element: bar, update, setRecordingState, setToggleStates, setCameraBar };
+  return { element: bar, update, setRecordingState, setToggleStates, setCameraButton };
 }
