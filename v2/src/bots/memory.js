@@ -69,7 +69,8 @@ function deriveObjectKindAndState(obj) {
 function getSightProbePoint(origin, obj, tileSizeM) {
   const ox = Number(obj.pose?.x ?? 0);
   const oz = Number(obj.pose?.z ?? 0);
-  if (!isSightBlocker(obj)) return { x: ox, z: oz };
+  // Use the edge probe for anything tagged blocksSight (even a chopped tree), since LOS volumes may still contain it
+  if (!isSightBlocker(obj) && !(Array.isArray(obj.tags) && obj.tags.includes(TAGS.BLOCKS_SIGHT))) return { x: ox, z: oz };
 
   let minX; let maxX; let minZ; let maxZ;
   if (obj.kind === 'building' && obj.footprint) {

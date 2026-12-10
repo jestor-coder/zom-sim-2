@@ -1,5 +1,8 @@
 # Changelog — Zombie Sim v2 (`v2.L2.2`)
 
+## v2.L2.3 — memory fix
+- memory.js: chopped trees are now seen through the edge probe too (their LOS volume can still exist), so memory updates the tree to stump/chopped. Fixes WC-L2-12.
+
 ## v2.L2.2 — Layer 2 Step 2: Survivor Needs & Perception Memory
 - **Version bumped** to `v2.L2.2` (`src/version.js`, `data/settings.json`, `src/core/config.js`).
 - **Needs (`src/bots/needs.js`, `data/settings.json`):** Added pure `tickNeeds(body, gameSec, config, botLog, stamp)` and `getNeeds(body)` driven by `settings.needs` (`hungerPerGameHour: 4`, `thirstPerGameHour: 6`, `energyPerGameHour: 3`, `fearDecayPerGameHour: 20`, `starveHpPerGameHour: 5`, `lowAt: 30`, `criticalAt: 10`). Hunger/thirst/energy drop on a `0..100` scale, fear decays toward `0`, injury is computed dynamically from `hp/maxHp`, starvation/dehydration drops `hp` (clamped `>= 0`), and threshold crossings log once (`need <botId> <name> low|high|critical`) in Log Lines.
