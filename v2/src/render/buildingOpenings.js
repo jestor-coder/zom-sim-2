@@ -123,6 +123,7 @@ export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
   const trimBoxes = [];
   const winFrameBoxes = [];
   const barricadeBoxes = [];
+  const openDoorPanels = [];
   const fbDoorWallBoxes = [];
   const codeWinWallBoxes = [];
   const dropBoxes = [];
@@ -170,6 +171,18 @@ export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
           const sx = wh.width / Math.max(doorOpenEntry.measured.width, 0.1);
           const sy = wh.height / Math.max(doorOpenEntry.measured.height, 0.1);
           doorOpenTrs.push({ x: wh.cx, y: wh.minY, z: wh.cz, rotY: rotWall, sx, sy, sz: 1 });
+        }
+        // === OPEN DOOR PANEL: door swung 90 deg inward on its hinge (not for broken doors) ===
+        if (state !== 'broken') {
+          const tile = obj.props?.tile || { tx: obj.tx, tz: obj.tz };
+          const inT = obj.props?.insideTile || tile;
+          const inSign = (isNS ? Math.sign(inT.tz - tile.tz) : Math.sign(inT.tx - tile.tx)) || 1;
+          const pw = wh.width * 0.88;
+          const ph = wh.height * 0.97;
+          const hinge = -wh.width * 0.5 + 0.04;
+          openDoorPanels.push(isNS
+            ? { x: wh.cx + hinge, y: wh.minY + ph * 0.5, z: wh.cz + inSign * pw * 0.5, sx: 0.06, sy: ph, sz: pw }
+            : { x: wh.cx + inSign * pw * 0.5, y: wh.minY + ph * 0.5, z: wh.cz + hinge, sx: pw, sy: ph, sz: 0.06 });
         }
       } else if (hasModDoor) {
         const sx = wh.width / Math.max(doorClosedEntry.measured.width, 0.1);
@@ -276,6 +289,7 @@ export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
   addBoxes(rec.openingsGroup, glassPaneBoxes, colors.objects.windowGlass || '#63b3ed', localDisposables, { transparent: true, opacity: 0.45 });
   addBoxes(rec.openingsGroup, shardBoxes, WINDOW_SHARD_COLOR, localDisposables, { transparent: true, opacity: 0.72 });
   addBoxes(rec.openingsGroup, barricadeBoxes, '#8b5a2b', localDisposables);
+  addBoxes(rec.openingsGroup, openDoorPanels, '#6b4226', localDisposables);
 
   for (const [aKey, list] of furnGlb.entries()) gltfCache.addInstancedAsset(rec.furnitureGroup, aKey, list, localDisposables);
   for (const [hex, list] of furnFb.entries()) addBoxes(rec.furnitureGroup, list, hex, localDisposables);

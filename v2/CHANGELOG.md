@@ -1,4 +1,7 @@
-# Changelog — Zombie Sim v2 (`v2.L2.7`)
+# Changelog — Zombie Sim v2 (`v2.L2.8`)
+
+## v2.L2.8 — Open doors show the door panel
+- buildingOpenings.js: open (not broken) doors draw a wooden door panel swung 90 deg inward at the hinge side.
 
 ## v2.L2.7 — Doors draw open/closed correctly
 - buildingOpenings.js: unlocked doors without blocksMove draw the open doorway model (was: closed unless broken).
