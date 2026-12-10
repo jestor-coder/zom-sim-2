@@ -113,7 +113,7 @@ export function checkL2NeedsRates(options = {}) {
 
   // Verify threshold crossing logs once per crossing & starvation clamps hp >= 0
   const tBody = createBotBody({ id: 'bot2', hunger: lowAt + 1, thirst: 100, energy: 100, fear: 0, hp: 2, config: cfg, botLog });
-  for (let i = 0; i < 120; i += 1) {
+  for (let i = 0; i < 240; i += 1) {
     tickNeeds(tBody, 300, cfg, botLog, { day: 1, hour: 12, minute: 0 });
   }
   const needLogs = botLog.getBotEntries('bot2', 50).filter((e) => e.action === 'need');

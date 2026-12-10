@@ -1,4 +1,10 @@
-# Changelog — Zombie Sim v2 (`v2.L2.5`)
+# Changelog — Zombie Sim v2 (`v2.L2.6`)
+
+## v2.L2.6 — Needs brain fixes (WC-L2-17)
+- needsBrain: running goal gets `brain.commitBonus` (15) so equal-score critical goals no longer flip-flop.
+- needsBrain: after a successful food search, also takes remaining food, water_bottle and empty_bottle from that container.
+- needs.hungerPerGameHour 4 -> 2 (town food was running out by hour 60).
+- WC-L2-09 starvation clamp loop extended to 20 game hours for the slower rate.
 
 ## v2.L2.5 — Layer 2 Step 3: Needs Brain (Rule-Driven Survivors)
 - **Version bumped** to `v2.L2.5` (`src/version.js`, `data/settings.json`, `src/core/config.js`).

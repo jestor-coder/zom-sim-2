@@ -24,6 +24,7 @@ function resolveBrainConfig(config) {
   return {
     rethinkEveryGameSec: Math.max(10, Number(b.rethinkEveryGameSec ?? 120)),
     criticalBonus: Number(b.criticalBonus ?? 30),
+    commitBonus: Number(b.commitBonus ?? 15),
     woodWish: Number(b.woodWish ?? 25),
     woodTarget: Math.max(1, Number(b.woodTarget ?? 6)),
     exploreBase: Number(b.exploreBase ?? 15),
@@ -153,6 +154,10 @@ export function createNeedsBrain(botIndex = 0) {
 
     candidates.push({ name: 'explore', score: cfg.exploreBase, need: 'explore', needVal: state.visited.length, targetId: null, ip: null, plan: 'explore', preferBuildings: false });
 
+    // === COMMIT: keep the running goal unless something clearly beats it (stops goal flip-flop) ===
+    if (state.goal && state.step !== 'idle') {
+      for (const c of candidates) if (c.name === state.goal.name) c.score += cfg.commitBonus;
+    }
     let bestScore = -Infinity;
     for (const c of candidates) if (c.score > bestScore) bestScore = c.score;
     const tied = candidates.filter((c) => Math.abs(c.score - bestScore) < 1e-6);
@@ -209,6 +214,14 @@ export function createNeedsBrain(botIndex = 0) {
       if (botLog) botLog.record(world.getTime(), body.id, 'pickUp', g.targetId, pRes);
       if (!pRes.ok) { recordFailure(body, world, g.targetId, pRes.reason, cfg, config); clearGoal(body); return; }
       delete state.failStreaks[g.targetId];
+      // === STOCK UP: take the rest of the food and water from this container ===
+      for (const extra of ['food', 'water_bottle', 'empty_bottle']) {
+        for (let n = 0; n < 10; n += 1) {
+          const r = pickUp(body, world, extra, g.targetId);
+          if (!r.ok) break;
+          if (botLog) botLog.record(world.getTime(), body.id, 'pickUp', g.targetId, r);
+        }
+      }
       const afterObj = world.getObject(g.targetId);
       if (body.memory && (!afterObj || !afterObj.props?.contents?.length)) body.memory.update(g.targetId, { state: 'empty' }, state.gameTimeSec);
       state.step = 'post_action';
