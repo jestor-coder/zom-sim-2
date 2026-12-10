@@ -89,6 +89,7 @@ function removeEmptyFloorDropViaSnapshot(world, dropId) {
 // === 1. MOVE_TO ===
 export function moveTo(body, world, ip, options = {}) {
   if (!body || !world || !ip) return { ok: false, reason: 'invalid_target' };
+  if (body.vault) return { ok: false, reason: 'vaulting' };
   let targetTile = null;
   if (Number.isFinite(ip.tx) && Number.isFinite(ip.tz)) {
     targetTile = { tx: Math.floor(ip.tx), tz: Math.floor(ip.tz) };
@@ -207,6 +208,7 @@ export function barricadeWindow(body, world, targetId) {
 
 // === 8. CLIMB_WINDOW ===
 export function climbWindow(body, world, targetId) {
+  if (body.vault) return { ok: false, reason: 'vaulting' };
   const obj = world.getObject(targetId);
   if (!obj || obj.kind !== 'window') return { ok: false, reason: 'not_a_window' };
   if (obj.props?.state === 'barricaded' || obj.props?.boarded) return { ok: false, reason: 'window_barricaded' };
@@ -224,11 +226,9 @@ export function climbWindow(body, world, targetId) {
   const dest = dOut <= dIn ? inside : outside;
   if (!world.isWalkable(dest.tx, dest.tz)) return { ok: false, reason: 'destination_blocked' };
 
-  const destWorld = world.tileToWorldCenter(dest.tx, dest.tz);
-  body.facePoint(destWorld.x, destWorld.z);
-  body.x = destWorld.x;
-  body.z = destWorld.z;
   body.clearPath();
+  const vaultRes = body.startVault(world, obj, dest);
+  if (!vaultRes.ok) return vaultRes;
   return { ok: true, reason: 'climbed_window', to: dest };
 }
 

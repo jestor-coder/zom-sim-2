@@ -1,4 +1,11 @@
-# Changelog — Zombie Sim v2 (`v2.L2.0`)
+# Changelog — Zombie Sim v2 (`v2.L2.1`)
+
+## v2.L2.1 — Layer 2 Step 1 Fix 1: Held Weapon Visibility & Window Vaulting
+- **Version bumped** to `v2.L2.1` (`src/version.js`, `data/settings.json`).
+- **Held weapon visibility (`src/render/heldItem.js`, `src/render/botRenderer.js`, `data/settings.json`, `src/core/config.js`):** Added `setHeldItem(object, name|null)` driven by `settings.heldItems.weaponNodes` (`Axe`, `Guitar`, `Knife`, `Pistol`, `Rifle`, `Shotgun`, `SMG`, `Spear`, `WoodenBat_Barbed`, `WoodenBat_Saw`, `Shoulder`) plus `itemToNode` (`fire_axe->Axe`, `bat->WoodenBat_Barbed`, `pistol->Pistol`, `shotgun->Shotgun`, `rifle->Rifle`) and `actionNode`. All weapon nodes are hidden on spawn; `Axe` shows only while `chopTree`, `breakDoor`, or `breakWindow` plays and hides immediately when the action ends.
+- **Window vaulting (`src/bots/botBody.js`, `src/bots/botActions.js`, `src/bots/botManager.js`, `src/bots/botLog.js`, `src/render/botRenderer.js`, `src/render/botAnimator.js`):** Crossing a passable broken window (or invoking explicit `climbWindow`) starts `body.vault = { t, dur, startX, startZ, endX, endZ, windowId }` over `settings.anim.vaultDuration` (`0.9 s` game time), moving linearly across while blocking all other moves and logging `"vault <botId> <windowId> -> ok"` once per vault. Visually plays `"Jump"` once with `timeScale` fitted to `dur` and raises the model along `y = sin(pi * t/dur) * (settings.windows.sillHeight + settings.anim.vaultClearance)` (body/collision `y` remains `0`).
+- **World Check (`src/debug/worldCheckL2Step1.js`, `src/debug/worldCheck.js`):** Added `WC-L2-06` (all weapon nodes hidden on all 4 survivors after spawn), `WC-L2-07` (`setHeldItem(obj, 'Axe')` shows only `Axe`), and `WC-L2-08` (scripted bot crossing a broken window vaults, clears `body.vault`, lands on the far side, logs vault, and peaks `>= sillHeight`).
+- **Preserved untouched:** `testScript.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`, `navGrid.js`, `query.js`, and all other locked Layer 1 files.
 
 ## v2.L2.0 — Layer 2 Step 1: Human Survivor Models & Animations
 - **Version bumped** to `v2.L2.0` (`src/version.js`, `data/settings.json`).

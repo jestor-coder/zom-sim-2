@@ -1,27 +1,36 @@
 // === BOT_BODY ===
-// Pure bot body state & movement along A* paths using mesh collision (world.sweepMove).
+// Pure bot body state & movement along A* paths using mesh collision (world.sweepMove),
+// closed-door auto-open, and broken-window linear vaulting over settings.anim.vaultDuration.
 // Separated from the brain (testScript.js) so Layer 3 AI plugs directly into this body.
 // Zero Three.js, zero DOM, zero window.
 
 import { APPROVED_ITEM_SET, isClosedDoor } from '../world/worldIndex.js';
 import { openDoor } from './botActions.js';
 
-function cloneInv(list) {
-  return list.map((slot) => ({ item: slot.item, qty: slot.qty }));
-}
+const cloneInv = (list) => list.map((s) => ({ item: s.item, qty: s.qty }));
+const cloneAction = (act) => (act ? JSON.parse(JSON.stringify(act)) : null);
+const cloneVault = (v) => (v && typeof v === 'object' ? {
+  t: Number(v.t ?? 0), dur: Number(v.dur ?? 0.9),
+  startX: Number(v.startX ?? 0), startZ: Number(v.startZ ?? 0),
+  endX: Number(v.endX ?? 0), endZ: Number(v.endZ ?? 0),
+  windowId: v.windowId || null,
+} : null);
 
-function cloneAction(act) {
-  if (!act) return null;
-  return JSON.parse(JSON.stringify(act));
+function isPassableWindowObj(obj) {
+  if (!obj || obj.kind !== 'window') return false;
+  if (obj.props?.state === 'barricaded' || obj.props?.boarded === true) return false;
+  return obj.props?.state === 'broken' || obj.props?.glass === 'broken';
 }
 
 export function createBotBody(opts = {}) {
   const botCfg = opts.config?.bots || {};
+  const animCfg = opts.config?.anim || {};
   const maxHp = Math.max(1, Number(botCfg.maxHp ?? 100));
   const maxSlots = Math.max(1, Number(botCfg.maxSlots ?? opts.config?.inventory?.slots ?? 8));
   const maxStack = Math.max(1, Number(botCfg.maxStack ?? 10));
   const walkSpeedMps = Math.max(0.5, Number(botCfg.walkSpeedMps ?? 2.4));
   const radiusM = Math.max(0.15, Number(botCfg.radiusM ?? 0.35));
+  const vaultDurationSec = Math.max(0.1, Number(animCfg.vaultDuration ?? 0.9));
   const defaultBotLog = opts.botLog || null;
 
   const body = {
@@ -41,6 +50,7 @@ export function createBotBody(opts = {}) {
     radiusM,
     inventory: [],
     currentAction: null,
+    vault: null,
     path: [],
     pathIndex: 0,
     stuckTimeSec: 0,
@@ -53,9 +63,7 @@ export function createBotBody(opts = {}) {
 
   function countItem(itemId) {
     let total = 0;
-    for (const s of body.inventory) {
-      if (s.item === itemId) total += s.qty;
-    }
+    for (const s of body.inventory) if (s.item === itemId) total += s.qty;
     return total;
   }
 
@@ -72,18 +80,13 @@ export function createBotBody(opts = {}) {
         if (remaining <= 0) return true;
       }
     }
-    const freeSlots = body.maxSlots - body.inventory.length;
-    return freeSlots * body.maxStack >= remaining;
+    return (body.maxSlots - body.inventory.length) * body.maxStack >= remaining;
   }
 
   function addItem(itemId, qty = 1) {
-    if (!APPROVED_ITEM_SET.has(itemId)) {
-      return { ok: false, reason: 'invalid_item_id' };
-    }
+    if (!APPROVED_ITEM_SET.has(itemId)) return { ok: false, reason: 'invalid_item_id' };
     let remaining = Math.max(1, Math.floor(Number(qty) || 1));
-    if (!canAddItem(itemId, remaining)) {
-      return { ok: false, reason: 'inventory_full' };
-    }
+    if (!canAddItem(itemId, remaining)) return { ok: false, reason: 'inventory_full' };
     for (const s of body.inventory) {
       if (s.item === itemId && s.qty < body.maxStack) {
         const take = Math.min(remaining, body.maxStack - s.qty);
@@ -102,9 +105,7 @@ export function createBotBody(opts = {}) {
 
   function removeItem(itemId, qty = 1) {
     let remaining = Math.max(1, Math.floor(Number(qty) || 1));
-    if (!hasItem(itemId, remaining)) {
-      return { ok: false, reason: 'not_in_inventory' };
-    }
+    if (!hasItem(itemId, remaining)) return { ok: false, reason: 'not_in_inventory' };
     for (let i = body.inventory.length - 1; i >= 0 && remaining > 0; i -= 1) {
       const s = body.inventory[i];
       if (s.item !== itemId) continue;
@@ -117,13 +118,13 @@ export function createBotBody(opts = {}) {
   }
 
   function setPath(path, actionMeta = null) {
+    if (body.vault) return false;
     body.path = Array.isArray(path) ? path.map((p) => ({ tx: p.tx, tz: p.tz })) : [];
     body.pathIndex = body.path.length > 1 ? 1 : 0;
     body.stuckTimeSec = 0;
     body.repathedOnce = false;
-    if (actionMeta !== undefined) {
-      body.currentAction = cloneAction(actionMeta);
-    }
+    if (actionMeta !== undefined) body.currentAction = cloneAction(actionMeta);
+    return true;
   }
 
   function clearPath() {
@@ -136,41 +137,99 @@ export function createBotBody(opts = {}) {
   function facePoint(txWorld, tzWorld) {
     const dx = txWorld - body.x;
     const dz = tzWorld - body.z;
-    if (Math.hypot(dx, dz) > 1e-4) {
-      body.facing = Math.atan2(dx, dz);
-    }
+    if (Math.hypot(dx, dz) > 1e-4) body.facing = Math.atan2(dx, dz);
+  }
+
+  // === START_VAULT ===
+  function startVault(world, win, destTile, options = {}) {
+    if (!world || !win || !destTile) return { ok: false, reason: 'invalid_vault' };
+    if (body.vault) return { ok: false, reason: 'vaulting' };
+    if (!world.isWalkable(destTile.tx, destTile.tz)) return { ok: false, reason: 'destination_blocked' };
+    const endWorld = world.tileToWorldCenter(destTile.tx, destTile.tz);
+    const dur = Math.max(0.1, Number(options.duration ?? vaultDurationSec));
+    facePoint(endWorld.x, endWorld.z);
+    body.vault = {
+      t: 0, dur, startX: body.x, startZ: body.z,
+      endX: endWorld.x, endZ: endWorld.z, windowId: win.id,
+    };
+    body.stuckTimeSec = 0;
+    const logSink = options.botLog || defaultBotLog;
+    if (logSink) logSink.record(world.getTime(), body.id, 'vault', win.id, { ok: true, reason: 'ok' });
+    return { ok: true, reason: 'vaulting', to: destTile };
+  }
+
+  function pickVaultEndTile(world, win) {
+    const out = win.props?.outsideTile;
+    const ins = win.props?.insideTile;
+    if (!out || !ins) return null;
+    const outW = world.tileToWorldCenter(out.tx, out.tz);
+    const inW = world.tileToWorldCenter(ins.tx, ins.tz);
+    const dOut = Math.hypot(body.x - outW.x, body.z - outW.z);
+    const dIn = Math.hypot(body.x - inW.x, body.z - inW.z);
+    return dOut <= dIn ? ins : out;
   }
 
   // === STEP_MOVEMENT ===
-  // Moves along current A* path at walkSpeedMps using world.sweepMove (mesh collision).
-  // Automatically stops at closed doors on the next step, runs openDoor (logged), leaves
-  // the door open, and continues walking on the next tick.
   function stepMovement(world, dt, options = {}) {
+    const safeDt = Math.max(0, Math.min(Number(dt) || 0, 0.1));
+    const logSink = options.botLog || defaultBotLog;
+
+    // Active window vault: move linearly from start to end; no other move allowed
+    if (body.vault) {
+      const v = body.vault;
+      v.t = Math.min(v.dur, v.t + safeDt);
+      const u = v.dur > 0 ? Math.min(1, v.t / v.dur) : 1;
+      body.x = v.startX + (v.endX - v.startX) * u;
+      body.z = v.startZ + (v.endZ - v.startZ) * u;
+      if (Math.hypot(v.endX - v.startX, v.endZ - v.startZ) > 1e-4) {
+        body.facing = Math.atan2(v.endX - v.startX, v.endZ - v.startZ);
+      }
+      if (v.t >= v.dur) {
+        body.x = v.endX;
+        body.z = v.endZ;
+        body.vault = null;
+        body.stuckTimeSec = 0;
+        if (!body.path.length || body.pathIndex >= body.path.length) {
+          clearPath();
+          return { moving: false, arrived: true, blocked: false, vaulted: true };
+        }
+        return { moving: true, arrived: false, blocked: false, vaulted: true };
+      }
+      return { moving: true, arrived: false, blocked: false, vaulting: true };
+    }
+
     if (!body.path.length || body.pathIndex >= body.path.length) {
       return { moving: false, arrived: true, blocked: false };
     }
 
-    const safeDt = Math.max(0, Math.min(Number(dt) || 0, 0.1));
     const wp = body.path[body.pathIndex];
-    const logSink = options.botLog || defaultBotLog;
+    const curTile = world.worldToTile(body.x, body.z);
+
+    // Passable broken window crossing: start a vault across the opening
+    const passableWin = world.objectAt(wp.tx, wp.tz).find((o) => isPassableWindowObj(o));
+    if (passableWin && Math.abs(curTile.tx - passableWin.tx) + Math.abs(curTile.tz - passableWin.tz) <= 1) {
+      const endTile = pickVaultEndTile(world, passableWin);
+      if (endTile && world.isWalkable(endTile.tx, endTile.tz)) {
+        const nextWp = body.path[body.pathIndex + 1];
+        const skipsNext = Boolean(nextWp && nextWp.tx === endTile.tx && nextWp.tz === endTile.tz);
+        body.pathIndex += skipsNext ? 2 : 1;
+        startVault(world, passableWin, endTile, { botLog: logSink });
+        return { moving: true, arrived: false, blocked: false, vaulting: true, startedVault: passableWin.id };
+      }
+    }
 
     // Door-aware walking: if next step is a closed intact door, stop at the door & open it
     const closedDoor = world.objectAt(wp.tx, wp.tz).find((o) => isClosedDoor(o));
-    if (closedDoor) {
-      const curTile = world.worldToTile(body.x, body.z);
-      const tileDist = Math.abs(curTile.tx - closedDoor.tx) + Math.abs(curTile.tz - closedDoor.tz);
-      if (tileDist <= 1) {
-        body.facePoint(closedDoor.pose.x, closedDoor.pose.z);
-        const openRes = openDoor(body, world, closedDoor.id);
-        if (logSink) logSink.record(world.getTime(), body.id, 'openDoor', closedDoor.id, openRes);
-        body.stuckTimeSec = 0;
-        if (openRes.ok) {
-          return { moving: true, arrived: false, blocked: false, openedDoor: closedDoor.id };
-        }
-        clearPath();
-        return { moving: false, arrived: false, blocked: true };
-      }
+    if (closedDoor && Math.abs(curTile.tx - closedDoor.tx) + Math.abs(curTile.tz - closedDoor.tz) <= 1) {
+      body.facePoint(closedDoor.pose.x, closedDoor.pose.z);
+      const openRes = openDoor(body, world, closedDoor.id);
+      if (logSink) logSink.record(world.getTime(), body.id, 'openDoor', closedDoor.id, openRes);
+      body.stuckTimeSec = 0;
+      if (openRes.ok) return { moving: true, arrived: false, blocked: false, openedDoor: closedDoor.id };
+      clearPath();
+      return { moving: false, arrived: false, blocked: true };
     }
+
     const target = world.tileToWorldCenter(wp.tx, wp.tz);
     const dx = target.x - body.x;
     const dz = target.z - body.z;
@@ -190,10 +249,7 @@ export function createBotBody(opts = {}) {
 
     body.facing = Math.atan2(dx, dz);
     const stepLen = Math.min(dist, body.walkSpeedMps * safeDt);
-    const nextPos = {
-      x: body.x + (dx / dist) * stepLen,
-      z: body.z + (dz / dist) * stepLen,
-    };
+    const nextPos = { x: body.x + (dx / dist) * stepLen, z: body.z + (dz / dist) * stepLen };
 
     const res = world.sweepMove({ x: body.x, z: body.z }, nextPos, body.radiusM);
     const moved = Math.hypot(res.x - body.x, res.z - body.z);
@@ -217,8 +273,7 @@ export function createBotBody(opts = {}) {
         if (!body.repathedOnce && goal) {
           body.repathedOnce = true;
           body.stuckTimeSec = 0;
-          const curTile = world.worldToTile(body.x, body.z);
-          const fresh = world.findPath(curTile, goal);
+          const fresh = world.findPath(world.worldToTile(body.x, body.z), goal);
           if (fresh && fresh.length > 0) {
             body.path = fresh.map((p) => ({ tx: p.tx, tz: p.tz }));
             body.pathIndex = fresh.length > 1 ? 1 : 0;
@@ -237,22 +292,14 @@ export function createBotBody(opts = {}) {
 
   function serialize() {
     return {
-      id: body.id,
-      name: body.name,
-      color: body.color,
-      x: body.x,
-      z: body.z,
-      facing: body.facing,
-      hp: body.hp,
-      maxHp: body.maxHp,
-      hunger: body.hunger,
-      thirst: body.thirst,
+      id: body.id, name: body.name, color: body.color,
+      x: body.x, z: body.z, facing: body.facing,
+      hp: body.hp, maxHp: body.maxHp, hunger: body.hunger, thirst: body.thirst,
       inventory: cloneInv(body.inventory),
       currentAction: cloneAction(body.currentAction),
+      vault: cloneVault(body.vault),
       path: body.path.map((p) => ({ tx: p.tx, tz: p.tz })),
-      pathIndex: body.pathIndex,
-      stuckTimeSec: body.stuckTimeSec,
-      repathedOnce: body.repathedOnce,
+      pathIndex: body.pathIndex, stuckTimeSec: body.stuckTimeSec, repathedOnce: body.repathedOnce,
     };
   }
 
@@ -267,6 +314,7 @@ export function createBotBody(opts = {}) {
     body.thirst = Number(data.thirst ?? body.thirst);
     body.inventory = Array.isArray(data.inventory) ? cloneInv(data.inventory) : [];
     body.currentAction = cloneAction(data.currentAction);
+    body.vault = cloneVault(data.vault);
     body.path = Array.isArray(data.path) ? data.path.map((p) => ({ tx: p.tx, tz: p.tz })) : [];
     body.pathIndex = Number(data.pathIndex ?? 0);
     body.stuckTimeSec = Number(data.stuckTimeSec ?? 0);
@@ -275,24 +323,12 @@ export function createBotBody(opts = {}) {
   }
 
   if (Array.isArray(opts.startingItems)) {
-    for (const entry of opts.startingItems) {
-      if (entry && entry.item) addItem(entry.item, entry.qty ?? 1);
-    }
+    for (const entry of opts.startingItems) if (entry && entry.item) addItem(entry.item, entry.qty ?? 1);
   }
 
   return Object.assign(body, {
-    getTile,
-    countItem,
-    hasItem,
-    canAddItem,
-    addItem,
-    removeItem,
+    getTile, countItem, hasItem, canAddItem, addItem, removeItem,
     getInventory: () => cloneInv(body.inventory),
-    setPath,
-    clearPath,
-    facePoint,
-    stepMovement,
-    serialize,
-    restore,
+    setPath, clearPath, facePoint, startVault, stepMovement, serialize, restore,
   });
 }

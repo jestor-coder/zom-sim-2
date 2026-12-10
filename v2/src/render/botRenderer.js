@@ -1,18 +1,27 @@
 // === BOT_RENDERER ===
 // Renders the 4 test bots using the 4 animated Quaternius survivor models
 // (Matt, Lis, Sam, Shaun) with independent skeletons, per-bot AnimationMixers,
-// speed-matched walk/run playback, action animations, and coloured name badges
-// (no body colour tint), plus outdoor floor_drop parcels.
+// speed-matched walk/run playback, held-item visibility, visual window-vault arc,
+// and coloured name badges (no body colour tint), plus outdoor floor_drop parcels.
 
 import * as THREE from 'three';
 import { TAGS } from '../world/worldIndex.js';
 import { ASSET_MANIFEST, SURVIVOR_MODEL_KEYS } from '../assets/manifest.js';
 import { createBotAnimator } from './botAnimator.js';
+import { configureHeldItems, setHeldItem, actionToWeaponNode } from './heldItem.js';
 
 const ONE_SHOT_LOOP_ACTIONS = new Set([
   'chop', 'chopTree', 'breakWindow', 'breakDoor',
   'barricade', 'barricadeDoor', 'barricadeWindow',
 ]);
+
+export function computeVaultVisualY(vault, config) {
+  if (!vault || !(vault.dur > 0)) return 0;
+  const u = Math.max(0, Math.min(1, vault.t / vault.dur));
+  const sillHeight = Number(config?.windows?.sillHeight ?? 1.0);
+  const clearance = Number(config?.anim?.vaultClearance ?? 0.15);
+  return Math.sin(Math.PI * u) * (sillHeight + clearance);
+}
 
 function extractModelName(modelKey) {
   const path = ASSET_MANIFEST[modelKey]?.path || modelKey;
@@ -77,11 +86,13 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
   const config = options.config || null;
   const botLog = options.botLog || null;
   const logger = options.log || null;
+  configureHeldItems(config);
 
   const animCfg = config?.anim || {};
   const walkRefSpeed = Math.max(0.1, Number(animCfg.walkRefSpeed ?? 1.4));
   const runRefSpeed = Math.max(0.1, Number(animCfg.runRefSpeed ?? 3.5));
   const fadeSec = Math.max(0, Number(animCfg.fade ?? 0.2));
+  const vaultDuration = Math.max(0.1, Number(animCfg.vaultDuration ?? 0.9));
   const runSpeedThreshold = Math.max(0.1, Number(config?.bots?.runSpeedThreshold ?? 2.5));
 
   const root = new THREE.Group();
@@ -92,12 +103,11 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
   outdoorDropGroup.name = 'outdoor_floor_drops';
   scene.add(outdoorDropGroup);
 
-  const botNodes = new Map(); // botId -> { group, bot, animator, prevX, prevZ, lastLogSeq, ... }
+  const botNodes = new Map();
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const hitPt = new THREE.Vector3();
 
-  // Pre-register the 4 survivor models & clip counts in botLog so Download Log always lists them
   if (botLog && gltfCache) {
     SURVIVOR_MODEL_KEYS.forEach((modelKey, i) => {
       const entry = gltfCache.getEntry(modelKey);
@@ -114,21 +124,24 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
     const modelKey = pickSurvivorModelKey(bot.id, idx);
     const modelName = extractModelName(modelKey);
     const cloned = gltfCache ? gltfCache.cloneInstance(modelKey) : null;
+    let modelObj = null;
     let animator = null;
     let clipCount = 0;
 
     if (cloned && cloned.object) {
-      group.add(cloned.object);
+      modelObj = cloned.object;
+      setHeldItem(modelObj, null, config);
+      group.add(modelObj);
       clipCount = Array.isArray(cloned.clips) ? cloned.clips.length : 0;
-      animator = createBotAnimator(cloned.object, cloned.clips || [], { fade: fadeSec, logger });
+      animator = createBotAnimator(modelObj, cloned.clips || [], { fade: fadeSec, logger });
     } else {
-      const fb = createFallbackBotMesh(bot.color);
-      fb.traverse((c) => {
+      modelObj = createFallbackBotMesh(bot.color);
+      modelObj.traverse((c) => {
         if (c.geometry) ownedDisposables.push(c.geometry);
         if (c.material) ownedDisposables.push(c.material);
       });
-      group.add(fb);
-      animator = createBotAnimator(fb, [], { fade: fadeSec, logger });
+      group.add(modelObj);
+      animator = createBotAnimator(modelObj, [], { fade: fadeSec, logger });
     }
 
     if (botLog) {
@@ -155,11 +168,15 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
     const latest = botLog ? (botLog.getLatestActionForBot ? botLog.getLatestActionForBot(bot.id) : botLog.getLatestForBot(bot.id)) : null;
     return {
       group,
+      modelObj,
+      badgeSprite: badge.sprite,
       bot,
       modelKey,
       modelName,
       animator,
       ownedDisposables,
+      heldItemName: null,
+      activeVaultRef: null,
       prevX: bot.x,
       prevZ: bot.z,
       lastLogSeq: latest ? latest.seq : 0,
@@ -208,10 +225,26 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
   }
   rebuildOutdoorDrops();
 
+  function syncHeldItem(rec) {
+    if (!rec.modelObj || !rec.animator) return;
+    const desired = actionToWeaponNode(rec.animator.current, config);
+    if (desired !== rec.heldItemName) {
+      setHeldItem(rec.modelObj, desired, config);
+      rec.heldItemName = desired;
+    }
+  }
+
   function updateBotAnimation(rec, bot, simDt) {
     if (!rec.animator) return;
+
+    // Visual-only vertical arc during a window vault (collision/body y stays 0)
+    const visualY = bot.vault ? computeVaultVisualY(bot.vault, config) : 0;
+    if (rec.modelObj) rec.modelObj.position.y = visualY;
+    if (rec.badgeSprite) rec.badgeSprite.position.y = 2.25 + visualY;
+
     if (simDt <= 0) {
       rec.animator.update(0);
+      syncHeldItem(rec);
       return;
     }
 
@@ -222,37 +255,60 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
     const dist = Math.hypot(dx, dz);
     const moveSpeed = dist / simDt;
 
-    // Detect freshly executed actions from botLog (covers one-tick testScript actions)
-    let triggeredClimb = false;
     const latest = botLog ? (botLog.getLatestActionForBot ? botLog.getLatestActionForBot(bot.id) : botLog.getLatestForBot(bot.id)) : null;
+
+    if (bot.vault) {
+      if (latest && latest.seq !== rec.lastLogSeq) {
+        rec.lastLogSeq = latest.seq;
+      }
+      if (rec.activeVaultRef !== bot.vault) {
+        rec.activeVaultRef = bot.vault;
+        const jumpDur = rec.animator.getClipDuration('Jump');
+        const dur = Math.max(0.05, Number(bot.vault.dur) || vaultDuration);
+        const timeScale = jumpDur > 0 ? (jumpDur / dur) : 1;
+        rec.animator.play('Jump', {
+          loop: false,
+          fade: Math.min(fadeSec, 0.08),
+          timeScale,
+          returnToIdle: false,
+        });
+      }
+      rec.animator.update(simDt);
+      syncHeldItem(rec);
+      return;
+    }
+
+    rec.activeVaultRef = null;
+
+    // Detect freshly executed actions from botLog (covers one-tick testScript actions)
     if (latest && latest.seq !== rec.lastLogSeq) {
       rec.lastLogSeq = latest.seq;
-      if (latest.action && latest.action !== 'moveTo') {
-        const animName = latest.ok ? latest.action : 'fail';
-        const isOneShotScriptAction = !bot.currentAction && ONE_SHOT_LOOP_ACTIONS.has(animName);
-        if (animName === 'climbWindow') triggeredClimb = true;
-        rec.animator.play(animName, {
-          loop: isOneShotScriptAction ? false : undefined,
-          fade: fadeSec,
-          timeScale: 1,
-        });
+      if (latest.action && latest.action !== 'moveTo' && latest.action !== 'vault') {
+        if (!(latest.action === 'climbWindow' && latest.ok)) {
+          const animName = latest.ok ? latest.action : 'fail';
+          const isOneShotScriptAction = !bot.currentAction && ONE_SHOT_LOOP_ACTIONS.has(animName);
+          rec.animator.play(animName, {
+            loop: isOneShotScriptAction ? false : undefined,
+            fade: fadeSec,
+            timeScale: 1,
+          });
+        }
       }
     }
 
-    if (!triggeredClimb) {
-      if (moveSpeed > 0.05) {
-        const isRun = moveSpeed > runSpeedThreshold;
-        const refSpeed = isRun ? runRefSpeed : walkRefSpeed;
-        const timeScale = Math.min(3.5, Math.max(0.2, moveSpeed / refSpeed));
-        rec.animator.play(isRun ? 'run' : 'walk', { loop: true, fade: fadeSec, timeScale });
-      } else if (bot.currentAction && bot.currentAction.type && bot.currentAction.type !== 'moveTo') {
-        rec.animator.play(bot.currentAction.type, { fade: fadeSec, timeScale: 1 });
-      } else if (!rec.animator.isPlayingOneShot()) {
-        rec.animator.play('idle', { loop: true, fade: fadeSec, timeScale: 1 });
-      }
+    if (moveSpeed > 0.05) {
+      const isRun = moveSpeed > runSpeedThreshold;
+      const refSpeed = isRun ? runRefSpeed : walkRefSpeed;
+      const timeScale = Math.min(3.5, Math.max(0.2, moveSpeed / refSpeed));
+      rec.animator.play(isRun ? 'run' : 'walk', { loop: true, fade: fadeSec, timeScale });
+    } else if (bot.currentAction && bot.currentAction.type && bot.currentAction.type !== 'moveTo') {
+      rec.animator.play(bot.currentAction.type, { fade: fadeSec, timeScale: 1 });
+    } else if (!rec.animator.isPlayingOneShot()) {
+      rec.animator.play('idle', { loop: true, fade: fadeSec, timeScale: 1 });
     }
 
     rec.animator.update(simDt);
+    syncHeldItem(rec);
   }
 
   function sync(bots, simDt = 0) {

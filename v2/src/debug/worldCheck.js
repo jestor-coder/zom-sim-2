@@ -25,11 +25,14 @@ import {
   checkL2SurvivorHeight,
   checkL2AnimatorFallback,
   checkL2AnimatorPause,
+  checkL2WeaponsHiddenOnSpawn,
+  checkL2HeldItemAxeOnly,
+  checkL2WindowVault,
 } from './worldCheckL2Step1.js';
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
-  const version = options.version || 'v2.L2.0';
+  const version = options.version || 'v2.L2.1';
   const mapInfo = world.getMapInfo();
   const seed = options.seed ?? world.getSeed();
   const renderedBounds = options.renderedBounds || null;
@@ -334,21 +337,26 @@ export function runWorldCheck(world, options = {}) {
   results.push(runSafe('WC-L2-01', 'L2: 4 survivor models load with SkinnedMesh & required clips', () =>
     checkL2SurvivorModels(options)
   ));
-
   results.push(runSafe('WC-L2-02', 'L2: each bot has its own independent skeleton', () =>
     checkL2SkeletonIndependence(options)
   ));
-
   results.push(runSafe('WC-L2-03', 'L2: survivor height is 1.75 m ± 0.05 after scaling', () =>
     checkL2SurvivorHeight(options)
   ));
-
   results.push(runSafe('WC-L2-04', 'L2: animator falls back to Idle on unknown clip without throwing', () =>
     checkL2AnimatorFallback(options)
   ));
-
   results.push(runSafe('WC-L2-05', 'L2: animation mixer stops advancing while paused', () =>
     checkL2AnimatorPause(options)
+  ));
+  results.push(runSafe('WC-L2-06', 'L2: all weapon nodes hidden on all 4 survivors after spawn', () =>
+    checkL2WeaponsHiddenOnSpawn(options)
+  ));
+  results.push(runSafe('WC-L2-07', 'L2: setHeldItem(obj, "Axe") shows only Axe', () =>
+    checkL2HeldItemAxeOnly(options)
+  ));
+  results.push(runSafe('WC-L2-08', 'L2: broken window crossing produces vault arc & lands other side', () =>
+    checkL2WindowVault(options)
   ));
 
   const allPass = results.every((r) => r.pass);

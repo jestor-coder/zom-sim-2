@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { SURVIVOR_MODEL_KEYS } from '../assets/manifest.js';
+import { probeSurvivorHeldItems } from './heldItem.js';
 
 export const REQUIRED_SURVIVOR_CLIPS = Object.freeze([
   'Idle', 'Walk', 'Run', 'Slash', 'Duck', 'Death',
@@ -27,6 +28,7 @@ export const SURVIVOR_CLIP_MAP = Object.freeze({
   fillWater: { clip: 'Duck', loop: false, returnToIdle: true },
   openDoor: { clip: 'Duck', loop: false, returnToIdle: true },
   closeDoor: { clip: 'Duck', loop: false, returnToIdle: true },
+  jump: { clip: 'Jump', loop: false, returnToIdle: true },
   climbWindow: { clip: 'Jump', loop: false, returnToIdle: true },
   eat: { clip: 'Yes', loop: false, returnToIdle: true },
   drink: { clip: 'Yes', loop: false, returnToIdle: true },
@@ -93,6 +95,14 @@ export function createBotAnimator(object, clips = [], options = {}) {
     const action = mixer.clipAction(clip);
     actionsByShort.set(shortName, action);
     return action;
+  }
+
+  function getClipDuration(name) {
+    const req = String(name || '');
+    const spec = SURVIVOR_CLIP_MAP[req] || null;
+    const short = spec ? spec.clip : req;
+    const clip = clipsByShort.get(short);
+    return clip && Number.isFinite(clip.duration) && clip.duration > 0 ? clip.duration : 0;
   }
 
   function onFinished(ev) {
@@ -195,6 +205,7 @@ export function createBotAnimator(object, clips = [], options = {}) {
     mixer,
     get current() { return currentName; },
     get currentClip() { return currentShort; },
+    getClipDuration,
     isPlayingOneShot: () => playingOneShot,
     hasClip: (shortName) => clipsByShort.has(shortName),
     getClipCount: () => clipsByShort.size,
@@ -210,7 +221,7 @@ function findFirstSkinnedMesh(root) {
   return found;
 }
 
-// === LIVE PROBE FOR WC-L2-01..05 (called by main.js before runWorldCheck) ===
+// === LIVE PROBE FOR WC-L2-01..07 (called by main.js before runWorldCheck) ===
 export function buildL2Step1LiveProbe(gltfCache, config) {
   if (!gltfCache) return null;
   const animCfg = config?.anim || {};
@@ -338,11 +349,16 @@ export function buildL2Step1LiveProbe(gltfCache, config) {
     anim.dispose();
   }
 
+  // WC-L2-06 & WC-L2-07: weapon node visibility on all 4 survivors
+  const heldProbe = probeSurvivorHeldItems(sampleClones, config);
+
   return {
     live: true,
     models,
     skeleton: { pass: skeletonIndependent, details: skeletonDetail },
     fallback: { pass: fallbackPass, details: fallbackDetail },
     pause: { pass: pausePass, details: pauseDetail },
+    weaponsHidden: heldProbe.weaponsHidden,
+    axeOnly: heldProbe.axeOnly,
   };
 }

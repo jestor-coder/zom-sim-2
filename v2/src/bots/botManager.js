@@ -125,6 +125,10 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
     // Run `speed` sub-steps of `clampedDt` so bots stay collision-safe at 2x / 4x
     for (let s = 0; s < speed; s += 1) {
       for (const entry of bots) {
+        if (entry.body.vault) {
+          entry.body.stepMovement(world, clampedDt, { botLog });
+          continue;
+        }
         entry.brain.tick(entry.body, world, clampedDt, { rng: botRng, botLog, config });
       }
     }
@@ -174,7 +178,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
 
   function getSnapshot() {
     return {
-      version: config?.version || 'v2.L1.7',
+      version: config?.version || 'v2.L2.1',
       spawned,
       world: world.getSnapshot(),
       bots: bots.map((e) => ({

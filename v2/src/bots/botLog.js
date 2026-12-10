@@ -62,7 +62,9 @@ export function createBotLog(maxEntries = 1000) {
     const stamp = formatClockStamp(timeInfo);
     const targetStr = target ? String(target) : '-';
     const outcome = ok ? 'ok' : `FAIL ${reason}`;
-    const line = `[${stamp}] ${botId} ${action} ${targetStr} -> ${outcome}`;
+    const line = action === 'vault'
+      ? `[${stamp}] vault ${botId} ${targetStr} -> ${outcome}`
+      : `[${stamp}] ${botId} ${action} ${targetStr} -> ${outcome}`;
 
     if (!counts[action]) counts[action] = { pass: 0, fail: 0 };
     if (ok) counts[action].pass += 1;
@@ -81,7 +83,9 @@ export function createBotLog(maxEntries = 1000) {
     };
     entries.push(entry);
     latestByBot.set(entry.botId, entry);
-    if (entry.action !== 'moveTo') latestActionByBot.set(entry.botId, entry);
+    if (entry.action !== 'moveTo' && entry.action !== 'vault') {
+      latestActionByBot.set(entry.botId, entry);
+    }
     if (entries.length > maxEntries) entries.shift();
     return entry;
   }
@@ -124,7 +128,7 @@ export function createBotLog(maxEntries = 1000) {
   }
 
   function formatDownloadLog(meta = {}) {
-    const version = meta.version || 'v2.L2.0';
+    const version = meta.version || 'v2.L2.1';
     const seed = meta.seed ?? '-';
     const mapId = meta.mapId || 'town';
     const date = meta.date || new Date().toISOString();

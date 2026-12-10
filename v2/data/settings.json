@@ -1,5 +1,5 @@
 {
-  "version": "v2.L2.0",
+  "version": "v2.L2.1",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -24,7 +24,37 @@
   "anim": {
     "walkRefSpeed": 1.4,
     "runRefSpeed": 3.5,
-    "fade": 0.2
+    "fade": 0.2,
+    "vaultDuration": 0.9,
+    "vaultClearance": 0.15
+  },
+  "heldItems": {
+    "weaponNodes": [
+      "Axe",
+      "Guitar",
+      "Knife",
+      "Pistol",
+      "Rifle",
+      "Shotgun",
+      "SMG",
+      "Spear",
+      "WoodenBat_Barbed",
+      "WoodenBat_Saw",
+      "Shoulder"
+    ],
+    "itemToNode": {
+      "fire_axe": "Axe",
+      "bat": "WoodenBat_Barbed",
+      "pistol": "Pistol",
+      "shotgun": "Shotgun",
+      "rifle": "Rifle"
+    },
+    "actionNode": {
+      "chop": "Axe",
+      "chopTree": "Axe",
+      "breakDoor": "Axe",
+      "breakWindow": "Axe"
+    }
   },
   "windows": {
     "size": 1.0,
