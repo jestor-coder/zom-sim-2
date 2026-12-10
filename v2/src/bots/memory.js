@@ -1,0 +1,344 @@
+// === SURVIVOR_MEMORY ===
+// Per-survivor perception memory storing only objects actually seen in view cone + LOS
+// and noises heard via perception.whoHears. Stale entries drop automatically; queries
+// return copies sorted nearest-first. Zero Three.js, zero DOM, zero window.
+
+import { TAGS } from '../world/worldIndex.js';
+
+function isSightBlocker(obj) {
+  if (!obj || !Array.isArray(obj.tags)) return false;
+  if (obj.kind === 'tree' && obj.props?.alive === false) return false;
+  if (obj.kind === 'furniture' && (obj.props?.state === 'broken' || obj.props?.broken === true)) return false;
+  if (obj.tags.includes(TAGS.BREAKABLE) && obj.props?.broken === true) return false;
+  return obj.tags.includes(TAGS.BLOCKS_SIGHT);
+}
+
+const DEFAULT_MEMORY = Object.freeze({
+  scanEveryGameSec: 30,
+  staleGameHours: 48,
+  maxEntries: 300,
+  maxNoises: 20,
+});
+
+function resolveMemConfig(config) {
+  const m = config?.memory || {};
+  return {
+    scanEveryGameSec: Math.max(1, Number(m.scanEveryGameSec ?? DEFAULT_MEMORY.scanEveryGameSec)),
+    staleGameHours: Math.max(0.1, Number(m.staleGameHours ?? DEFAULT_MEMORY.staleGameHours)),
+    maxEntries: Math.max(1, Math.floor(Number(m.maxEntries ?? DEFAULT_MEMORY.maxEntries))),
+    maxNoises: Math.max(1, Math.floor(Number(m.maxNoises ?? DEFAULT_MEMORY.maxNoises))),
+  };
+}
+
+function deriveObjectKindAndState(obj) {
+  const firstTag = (Array.isArray(obj.tags) && obj.tags.length > 0) ? String(obj.tags[0]) : String(obj.kind || 'object');
+
+  if (obj.kind === 'tree') {
+    if (obj.props?.alive === false) return { kind: 'stump', state: 'chopped' };
+    return { kind: firstTag, state: 'intact' };
+  }
+  if (obj.kind === 'door') {
+    if (obj.props?.state === 'broken') return { kind: firstTag, state: 'broken' };
+    if (obj.props?.state === 'barricaded' || obj.props?.boarded) return { kind: firstTag, state: 'barricaded' };
+    if (obj.props?.locked) return { kind: firstTag, state: 'locked' };
+    if (obj.tags?.includes('door_open') || !obj.tags?.includes(TAGS.BLOCKS_MOVE)) return { kind: firstTag, state: 'open' };
+    return { kind: firstTag, state: 'closed' };
+  }
+  if (obj.kind === 'window') {
+    if (obj.props?.state === 'barricaded' || obj.props?.boarded) return { kind: firstTag, state: 'barricaded' };
+    if (obj.props?.state === 'broken' || obj.props?.glass === 'broken') return { kind: firstTag, state: 'broken' };
+    return { kind: firstTag, state: 'intact' };
+  }
+  if (obj.kind === 'furniture') {
+    if (obj.props?.state === 'broken' || obj.props?.broken) return { kind: firstTag, state: 'broken' };
+    if (obj.props?.locked) return { kind: firstTag, state: 'locked' };
+    if (Array.isArray(obj.props?.contents)) {
+      return { kind: firstTag, state: obj.props.contents.length > 0 ? 'has_loot' : 'empty' };
+    }
+    return { kind: firstTag, state: 'intact' };
+  }
+  if (obj.kind === 'floor_drop') {
+    const hasLoot = Array.isArray(obj.props?.contents) && obj.props.contents.length > 0;
+    return { kind: firstTag, state: hasLoot ? 'has_loot' : 'empty' };
+  }
+  const st = obj.props?.state ||
+    (obj.props?.broken ? 'broken' : (obj.props?.open ? 'open' : (obj.props?.locked ? 'locked' : 'intact')));
+  return { kind: firstTag, state: String(st) };
+}
+
+function getSightProbePoint(origin, obj, tileSizeM) {
+  const ox = Number(obj.pose?.x ?? 0);
+  const oz = Number(obj.pose?.z ?? 0);
+  if (!isSightBlocker(obj)) return { x: ox, z: oz };
+
+  let minX; let maxX; let minZ; let maxZ;
+  if (obj.kind === 'building' && obj.footprint) {
+    minX = obj.footprint.tx * tileSizeM;
+    maxX = (obj.footprint.tx + obj.footprint.w) * tileSizeM;
+    minZ = obj.footprint.tz * tileSizeM;
+    maxZ = (obj.footprint.tz + obj.footprint.d) * tileSizeM;
+  } else if (obj.meshBounds) {
+    minX = obj.meshBounds.minX;
+    maxX = obj.meshBounds.maxX;
+    minZ = obj.meshBounds.minZ;
+    maxZ = obj.meshBounds.maxZ;
+  } else {
+    const hx = (Number(obj.bounds?.sizeX) || 1) * 0.5;
+    const hz = (Number(obj.bounds?.sizeZ) || 1) * 0.5;
+    minX = ox - hx; maxX = ox + hx;
+    minZ = oz - hz; maxZ = oz + hz;
+  }
+
+  // Closest point on the object's exterior box, stepped slightly outward so its own blocksSight AABB doesn't self-occlude
+  const cx = Math.max(minX, Math.min(origin.x, maxX));
+  const cz = Math.max(minZ, Math.min(origin.z, maxZ));
+  const vx = origin.x - cx;
+  const vz = origin.z - cz;
+  const vLen = Math.hypot(vx, vz);
+  if (vLen < 1e-5) return { x: origin.x, z: origin.z };
+  const pad = Math.min(0.08, vLen * 0.5);
+  return { x: cx + (vx / vLen) * pad, z: cz + (vz / vLen) * pad };
+}
+
+function isObjectVisible(origin, facingVec, obj, perc, opts, tileSizeM, closeM, halfConeCos, maxRange) {
+  const ox = Number(obj.pose?.x);
+  const oz = Number(obj.pose?.z);
+  if (!Number.isFinite(ox) || !Number.isFinite(oz)) return false;
+
+  const dx = ox - origin.x;
+  const dz = oz - origin.z;
+  const distCenter = Math.hypot(dx, dz);
+  const objRadius = obj.kind === 'building' && obj.footprint
+    ? Math.hypot(obj.footprint.w, obj.footprint.d) * tileSizeM * 0.5
+    : Math.max(Number(obj.bounds?.sizeX) || 0, Number(obj.bounds?.sizeZ) || 0) * 0.5;
+
+  if (distCenter > maxRange + objRadius) return false;
+
+  // Preserve cone rejection when center is outside closeM (even if a large surface edge touches closeM)
+  if (obj.kind !== 'building' && distCenter > closeM) {
+    const cosAngle = (dx * facingVec.x + dz * facingVec.z) / distCenter;
+    if (cosAngle < halfConeCos) return false;
+  }
+
+  const probe = getSightProbePoint(origin, obj, tileSizeM);
+  return Boolean(perc.inViewCone(origin, facingVec, probe, opts));
+}
+
+function cloneEntry(e) {
+  return { id: e.id, kind: e.kind, x: e.x, z: e.z, state: e.state, seenAt: e.seenAt };
+}
+
+function cloneNoise(n) {
+  return { kind: 'noise', source: n.source, x: n.x, z: n.z, heardAt: n.heardAt };
+}
+
+// === CREATE_MEMORY ===
+export function createMemory(initial = null) {
+  const objects = new Map(); // id -> { id, kind, x, z, state, seenAt }
+  const noises = [];         // [{ kind: 'noise', source, x, z, heardAt }]
+  let lastScanAt = null;
+  let lastOriginX = 0;
+  let lastOriginZ = 0;
+
+  function prune(gameTimeSec, memCfg) {
+    const staleSec = memCfg.staleGameHours * 3600;
+    const now = Number(gameTimeSec) || 0;
+
+    for (const [id, entry] of objects.entries()) {
+      if (now - entry.seenAt > staleSec) objects.delete(id);
+    }
+    for (let i = noises.length - 1; i >= 0; i -= 1) {
+      if (now - noises[i].heardAt > staleSec) noises.splice(i, 1);
+    }
+    while (noises.length > memCfg.maxNoises) {
+      noises.shift();
+    }
+
+    const maxObjects = Math.max(0, memCfg.maxEntries - noises.length);
+    if (objects.size > maxObjects) {
+      const sorted = [...objects.values()].sort((a, b) => a.seenAt - b.seenAt);
+      const dropCount = objects.size - maxObjects;
+      for (let i = 0; i < dropCount; i += 1) {
+        objects.delete(sorted[i].id);
+      }
+    }
+  }
+
+  // === SCAN ===
+  function scan(body, world, perception, gameTimeSec, config = null, options = {}) {
+    if (!body || !world) return { scanned: false, seen: 0 };
+    const perc = perception || world;
+    if (!perc || typeof perc.inViewCone !== 'function') return { scanned: false, seen: 0 };
+
+    const memCfg = resolveMemConfig(config);
+    const now = Number(gameTimeSec) || 0;
+    const force = Boolean(options?.force);
+
+    if (!force && lastScanAt !== null && (now - lastScanAt) < memCfg.scanEveryGameSec) {
+      return { scanned: false, seen: 0 };
+    }
+    lastScanAt = now;
+
+    const origin = { x: Number(body.x) || 0, z: Number(body.z) || 0 };
+    lastOriginX = origin.x;
+    lastOriginZ = origin.z;
+
+    // botBody facing is atan2(dx, dz), so forward unit vector is (sin(facing), cos(facing))
+    const facingRad = Number(body.facing) || 0;
+    const facingVec = { x: Math.sin(facingRad), z: Math.cos(facingRad) };
+
+    const tInfo = typeof world.getTime === 'function' ? world.getTime() : null;
+    const nightStart = Number(config?.time?.nightStart ?? 20);
+    const dawn = Number(config?.time?.dawn ?? 6);
+    const isNight = tInfo
+      ? (typeof tInfo.isNight === 'boolean' ? tInfo.isNight : (tInfo.hour >= nightStart || tInfo.hour < dawn))
+      : false;
+    const hasFlashlight = typeof body.hasItem === 'function' ? body.hasItem('flashlight', 1) : false;
+
+    const survCfg = config?.perception?.survivor || { dayM: 40, coneDeg: 120, nightM: 15, flashlightM: 25, closeM: 3 };
+    const maxRange = isNight
+      ? (hasFlashlight ? Number(survCfg.flashlightM ?? 25) : Number(survCfg.nightM ?? 15))
+      : Number(survCfg.dayM ?? 40);
+    const closeM = Number(survCfg.closeM ?? 3);
+    const halfConeCos = Math.cos(((Number(survCfg.coneDeg ?? 120) * 0.5) * Math.PI) / 180) - 1e-6;
+    const tileSizeM = Number(world.getMapInfo?.()?.tileSizeM) || 2;
+    const coneOpts = { kind: 'survivor', night: isNight, flashlight: hasFlashlight };
+
+    const allObjects = world.getObjects();
+    const presentIds = new Set();
+    let seenCount = 0;
+
+    for (const obj of allObjects) {
+      if (!obj || !obj.id || obj.kind === 'spawn_marker') continue;
+      presentIds.add(obj.id);
+      if (!isObjectVisible(origin, facingVec, obj, perc, coneOpts, tileSizeM, closeM, halfConeCos, maxRange)) {
+        continue;
+      }
+      const { kind, state } = deriveObjectKindAndState(obj);
+      objects.set(obj.id, {
+        id: obj.id,
+        kind,
+        x: Number(obj.pose.x),
+        z: Number(obj.pose.z),
+        state,
+        seenAt: now,
+      });
+      seenCount += 1;
+    }
+
+    // Remove remembered objects that no longer exist when their remembered spot is inside view now
+    for (const [id, entry] of objects.entries()) {
+      if (presentIds.has(id)) continue;
+      if (perc.inViewCone(origin, facingVec, { x: entry.x, z: entry.z }, coneOpts)) {
+        objects.delete(id);
+      }
+    }
+
+    prune(now, memCfg);
+    return { scanned: true, seen: seenCount };
+  }
+
+  // === HEAR ===
+  function hear(event, gameTimeSec, config = null) {
+    if (!event) return null;
+    const memCfg = resolveMemConfig(config);
+    const now = Number(gameTimeSec) || 0;
+    const rec = {
+      kind: 'noise',
+      source: String(event.sourceId || event.source || event.kind || 'unknown'),
+      x: Number(event.x) || 0,
+      z: Number(event.z) || 0,
+      heardAt: now,
+    };
+    noises.push(rec);
+    prune(now, memCfg);
+    return cloneNoise(rec);
+  }
+
+  // === QUERIES (copies only) ===
+  function recall(kind = null, fromOrigin = null) {
+    const ox = Number.isFinite(fromOrigin?.x) ? fromOrigin.x : lastOriginX;
+    const oz = Number.isFinite(fromOrigin?.z) ? fromOrigin.z : lastOriginZ;
+    const distSq = (pt) => (pt.x - ox) * (pt.x - ox) + (pt.z - oz) * (pt.z - oz);
+
+    if (kind === 'noise') {
+      return noises.map(cloneNoise).sort((a, b) => distSq(a) - distSq(b));
+    }
+
+    const list = [];
+    for (const entry of objects.values()) {
+      if (!kind || entry.kind === kind) list.push(cloneEntry(entry));
+    }
+    list.sort((a, b) => distSq(a) - distSq(b));
+    return list;
+  }
+
+  function knows(id) {
+    return objects.has(String(id));
+  }
+
+  function get(id) {
+    const found = objects.get(String(id));
+    return found ? cloneEntry(found) : null;
+  }
+
+  function getNoises() {
+    return noises.map(cloneNoise);
+  }
+
+  function count() {
+    return objects.size + noises.length;
+  }
+
+  function clear() {
+    objects.clear();
+    noises.length = 0;
+    lastScanAt = null;
+  }
+
+  function serialize() {
+    return {
+      lastScanAt,
+      lastOriginX,
+      lastOriginZ,
+      objects: [...objects.values()].map(cloneEntry),
+      noises: noises.map(cloneNoise),
+    };
+  }
+
+  function restore(data) {
+    clear();
+    if (!data || typeof data !== 'object') return false;
+    lastScanAt = Number.isFinite(data.lastScanAt) ? Number(data.lastScanAt) : null;
+    lastOriginX = Number(data.lastOriginX ?? 0);
+    lastOriginZ = Number(data.lastOriginZ ?? 0);
+    if (Array.isArray(data.objects)) {
+      for (const e of data.objects) {
+        if (e && e.id) objects.set(String(e.id), cloneEntry(e));
+      }
+    }
+    if (Array.isArray(data.noises)) {
+      for (const n of data.noises) {
+        if (n) noises.push(cloneNoise(n));
+      }
+    }
+    return true;
+  }
+
+  if (initial) restore(initial);
+
+  return {
+    scan,
+    hear,
+    recall,
+    knows,
+    get,
+    getNoises,
+    count,
+    clear,
+    serialize,
+    restore,
+    toJSON: serialize,
+    load: restore,
+  };
+}

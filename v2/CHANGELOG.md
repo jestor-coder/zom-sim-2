@@ -1,4 +1,13 @@
-# Changelog — Zombie Sim v2 (`v2.L2.1`)
+# Changelog — Zombie Sim v2 (`v2.L2.2`)
+
+## v2.L2.2 — Layer 2 Step 2: Survivor Needs & Perception Memory
+- **Version bumped** to `v2.L2.2` (`src/version.js`, `data/settings.json`, `src/core/config.js`).
+- **Needs (`src/bots/needs.js`, `data/settings.json`):** Added pure `tickNeeds(body, gameSec, config, botLog, stamp)` and `getNeeds(body)` driven by `settings.needs` (`hungerPerGameHour: 4`, `thirstPerGameHour: 6`, `energyPerGameHour: 3`, `fearDecayPerGameHour: 20`, `starveHpPerGameHour: 5`, `lowAt: 30`, `criticalAt: 10`). Hunger/thirst/energy drop on a `0..100` scale, fear decays toward `0`, injury is computed dynamically from `hp/maxHp`, starvation/dehydration drops `hp` (clamped `>= 0`), and threshold crossings log once (`need <botId> <name> low|high|critical`) in Log Lines.
+- **Perception memory (`src/bots/memory.js`, `data/settings.json`):** Added `createMemory()` (`body.memory`) with `scan(body, world, perception, gameTimeSec, config)` (rate-limited by `settings.memory.scanEveryGameSec: 30`, respecting day/night range, view cone, `closeM`, and LOS), `hear(event, gameTimeSec)` (capped at `maxNoises: 20`), stale entry dropping (`staleGameHours: 48`), total entry cap (`maxEntries: 300`), and copy-returning `recall(kind)` / `knows(id)` queries. Chopped trees update to `stump` (`state: 'chopped'`) when rescanned in view, and vanished objects in view are removed.
+- **Body, Manager & Noise Routing (`src/bots/botBody.js`, `src/bots/botManager.js`, `src/bots/botLog.js`, `src/main.js`):** Added `energy: 100`, `fear: 0`, and `memory` to `botBody` + snapshot serialization; wired `tickNeeds` and `memory.scan` inside `botManager.update` using game clock time scaling (`0x` frozen, `4x` = 4x rates); routed `noise` events through `world.whoHears` to hearing bots' `memory.hear`.
+- **Inspector UI (`src/ui/botPanel.js`):** Added 5 compact need bars (`hunger`, `thirst`, `energy`, `fear`, `injury`) and `"remembers N things"` to the selected bot inspector popup.
+- **World Check (`src/debug/worldCheckL2Step2.js`, `src/debug/worldCheck.js`):** Added `WC-L2-09` through `WC-L2-13` covering 1h need drop rates + threshold logging, pause/4x scaling, view-cone + wall LOS memory filtering, chopped-tree rescan + stale dropping, and needs/memory snapshot deep-equality.
+- **Preserved untouched:** `testScript.js`, `botActions.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`, `worldCheckL2Step1.js`, `los.js`, `perception.js`, `query.js`, `gameClock.js`, and all other locked Layer 1 & Step 1 files.
 
 ## v2.L2.1 — Layer 2 Step 1 Fix 1: Held Weapon Visibility & Window Vaulting
 - **Version bumped** to `v2.L2.1` (`src/version.js`, `data/settings.json`).

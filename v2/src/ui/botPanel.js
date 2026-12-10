@@ -1,9 +1,25 @@
 // === BOT_PANEL ===
 // Self-styled HUD panel showing per-action pass/fail counts + Download Log button,
-// plus the long-press bot inspector popup (inventory + last 5 log lines).
+// plus the long-press bot inspector popup (5 need bars, memory count, inventory, last 5 logs).
 // Injects its own minimal <style> so index.html remains untouched.
 
 import { TRACKED_ACTIONS } from '../bots/botLog.js';
+import { getNeeds } from '../bots/needs.js';
+
+const NEED_BAR_DEFS = Object.freeze([
+  { key: 'hunger', label: 'Hunger', invert: false },
+  { key: 'thirst', label: 'Thirst', invert: false },
+  { key: 'energy', label: 'Energy', invert: false },
+  { key: 'fear', label: 'Fear', invert: true },
+  { key: 'injury', label: 'Injury', invert: true },
+]);
+
+function barColorFor(val, invert) {
+  const health = invert ? (100 - val) : val;
+  if (health <= 15) return '#fc8181';
+  if (health <= 35) return '#f6e05e';
+  return '#68d391';
+}
 
 function ensureStyles() {
   if (document.getElementById('v2-bot-panel-style')) return;
@@ -27,6 +43,11 @@ function ensureStyles() {
     '.bot-inspect-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;}',
     '.bot-inspect-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle;}',
     '.bot-inspect-sec{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:#cbd5e0;margin-top:5px;}',
+    '.bot-needs{display:flex;flex-direction:column;gap:3px;margin-top:6px;}',
+    '.bot-need-row{display:grid;grid-template-columns:52px 1fr 28px;align-items:center;gap:6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;color:#e2e8f0;}',
+    '.bot-need-track{height:6px;border-radius:3px;background:rgba(255,255,255,0.12);overflow:hidden;}',
+    '.bot-need-fill{height:100%;border-radius:3px;transition:width 0.12s linear;}',
+    '.bot-need-val{text-align:right;color:#cbd5e0;}',
     '.bot-inspect-logs{list-style:none;margin-top:4px;display:flex;flex-direction:column;gap:2px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;color:#a0aec0;}',
   ].join('\n');
   document.head.appendChild(style);
@@ -132,12 +153,36 @@ export function createBotPanel(rootElement, { botManager, world, version, seed }
 
   const insMeta = document.createElement('div');
   insMeta.className = 'bot-inspect-sec';
+
+  const insNeeds = document.createElement('div');
+  insNeeds.className = 'bot-needs';
+  const needEls = new Map();
+  for (const def of NEED_BAR_DEFS) {
+    const row = document.createElement('div');
+    row.className = 'bot-need-row';
+    const lbl = document.createElement('span');
+    lbl.textContent = def.label;
+    const track = document.createElement('div');
+    track.className = 'bot-need-track';
+    const fill = document.createElement('div');
+    fill.className = 'bot-need-fill';
+    track.appendChild(fill);
+    const val = document.createElement('span');
+    val.className = 'bot-need-val';
+    val.textContent = '0';
+    row.append(lbl, track, val);
+    insNeeds.appendChild(row);
+    needEls.set(def.key, { fill, val, invert: def.invert });
+  }
+
+  const insMem = document.createElement('div');
+  insMem.className = 'bot-inspect-sec';
   const insInv = document.createElement('div');
   insInv.className = 'bot-inspect-sec';
   const insLogs = document.createElement('ul');
   insLogs.className = 'bot-inspect-logs';
 
-  inspect.append(insHead, insMeta, insInv, insLogs);
+  inspect.append(insHead, insMeta, insNeeds, insMem, insInv, insLogs);
   rootElement.appendChild(inspect);
 
   let inspectedBotId = null;
@@ -161,7 +206,18 @@ export function createBotPanel(rootElement, { botManager, world, version, seed }
 
     const tile = bot.getTile(world);
     const actStr = bot.currentAction ? `${bot.currentAction.type}` : 'idle';
-    insMeta.textContent = `HP ${bot.hp}/${bot.maxHp} · (${tile.tx},${tile.tz}) · ${actStr}`;
+    insMeta.textContent = `HP ${Math.round(bot.hp)}/${bot.maxHp} · (${tile.tx},${tile.tz}) · ${actStr}`;
+
+    const needs = getNeeds(bot);
+    for (const [key, els] of needEls.entries()) {
+      const v = needs[key] ?? 0;
+      els.fill.style.width = `${Math.max(0, Math.min(100, v))}%`;
+      els.fill.style.background = barColorFor(v, els.invert);
+      els.val.textContent = String(v);
+    }
+
+    const memCount = bot.memory ? bot.memory.count() : 0;
+    insMem.textContent = `remembers ${memCount} things`;
 
     const inv = bot.getInventory();
     const invText = inv.length ? inv.map((s) => `${s.item}×${s.qty}`).join(', ') : '(empty)';
@@ -187,14 +243,14 @@ export function createBotPanel(rootElement, { botManager, world, version, seed }
     if (!bot) return;
     inspectedBotId = bot.id;
     const left = Math.max(12, Math.min(window.innerWidth - 312, clientX + 10));
-    const top = Math.max(60, Math.min(window.innerHeight - 210, clientY - 30));
+    const top = Math.max(60, Math.min(window.innerHeight - 310, clientY - 30));
     inspect.style.left = `${Math.round(left)}px`;
     inspect.style.top = `${Math.round(top)}px`;
     inspect.hidden = false;
     renderInspector();
   }
 
-  let lastLogCount = -1;
+  let lastLogSeq = -1;
 
   function update() {
     const isSpawned = botManager.isSpawned();
@@ -204,9 +260,11 @@ export function createBotPanel(rootElement, { botManager, world, version, seed }
       return;
     }
 
-    const totals = botManager.botLog.getTotals();
-    if (totals.total !== lastLogCount) {
-      lastLogCount = totals.total;
+    const latestEntries = botManager.botLog.getEntries(3);
+    const curSeq = latestEntries.length ? latestEntries[latestEntries.length - 1].seq : 0;
+    if (curSeq !== lastLogSeq) {
+      lastLogSeq = curSeq;
+      const totals = botManager.botLog.getTotals();
       const bots = botManager.getBots();
       titleEl.textContent = `BOTS (${bots.length}) · ${totals.pass} ok / ${totals.fail} fail`;
 
@@ -218,7 +276,7 @@ export function createBotPanel(rootElement, { botManager, world, version, seed }
       }
 
       feed.innerHTML = '';
-      for (const entry of botManager.botLog.getEntries(3)) {
+      for (const entry of latestEntries) {
         const li = document.createElement('li');
         li.textContent = entry.line;
         li.style.color = entry.ok ? '#9ae6b4' : '#feb2b2';

@@ -62,13 +62,20 @@ export function createBotLog(maxEntries = 1000) {
     const stamp = formatClockStamp(timeInfo);
     const targetStr = target ? String(target) : '-';
     const outcome = ok ? 'ok' : `FAIL ${reason}`;
-    const line = action === 'vault'
-      ? `[${stamp}] vault ${botId} ${targetStr} -> ${outcome}`
-      : `[${stamp}] ${botId} ${action} ${targetStr} -> ${outcome}`;
+    let line;
+    if (action === 'vault') {
+      line = `[${stamp}] vault ${botId} ${targetStr} -> ${outcome}`;
+    } else if (action === 'need') {
+      line = `[${stamp}] need ${botId} ${targetStr}`;
+    } else {
+      line = `[${stamp}] ${botId} ${action} ${targetStr} -> ${outcome}`;
+    }
 
-    if (!counts[action]) counts[action] = { pass: 0, fail: 0 };
-    if (ok) counts[action].pass += 1;
-    else counts[action].fail += 1;
+    if (action !== 'need') {
+      if (!counts[action]) counts[action] = { pass: 0, fail: 0 };
+      if (ok) counts[action].pass += 1;
+      else counts[action].fail += 1;
+    }
 
     seqCounter += 1;
     const entry = {
@@ -83,7 +90,7 @@ export function createBotLog(maxEntries = 1000) {
     };
     entries.push(entry);
     latestByBot.set(entry.botId, entry);
-    if (entry.action !== 'moveTo' && entry.action !== 'vault') {
+    if (entry.action !== 'moveTo' && entry.action !== 'vault' && entry.action !== 'need') {
       latestActionByBot.set(entry.botId, entry);
     }
     if (entries.length > maxEntries) entries.shift();
@@ -128,7 +135,7 @@ export function createBotLog(maxEntries = 1000) {
   }
 
   function formatDownloadLog(meta = {}) {
-    const version = meta.version || 'v2.L2.1';
+    const version = meta.version || 'v2.L2.2';
     const seed = meta.seed ?? '-';
     const mapId = meta.mapId || 'town';
     const date = meta.date || new Date().toISOString();

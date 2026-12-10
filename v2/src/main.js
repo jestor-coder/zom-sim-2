@@ -159,7 +159,7 @@ async function boot() {
   });
 
   // === LAYER 2 STEP 1 ANIMATED SURVIVOR TEST BOTS ===
-  const botManager = createBotManager(world, { config, clock, rng, log });
+  const botManager = createBotManager(world, { config, clock, rng, events, log });
   const botRenderer = createBotRenderer(worldRenderer.scene, world, gltfCache, events, {
     config,
     botLog: botManager.botLog,

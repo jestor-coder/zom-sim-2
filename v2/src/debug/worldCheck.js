@@ -29,10 +29,17 @@ import {
   checkL2HeldItemAxeOnly,
   checkL2WindowVault,
 } from './worldCheckL2Step1.js';
+import {
+  checkL2NeedsRates,
+  checkL2NeedsSpeedAndPause,
+  checkL2MemoryVision,
+  checkL2MemoryUpdateAndStale,
+  checkL2NeedsAndMemorySnapshot,
+} from './worldCheckL2Step2.js';
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
-  const version = options.version || 'v2.L2.1';
+  const version = options.version || 'v2.L2.2';
   const mapInfo = world.getMapInfo();
   const seed = options.seed ?? world.getSeed();
   const renderedBounds = options.renderedBounds || null;
@@ -358,6 +365,13 @@ export function runWorldCheck(world, options = {}) {
   results.push(runSafe('WC-L2-08', 'L2: broken window crossing produces vault arc & lands other side', () =>
     checkL2WindowVault(options)
   ));
+
+  // === LAYER 2 STEP 2 CHECKS ===
+  results.push(runSafe('WC-L2-09', 'L2: 1h needs drop matches settings (±0.5) & fear decays', () => checkL2NeedsRates(options)));
+  results.push(runSafe('WC-L2-10', 'L2: needs freeze when paused & 4x speed = 4x change', () => checkL2NeedsSpeedAndPause(options)));
+  results.push(runSafe('WC-L2-11', 'L2: tree in view remembered; behind body/wall ignored', () => checkL2MemoryVision(options)));
+  results.push(runSafe('WC-L2-12', 'L2: chopped tree updates in memory & stale entries drop', () => checkL2MemoryUpdateAndStale(options)));
+  results.push(runSafe('WC-L2-13', 'L2: snapshot save/load preserves needs & memory equal', () => checkL2NeedsAndMemorySnapshot(options)));
 
   const allPass = results.every((r) => r.pass);
   return { version, mapId: mapInfo.id, seed, date: options.date || new Date().toISOString(), allPass, summary: allPass ? 'ALL PASS' : 'FAIL', results };

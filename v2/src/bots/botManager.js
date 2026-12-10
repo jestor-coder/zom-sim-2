@@ -1,7 +1,7 @@
 // === BOT_MANAGER ===
 // Pure orchestrator for the 4 scripted test bots: spawns at home_base on walkable cells,
-// ticks from the game clock (pausing cleanly at speed 0x), supports tap-to-send nearest bot,
-// and exposes unified world+bot snapshot save/load for WC-24.
+// ticks needs + perception memory + movement from game clock speed (pausing cleanly at 0x),
+// routes noise events via perception.whoHears, supports tap-to-send, and snapshots world+bots.
 // Zero Three.js, zero DOM, zero window.
 
 import { createRng } from '../core/rng.js';
@@ -9,8 +9,10 @@ import { TAGS } from '../world/worldIndex.js';
 import { createBotBody } from './botBody.js';
 import { createTestScript, inferActionForIp } from './testScript.js';
 import { createBotLog } from './botLog.js';
+import { tickNeeds } from './needs.js';
 
 const DEFAULT_COLORS = ['#ff7a8a', '#68e8b8', '#ffd966', '#7aa7ff'];
+const SECONDS_PER_GAME_DAY = 24 * 60 * 60;
 
 function findHomeSpawnTiles(world, count) {
   const tiles = [];
@@ -22,13 +24,11 @@ function findHomeSpawnTiles(world, count) {
     tiles.push({ tx, tz });
   };
 
-  // 1. Prefer map spawn_marker tiles first (Rex, Maya, Cole around home_base)
   for (const sp of world.objectsWith(TAGS.SPAWN_MARKER)) {
     tryPush(sp.tx, sp.tz);
     if (tiles.length >= count) return tiles;
   }
 
-  // 2. Home base entrance & open yard tiles
   const home = world.objectsWith(TAGS.HOME_BASE)[0] || world.objectsWith(TAGS.BUILDING)[0];
   if (home) {
     const ent = world.getEntranceTile(home);
@@ -43,7 +43,6 @@ function findHomeSpawnTiles(world, count) {
     }
   }
 
-  // 3. Fallback scan if map has unusual layout
   const { size } = world.getMapInfo();
   for (let z = 0; z < size && tiles.length < count; z += 1) {
     for (let x = 0; x < size && tiles.length < count; x += 1) {
@@ -53,7 +52,7 @@ function findHomeSpawnTiles(world, count) {
   return tiles;
 }
 
-export function createBotManager(world, { config = null, clock = null, rng = null, log = null } = {}) {
+export function createBotManager(world, { config = null, clock = null, rng = null, events = null, log = null } = {}) {
   const botCfg = config?.bots || {};
   const botCount = Math.max(1, Math.floor(Number(botCfg.count ?? 4)));
   const colors = Array.isArray(botCfg.colors) && botCfg.colors.length ? botCfg.colors : DEFAULT_COLORS;
@@ -62,14 +61,44 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
     ? botCfg.startingItems
     : [{ item: 'empty_bottle', qty: 1 }, { item: 'food', qty: 1 }, { item: 'wood', qty: 1 }];
 
+  const dayRealSeconds = Number(config?.time?.dayRealSeconds) || 240;
+  const maxDt = Number(config?.time?.maxDt ?? 0.05);
+  const gameSecondsPerRealSecond = SECONDS_PER_GAME_DAY / dayRealSeconds;
+
   const botLog = createBotLog();
   let botRng = rng ? rng.fork('test_bots') : createRng(world.getSeed() ^ 0x4b07);
   let bots = []; // [{ body, brain }]
   let spawned = false;
+  let elapsedGameSec = clock ? Number(clock.getState().totalGameSeconds || 0) : 0;
+
+  function handleNoise(event) {
+    if (!spawned || !bots.length || !event || typeof world.whoHears !== 'function') return [];
+    const listeners = bots.map((e) => ({ id: e.body.id, x: e.body.x, z: e.body.z }));
+    const heard = world.whoHears({
+      x: event.x,
+      z: event.z,
+      kind: event.kind,
+      radius: event.radius,
+      listeners,
+    });
+    for (const listener of heard) {
+      const target = bots.find((e) => e.body.id === listener.id);
+      if (target && target.body.memory) {
+        target.body.memory.hear(event, elapsedGameSec, config);
+      }
+    }
+    return heard;
+  }
+
+  let unsubNoise = null;
+  if (events && typeof events.on === 'function') {
+    unsubNoise = events.on('noise', handleNoise);
+  }
 
   function spawn() {
     if (spawned) return getBots();
     botRng = rng ? rng.fork('test_bots') : createRng(world.getSeed() ^ 0x4b07);
+    elapsedGameSec = clock ? Number(clock.getState().totalGameSeconds || 0) : 0;
     const spawnTiles = findHomeSpawnTiles(world, botCount);
     bots = [];
 
@@ -88,7 +117,6 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
         startingItems,
         botLog,
       });
-      // Stagger starting index in action cycle so all 4 bots diversify immediately
       const brain = createTestScript(i * 3);
       bots.push({ body, brain });
     }
@@ -119,12 +147,20 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
     const speed = clock ? clock.getSpeed() : 1;
     if (speed === 0) return;
 
-    const clampedDt = Math.min(Math.max(Number(rawDt) || 0, 0), 0.05);
+    const clampedDt = Math.min(Math.max(Number(rawDt) || 0, 0), maxDt);
     if (clampedDt <= 0) return;
 
-    // Run `speed` sub-steps of `clampedDt` so bots stay collision-safe at 2x / 4x
+    const subGameSec = clampedDt * gameSecondsPerRealSecond;
+
+    // Run `speed` sub-steps of `clampedDt` so needs, memory & collision scale linearly at 2x / 4x
     for (let s = 0; s < speed; s += 1) {
+      elapsedGameSec += subGameSec;
+      const stamp = world.getTime();
       for (const entry of bots) {
+        tickNeeds(entry.body, subGameSec, config, botLog, stamp);
+        if (entry.body.memory) {
+          entry.body.memory.scan(entry.body, world, world, elapsedGameSec, config);
+        }
         if (entry.body.vault) {
           entry.body.stepMovement(world, clampedDt, { botLog });
           continue;
@@ -178,8 +214,9 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
 
   function getSnapshot() {
     return {
-      version: config?.version || 'v2.L2.1',
+      version: config?.version || 'v2.L2.2',
       spawned,
+      elapsedGameSec,
       world: world.getSnapshot(),
       bots: bots.map((e) => ({
         body: e.body.serialize(),
@@ -194,6 +231,9 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
     if (!ok) return false;
 
     spawned = Boolean(snap.spawned);
+    elapsedGameSec = Number.isFinite(snap.elapsedGameSec)
+      ? Number(snap.elapsedGameSec)
+      : (clock ? Number(clock.getState().totalGameSeconds || 0) : 0);
     bots = [];
     if (spawned && Array.isArray(snap.bots)) {
       for (const rec of snap.bots) {
@@ -216,17 +256,24 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
     return true;
   }
 
+  function dispose() {
+    if (unsubNoise) unsubNoise();
+    despawn();
+  }
+
   return {
     spawn,
     despawn,
     toggle,
     isSpawned: () => spawned,
     update,
+    handleNoise,
     sendNearestBotToIp,
     getBots,
     getBot,
     botLog,
     getSnapshot,
     loadSnapshot,
+    dispose,
   };
 }

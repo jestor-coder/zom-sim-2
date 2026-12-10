@@ -1,11 +1,12 @@
 // === BOT_BODY ===
 // Pure bot body state & movement along A* paths using mesh collision (world.sweepMove),
-// closed-door auto-open, and broken-window linear vaulting over settings.anim.vaultDuration.
+// closed-door auto-open, broken-window linear vaulting, needs fields, and perception memory.
 // Separated from the brain (testScript.js) so Layer 3 AI plugs directly into this body.
 // Zero Three.js, zero DOM, zero window.
 
 import { APPROVED_ITEM_SET, isClosedDoor } from '../world/worldIndex.js';
 import { openDoor } from './botActions.js';
+import { createMemory } from './memory.js';
 
 const cloneInv = (list) => list.map((s) => ({ item: s.item, qty: s.qty }));
 const cloneAction = (act) => (act ? JSON.parse(JSON.stringify(act)) : null);
@@ -40,10 +41,13 @@ export function createBotBody(opts = {}) {
     x: Number(opts.x ?? 0),
     z: Number(opts.z ?? 0),
     facing: Number(opts.facing ?? 0),
-    hp: Math.min(maxHp, Math.max(1, Number(opts.hp ?? maxHp))),
+    hp: Math.min(maxHp, Math.max(0, Number(opts.hp ?? maxHp))),
     maxHp,
     hunger: Number(opts.hunger ?? 70),
     thirst: Number(opts.thirst ?? 70),
+    energy: Number(opts.energy ?? 100),
+    fear: Number(opts.fear ?? 0),
+    memory: createMemory(opts.memory || null),
     maxSlots,
     maxStack,
     walkSpeedMps,
@@ -294,7 +298,9 @@ export function createBotBody(opts = {}) {
     return {
       id: body.id, name: body.name, color: body.color,
       x: body.x, z: body.z, facing: body.facing,
-      hp: body.hp, maxHp: body.maxHp, hunger: body.hunger, thirst: body.thirst,
+      hp: body.hp, maxHp: body.maxHp,
+      hunger: body.hunger, thirst: body.thirst, energy: body.energy, fear: body.fear,
+      memory: body.memory.serialize(),
       inventory: cloneInv(body.inventory),
       currentAction: cloneAction(body.currentAction),
       vault: cloneVault(body.vault),
@@ -312,6 +318,10 @@ export function createBotBody(opts = {}) {
     body.maxHp = Number(data.maxHp ?? body.maxHp);
     body.hunger = Number(data.hunger ?? body.hunger);
     body.thirst = Number(data.thirst ?? body.thirst);
+    body.energy = Number(data.energy ?? 100);
+    body.fear = Number(data.fear ?? 0);
+    if (data.memory) body.memory.restore(data.memory);
+    else body.memory.clear();
     body.inventory = Array.isArray(data.inventory) ? cloneInv(data.inventory) : [];
     body.currentAction = cloneAction(data.currentAction);
     body.vault = cloneVault(data.vault);
@@ -329,6 +339,7 @@ export function createBotBody(opts = {}) {
   return Object.assign(body, {
     getTile, countItem, hasItem, canAddItem, addItem, removeItem,
     getInventory: () => cloneInv(body.inventory),
-    setPath, clearPath, facePoint, startVault, stepMovement, serialize, restore,
+    setPath, clearPath, facePoint, startVault, stepMovement,
+    serialize, restore, toJSON: serialize, load: restore,
   });
 }

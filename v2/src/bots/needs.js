@@ -1,0 +1,108 @@
+// === SURVIVOR_NEEDS ===
+// Pure survivor needs simulation scaled by game seconds (0..100 scale).
+// hunger/thirst/energy: 100 = fine, 0 = depleted. fear: 0 = calm, 100 = panicked.
+// injury is computed on read from hp/maxHp (never stored separately).
+// Zero Three.js, zero DOM, zero window.
+
+const DEFAULT_NEEDS = Object.freeze({
+  hungerPerGameHour: 4,
+  thirstPerGameHour: 6,
+  energyPerGameHour: 3,
+  fearDecayPerGameHour: 20,
+  starveHpPerGameHour: 5,
+  lowAt: 30,
+  criticalAt: 10,
+});
+
+function clamp(v, lo, hi) {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+function resolveNeedsConfig(config) {
+  const n = config?.needs || {};
+  return {
+    hungerPerGameHour: Number(n.hungerPerGameHour ?? DEFAULT_NEEDS.hungerPerGameHour),
+    thirstPerGameHour: Number(n.thirstPerGameHour ?? DEFAULT_NEEDS.thirstPerGameHour),
+    energyPerGameHour: Number(n.energyPerGameHour ?? DEFAULT_NEEDS.energyPerGameHour),
+    fearDecayPerGameHour: Number(n.fearDecayPerGameHour ?? DEFAULT_NEEDS.fearDecayPerGameHour),
+    starveHpPerGameHour: Number(n.starveHpPerGameHour ?? DEFAULT_NEEDS.starveHpPerGameHour),
+    lowAt: Number(n.lowAt ?? DEFAULT_NEEDS.lowAt),
+    criticalAt: Number(n.criticalAt ?? DEFAULT_NEEDS.criticalAt),
+  };
+}
+
+// === GET_NEEDS ===
+// Returns rounded copies: { hunger, thirst, energy, fear, injury }.
+export function getNeeds(body) {
+  const maxHp = Math.max(1, Number(body?.maxHp ?? 100));
+  const hp = clamp(Number(body?.hp ?? maxHp), 0, maxHp);
+  const hunger = clamp(Number(body?.hunger ?? 100), 0, 100);
+  const thirst = clamp(Number(body?.thirst ?? 100), 0, 100);
+  const energy = clamp(Number(body?.energy ?? 100), 0, 100);
+  const fear = clamp(Number(body?.fear ?? 0), 0, 100);
+  const injury = clamp(100 - (hp * 100) / maxHp, 0, 100);
+
+  return {
+    hunger: Math.round(hunger),
+    thirst: Math.round(thirst),
+    energy: Math.round(energy),
+    fear: Math.round(fear),
+    injury: Math.round(injury),
+  };
+}
+
+function logNeedThreshold(botLog, stamp, bodyId, name, level) {
+  if (!botLog) return;
+  botLog.record(stamp, bodyId, 'need', `${name} ${level}`, { ok: true, reason: level });
+}
+
+function checkDropThreshold(prev, next, lowAt, criticalAt, botLog, stamp, bodyId, name) {
+  if (prev > criticalAt && next <= criticalAt) {
+    logNeedThreshold(botLog, stamp, bodyId, name, 'critical');
+  } else if (prev > lowAt && next <= lowAt) {
+    logNeedThreshold(botLog, stamp, bodyId, name, 'low');
+  }
+}
+
+function checkRiseThreshold(prev, next, highAt, criticalAt, botLog, stamp, bodyId, name) {
+  if (prev < criticalAt && next >= criticalAt) {
+    logNeedThreshold(botLog, stamp, bodyId, name, 'critical');
+  } else if (prev < highAt && next >= highAt) {
+    logNeedThreshold(botLog, stamp, bodyId, name, 'high');
+  }
+}
+
+// === TICK_NEEDS ===
+export function tickNeeds(body, gameSec, config = null, botLog = null, stamp = null) {
+  if (!body) return getNeeds(body);
+  const sec = Number(gameSec) || 0;
+  if (sec <= 0) return getNeeds(body);
+
+  const cfg = resolveNeedsConfig(config);
+  const hours = sec / 3600;
+
+  const prevHunger = clamp(Number(body.hunger ?? 100), 0, 100);
+  const prevThirst = clamp(Number(body.thirst ?? 100), 0, 100);
+  const prevEnergy = clamp(Number(body.energy ?? 100), 0, 100);
+  const prevFear = clamp(Number(body.fear ?? 0), 0, 100);
+
+  body.hunger = clamp(prevHunger - cfg.hungerPerGameHour * hours, 0, 100);
+  body.thirst = clamp(prevThirst - cfg.thirstPerGameHour * hours, 0, 100);
+  body.energy = clamp(prevEnergy - cfg.energyPerGameHour * hours, 0, 100);
+  body.fear = clamp(prevFear - cfg.fearDecayPerGameHour * hours, 0, 100);
+
+  let starveCount = 0;
+  if (body.hunger <= 0) starveCount += 1;
+  if (body.thirst <= 0) starveCount += 1;
+  if (starveCount > 0) {
+    const curHp = Math.max(0, Number(body.hp ?? body.maxHp ?? 100));
+    body.hp = Math.max(0, curHp - cfg.starveHpPerGameHour * starveCount * hours);
+  }
+
+  checkDropThreshold(prevHunger, body.hunger, cfg.lowAt, cfg.criticalAt, botLog, stamp, body.id, 'hunger');
+  checkDropThreshold(prevThirst, body.thirst, cfg.lowAt, cfg.criticalAt, botLog, stamp, body.id, 'thirst');
+  checkDropThreshold(prevEnergy, body.energy, cfg.lowAt, cfg.criticalAt, botLog, stamp, body.id, 'energy');
+  checkRiseThreshold(prevFear, body.fear, 100 - cfg.lowAt, 100 - cfg.criticalAt, botLog, stamp, body.id, 'fear');
+
+  return getNeeds(body);
+}
