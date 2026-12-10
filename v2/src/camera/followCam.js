@@ -34,7 +34,7 @@ export function createFollowCam(domElement, config, options = {}) {
   let lastPinchDist = null;
 
   function resolveBody() {
-    if (!active || !targetId) return null;
+    if (!targetId) return null;
     if (targetKind === 'zombie') {
       return getZombies().find((z) => z && z.id === targetId) || null;
     }

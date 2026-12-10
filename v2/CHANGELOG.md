@@ -1,4 +1,7 @@
-# Changelog — Zombie Sim v2 (`v2.L2.11`)
+# Changelog — Zombie Sim v2 (`v2.L2.12`)
+
+## v2.L2.12 — Follow Camera Startup Fix
+- `src/camera/followCam.js`: removed `!active` guard in `resolveBody()` (`if (!targetId) return null;`) so `follow()` resolves the target before setting `active = true`, fixing the HUD `🎥` cycle button, panel `🎥 Follow` buttons, and `F` / `[` / `]` keys.
 
 ## v2.L2.11 — Step 5b Fix: On-Demand Heavy Checks & Single HUD Camera Button
 - **Version bumped** to `v2.L2.11` (`src/version.js`).
