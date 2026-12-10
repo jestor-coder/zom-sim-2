@@ -1,5 +1,9 @@
 # Changelog — Zombie Sim v2 (`v2.L2.2`)
 
+## v2.L2.4 — street props
+- mapRenderer.js: streetlamps turn their arm toward the nearest road tile (was all facing one way).
+- beautyPass.js: one stop sign per intersection instead of one on every corner (20 -> 4 on the town map).
+
 ## v2.L2.3 — memory fix
 - memory.js: chopped trees are now seen through the edge probe too (their LOS volume can still exist), so memory updates the tree to stump/chopped. Fixes WC-L2-12.
 

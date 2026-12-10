@@ -224,9 +224,8 @@ export function createBeautyPass(scene, world, gltfCache, rng) {
   for (let z = 1; z < size - 1; z += 1) {
     for (let x = 1; x < size - 1; x += 1) {
       if (grid[z][x] !== 'sidewalk' || !canDecorate(x, z)) continue;
-      const roadH = grid[z][x - 1] === 'road' || grid[z][x + 1] === 'road';
-      const roadV = grid[z - 1][x] === 'road' || grid[z + 1][x] === 'road';
-      if (roadH && roadV) {
+      // One sign per intersection: only the corner with road to its +X and +Z (and the diagonal)
+      if (grid[z][x + 1] === 'road' && grid[z + 1][x] === 'road' && grid[z + 1][x + 1] === 'road') {
         const c = claim(x, z);
         stopSigns.push({ x: c.x, y: 0, z: c.z, rotY: 0 });
       }

@@ -86,6 +86,18 @@ const addBoxes = (p, items, hex, d) => addInstanced(p, new THREE.BoxGeometry(1, 
 const addCyls = (p, items, hex, seg, d) => addInstanced(p, new THREE.CylinderGeometry(0.45, 0.5, 1, seg), items, hex, d);
 
 // === CREATE_MAP_RENDERER ===
+// === STREETLAMP FACING: point the lamp arm (model arm is -Z) at the nearest road tile ===
+function lampRotYTowardRoad(world, obj) {
+  const grid = world.getTerrainGrid();
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  for (let r = 1; r <= 3; r += 1) {
+    for (const [dx, dz] of dirs) {
+      if (grid[obj.tz + dz * r]?.[obj.tx + dx * r] === 'road') return Math.atan2(-dx, -dz);
+    }
+  }
+  return 0;
+}
+
 export function createMapRenderer(scene, world, config, rng, gltfCache = null, events = null) {
   const info = world.getMapInfo();
   const { tileSizeM, worldSizeM } = info;
@@ -206,7 +218,7 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
       if (gltfCache?.has(aKey)) pushAsset(aKey, { x: obj.pose.x, y: 0, z: obj.pose.z, rotY: ((obj.tx * 13 + obj.tz) % 6) });
       else fbBushes.push({ x: obj.pose.x, y: (b?.sizeY ?? 1.0) * 0.5, z: obj.pose.z, sx: b?.sizeX ?? 1.15, sy: b?.sizeY ?? 1.0, sz: b?.sizeZ ?? 1.15 });
     } else if (obj.kind === 'streetlamp') {
-      if (gltfCache?.has('streetlamp')) pushAsset('streetlamp', { x: obj.pose.x, y: 0, z: obj.pose.z, rotY: 0 });
+      if (gltfCache?.has('streetlamp')) pushAsset('streetlamp', { x: obj.pose.x, y: 0, z: obj.pose.z, rotY: lampRotYTowardRoad(world, obj) });
       else {
         const h = b?.sizeY ?? 5.0;
         fbLampPoles.push({ x: obj.pose.x, y: h * 0.5, z: obj.pose.z, sx: 0.18, sy: h, sz: 0.18 });
