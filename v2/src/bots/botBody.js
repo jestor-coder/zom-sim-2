@@ -48,6 +48,10 @@ export function createBotBody(opts = {}) {
     deathCause: opts.deathCause || null,
     running: Boolean(opts.running),
     runSpeedMps,
+    heldItem: opts.heldItem || null,
+    attackCooldownSec: Math.max(0, Number(opts.attackCooldownSec ?? 0)),
+    lastAttackSeq: 0,
+    lastAttackWeapon: null,
     hunger: Number(opts.hunger ?? 70),
     thirst: Number(opts.thirst ?? 70),
     energy: Number(opts.energy ?? 100),
@@ -142,6 +146,13 @@ export function createBotBody(opts = {}) {
     body.pathIndex = 0;
     body.stuckTimeSec = 0;
     body.repathedOnce = false;
+  }
+
+  function tickCooldown(dt) {
+    const safeDt = Math.max(0, Math.min(Number(dt) || 0, 0.1));
+    if (body.attackCooldownSec > 0) {
+      body.attackCooldownSec = Math.max(0, body.attackCooldownSec - safeDt);
+    }
   }
 
   function facePoint(txWorld, tzWorld) {
@@ -316,6 +327,7 @@ export function createBotBody(opts = {}) {
       id: body.id, name: body.name, color: body.color,
       x: body.x, z: body.z, facing: body.facing,
       hp: body.hp, maxHp: body.maxHp, dead: body.dead, deathCause: body.deathCause, running: body.running,
+      heldItem: body.heldItem || null, attackCooldownSec: body.attackCooldownSec,
       hunger: body.hunger, thirst: body.thirst, energy: body.energy, fear: body.fear,
       memory: body.memory.serialize(),
       inventory: cloneInv(body.inventory),
@@ -336,6 +348,8 @@ export function createBotBody(opts = {}) {
     body.dead = Boolean(data.dead);
     body.deathCause = data.deathCause || null;
     body.running = Boolean(data.running);
+    body.heldItem = data.heldItem || null;
+    body.attackCooldownSec = Math.max(0, Number(data.attackCooldownSec ?? 0));
     body.hunger = Number(data.hunger ?? body.hunger);
     body.thirst = Number(data.thirst ?? body.thirst);
     body.energy = Number(data.energy ?? 100);
@@ -359,7 +373,7 @@ export function createBotBody(opts = {}) {
   return Object.assign(body, {
     getTile, countItem, hasItem, canAddItem, addItem, removeItem,
     getInventory: () => cloneInv(body.inventory),
-    setPath, clearPath, facePoint, startVault, stepMovement,
+    setPath, clearPath, facePoint, tickCooldown, startVault, stepMovement,
     serialize, restore, toJSON: serialize, load: restore,
   });
 }

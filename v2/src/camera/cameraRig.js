@@ -45,6 +45,7 @@ export function createCameraRig(domElement, config, options = {}) {
   const vel = { x: 0, z: 0, distance: 0, yaw: 0, pitch: 0 };
 
   // === INPUT_STATE ===
+  let enabled = true;
   const activePointers = new Map();
   const heldKeys = new Set();
   let lastPinchDist = null;
@@ -72,6 +73,7 @@ export function createCameraRig(domElement, config, options = {}) {
   }
 
   function onPointerDown(e) {
+    if (!enabled) return;
     try { domElement.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, button: e.button, shiftKey: e.shiftKey });
     if (activePointers.size === 2) {
@@ -83,6 +85,7 @@ export function createCameraRig(domElement, config, options = {}) {
   }
 
   function onPointerMove(e) {
+    if (!enabled) return;
     const prev = activePointers.get(e.pointerId);
     if (!prev) return;
     const dx = e.clientX - prev.x;
@@ -131,6 +134,7 @@ export function createCameraRig(domElement, config, options = {}) {
   }
 
   function onWheel(e) {
+    if (!enabled) return;
     e.preventDefault();
     goal.distance *= 1 + e.deltaY * camCfg.zoomSpeed;
     clampGoal();
@@ -141,6 +145,7 @@ export function createCameraRig(domElement, config, options = {}) {
   }
 
   function onKeyDown(e) {
+    if (!enabled) return;
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
     heldKeys.add(e.code);
   }
@@ -157,6 +162,11 @@ export function createCameraRig(domElement, config, options = {}) {
   domElement.addEventListener('contextmenu', onContextMenu);
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
+
+  function setEnabled(v) {
+    enabled = Boolean(v);
+    if (!enabled) { activePointers.clear(); heldKeys.clear(); lastPinchDist = lastTwistAngle = lastTwoFingerY = null; }
+  }
 
   function home() {
     goal = clampRigGoal(
@@ -218,6 +228,8 @@ export function createCameraRig(domElement, config, options = {}) {
 
   return {
     camera,
+    setEnabled,
+    isEnabled: () => enabled,
     home,
     getTarget: () => ({ x: current.x, z: current.z, distance: current.distance }),
     getPose: () => ({ ...current }),

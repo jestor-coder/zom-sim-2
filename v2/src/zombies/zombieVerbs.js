@@ -4,6 +4,7 @@
 
 import { TAGS } from '../world/worldIndex.js';
 import { breakDoor, breakWindow } from '../bots/botActions.js';
+import { getArmourReduction } from '../bots/equip.js';
 
 export function resolveZombieCfg(config) {
   const z = config?.zombies || {};
@@ -70,7 +71,9 @@ export function biteSurvivor(body, target, world, config = null, botLog = null) 
   if (dist > cfg.attackRangeM * 1.2) return { ok: false, reason: 'out_of_range' };
 
   body.facePoint(target.x, target.z);
-  target.hp = Math.max(0, Number(target.hp) - cfg.damage);
+  const armourShare = getArmourReduction(target, config);
+  const dmg = Math.max(0, cfg.damage * (1 - armourShare));
+  target.hp = Math.max(0, Number(target.hp) - dmg);
   target.fear = Math.min(100, Number(target.fear || 0) + cfg.fearOnBite);
   const hpRound = Math.round(target.hp);
 
@@ -84,7 +87,7 @@ export function biteSurvivor(body, target, world, config = null, botLog = null) 
     target.currentAction = { type: 'death' };
     if (botLog) botLog.record(world.getTime(), target.id, 'death', body.id, { ok: true, reason: 'killed_by_zombie' });
   }
-  return { ok: true, reason: 'bitten', hp: target.hp };
+  return { ok: true, reason: 'bitten', hp: target.hp, damage: dmg };
 }
 
 function findBuildingContaining(world, tile) {

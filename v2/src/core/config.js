@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L2.9',
+  version: 'v2.L2.10',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -172,6 +172,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
     panSpeed: 0.0018, rotateSpeed: 0.005, zoomSpeed: 0.0015,
     smoothTime: 0.14, targetY: 0.5, clampMarginM: 0.3, minCameraYM: 0.8,
     damping: 10, keyPanSpeed: 36,
+    follow: {
+      backM: 2.6, upM: 1.7, sideM: 0.5, lookAheadM: 2, smoothTime: 0.12, fov: 60,
+      minBackM: 1.2, maxBackM: 8, recenterSec: 2, minPitch: -0.35, maxPitch: 0.85,
+      indoorMaxBackM: 1.55, indoorCeilingClearM: 0.35, deathHoldSec: 3,
+    },
   },
   world: {
     doorsClosedAtStart: 0.5,
@@ -211,6 +216,26 @@ export const DEFAULT_SETTINGS = Object.freeze({
     restUntil: 90,
     fleeDistM: 20,
     barricadeWood: 2,
+    fightDistM: 12,
+    fleeHp: 35,
+    maxZombiesToFight: 2,
+    fightBonusArmed: 20,
+    gearUpWish: 20,
+  },
+  combat: {
+    meleeRangeM: 1.4,
+    weapons: {
+      fists: { damage: 8, cooldownSec: 1.0, rangeM: 1.4, hitChance: 1.0, ammo: null },
+      bat: { damage: 25, cooldownSec: 1.0, rangeM: 1.4, hitChance: 1.0, ammo: null },
+      fire_axe: { damage: 40, cooldownSec: 1.3, rangeM: 1.4, hitChance: 1.0, ammo: null },
+      pistol: { damage: 35, cooldownSec: 0.6, rangeM: 25, hitChance: 0.7, ammo: 'pistol_ammo' },
+      shotgun: { damage: 70, cooldownSec: 1.2, rangeM: 10, hitChance: 0.85, ammo: 'shotgun_ammo' },
+      rifle: { damage: 60, cooldownSec: 1.0, rangeM: 45, hitChance: 0.8, ammo: 'rifle_ammo' },
+    },
+    armour: {
+      police_vest: 0.3,
+      military_armour: 0.5,
+    },
   },
   zombies: {
     count: 6,

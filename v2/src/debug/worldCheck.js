@@ -41,10 +41,11 @@ import {
   checkL2MemoryOnlyTargets, checkL2ThreeDaySurvival, checkL2TestBrainSwitch,
 } from './worldCheckL2Step3.js';
 import { runL2Step4Checks } from './worldCheckL2Step4.js';
+import { runL2Step5Checks } from './worldCheckL2Step5.js';
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
-  const version = options.version || 'v2.L2.9';
+  const version = options.version || 'v2.L2.10';
   const mapInfo = world.getMapInfo();
   const seed = options.seed ?? world.getSeed();
   const renderedBounds = options.renderedBounds || null;
@@ -369,8 +370,9 @@ export function runWorldCheck(world, options = {}) {
   results.push(runSafe('WC-L2-17', 'L2: 3 game days headless (4 bots): no starve/stuck/retry loops', () => checkL2ThreeDaySurvival(options)));
   results.push(runSafe('WC-L2-18', 'L2: ?brain=test drives testScript & WC-21..24 pass', () => checkL2TestBrainSwitch(options)));
 
-  // === LAYER 2 STEP 4 CHECKS ===
+  // === LAYER 2 STEP 4 & 5 CHECKS ===
   runL2Step4Checks(results, runSafe, options);
+  runL2Step5Checks(world, results, runSafe, options);
 
   const allPass = results.every((r) => r.pass);
   return { version, mapId: mapInfo.id, seed, date: options.date || new Date().toISOString(), allPass, summary: allPass ? 'ALL PASS' : 'FAIL', results };

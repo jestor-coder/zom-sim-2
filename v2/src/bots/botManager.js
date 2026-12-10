@@ -12,6 +12,7 @@ import { createNeedsBrain } from './needsBrain.js';
 import { createBotLog } from './botLog.js';
 import { tickNeeds } from './needs.js';
 import { createCachedPerception } from './perceptionCache.js';
+import { equipBest } from './equip.js';
 
 const DEFAULT_COLORS = ['#ff7a8a', '#68e8b8', '#ffd966', '#7aa7ff'];
 const SECONDS_PER_GAME_DAY = 24 * 60 * 60;
@@ -117,6 +118,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
         id: `bot${i + 1}`, name: names[i] || `Bot ${i + 1}`, color: colors[i % colors.length],
         x: pos.x, z: pos.z, facing: 0, config, startingItems, botLog,
       });
+      equipBest(body, config, { botLog, world });
       bots.push({ body, brain: makeBrain(activeBrainType, i), brainType: activeBrainType, lastZombiesSeen: 0 });
     }
 
@@ -146,6 +148,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
 
       for (const entry of bots) {
         if (entry.body.dead) continue;
+        if (typeof entry.body.tickCooldown === 'function') entry.body.tickCooldown(clampedDt);
         if (entry.body.memory) {
           const sr = entry.body.memory.scan(entry.body, world, perc, elapsedGameSec, config, scanOpts);
           if (sr.scanned) entry.lastZombiesSeen = sr.zombiesSeen || 0;
@@ -154,7 +157,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
         if (entry.body.dead) continue;
         if (entry.body.vault) { entry.body.stepMovement(world, clampedDt, { botLog }); continue; }
         entry.brain.tick(entry.body, world, clampedDt, {
-          rng: botRng, botLog, config, gameTimeSec: elapsedGameSec, gameSec: subGameSec,
+          rng: botRng, botLog, config, gameTimeSec: elapsedGameSec, gameSec: subGameSec, zombies, perc,
         });
       }
     }
@@ -204,7 +207,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
 
   function getSnapshot(zombieManager = null) {
     const snap = {
-      version: config?.version || 'v2.L2.9',
+      version: config?.version || 'v2.L2.10',
       spawned,
       brainType: activeBrainType,
       elapsedGameSec,

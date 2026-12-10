@@ -2,6 +2,18 @@
 // Renders version badge, day/time/phase readout, speed buttons (0/1/2/4), Home, Record,
 // Bots toggle, and debug toggles (shown automatically on ?debug=1, or via Debug button).
 
+function ensureCamBarStyles() {
+  if (document.getElementById('v2-hud-cam-style')) return;
+  const st = document.createElement('style');
+  st.id = 'v2-hud-cam-style';
+  st.textContent = [
+    '.hud-cam-bar{position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:16;pointer-events:auto;display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border-radius:9px;background:rgba(12,18,26,0.86);border:1px solid rgba(255,255,255,0.16);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);font-size:11.5px;color:#edf2f7;box-shadow:0 3px 12px rgba(0,0,0,0.4);max-width:calc(100vw - 20px);}',
+    '.hud-cam-bar[hidden]{display:none;}',
+    '.hud-cam-label{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px;color:#9ae6b4;font-weight:700;}',
+  ].join('\n');
+  document.head.appendChild(st);
+}
+
 function pad2(n) {
   return String(Math.floor(n)).padStart(2, '0');
 }
@@ -21,7 +33,11 @@ export function createHud(rootElement, options) {
     onToggleVolumes,
     onToggleIp,
     onToggleCutaway,
+    onCamPrev,
+    onCamNext,
+    onCamOverview,
   } = options;
+  ensureCamBarStyles();
 
   const bar = document.createElement('div');
   bar.className = 'hud-bar';
@@ -90,6 +106,19 @@ export function createHud(rootElement, options) {
 
   rootElement.appendChild(bar);
 
+  // === FOLLOW CAMERA BAR ===
+  const camBar = document.createElement('div');
+  camBar.className = 'hud-cam-bar';
+  camBar.hidden = true;
+  const prevBtn = addBtn(camBar, '◀', 'Previous survivor / zombie ([)', onCamPrev);
+  const camLabel = document.createElement('span');
+  camLabel.className = 'hud-cam-label';
+  camLabel.textContent = 'Overview';
+  camBar.appendChild(camLabel);
+  const nextBtn = addBtn(camBar, '▶', 'Next survivor / zombie (])', onCamNext);
+  const ovBtn = addBtn(camBar, 'Overview', 'Return to overview camera (Esc)', onCamOverview);
+  rootElement.appendChild(camBar);
+
   let lastRenderedKey = '';
 
   function update(timeInfo) {
@@ -123,5 +152,18 @@ export function createHud(rootElement, options) {
     if (cutBtn && typeof cutawayOn === 'boolean') cutBtn.classList.toggle('is-active', cutawayOn);
   }
 
-  return { element: bar, update, setRecordingState, setToggleStates };
+  let lastCamKey = '';
+  function setCameraBar({ visible = false, following = false, label = 'Overview' } = {}) {
+    camBar.hidden = !visible;
+    const key = `${visible}|${following}|${label}`;
+    if (key === lastCamKey) return;
+    lastCamKey = key;
+    camLabel.textContent = label;
+    camLabel.style.color = following ? '#9ae6b4' : '#cbd5e0';
+    if (ovBtn) ovBtn.classList.toggle('is-active', !following);
+    if (prevBtn) prevBtn.disabled = false;
+    if (nextBtn) nextBtn.disabled = false;
+  }
+
+  return { element: bar, update, setRecordingState, setToggleStates, setCameraBar };
 }

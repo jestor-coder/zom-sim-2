@@ -53,7 +53,7 @@ function ensureStyles() {
   document.head.appendChild(style);
 }
 
-export function createBotPanel(rootElement, { botManager, zombieManager = null, world, version, seed }) {
+export function createBotPanel(rootElement, { botManager, zombieManager = null, world, version, seed, onFollowTarget = null }) {
   ensureStyles();
 
   // === PASS/FAIL SUMMARY PANEL ===
@@ -146,11 +146,18 @@ export function createBotPanel(rootElement, { botManager, zombieManager = null, 
   insHead.className = 'bot-inspect-head';
   const insTitle = document.createElement('span');
   insTitle.style.fontWeight = '700';
+  const insBtns = document.createElement('div');
+  insBtns.className = 'bot-head-btns';
+  const insFollow = document.createElement('button');
+  insFollow.type = 'button';
+  insFollow.className = 'debug-hide-btn';
+  insFollow.textContent = '🎥 Follow';
   const insClose = document.createElement('button');
   insClose.type = 'button';
   insClose.className = 'break-popup-close';
   insClose.textContent = '×';
-  insHead.append(insTitle, insClose);
+  insBtns.append(insFollow, insClose);
+  insHead.append(insTitle, insBtns);
 
   const insMeta = document.createElement('div');
   insMeta.className = 'bot-inspect-sec';
@@ -195,6 +202,9 @@ export function createBotPanel(rootElement, { botManager, zombieManager = null, 
     inspect.hidden = true;
   }
   insClose.addEventListener('click', hideInspector);
+  insFollow.addEventListener('click', () => {
+    if (inspectedBotId && onFollowTarget) onFollowTarget('bot', inspectedBotId);
+  });
 
   function renderInspector() {
     if (!inspectedBotId) return;
@@ -227,7 +237,8 @@ export function createBotPanel(rootElement, { botManager, zombieManager = null, 
 
     const inv = bot.getInventory();
     const invText = inv.length ? inv.map((s) => `${s.item}×${s.qty}`).join(', ') : '(empty)';
-    insInv.textContent = `Inv [${inv.length}/${bot.maxSlots}]: ${invText}`;
+    const heldTag = bot.heldItem ? ` · Held: ${bot.heldItem}` : '';
+    insInv.textContent = `Inv [${inv.length}/${bot.maxSlots}]${heldTag}: ${invText}`;
 
     insLogs.innerHTML = '';
     const last5 = botManager.botLog.getBotEntries(bot.id, 5);
@@ -265,11 +276,18 @@ export function createBotPanel(rootElement, { botManager, zombieManager = null, 
   zHead.className = 'bot-inspect-head';
   const zTitle = document.createElement('span');
   zTitle.style.fontWeight = '700';
+  const zBtns = document.createElement('div');
+  zBtns.className = 'bot-head-btns';
+  const zFollow = document.createElement('button');
+  zFollow.type = 'button';
+  zFollow.className = 'debug-hide-btn';
+  zFollow.textContent = '🎥 Follow';
   const zClose = document.createElement('button');
   zClose.type = 'button';
   zClose.className = 'break-popup-close';
   zClose.textContent = '×';
-  zHead.append(zTitle, zClose);
+  zBtns.append(zFollow, zClose);
+  zHead.append(zTitle, zBtns);
   const zBody = document.createElement('div');
   zBody.className = 'bot-inspect-sec';
   zPopup.append(zHead, zBody);
@@ -278,6 +296,9 @@ export function createBotPanel(rootElement, { botManager, zombieManager = null, 
   let inspectedZombieId = null;
   function hideZombieInspector() { inspectedZombieId = null; zPopup.hidden = true; }
   zClose.addEventListener('click', hideZombieInspector);
+  zFollow.addEventListener('click', () => {
+    if (inspectedZombieId && onFollowTarget) onFollowTarget('zombie', inspectedZombieId);
+  });
 
   function renderZombieInspector() {
     if (!inspectedZombieId || !zombieManager) return;
@@ -344,6 +365,7 @@ export function createBotPanel(rootElement, { botManager, zombieManager = null, 
     hideInspector,
     showZombieInspector,
     hideZombieInspector,
+    getSelectedTarget: () => (inspectedBotId ? { kind: 'bot', id: inspectedBotId } : (inspectedZombieId ? { kind: 'zombie', id: inspectedZombieId } : null)),
     dispose: () => { panel.remove(); inspect.remove(); zPopup.remove(); },
   };
 }

@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { TAGS } from '../world/worldIndex.js';
 import { ASSET_MANIFEST, SURVIVOR_MODEL_KEYS } from '../assets/manifest.js';
 import { createBotAnimator } from './botAnimator.js';
-import { configureHeldItems, setHeldItem, actionToWeaponNode } from './heldItem.js';
+import { configureHeldItems, setHeldItem, actionToWeaponNode, itemIdToWeaponNode } from './heldItem.js';
 
 const ONE_SHOT_LOOP_ACTIONS = new Set([
   'chop', 'chopTree', 'breakWindow', 'breakDoor',
@@ -165,19 +165,9 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
 
     const latest = botLog ? (botLog.getLatestActionForBot ? botLog.getLatestActionForBot(bot.id) : botLog.getLatestForBot(bot.id)) : null;
     return {
-      group,
-      modelObj,
-      badgeSprite: badge.sprite,
-      bot,
-      modelKey,
-      modelName,
-      animator,
-      ownedDisposables,
-      heldItemName: null,
-      activeVaultRef: null,
-      playedDeath: false,
-      prevX: bot.x,
-      prevZ: bot.z,
+      group, modelObj, badgeSprite: badge.sprite, bot, modelKey, modelName, animator, ownedDisposables,
+      heldItemName: null, activeVaultRef: null, playedDeath: false,
+      lastAttackSeq: bot.lastAttackSeq || 0, lastHp: bot.hp, prevX: bot.x, prevZ: bot.z,
       lastLogSeq: latest ? latest.seq : 0,
     };
   }
@@ -188,10 +178,7 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
     root.remove(rec.group);
   }
 
-  function clearBotNodes() {
-    for (const rec of botNodes.values()) disposeBotNode(rec);
-    botNodes.clear();
-  }
+  function clearBotNodes() { for (const rec of botNodes.values()) disposeBotNode(rec); botNodes.clear(); }
 
   function rebuildOutdoorDrops() {
     while (outdoorDropGroup.children.length) {
@@ -220,9 +207,11 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
   if (events) unsub = events.on('world:changed', () => rebuildOutdoorDrops());
   rebuildOutdoorDrops();
 
-  function syncHeldItem(rec) {
+  function syncHeldItem(rec, bot) {
     if (!rec.modelObj || !rec.animator) return;
-    const desired = actionToWeaponNode(rec.animator.current, config);
+    const actNode = actionToWeaponNode(rec.animator.current, config);
+    const eqNode = bot?.heldItem ? itemIdToWeaponNode(bot.heldItem, config) : null;
+    const desired = actNode || eqNode || null;
     if (desired !== rec.heldItemName) {
       setHeldItem(rec.modelObj, desired, config);
       rec.heldItemName = desired;
@@ -236,18 +225,14 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
     if (rec.modelObj) rec.modelObj.position.y = visualY;
     if (rec.badgeSprite) rec.badgeSprite.position.y = 2.25 + visualY;
 
-    if (simDt <= 0) {
-      rec.animator.update(0);
-      syncHeldItem(rec);
-      return;
-    }
+    if (simDt <= 0) { rec.animator.update(0); syncHeldItem(rec, bot); return; }
     if (bot.dead) {
       if (!rec.playedDeath) {
         rec.playedDeath = true;
         rec.animator.play('death', { loop: false, fade: fadeSec, clampWhenFinished: true, returnToIdle: false });
       }
       rec.animator.update(simDt);
-      syncHeldItem(rec);
+      syncHeldItem(rec, bot);
       return;
     }
 
@@ -275,11 +260,21 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
         });
       }
       rec.animator.update(simDt);
-      syncHeldItem(rec);
+      syncHeldItem(rec, bot);
       return;
     }
 
     rec.activeVaultRef = null;
+
+    if ((bot.lastAttackSeq || 0) !== rec.lastAttackSeq) {
+      rec.lastAttackSeq = bot.lastAttackSeq || 0;
+      const w = bot.lastAttackWeapon || bot.heldItem || 'fists';
+      const clipKey = (w === 'pistol' || w === 'shotgun' || w === 'rifle') ? 'attack_gun' : (w === 'fists' ? 'attack_fists' : 'attack_melee');
+      rec.animator.play(clipKey, { loop: false, fade: Math.min(fadeSec, 0.1), timeScale: 1 });
+    } else if (bot.hp < rec.lastHp) {
+      rec.animator.play('hit', { loop: false, fade: Math.min(fadeSec, 0.1), timeScale: 1 });
+    }
+    rec.lastHp = bot.hp;
 
     if (latest && latest.seq !== rec.lastLogSeq) {
       rec.lastLogSeq = latest.seq;
@@ -308,30 +303,21 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
     }
 
     rec.animator.update(simDt);
-    syncHeldItem(rec);
+    syncHeldItem(rec, bot);
   }
 
   function sync(bots, simDt = 0) {
-    if (!Array.isArray(bots) || bots.length === 0) {
-      if (botNodes.size > 0) clearBotNodes();
-      return;
-    }
+    if (!Array.isArray(bots) || bots.length === 0) { if (botNodes.size > 0) clearBotNodes(); return; }
 
     const activeIds = new Set(bots.map((b) => b.id));
     for (const [id, rec] of botNodes.entries()) {
-      if (!activeIds.has(id)) {
-        disposeBotNode(rec);
-        botNodes.delete(id);
-      }
+      if (!activeIds.has(id)) { disposeBotNode(rec); botNodes.delete(id); }
     }
 
     for (let i = 0; i < bots.length; i += 1) {
       const bot = bots[i];
       let rec = botNodes.get(bot.id);
-      if (!rec) {
-        rec = buildBotNode(bot, i);
-        botNodes.set(bot.id, rec);
-      }
+      if (!rec) { rec = buildBotNode(bot, i); botNodes.set(bot.id, rec); }
       rec.bot = bot;
       rec.group.position.set(bot.x, 0, bot.z);
       rec.group.rotation.y = bot.facing;
@@ -358,10 +344,7 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
       const hit = raycaster.ray.intersectBox(box, hitPt);
       if (!hit) continue;
       const dist = raycaster.ray.origin.distanceTo(hit);
-      if (dist < bestDist) {
-        bestDist = dist;
-        bestBot = b;
-      }
+      if (dist < bestDist) { bestDist = dist; bestBot = b; }
     }
     return bestBot;
   }

@@ -19,6 +19,7 @@ export const TRACKED_ACTIONS = Object.freeze([
   'eat',
   'drink',
   'rest',
+  'attack',
 ]);
 
 function pad2(n) {
@@ -37,6 +38,7 @@ export function createBotLog(maxEntries = 1000) {
   const latestActionByBot = new Map();
   const animInfo = new Map();
   let seqCounter = 0;
+  const combatStats = { killsByBot: {}, shotsFired: 0, shotsHit: 0, ammoUsed: 0, deaths: 0 };
 
   function resetCounts() {
     for (const act of TRACKED_ACTIONS) {
@@ -78,11 +80,32 @@ export function createBotLog(maxEntries = 1000) {
       line = `[${stamp}] death ${botId} ${targetStr}`;
     } else if (action === 'noise') {
       line = `[${stamp}] noise ${targetStr}`;
+    } else if (action === 'attack') {
+      line = `[${stamp}] attack ${botId} ${targetStr}`;
+    } else if (action === 'kill') {
+      line = `[${stamp}] kill ${botId} ${targetStr}`;
+    } else if (action === 'equip') {
+      line = `[${stamp}] equip ${botId} ${targetStr}`;
+    } else if (action === 'cam') {
+      line = `[${stamp}] cam ${targetStr}`;
     } else {
       line = `[${stamp}] ${botId} ${action} ${targetStr} -> ${outcome}`;
     }
 
-    if (action !== 'need' && action !== 'goal' && action !== 'zombie' && action !== 'bite' && action !== 'death' && action !== 'noise') {
+    if (action === 'attack' && ok) {
+      if (result?.isGun) {
+        combatStats.shotsFired += 1;
+        if (result?.didHit) combatStats.shotsHit += 1;
+        combatStats.ammoUsed += Number(result?.ammoUsed || 0);
+      }
+    } else if (action === 'kill' && ok) {
+      combatStats.killsByBot[botId] = (combatStats.killsByBot[botId] || 0) + 1;
+    } else if (action === 'death' && ok) {
+      combatStats.deaths += 1;
+    }
+
+    if (action !== 'need' && action !== 'goal' && action !== 'zombie' && action !== 'bite' &&
+        action !== 'death' && action !== 'noise' && action !== 'kill' && action !== 'equip' && action !== 'cam') {
       if (!counts[action]) counts[action] = { pass: 0, fail: 0 };
       if (ok) counts[action].pass += 1;
       else counts[action].fail += 1;
@@ -101,7 +124,7 @@ export function createBotLog(maxEntries = 1000) {
     };
     entries.push(entry);
     latestByBot.set(entry.botId, entry);
-    if (entry.action !== 'moveTo' && entry.action !== 'vault' && entry.action !== 'need' && entry.action !== 'goal' && entry.action !== 'rest' && entry.action !== 'zombie' && entry.action !== 'bite' && entry.action !== 'death' && entry.action !== 'noise') {
+    if (entry.action !== 'moveTo' && entry.action !== 'vault' && entry.action !== 'need' && entry.action !== 'goal' && entry.action !== 'rest' && entry.action !== 'zombie' && entry.action !== 'bite' && entry.action !== 'death' && entry.action !== 'noise' && entry.action !== 'kill' && entry.action !== 'equip' && entry.action !== 'cam' && entry.action !== 'attack') {
       latestActionByBot.set(entry.botId, entry);
     }
     if (entries.length > maxEntries) entries.shift();
@@ -146,7 +169,7 @@ export function createBotLog(maxEntries = 1000) {
   }
 
   function formatDownloadLog(meta = {}) {
-    const version = meta.version || 'v2.L2.9';
+    const version = meta.version || 'v2.L2.10';
     const seed = meta.seed ?? '-';
     const mapId = meta.mapId || 'town';
     const date = meta.date || new Date().toISOString();
@@ -170,6 +193,10 @@ export function createBotLog(maxEntries = 1000) {
       const stParts = Object.entries(zs.stateTimeSec || {}).map(([k, v]) => `${k}=${Number(v).toFixed(1)}s`);
       if (stParts.length) lines.push(`stateTime: ${stParts.join(' ')}`);
     }
+    const killParts = Object.entries(combatStats.killsByBot).map(([k, v]) => `${k}=${v}`);
+    lines.push('', '--- Combat ---');
+    lines.push(`kills: ${killParts.length ? killParts.join(' ') : 'none'}`);
+    lines.push(`shots: ${combatStats.shotsFired} fired / ${combatStats.shotsHit} hit | ammoUsed: ${combatStats.ammoUsed} | deaths: ${combatStats.deaths}`);
     lines.push('', '--- Per-Action Pass / Fail ---');
     for (const [act, c] of Object.entries(counts)) {
       lines.push(`${act.padEnd(16, ' ')}  ok:${String(c.pass).padStart(4, ' ')}  FAIL:${String(c.fail).padStart(4, ' ')}`);
@@ -179,8 +206,23 @@ export function createBotLog(maxEntries = 1000) {
     return lines.join('\n') + '\n';
   }
 
+  function getCombatStats() {
+    return {
+      killsByBot: { ...combatStats.killsByBot },
+      shotsFired: combatStats.shotsFired,
+      shotsHit: combatStats.shotsHit,
+      ammoUsed: combatStats.ammoUsed,
+      deaths: combatStats.deaths,
+    };
+  }
+
   function clear() {
     entries.length = 0;
+    combatStats.killsByBot = {};
+    combatStats.shotsFired = 0;
+    combatStats.shotsHit = 0;
+    combatStats.ammoUsed = 0;
+    combatStats.deaths = 0;
     latestByBot.clear();
     latestActionByBot.clear();
     resetCounts();
@@ -196,6 +238,7 @@ export function createBotLog(maxEntries = 1000) {
     getLatestForBot,
     getLatestActionForBot,
     getTotals,
+    getCombatStats,
     formatDownloadLog,
     clear,
   };

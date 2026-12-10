@@ -1,14 +1,15 @@
 // === NEEDS_BRAIN ===
 // Pure needs/utility brain for survivors. Picks ONE goal at a time strictly from
 // body needs and perceived/remembered objects (memory.js) — never reads full map lists.
-// Supports flee, hide (close/barricade door), rest (closes door), eatFood, drinkWater, gatherWood, explore.
+// Supports fight, flee, hide, gearUp, rest, eatFood, drinkWater, gatherWood, explore.
 // Zero Three.js, zero DOM, zero window.
 
-import { isClosedDoor } from '../world/worldIndex.js';
-import { moveTo, closeDoor, barricadeDoor, chopTree, fillWater, searchContainer, pickUp, eat, drink } from './botActions.js';
+import { moveTo, eat, drink } from './botActions.js';
 import { executeBotAction } from './testScript.js';
 import { rest } from './rest.js';
+import { equipBest } from './equip.js';
 import { findNearestThreatZombie, pickExploreTile, scoreAndPickGoal } from './needsTargets.js';
+import { executeArrivalStep, executeFightStep } from './needsSteps.js';
 
 const SECONDS_PER_GAME_DAY = 24 * 60 * 60;
 
@@ -29,6 +30,11 @@ function resolveBrainConfig(config) {
     restUntil: Math.max(30, Math.min(100, Number(b.restUntil ?? 90))),
     fleeDistM: Math.max(4, Number(b.fleeDistM ?? 20)),
     barricadeWood: Math.max(1, Math.floor(Number(b.barricadeWood ?? 2))),
+    fightDistM: Math.max(2, Number(b.fightDistM ?? 12)),
+    fleeHp: Math.max(1, Number(b.fleeHp ?? 35)),
+    maxZombiesToFight: Math.max(1, Math.floor(Number(b.maxZombiesToFight ?? 2))),
+    fightBonusArmed: Number(b.fightBonusArmed ?? 20),
+    gearUpWish: Number(b.gearUpWish ?? 20),
     lowAt: Number(n.lowAt ?? 30),
     criticalAt: Number(n.criticalAt ?? 10),
     gameSecPerRealSec: SECONDS_PER_GAME_DAY / dayReal,
@@ -97,101 +103,7 @@ export function createNeedsBrain(botIndex = 0) {
     if (body) { body.running = false; body.clearPath(); body.currentAction = null; }
   }
 
-  function tryCloseDoorSafe(body, world, doorId, botLog) {
-    if (!doorId) return false;
-    const dObj = world.getObject(doorId);
-    if (!dObj || dObj.kind !== 'door' || isClosedDoor(dObj) || dObj.props?.state !== 'intact') return false;
-    const res = closeDoor(body, world, doorId);
-    if (botLog) botLog.record(world.getTime(), body.id, 'closeDoor', doorId, res);
-    return res.ok;
-  }
-
-  function finishArrival(body, world, botLog, config, cfg) {
-    const g = state.goal;
-    if (!g) return;
-    body.running = false;
-
-    if (g.plan === 'explore' || g.plan === 'flee_away') {
-      if (body.memory) body.memory.scan(body, world, world, state.gameTimeSec, config, { force: true });
-      clearGoal(body);
-      return;
-    }
-    if (g.plan === 'flee_shelter' || g.plan === 'hide_close') {
-      tryCloseDoorSafe(body, world, g.doorId, botLog);
-      state.step = 'hiding';
-      state.goal.name = 'hide';
-      state.goal.plan = 'hide_here';
-      body.clearPath();
-      body.currentAction = { type: 'idle', hiding: true, targetId: g.targetId };
-      return;
-    }
-    if (g.plan === 'hide_barricade') {
-      if (g.doorId && body.countItem('wood') >= cfg.barricadeWood) {
-        const bRes = barricadeDoor(body, world, g.doorId);
-        if (botLog) botLog.record(world.getTime(), body.id, 'barricadeDoor', g.doorId, bRes);
-      }
-      state.step = 'hiding';
-      state.goal.plan = 'hide_here';
-      body.clearPath();
-      body.currentAction = { type: 'idle', hiding: true, targetId: g.targetId };
-      return;
-    }
-    if (g.plan === 'enter_rest') {
-      tryCloseDoorSafe(body, world, g.doorId, botLog);
-      state.step = 'resting';
-      body.clearPath();
-      body.currentAction = { type: 'idle', resting: true, targetId: g.targetId };
-      return;
-    }
-    if (g.plan === 'fill_drink') {
-      const res = fillWater(body, world, g.targetId);
-      if (botLog) botLog.record(world.getTime(), body.id, 'fillWater', g.targetId, res);
-      if (!res.ok) { recordFailure(body, world, g.targetId, res.reason, cfg, config); clearGoal(body); return; }
-      delete state.failStreaks[g.targetId];
-      state.step = 'post_action';
-      state.nextVerb = 'drink';
-      return;
-    }
-    if (g.plan === 'chop') {
-      const res = chopTree(body, world, g.targetId, config);
-      if (botLog) botLog.record(world.getTime(), body.id, 'chopTree', g.targetId, res);
-      if (!res.ok) recordFailure(body, world, g.targetId, res.reason, cfg, config, res.reason === 'already_chopped');
-      else {
-        delete state.failStreaks[g.targetId];
-        if (body.memory) body.memory.update(g.targetId, { kind: 'stump', state: 'chopped' }, state.gameTimeSec);
-      }
-      clearGoal(body);
-      return;
-    }
-    if (g.plan === 'search_eat') {
-      const sRes = searchContainer(body, world, g.targetId);
-      if (botLog) botLog.record(world.getTime(), body.id, 'searchContainer', g.targetId, sRes);
-      if (!sRes.ok) { recordFailure(body, world, g.targetId, sRes.reason, cfg, config, sRes.reason === 'container_locked'); clearGoal(body); return; }
-      const hasFood = Array.isArray(sRes.items) && sRes.items.some((it) => it.item === 'food' && it.qty > 0);
-      if (!hasFood) {
-        if (body.memory && (!sRes.items || sRes.items.length === 0)) body.memory.update(g.targetId, { state: 'empty' }, state.gameTimeSec);
-        blacklistId(g.targetId, cfg);
-        clearGoal(body);
-        return;
-      }
-      const pRes = pickUp(body, world, 'food', g.targetId);
-      if (botLog) botLog.record(world.getTime(), body.id, 'pickUp', g.targetId, pRes);
-      if (!pRes.ok) { recordFailure(body, world, g.targetId, pRes.reason, cfg, config); clearGoal(body); return; }
-      delete state.failStreaks[g.targetId];
-      // === STOCK UP: take the rest of the food and water from this container ===
-      for (const extra of ['food', 'water_bottle', 'empty_bottle']) {
-        for (let n = 0; n < 10; n += 1) {
-          const r = pickUp(body, world, extra, g.targetId);
-          if (!r.ok) break;
-          if (botLog) botLog.record(world.getTime(), body.id, 'pickUp', g.targetId, r);
-        }
-      }
-      const afterObj = world.getObject(g.targetId);
-      if (body.memory && (!afterObj || !afterObj.props?.contents?.length)) body.memory.update(g.targetId, { state: 'empty' }, state.gameTimeSec);
-      state.step = 'post_action';
-      state.nextVerb = 'eat';
-    }
-  }
+  const helpers = { clearGoal, recordFailure, blacklistId };
 
   function startGoal(body, world, rng, botLog, config, cfg, picked) {
     if (!picked) return;
@@ -209,6 +121,12 @@ export function createNeedsBrain(botIndex = 0) {
       const res = picked.plan === 'drink' ? drink(body, world, config) : eat(body, world, config);
       if (botLog) botLog.record(world.getTime(), body.id, picked.plan, 'self', res);
       clearGoal(body);
+      return;
+    }
+    if (picked.plan === 'fight') {
+      equipBest(body, config, { botLog, world });
+      state.step = 'fighting';
+      body.currentAction = { type: 'fight', targetId: picked.targetId };
       return;
     }
     if (picked.plan === 'rest_here') {
@@ -232,7 +150,10 @@ export function createNeedsBrain(botIndex = 0) {
     }
     body.running = picked.name === 'flee';
     const cur = body.getTile(world);
-    if (cur.tx === destIp.tx && cur.tz === destIp.tz) { finishArrival(body, world, botLog, config, cfg); return; }
+    if (cur.tx === destIp.tx && cur.tz === destIp.tz) {
+      executeArrivalStep(state, body, world, botLog, config, cfg, helpers);
+      return;
+    }
     const mv = moveTo(body, world, destIp, { targetId: picked.targetId });
     if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', `${destIp.tx},${destIp.tz}`, mv);
     if (!mv.ok) { recordFailure(body, world, picked.targetId, mv.reason, cfg, config, true); clearGoal(body); return; }
@@ -275,8 +196,9 @@ export function createNeedsBrain(botIndex = 0) {
     return true;
   }
 
-  function tick(body, world, dt, { rng = null, botLog = null, config = null, gameTimeSec = null, gameSec = null } = {}) {
+  function tick(body, world, dt, ctx = {}) {
     if (!body || body.dead) return;
+    const { rng = null, botLog = null, config = null, gameTimeSec = null, gameSec = null } = ctx;
     const cfg = resolveBrainConfig(config);
     const stepGameSec = Number.isFinite(gameSec) ? Math.max(0, gameSec) : Math.max(0, (Number(dt) || 0) * cfg.gameSecPerRealSec);
     state.gameTimeSec = Number.isFinite(gameTimeSec) ? Number(gameTimeSec) : (state.gameTimeSec + stepGameSec);
@@ -286,18 +208,18 @@ export function createNeedsBrain(botIndex = 0) {
     markVisited(cur.tx, cur.tz);
     const tileKey = `${cur.tx},${cur.tz}`;
     if (tileKey !== state.lastTileKey) { state.lastTileKey = tileKey; state.sameTileGameSec = 0; }
-    else if (state.step !== 'resting' && state.step !== 'hiding') state.sameTileGameSec += stepGameSec;
+    else if (state.step !== 'resting' && state.step !== 'hiding' && state.step !== 'fighting') state.sameTileGameSec += stepGameSec;
 
     if (tickOverride(body, world, dt, botLog, config)) return;
 
     if (state.goal?.targetId && body.memory && !body.memory.knows(state.goal.targetId)) clearGoal(body);
-    if (state.step !== 'resting' && state.step !== 'hiding' && state.sameTileGameSec >= 1800) {
+    if (state.step !== 'resting' && state.step !== 'hiding' && state.step !== 'fighting' && state.sameTileGameSec >= 1800) {
       if (state.goal?.targetId) blacklistId(state.goal.targetId, cfg);
       clearGoal(body);
       state.sameTileGameSec = 0;
     }
 
-    if (state.goal?.name !== 'flee' && state.goal?.name !== 'hide') {
+    if (state.goal?.name !== 'flee' && state.goal?.name !== 'hide' && state.goal?.name !== 'fight') {
       if (findNearestThreatZombie(body, cfg.fleeDistM, state.gameTimeSec)) state.rethinkTimer = 0;
     }
 
@@ -312,7 +234,7 @@ export function createNeedsBrain(botIndex = 0) {
     state.rethinkTimer -= stepGameSec;
     if (!state.goal || state.step === 'idle' || state.rethinkTimer <= 0) {
       state.rethinkTimer = cfg.rethinkEveryGameSec;
-      const picked = scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted);
+      const picked = scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, config, visitedSet);
       if (!state.goal || state.step === 'idle' || picked.name !== state.goal.name || picked.plan !== state.goal.plan ||
           (picked.targetId && picked.targetId !== state.goal.targetId && picked.score > state.goal.score + 10)) {
         if (state.step === 'resting' && state.goal?.name === 'rest' && picked.name !== 'rest' && botLog) {
@@ -325,13 +247,13 @@ export function createNeedsBrain(botIndex = 0) {
       state.goal.needVal = picked.needVal;
     }
 
+    if (state.step === 'fighting') { executeFightStep(state, body, world, dt, ctx, cfg, helpers); return; }
     if (state.step === 'hiding') {
       body.running = false;
       body.currentAction = { type: 'idle', hiding: true, targetId: state.goal?.targetId || null };
       if (body.fear <= cfg.lowAt) clearGoal(body);
       return;
     }
-
     if (state.step === 'resting') {
       body.running = false;
       body.currentAction = { type: 'idle', resting: true, targetId: state.goal?.targetId || null };
@@ -342,11 +264,10 @@ export function createNeedsBrain(botIndex = 0) {
       }
       return;
     }
-
     if (state.step === 'moving') {
       body.running = state.goal?.name === 'flee';
       const st = body.stepMovement(world, dt, { botLog });
-      if (st.arrived) finishArrival(body, world, botLog, config, cfg);
+      if (st.arrived) executeArrivalStep(state, body, world, botLog, config, cfg, helpers);
       else if (st.blocked) {
         if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', state.goal?.targetId || '-', { ok: false, reason: 'path_blocked' });
         recordFailure(body, world, state.goal?.targetId, 'path_blocked', cfg, config, false);
@@ -360,7 +281,7 @@ export function createNeedsBrain(botIndex = 0) {
     return { name: state.goal.name, score: Math.round(state.goal.score), targetId: state.goal.targetId || null, need: state.goal.need, needVal: state.goal.needVal };
   }
 
-  function serialize() { return JSON.parse(JSON.stringify(state)); }
+  const serialize = () => JSON.parse(JSON.stringify(state));
 
   function restore(data) {
     if (!data || typeof data !== 'object') return;

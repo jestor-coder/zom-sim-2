@@ -22,6 +22,8 @@ import { buildL2Step1LiveProbe, computeSimDt } from './render/botAnimator.js';
 import { createBotRenderer } from './render/botRenderer.js';
 import { createZombieRenderer, buildL2Step4LiveProbe } from './render/zombieRenderer.js';
 import { createCameraRig } from './camera/cameraRig.js';
+import { createFollowCam } from './camera/followCam.js';
+import { buildL2Step5LiveProbe } from './debug/worldCheckL2Step5.js';
 import { createRecorder } from './record/recorder.js';
 import { createBotManager } from './bots/botManager.js';
 import { createZombieManager } from './zombies/zombieManager.js';
@@ -129,6 +131,7 @@ async function boot() {
 
   const l2Step1Probe = buildL2Step1LiveProbe(gltfCache, config);
   const l2Step4Probe = buildL2Step4LiveProbe(gltfCache);
+  const l2Step5Probe = buildL2Step5LiveProbe(gltfCache, world, config);
 
   const worldCheckReport = runWorldCheck(world, {
     version: V2_VERSION,
@@ -140,6 +143,7 @@ async function boot() {
     scaleReport: scaleCheck.getReport(),
     l2Step1Probe,
     l2Step4Probe,
+    l2Step5Probe,
   });
 
   const cameraRig = createCameraRig(worldRenderer.domElement, config, {
@@ -176,12 +180,25 @@ async function boot() {
     config, clock, rng, events, botLog: botManager.botLog, log, enabled: urlParams.zombies,
   });
   const zombieRenderer = createZombieRenderer(worldRenderer.scene, gltfCache, { config, log });
+  let followCam = null;
   const botPanel = createBotPanel(hudRoot, {
     botManager,
     zombieManager,
     world,
     version: V2_VERSION,
     seed: rng.getSeed(),
+    onFollowTarget: (kind, id) => { if (followCam) followCam.follow(kind, id); },
+  });
+
+  followCam = createFollowCam(worldRenderer.domElement, config, {
+    world,
+    getRuleVolumes: () => world.getRuleVolumes(),
+    getSurvivors: () => botManager.getBots(),
+    getZombies: () => zombieManager.getZombies(),
+    onModeChange: ({ active, id }) => {
+      cameraRig.setEnabled(!active);
+      botManager.botLog.record(clock.getTime(), 'cam', 'cam', active ? `follow ${id}` : 'overview', { ok: true, reason: active ? 'follow' : 'overview' });
+    },
   });
 
   if (urlParams.bots) {
@@ -189,16 +206,18 @@ async function boot() {
     zombieManager.spawn(botManager.getBots());
   }
 
+  function activeCam() { return followCam.isActive() ? followCam.camera : cameraRig.camera; }
+
   overlays.attachTapHandler(worldRenderer.domElement, cameraRig.camera, {
     longPressMs: config.bots?.longPressMs ?? 450,
-    pickBotAt: (x, y, el, cam) => botRenderer.pickBotAt(x, y, el, cam),
+    pickBotAt: (x, y, el) => botRenderer.pickBotAt(x, y, el, activeCam()),
     onTapIp: (ip) => {
       if (botManager.isSpawned()) {
         botManager.sendNearestBotToIp(ip);
         botPanel.update();
       }
     },
-    pickZombieAt: (x, y, el, cam) => zombieRenderer.pickZombieAt(x, y, el, cam),
+    pickZombieAt: (x, y, el) => zombieRenderer.pickZombieAt(x, y, el, activeCam()),
     onTapZombie: (z, cx, cy) => {
       breakablePopup.hide();
       botPanel.showZombieInspector(z, cx, cy);
@@ -261,15 +280,31 @@ async function boot() {
     speeds: config.time.speeds,
     showDebugControls: initialDebugOn,
     onSpeedChange: (spd) => { clock.setSpeed(spd); hud.update(clock.getTime()); },
-    onHome: () => cameraRig.home(),
+    onHome: () => { followCam.setOverview(); cameraRig.home(); },
     onRecordToggle: () => recorder.toggle(),
-    onToggleBots: () => { const on = botManager.toggle(); if (on) zombieManager.spawn(botManager.getBots()); else zombieManager.despawn(); syncDebugUi(); },
+    onToggleBots: () => { const on = botManager.toggle(); if (on) zombieManager.spawn(botManager.getBots()); else { followCam.setOverview(); zombieManager.despawn(); } syncDebugUi(); },
     onToggleGrid: () => { overlays.toggleGrid(); syncDebugUi(); },
     onToggleScaleCheck: () => { scaleCheck.toggle(); syncDebugUi(); },
     onToggleNav: () => { overlays.toggleNav(); syncDebugUi(); },
     onToggleVolumes: () => { overlays.toggleVolumes(); syncDebugUi(); },
     onToggleIp: () => { overlays.toggleIp(); syncDebugUi(); },
     onToggleCutaway: () => { mapRenderer.setCutawayRoofs(!mapRenderer.isCutawayRoofs()); syncDebugUi(); },
+    onCamPrev: () => { followCam.cycle(-1); },
+    onCamNext: () => { followCam.cycle(1); },
+    onCamOverview: () => { followCam.setOverview(); },
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    if (e.key === 'Escape' && followCam.isActive()) { followCam.setOverview(); }
+    else if (e.key === '[') { if (botManager.isSpawned()) followCam.cycle(-1); }
+    else if (e.key === ']') { if (botManager.isSpawned()) followCam.cycle(1); }
+    else if (e.key === 'f' || e.key === 'F') {
+      if (!botManager.isSpawned()) return;
+      const sel = botPanel.getSelectedTarget();
+      if (sel) followCam.follow(sel.kind, sel.id);
+      else followCam.cycle(1);
+    }
   });
 
   lighting.update(clock.getTime());
@@ -281,6 +316,7 @@ async function boot() {
   window.addEventListener('resize', () => {
     worldRenderer.resize();
     cameraRig.resize();
+    followCam.resize();
   });
 
   let lastTs = performance.now();
@@ -305,9 +341,25 @@ async function boot() {
     botPanel.update();
 
     lighting.update(timeInfo);
-    cameraRig.update(rawDt);
-    mapRenderer.update(cameraRig.getTarget());
-    worldRenderer.render(cameraRig.camera);
+    if (followCam.isActive()) {
+      followCam.update(rawDt);
+      mapRenderer.update(followCam.getTarget());
+      worldRenderer.render(followCam.camera);
+    } else {
+      cameraRig.update(rawDt);
+      mapRenderer.update(cameraRig.getTarget());
+      worldRenderer.render(cameraRig.camera);
+    }
+    const followed = followCam.getFollowed();
+    if (followed && followed.body) {
+      const b = followed.body;
+      const info = followed.kind === 'zombie'
+        ? `${b.id} · ${b.state}`
+        : `${b.name} · ${b.dead ? 'dead' : (botManager.getBotGoal(b.id)?.name || 'idle')}`;
+      hud.setCameraBar({ visible: botManager.isSpawned(), following: true, label: info });
+    } else {
+      hud.setCameraBar({ visible: botManager.isSpawned(), following: false, label: 'Overview' });
+    }
     hud.update(timeInfo);
     if (recorder.isRecording()) {
       hud.setRecordingState(true, recorder.getElapsedLabel());

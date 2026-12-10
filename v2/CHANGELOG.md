@@ -1,4 +1,13 @@
-# Changelog — Zombie Sim v2 (`v2.L2.9`)
+# Changelog — Zombie Sim v2 (`v2.L2.10`)
+
+## v2.L2.10 — Layer 2 Step 5: Survivor Combat, Weapons/Armour & Third-Person Follow Camera
+- **Version bumped** to `v2.L2.10` (`src/version.js`, `data/settings.json`, `src/core/config.js`).
+- **Combat & Weapons (`src/bots/combat.js`, `src/bots/equip.js`, `src/bots/botBody.js`, `src/zombies/zombieBody.js`, `zombieVerbs.js`, `zombieManager.js`):** Added `attack(body, world, zombieId, config)` supporting melee (`fists`, `bat`, `fire_axe`) and firearms (`pistol`, `shotgun`, `rifle` consuming 1 matching ammo, checking LOS, rolling seeded `hitChance`, and emitting 60 m `gunshot` noise) with explicit fail reasons (`no_weapon`, `no_ammo`, `out_of_range`, `no_los`, `cooldown`, `target_dead`). Added `equipBest(body)` (gun with ammo > melee > none) setting `body.heldItem`, and armour bite reduction (`police_vest: 0.3`, `military_armour: 0.5`) in `biteSurvivor`.
+- **Needs Brain Combat & Gearing (`src/bots/needsBrain.js`, `src/bots/needsSteps.js`, `src/bots/needsTargets.js`, `src/bots/botManager.js`):** Added `fight` goal (armed within `fightDistM: 12`, `hp > fleeHp: 35`, `<= maxZombiesToFight: 2`, or cornered; score `100 - fear/2 + fightBonusArmed`) and `gearUp` goal (`gearUpWish: 20`, preferring remembered police station, army base, and hardware store containers); container looting now stocks up weapons, ammo, and armour and equips automatically; preserved `v2.L2.6` `commitBonus`, `STOCK UP`, `hungerPerGameHour: 2`, and `v2.L2.9` `fearPerZombieSeen: 60`.
+- **Combat Visuals & Animations (`src/render/botAnimator.js`, `botRenderer.js`, `zombieRenderer.js`):** Displays the equipped weapon node in hand (`setHeldItem` / `itemToNode`), temporarily swapping to `Axe` while chopping/breaking then restoring `body.heldItem`; plays attack/shoot/punch/hit-react clips for survivors and `HitReact`/`Death` for zombies (with safe `Idle` fallback).
+- **Third-Person Follow Camera & Controls (`src/camera/followCamMath.js`, `followCam.js`, `cameraRig.js`, `src/ui/botPanel.js`, `src/ui/hud.js`, `src/main.js`):** Added smooth critically damped over-the-shoulder follow cam (`backM: 2.6`, `upM: 1.7`, `sideM: 0.5`, `fov: 60`) with wall/tree/roof ray pull-in, automatic indoor shortening & under-roof clamping, 1-finger orbit + 2-finger pinch + 2 s auto-recenter, 3 s hold on target death before switching, `"🎥 Follow"` buttons on bot/zombie popups, HUD camera bar (`◀`, name + goal/state, `▶`, `Overview`), and PC keys (`F`, `Esc`, `[`, `]`). Overview camera stays untouched and `recorder.js` captures whichever camera is active.
+- **Download Log & World Check (`src/bots/botLog.js`, `src/debug/worldCheckL2Step5.js`, `src/debug/worldCheck.js`):** Added `attack`, `kill`, `equip`, and `cam` log lines plus the `--- Combat ---` stats section (kills per bot, shots fired/hit, ammo used, deaths); registered `WC-L2-26` through `WC-L2-33`.
+- **Preserved untouched:** `testScript.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`, `buildingOpenings.js`, `mapRenderer.js`, `heldItem.js`, and all locked L1/L2 files.
 
 
 ## v2.L2.9 fix — fear rises on sight
@@ -172,3 +181,5 @@
 | `v2/src/world/snapshot.js` | `5c7387ea8ad55c45` |
 | `v2/src/world/tags.js` | `ece5f5aa77e801ce` |
 | `v2/src/world/worldIndex.js` | `52c4a3149bcebf46` |
+
+- v2.L2.10 fixes: an unarmed survivor near zombies indoors now hides instead of fist-fighting; flee also tries sideways angles near walls; WC-L2-33 now runs headless.

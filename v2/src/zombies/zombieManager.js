@@ -8,6 +8,7 @@ import { createRng } from '../core/rng.js';
 import { TAGS } from '../world/worldIndex.js';
 import { ZOMBIE_MODEL_KEYS } from '../assets/manifest.js';
 import { createCachedPerception } from '../bots/perceptionCache.js';
+import { registerZombieLookup } from '../bots/combat.js';
 import { createZombieBody, ZOMBIE_STATES } from './zombieBody.js';
 import { createZombieBrain } from './zombieBrain.js';
 
@@ -132,6 +133,7 @@ export function createZombieManager(
   }
 
   const getZombies = () => zombies.map((e) => e.body);
+  registerZombieLookup(world, getZombies);
   const getZombie = (id) => (zombies.find((e) => e.body.id === id)?.body || null);
 
   function getStats() {

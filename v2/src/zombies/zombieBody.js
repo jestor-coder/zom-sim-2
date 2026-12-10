@@ -28,6 +28,8 @@ export function createZombieBody(opts = {}) {
     hp: Math.min(maxHp, Math.max(0, Number(opts.hp ?? maxHp))),
     maxHp,
     dead: Boolean(opts.dead),
+    deathCause: opts.deathCause || null,
+    lastHitSeq: 0,
     walkSpeedMps,
     chaseSpeedMps,
     radiusM,
@@ -130,7 +132,7 @@ export function createZombieBody(opts = {}) {
   function serialize() {
     return {
       id: body.id, modelKey: body.modelKey, x: body.x, z: body.z, facing: body.facing,
-      hp: body.hp, maxHp: body.maxHp, dead: body.dead,
+      hp: body.hp, maxHp: body.maxHp, dead: body.dead, deathCause: body.deathCause,
       state: body.state, subMode: body.subMode, targetId: body.targetId, targetLabel: body.targetLabel,
       currentAction: body.currentAction ? JSON.parse(JSON.stringify(body.currentAction)) : null,
       path: body.path.map((p) => ({ tx: p.tx, tz: p.tz })),
@@ -148,6 +150,7 @@ export function createZombieBody(opts = {}) {
     body.hp = Number(data.hp ?? body.hp);
     body.maxHp = Number(data.maxHp ?? body.maxHp);
     body.dead = Boolean(data.dead);
+    body.deathCause = data.deathCause || null;
     body.state = String(data.state || 'WANDER');
     body.subMode = data.subMode || null;
     body.targetId = data.targetId || null;

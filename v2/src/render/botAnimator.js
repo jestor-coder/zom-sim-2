@@ -33,6 +33,11 @@ export const SURVIVOR_CLIP_MAP = Object.freeze({
   eat: { clip: 'Yes', loop: false, returnToIdle: true },
   drink: { clip: 'Yes', loop: false, returnToIdle: true },
   fail: { clip: 'No', loop: false, returnToIdle: true },
+  attack: { clip: 'Slash', loop: false, returnToIdle: true },
+  attack_melee: { clip: 'Slash', loop: false, returnToIdle: true },
+  attack_fists: { clip: 'Punch', loop: false, returnToIdle: true },
+  attack_gun: { clip: 'Idle_Gun', loop: false, returnToIdle: true },
+  shoot: { clip: 'Idle_Gun', loop: false, returnToIdle: true },
   hit: { clip: 'HitReact', loop: false, returnToIdle: true },
   death: { clip: 'Death', loop: false, clampWhenFinished: true, returnToIdle: false },
 });

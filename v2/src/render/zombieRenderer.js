@@ -130,7 +130,7 @@ export function createZombieRenderer(scene, gltfCache, options = {}) {
     group.rotation.y = z.facing;
     root.add(group);
 
-    return { group, zombie: z, animator, ownedDisposables, prevX: z.x, prevZ: z.z, playedDeath: false };
+    return { group, zombie: z, animator, ownedDisposables, prevX: z.x, prevZ: z.z, playedDeath: false, lastHitSeq: z.lastHitSeq || 0 };
   }
 
   function disposeNode(rec) {
@@ -163,6 +163,12 @@ export function createZombieRenderer(scene, gltfCache, options = {}) {
     rec.prevZ = z.z;
     const speed = Math.hypot(dx, dz) / simDt;
 
+    if ((z.lastHitSeq || 0) !== rec.lastHitSeq) {
+      rec.lastHitSeq = z.lastHitSeq || 0;
+      if (rec.animator.hasClip('HitReact')) {
+        rec.animator.play('hit', { loop: false, fade: Math.min(fadeSec, 0.1), timeScale: 1 });
+      }
+    } else if (!rec.animator.isPlayingOneShot()) {
     if (z.state === 'ATTACK' || (z.state === 'BREAK_BARRICADE' && speed <= 0.05)) {
       rec.animator.play(pickAttackClip(rec.animator), { loop: true, fade: fadeSec, timeScale: 1 });
     } else if (speed > 0.05) {
@@ -173,6 +179,7 @@ export function createZombieRenderer(scene, gltfCache, options = {}) {
       }
     } else {
       rec.animator.play('idle', { loop: true, fade: fadeSec, timeScale: 1 });
+    }
     }
     rec.animator.update(simDt);
   }
