@@ -175,6 +175,8 @@ export function createBotPanel(rootElement, { botManager, world, version, seed }
     needEls.set(def.key, { fill, val, invert: def.invert });
   }
 
+  const insGoal = document.createElement('div');
+  insGoal.className = 'bot-inspect-sec';
   const insMem = document.createElement('div');
   insMem.className = 'bot-inspect-sec';
   const insInv = document.createElement('div');
@@ -182,7 +184,7 @@ export function createBotPanel(rootElement, { botManager, world, version, seed }
   const insLogs = document.createElement('ul');
   insLogs.className = 'bot-inspect-logs';
 
-  inspect.append(insHead, insMeta, insNeeds, insMem, insInv, insLogs);
+  inspect.append(insHead, insMeta, insNeeds, insGoal, insMem, insInv, insLogs);
   rootElement.appendChild(inspect);
 
   let inspectedBotId = null;
@@ -215,6 +217,9 @@ export function createBotPanel(rootElement, { botManager, world, version, seed }
       els.fill.style.background = barColorFor(v, els.invert);
       els.val.textContent = String(v);
     }
+
+    const goal = typeof botManager.getBotGoal === 'function' ? botManager.getBotGoal(bot.id) : null;
+    insGoal.textContent = goal ? `Goal: ${goal.name} (score ${goal.score})` : 'Goal: idle';
 
     const memCount = bot.memory ? bot.memory.count() : 0;
     insMem.textContent = `remembers ${memCount} things`;

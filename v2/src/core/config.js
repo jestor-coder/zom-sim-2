@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L2.2',
+  version: 'v2.L2.5',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -182,6 +182,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     energyPerGameHour: 3,
     fearDecayPerGameHour: 20,
     starveHpPerGameHour: 5,
+    restPerGameHour: 20,
     lowAt: 30,
     criticalAt: 10,
   },
@@ -190,6 +191,18 @@ export const DEFAULT_SETTINGS = Object.freeze({
     staleGameHours: 48,
     maxEntries: 300,
     maxNoises: 20,
+  },
+  brain: {
+    default: 'needs',
+    rethinkEveryGameSec: 120,
+    criticalBonus: 30,
+    woodWish: 25,
+    woodTarget: 6,
+    exploreBase: 15,
+    exploreRadiusM: 60,
+    maxRetries: 2,
+    blacklistGameMin: 60,
+    restUntil: 90,
   },
 });
 

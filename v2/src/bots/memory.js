@@ -140,6 +140,10 @@ export function createMemory(initial = null) {
   let lastScanAt = null;
   let lastOriginX = 0;
   let lastOriginZ = 0;
+  let lastFacing = null;
+  let lastWorldVersion = null;
+  let lastSightKey = '';
+  let lastSeenIds = [];
 
   function prune(gameTimeSec, memCfg) {
     const staleSec = memCfg.staleGameHours * 3600;
@@ -205,12 +209,30 @@ export function createMemory(initial = null) {
     const tileSizeM = Number(world.getMapInfo?.()?.tileSizeM) || 2;
     const coneOpts = { kind: 'survivor', night: isNight, flashlight: hasFlashlight };
 
-    const allObjects = world.getObjects();
+    const worldVersion = options?.worldVersion;
+    const sightKey = `${isNight ? 1 : 0}:${hasFlashlight ? 1 : 0}`;
+    if (!force && worldVersion !== undefined && worldVersion === lastWorldVersion &&
+        sightKey === lastSightKey && lastFacing !== null &&
+        Math.hypot(origin.x - lastOriginX, origin.z - lastOriginZ) < 0.05 &&
+        Math.abs(facingRad - lastFacing) < 0.02) {
+      for (const id of lastSeenIds) {
+        const entry = objects.get(id);
+        if (entry) entry.seenAt = now;
+      }
+      prune(now, memCfg);
+      return { scanned: true, seen: lastSeenIds.length };
+    }
+    lastFacing = facingRad;
+    lastWorldVersion = worldVersion ?? null;
+    lastSightKey = sightKey;
+
+    const allObjects = Array.isArray(options?.cachedObjects) ? options.cachedObjects : world.getObjects();
     const presentIds = new Set();
+    const seenIds = [];
     let seenCount = 0;
 
     for (const obj of allObjects) {
-      if (!obj || !obj.id || obj.kind === 'spawn_marker') continue;
+      if (!obj || !obj.id || obj.kind === 'spawn_marker' || obj.kind === 'bush' || obj.kind === 'streetlamp') continue;
       presentIds.add(obj.id);
       if (!isObjectVisible(origin, facingVec, obj, perc, coneOpts, tileSizeM, closeM, halfConeCos, maxRange)) {
         continue;
@@ -224,8 +246,10 @@ export function createMemory(initial = null) {
         state,
         seenAt: now,
       });
+      seenIds.push(obj.id);
       seenCount += 1;
     }
+    lastSeenIds = seenIds;
 
     // Remove remembered objects that no longer exist when their remembered spot is inside view now
     for (const [id, entry] of objects.entries()) {
@@ -291,10 +315,30 @@ export function createMemory(initial = null) {
     return objects.size + noises.length;
   }
 
+  function update(id, patch, gameTimeSec = null) {
+    const key = String(id || '');
+    if (!key) return false;
+    if (patch === null) {
+      return objects.delete(key);
+    }
+    const existing = objects.get(key);
+    if (!existing) return false;
+    if (patch.kind !== undefined) existing.kind = String(patch.kind);
+    if (patch.state !== undefined) existing.state = String(patch.state);
+    if (Number.isFinite(patch.x)) existing.x = Number(patch.x);
+    if (Number.isFinite(patch.z)) existing.z = Number(patch.z);
+    if (Number.isFinite(gameTimeSec)) existing.seenAt = Number(gameTimeSec);
+    return true;
+  }
+
   function clear() {
     objects.clear();
     noises.length = 0;
     lastScanAt = null;
+    lastFacing = null;
+    lastWorldVersion = null;
+    lastSightKey = '';
+    lastSeenIds = [];
   }
 
   function serialize() {
@@ -334,6 +378,7 @@ export function createMemory(initial = null) {
     recall,
     knows,
     get,
+    update,
     getNoises,
     count,
     clear,

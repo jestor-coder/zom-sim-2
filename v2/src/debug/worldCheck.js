@@ -36,10 +36,14 @@ import {
   checkL2MemoryUpdateAndStale,
   checkL2NeedsAndMemorySnapshot,
 } from './worldCheckL2Step2.js';
+import {
+  checkL2DrinkWaterGoal, checkL2HungryExploreThenSearch,
+  checkL2MemoryOnlyTargets, checkL2ThreeDaySurvival, checkL2TestBrainSwitch,
+} from './worldCheckL2Step3.js';
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
-  const version = options.version || 'v2.L2.2';
+  const version = options.version || 'v2.L2.5';
   const mapInfo = world.getMapInfo();
   const seed = options.seed ?? world.getSeed();
   const renderedBounds = options.renderedBounds || null;
@@ -341,30 +345,14 @@ export function runWorldCheck(world, options = {}) {
   ));
 
   // === LAYER 2 STEP 1 CHECKS ===
-  results.push(runSafe('WC-L2-01', 'L2: 4 survivor models load with SkinnedMesh & required clips', () =>
-    checkL2SurvivorModels(options)
-  ));
-  results.push(runSafe('WC-L2-02', 'L2: each bot has its own independent skeleton', () =>
-    checkL2SkeletonIndependence(options)
-  ));
-  results.push(runSafe('WC-L2-03', 'L2: survivor height is 1.75 m ± 0.05 after scaling', () =>
-    checkL2SurvivorHeight(options)
-  ));
-  results.push(runSafe('WC-L2-04', 'L2: animator falls back to Idle on unknown clip without throwing', () =>
-    checkL2AnimatorFallback(options)
-  ));
-  results.push(runSafe('WC-L2-05', 'L2: animation mixer stops advancing while paused', () =>
-    checkL2AnimatorPause(options)
-  ));
-  results.push(runSafe('WC-L2-06', 'L2: all weapon nodes hidden on all 4 survivors after spawn', () =>
-    checkL2WeaponsHiddenOnSpawn(options)
-  ));
-  results.push(runSafe('WC-L2-07', 'L2: setHeldItem(obj, "Axe") shows only Axe', () =>
-    checkL2HeldItemAxeOnly(options)
-  ));
-  results.push(runSafe('WC-L2-08', 'L2: broken window crossing produces vault arc & lands other side', () =>
-    checkL2WindowVault(options)
-  ));
+  results.push(runSafe('WC-L2-01', 'L2: 4 survivor models load with SkinnedMesh & required clips', () => checkL2SurvivorModels(options)));
+  results.push(runSafe('WC-L2-02', 'L2: each bot has its own independent skeleton', () => checkL2SkeletonIndependence(options)));
+  results.push(runSafe('WC-L2-03', 'L2: survivor height is 1.75 m ± 0.05 after scaling', () => checkL2SurvivorHeight(options)));
+  results.push(runSafe('WC-L2-04', 'L2: animator falls back to Idle on unknown clip without throwing', () => checkL2AnimatorFallback(options)));
+  results.push(runSafe('WC-L2-05', 'L2: animation mixer stops advancing while paused', () => checkL2AnimatorPause(options)));
+  results.push(runSafe('WC-L2-06', 'L2: all weapon nodes hidden on all 4 survivors after spawn', () => checkL2WeaponsHiddenOnSpawn(options)));
+  results.push(runSafe('WC-L2-07', 'L2: setHeldItem(obj, "Axe") shows only Axe', () => checkL2HeldItemAxeOnly(options)));
+  results.push(runSafe('WC-L2-08', 'L2: broken window crossing produces vault arc & lands other side', () => checkL2WindowVault(options)));
 
   // === LAYER 2 STEP 2 CHECKS ===
   results.push(runSafe('WC-L2-09', 'L2: 1h needs drop matches settings (±0.5) & fear decays', () => checkL2NeedsRates(options)));
@@ -372,6 +360,13 @@ export function runWorldCheck(world, options = {}) {
   results.push(runSafe('WC-L2-11', 'L2: tree in view remembered; behind body/wall ignored', () => checkL2MemoryVision(options)));
   results.push(runSafe('WC-L2-12', 'L2: chopped tree updates in memory & stale entries drop', () => checkL2MemoryUpdateAndStale(options)));
   results.push(runSafe('WC-L2-13', 'L2: snapshot save/load preserves needs & memory equal', () => checkL2NeedsAndMemorySnapshot(options)));
+
+  // === LAYER 2 STEP 3 CHECKS ===
+  results.push(runSafe('WC-L2-14', 'L2: thirsty bot w/ empty bottle & known water fills & drinks <= 2h', () => checkL2DrinkWaterGoal(options)));
+  results.push(runSafe('WC-L2-15', 'L2: hungry bot explores w/o memory, searches after seeing container', () => checkL2HungryExploreThenSearch(options)));
+  results.push(runSafe('WC-L2-16', 'L2: brain never targets unremembered object id (1 game day)', () => checkL2MemoryOnlyTargets(options)));
+  results.push(runSafe('WC-L2-17', 'L2: 3 game days headless (4 bots): no starve/stuck/retry loops', () => checkL2ThreeDaySurvival(options)));
+  results.push(runSafe('WC-L2-18', 'L2: ?brain=test drives testScript & WC-21..24 pass', () => checkL2TestBrainSwitch(options)));
 
   const allPass = results.every((r) => r.pass);
   return { version, mapId: mapInfo.id, seed, date: options.date || new Date().toISOString(), allPass, summary: allPass ? 'ALL PASS' : 'FAIL', results };

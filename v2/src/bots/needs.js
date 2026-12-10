@@ -10,6 +10,7 @@ const DEFAULT_NEEDS = Object.freeze({
   energyPerGameHour: 3,
   fearDecayPerGameHour: 20,
   starveHpPerGameHour: 5,
+  restPerGameHour: 20,
   lowAt: 30,
   criticalAt: 10,
 });
@@ -26,6 +27,7 @@ function resolveNeedsConfig(config) {
     energyPerGameHour: Number(n.energyPerGameHour ?? DEFAULT_NEEDS.energyPerGameHour),
     fearDecayPerGameHour: Number(n.fearDecayPerGameHour ?? DEFAULT_NEEDS.fearDecayPerGameHour),
     starveHpPerGameHour: Number(n.starveHpPerGameHour ?? DEFAULT_NEEDS.starveHpPerGameHour),
+    restPerGameHour: Number(n.restPerGameHour ?? DEFAULT_NEEDS.restPerGameHour),
     lowAt: Number(n.lowAt ?? DEFAULT_NEEDS.lowAt),
     criticalAt: Number(n.criticalAt ?? DEFAULT_NEEDS.criticalAt),
   };
@@ -88,7 +90,8 @@ export function tickNeeds(body, gameSec, config = null, botLog = null, stamp = n
 
   body.hunger = clamp(prevHunger - cfg.hungerPerGameHour * hours, 0, 100);
   body.thirst = clamp(prevThirst - cfg.thirstPerGameHour * hours, 0, 100);
-  body.energy = clamp(prevEnergy - cfg.energyPerGameHour * hours, 0, 100);
+  const isResting = Boolean(body.currentAction && body.currentAction.resting === true);
+  body.energy = isResting ? prevEnergy : clamp(prevEnergy - cfg.energyPerGameHour * hours, 0, 100);
   body.fear = clamp(prevFear - cfg.fearDecayPerGameHour * hours, 0, 100);
 
   let starveCount = 0;

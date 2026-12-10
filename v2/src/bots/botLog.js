@@ -18,6 +18,7 @@ export const TRACKED_ACTIONS = Object.freeze([
   'drop',
   'eat',
   'drink',
+  'rest',
 ]);
 
 function pad2(n) {
@@ -67,11 +68,13 @@ export function createBotLog(maxEntries = 1000) {
       line = `[${stamp}] vault ${botId} ${targetStr} -> ${outcome}`;
     } else if (action === 'need') {
       line = `[${stamp}] need ${botId} ${targetStr}`;
+    } else if (action === 'goal') {
+      line = `[${stamp}] goal ${botId} ${targetStr}`;
     } else {
       line = `[${stamp}] ${botId} ${action} ${targetStr} -> ${outcome}`;
     }
 
-    if (action !== 'need') {
+    if (action !== 'need' && action !== 'goal') {
       if (!counts[action]) counts[action] = { pass: 0, fail: 0 };
       if (ok) counts[action].pass += 1;
       else counts[action].fail += 1;
@@ -90,7 +93,7 @@ export function createBotLog(maxEntries = 1000) {
     };
     entries.push(entry);
     latestByBot.set(entry.botId, entry);
-    if (entry.action !== 'moveTo' && entry.action !== 'vault' && entry.action !== 'need') {
+    if (entry.action !== 'moveTo' && entry.action !== 'vault' && entry.action !== 'need' && entry.action !== 'goal' && entry.action !== 'rest') {
       latestActionByBot.set(entry.botId, entry);
     }
     if (entries.length > maxEntries) entries.shift();
@@ -135,7 +138,7 @@ export function createBotLog(maxEntries = 1000) {
   }
 
   function formatDownloadLog(meta = {}) {
-    const version = meta.version || 'v2.L2.2';
+    const version = meta.version || 'v2.L2.5';
     const seed = meta.seed ?? '-';
     const mapId = meta.mapId || 'town';
     const date = meta.date || new Date().toISOString();

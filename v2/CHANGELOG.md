@@ -1,4 +1,13 @@
-# Changelog — Zombie Sim v2 (`v2.L2.2`)
+# Changelog — Zombie Sim v2 (`v2.L2.5`)
+
+## v2.L2.5 — Layer 2 Step 3: Needs Brain (Rule-Driven Survivors)
+- **Version bumped** to `v2.L2.5` (`src/version.js`, `data/settings.json`, `src/core/config.js`).
+- **Needs Brain (`src/bots/needsBrain.js`, `src/bots/needsTargets.js`):** New pure utility brain (`createNeedsBrain`) matching `createTestScript`'s interface (`tick`, `queueOverride`, `serialize`, `restore`). Scores `drinkWater`, `eatFood`, `rest`, `gatherWood`, and `explore` every `settings.brain.rethinkEveryGameSec` (`120 s`) or on goal completion/failure strictly from `body.memory` (never scanning the full map), with `+criticalBonus` (`30`) for critical needs, seeded-RNG tie breaking, memory updates on failure, per-bot retry blacklisting (`maxRetries: 2`, `blacklistGameMin: 60`), and one-line goal logs (`goal <botId> <goalName> (<need> <value>)`).
+- **Rest Verb (`src/bots/rest.js`, `src/bots/needs.js`, `src/bots/botLog.js`):** Added `rest(body, gameSec, config)` recovering energy at `settings.needs.restPerGameHour` (`20/hr`) up to `settings.brain.restUntil` (`90`); paused energy decay in `needs.js` while actively resting; added `rest` to `TRACKED_ACTIONS` so it appears in the HUD & Download Log Per-Action tables without breaking locked `WC-22`.
+- **Brain Switch & Fast Perception Cache (`src/bots/botManager.js`, `src/bots/memory.js`, `src/main.js`, `data/settings.json`):** Switched default brain to `needs` with `?brain=test` (or `settings.brain.default`) restoring `testScript.js`; snapshots preserve active `brainType`; kept `v2.L2.3` `getSightProbePoint` fix verbatim in `memory.js` and added `memory.update()` + cached perception fast-path for smooth phone FPS and fast headless multi-day tests.
+- **Inspector UI (`src/ui/botPanel.js`):** Shows the selected bot's current goal name and score under the 5 need bars.
+- **World Check (`src/debug/worldCheckL2Step3.js`, `src/debug/worldCheck.js`):** Added `WC-L2-14` (thirsty bot fills & drinks `<= 2h`), `WC-L2-15` (hungry bot explores with no memory, searches after seeing container), `WC-L2-16` (0 unremembered targets over 1 game day), `WC-L2-17` (3-game-day 4-bot headless survival/stuck/retry check), and `WC-L2-18` (`?brain=test` drives `testScript` & `WC-21..24` pass).
+- **Preserved untouched:** `testScript.js`, `botActions.js`, `botBody.js`, `mapRenderer.js`, `beautyPass.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`, and all other locked Layer 1 / Step 1–2 files.
 
 ## v2.L2.4 — street props
 - mapRenderer.js: streetlamps turn their arm toward the nearest road tile (was all facing one way).
