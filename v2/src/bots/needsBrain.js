@@ -9,7 +9,7 @@ import { executeBotAction } from './testScript.js';
 import { rest } from './rest.js';
 import { equipBest } from './equip.js';
 import { findNearestThreatZombie, pickExploreTile, scoreAndPickGoal } from './needsTargets.js';
-import { executeArrivalStep, executeFightStep } from './needsSteps.js';
+import { executeArrivalStep, executeFightStep, executeBuildingStep } from './needsSteps.js';
 
 const SECONDS_PER_GAME_DAY = 24 * 60 * 60;
 
@@ -35,6 +35,8 @@ function resolveBrainConfig(config) {
     maxZombiesToFight: Math.max(1, Math.floor(Number(b.maxZombiesToFight ?? 2))),
     fightBonusArmed: Number(b.fightBonusArmed ?? 20),
     gearUpWish: Number(b.gearUpWish ?? 20),
+    buildFenceWish: Number(b.buildFenceWish ?? 28),
+    fenceWood: Math.max(1, Math.floor(Number(config?.fence?.woodPerSegment ?? 4))),
     lowAt: Number(n.lowAt ?? 30),
     criticalAt: Number(n.criticalAt ?? 10),
     gameSecPerRealSec: SECONDS_PER_GAME_DAY / dayReal,
@@ -48,6 +50,7 @@ export function createNeedsBrain(botIndex = 0) {
     step: 'idle',
     nextVerb: null,
     rethinkTimer: 0,
+    buildTimerSec: 0,
     gameTimeSec: 0,
     overrideTask: null,
     overrideMoving: false,
@@ -208,12 +211,13 @@ export function createNeedsBrain(botIndex = 0) {
     markVisited(cur.tx, cur.tz);
     const tileKey = `${cur.tx},${cur.tz}`;
     if (tileKey !== state.lastTileKey) { state.lastTileKey = tileKey; state.sameTileGameSec = 0; }
-    else if (state.step !== 'resting' && state.step !== 'hiding' && state.step !== 'fighting') state.sameTileGameSec += stepGameSec;
+    else if (state.step !== 'resting' && state.step !== 'hiding' && state.step !== 'fighting' && state.step !== 'building') state.sameTileGameSec += stepGameSec;
 
     if (tickOverride(body, world, dt, botLog, config)) return;
 
     if (state.goal?.targetId && body.memory && !body.memory.knows(state.goal.targetId)) clearGoal(body);
-    if (state.step !== 'resting' && state.step !== 'hiding' && state.step !== 'fighting' && state.sameTileGameSec >= 1800) {
+    if (state.step !== 'resting' && state.step !== 'hiding' && state.step !== 'fighting' && state.step !== 'building' && state.sameTileGameSec >= 1800) {
+      if (botLog) botLog.record(world.getTime(), body.id, 'stuck', `${cur.tx},${cur.tz}`, { ok: false, reason: 'stuck_30m' });
       if (state.goal?.targetId) blacklistId(state.goal.targetId, cfg);
       clearGoal(body);
       state.sameTileGameSec = 0;
@@ -248,6 +252,7 @@ export function createNeedsBrain(botIndex = 0) {
     }
 
     if (state.step === 'fighting') { executeFightStep(state, body, world, dt, ctx, cfg, helpers); return; }
+    if (state.step === 'building') { executeBuildingStep(state, body, world, stepGameSec, ctx, cfg, helpers); return; }
     if (state.step === 'hiding') {
       body.running = false;
       body.currentAction = { type: 'idle', hiding: true, targetId: state.goal?.targetId || null };
@@ -290,6 +295,7 @@ export function createNeedsBrain(botIndex = 0) {
     state.step = String(data.step || 'idle');
     state.nextVerb = data.nextVerb || null;
     state.rethinkTimer = Number(data.rethinkTimer ?? 0);
+    state.buildTimerSec = Number(data.buildTimerSec ?? 0);
     state.gameTimeSec = Number(data.gameTimeSec ?? 0);
     state.overrideTask = data.overrideTask ? JSON.parse(JSON.stringify(data.overrideTask)) : null;
     state.overrideMoving = Boolean(data.overrideMoving);

@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L2.10',
+  version: 'v2.L2.13',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -221,6 +221,16 @@ export const DEFAULT_SETTINGS = Object.freeze({
     maxZombiesToFight: 2,
     fightBonusArmed: 20,
     gearUpWish: 20,
+    buildFenceWish: 28,
+  },
+  fence: {
+    woodPerSegment: 4,
+    upgradeCost: 2,
+    hostileDistM: 3.2,
+    order: ['wood', 'concrete', 'steel'],
+    hp: { wood: 60, concrete: 120, steel: 200 },
+    buildSec: { wood: 25, concrete: 25, steel: 25 },
+    colors: { wood: '#a67c52', concrete: '#a0aec0', steel: '#4a5568', damaged: '#6b4423' },
   },
   combat: {
     meleeRangeM: 1.4,

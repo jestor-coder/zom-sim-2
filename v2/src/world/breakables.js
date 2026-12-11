@@ -5,7 +5,7 @@
 import { TAGS } from './tags.js';
 import { createRng } from '../core/rng.js';
 
-export const BREAKABLE_KINDS = Object.freeze(new Set(['window', 'door', 'furniture']));
+export const BREAKABLE_KINDS = Object.freeze(new Set(['window', 'door', 'furniture', 'fence_segment']));
 
 export const APPROVED_ITEM_IDS = Object.freeze([
   'food',

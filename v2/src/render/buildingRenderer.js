@@ -175,10 +175,29 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
     const style = resolveBuildingStyle(b, config);
     const openingKeys = openingKeysByBldg.get(b.id) || new Set();
 
-    // 1. Ground floor slab / tiles
+    // 1. Ground floor slab / tiles (recess perimeter outer edge 0.04m inside wall thickness to avoid bottom wall z-fighting)
     if (hasModFloor) {
+      const inset = 0.04;
       for (let z = tz; z < tz + d; z += 1) {
-        for (let x = tx; x < tx + w; x += 1) modFloors.push({ x: (x + 0.5) * tileSizeM, y: 0, z: (z + 0.5) * tileSizeM, rotY: 0 });
+        const edgeN = z === tz;
+        const edgeS = z === tz + d - 1;
+        const szM = tileSizeM - (edgeN ? inset : 0) - (edgeS ? inset : 0);
+        const czOff = ((edgeN ? inset : 0) - (edgeS ? inset : 0)) * 0.5;
+        for (let x = tx; x < tx + w; x += 1) {
+          const edgeW = x === tx;
+          const edgeE = x === tx + w - 1;
+          const sxM = tileSizeM - (edgeW ? inset : 0) - (edgeE ? inset : 0);
+          const cxOff = ((edgeW ? inset : 0) - (edgeE ? inset : 0)) * 0.5;
+          modFloors.push({
+            x: (x + 0.5) * tileSizeM + cxOff,
+            y: 0,
+            z: (z + 0.5) * tileSizeM + czOff,
+            rotY: 0,
+            sx: sxM / tileSizeM,
+            sy: 1,
+            sz: szM / tileSizeM,
+          });
+        }
       }
     } else {
       const floorHex = colors.floors?.[b.props?.category] || colors.floors?.default || '#b5afa4';
@@ -259,11 +278,11 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
     recordById.set(b.id, rec);
   }
 
-  if (hasModFloor) gltfCache.addInstancedAsset(group, 'mod_floorFull', modFloors, disposables);
+  if (hasModFloor) gltfCache.addInstancedAsset(group, 'mod_floorFull', modFloors, disposables, { polygonOffset: true });
   else {
     const byHex = new Map();
     for (const f of fbFloors) { if (!byHex.has(f.hex)) byHex.set(f.hex, []); byHex.get(f.hex).push(f); }
-    for (const [hex, list] of byHex.entries()) addBoxes(group, list, hex, disposables);
+    for (const [hex, list] of byHex.entries()) addBoxes(group, list, hex, disposables, { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   }
 
   const dynCtx = {

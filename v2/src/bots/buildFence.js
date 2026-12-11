@@ -1,0 +1,212 @@
+// === BUILD_FENCE ===
+// Pure verbs for building & upgrading fence segments along a computed perimeter,
+// plus memory-only target pickers for buildFence and seen-window barricading.
+// Zero Three.js, zero DOM, zero window.
+
+import { TAGS } from '../world/worldIndex.js';
+import { computePerimeter } from '../world/fencePerimeter.js';
+import { getZombiesForWorld } from './combat.js';
+
+const DEFAULT_ORDER = ['wood', 'concrete', 'steel'];
+const DEFAULT_HP = { wood: 60, concrete: 120, steel: 200 };
+const DEFAULT_BUILD_SEC = { wood: 25, concrete: 25, steel: 25 };
+
+export function resolveFenceConfig(config) {
+  const f = config?.fence || {};
+  const b = config?.build || {};
+  const order = Array.isArray(f.order) && f.order.length ? f.order : (Array.isArray(b.path) && b.path.length ? b.path : DEFAULT_ORDER);
+  return {
+    woodPerSegment: Math.max(1, Math.floor(Number(f.woodPerSegment ?? 4))),
+    upgradeCost: Math.max(1, Math.floor(Number(f.upgradeCost ?? 2))),
+    hostileDistM: Math.max(1.5, Number(f.hostileDistM ?? 3.2)),
+    order,
+    hp: {
+      wood: Number(f.hp?.wood ?? b.hp?.[0] ?? DEFAULT_HP.wood),
+      concrete: Number(f.hp?.concrete ?? b.hp?.[1] ?? DEFAULT_HP.concrete),
+      steel: Number(f.hp?.steel ?? b.hp?.[2] ?? DEFAULT_HP.steel),
+    },
+    buildSec: {
+      wood: Math.max(1, Number(f.buildSec?.wood ?? DEFAULT_BUILD_SEC.wood)),
+      concrete: Math.max(1, Number(f.buildSec?.concrete ?? DEFAULT_BUILD_SEC.concrete)),
+      steel: Math.max(1, Number(f.buildSec?.steel ?? DEFAULT_BUILD_SEC.steel)),
+    },
+  };
+}
+
+function isTileBlockedForFence(world, tx, tz) {
+  if (!world.inBounds(tx, tz) || !world.isWalkable(tx, tz)) return true;
+  const objs = world.objectAt(tx, tz);
+  for (const o of objs) {
+    if (o.kind === 'floor_drop' || o.tags?.includes(TAGS.RUG)) continue;
+    if (o.kind === 'fence_segment' && o.props?.broken) continue;
+    if (o.kind === 'tree' && o.props?.alive === false) continue;
+    return true;
+  }
+  return false;
+}
+
+function hasHostileAdjacent(world, tx, tz, config, options = {}) {
+  const cfg = resolveFenceConfig(config);
+  const zombies = Array.isArray(options.zombies) ? options.zombies : getZombiesForWorld(world);
+  if (!zombies.length) return false;
+  const tileW = world.tileToWorldCenter(tx, tz);
+  for (const z of zombies) {
+    if (!z || z.dead || z.hp <= 0) continue;
+    const zt = world.worldToTile(z.x, z.z);
+    if (Math.abs(zt.tx - tx) <= 1 && Math.abs(zt.tz - tz) <= 1) return true;
+    if (Math.hypot(z.x - tileW.x, z.z - tileW.z) <= cfg.hostileDistM) return true;
+  }
+  return false;
+}
+
+// === BUILD_FENCE_SEGMENT ===
+export function buildFenceSegment(body, world, tile, config = null, options = {}) {
+  if (!body || !world || !tile || !Number.isFinite(tile.tx) || !Number.isFinite(tile.tz)) {
+    return { ok: false, reason: 'blocked' };
+  }
+  const tx = Math.floor(tile.tx);
+  const tz = Math.floor(tile.tz);
+  const cfg = resolveFenceConfig(config);
+
+  if (!body.hasItem('wood', cfg.woodPerSegment)) {
+    return { ok: false, reason: 'not enough wood' };
+  }
+  if (hasHostileAdjacent(world, tx, tz, config, options)) {
+    return { ok: false, reason: 'hostile nearby' };
+  }
+  if (isTileBlockedForFence(world, tx, tz)) {
+    return { ok: false, reason: 'blocked' };
+  }
+  if (Array.isArray(options.survivors)) {
+    for (const s of options.survivors) {
+      if (!s || s.dead || s.id === body.id) continue;
+      const st = world.worldToTile(s.x, s.z);
+      if (st.tx === tx && st.tz === tz) return { ok: false, reason: 'blocked' };
+    }
+  }
+
+  const pos = world.tileToWorldCenter(tx, tz);
+  body.facePoint(pos.x, pos.z);
+  const removed = body.removeItem('wood', cfg.woodPerSegment);
+  if (!removed.ok) return { ok: false, reason: 'not enough wood' };
+
+  const segId = world.addFenceSegment({
+    tx, tz,
+    facing: tile.facing || 'N',
+    material: 'wood',
+    hp: cfg.hp.wood,
+    buildingId: tile.buildingId || null,
+  });
+  if (!segId) {
+    body.addItem('wood', cfg.woodPerSegment);
+    return { ok: false, reason: 'blocked' };
+  }
+
+  if (typeof world.emitNoise === 'function') {
+    world.emitNoise({ x: pos.x, z: pos.z, kind: 'hammer', sourceId: body.id });
+  }
+  return { ok: true, reason: 'built', segmentId: segId, material: 'wood', hp: cfg.hp.wood, buildSec: cfg.buildSec.wood };
+}
+
+// === UPGRADE_FENCE_SEGMENT ===
+// Supports upgradeFenceSegment(body, world, id, config) OR upgradeFenceSegment(body, world, id, targetMat, config)
+export function upgradeFenceSegment(body, world, segmentId, configOrMat = null, maybeOpts = null) {
+  if (!body || !world || !segmentId) return { ok: false, reason: 'not a segment' };
+  const obj = world.getObject(segmentId);
+  if (!obj || obj.kind !== 'fence_segment') return { ok: false, reason: 'not a segment' };
+
+  let config = configOrMat;
+  let requestedMat = null;
+  if (typeof configOrMat === 'string') {
+    requestedMat = configOrMat;
+    config = maybeOpts && typeof maybeOpts === 'object' ? maybeOpts : null;
+  } else if (maybeOpts && typeof maybeOpts === 'object') {
+    requestedMat = maybeOpts.material || maybeOpts.targetMaterial || null;
+  }
+
+  const cfg = resolveFenceConfig(config);
+  const curMat = String(obj.props?.material || 'wood');
+  const curIdx = cfg.order.indexOf(curMat);
+  if (curIdx < 0 || curIdx + 1 >= cfg.order.length) {
+    return { ok: false, reason: 'must upgrade in order' };
+  }
+  const nextMat = cfg.order[curIdx + 1];
+  if (requestedMat && requestedMat !== nextMat) {
+    return { ok: false, reason: 'must upgrade in order' };
+  }
+  if (!body.hasItem(nextMat, cfg.upgradeCost)) {
+    return { ok: false, reason: 'not enough material' };
+  }
+
+  body.facePoint(obj.pose.x, obj.pose.z);
+  const rem = body.removeItem(nextMat, cfg.upgradeCost);
+  if (!rem.ok) return { ok: false, reason: 'not enough material' };
+
+  const nextHp = Number(cfg.hp[nextMat] ?? (nextMat === 'concrete' ? 120 : 200));
+  const ok = world.upgradeFenceSegmentObj(segmentId, nextMat, nextHp);
+  if (!ok) {
+    body.addItem(nextMat, cfg.upgradeCost);
+    return { ok: false, reason: 'not a segment' };
+  }
+  if (typeof world.emitNoise === 'function') {
+    world.emitNoise({ x: obj.pose.x, z: obj.pose.z, kind: 'hammer', sourceId: body.id });
+  }
+  return { ok: true, reason: 'upgraded', segmentId, material: nextMat, hp: nextHp };
+}
+
+// === MEMORY-ONLY TARGET PICKER FOR BUILD_FENCE ===
+export function findFenceBuildTarget(body, world, curTile, isBlacklisted) {
+  if (!body.memory) return null;
+  const bldgs = body.memory.recall('building', body);
+  if (!bldgs.length) return null;
+  const baseEntry = bldgs.find((e) => world.getObject(e.id)?.tags?.includes(TAGS.HOME_BASE)) || bldgs[0];
+  const perimeter = computePerimeter(world, baseEntry.id);
+  if (!perimeter.length) return null;
+
+  const freeTiles = [];
+  for (const pt of perimeter) {
+    const k = `fence_${pt.tx}_${pt.tz}`;
+    if (isBlacklisted(k)) continue;
+    if (isTileBlockedForFence(world, pt.tx, pt.tz)) continue;
+    // Skip any tile that is a water_source interaction point so we don't block wells
+    const adjWater = world.objectAt(pt.tx - 1, pt.tz).concat(world.objectAt(pt.tx + 1, pt.tz), world.objectAt(pt.tx, pt.tz - 1), world.objectAt(pt.tx, pt.tz + 1))
+      .some((o) => o.kind === 'water_source');
+    if (adjWater) continue;
+    const d = (pt.tx - curTile.tx) ** 2 + (pt.tz - curTile.tz) ** 2;
+    freeTiles.push({ ...pt, d, key: k });
+  }
+  freeTiles.sort((a, b) => a.d - b.d);
+
+  for (const pt of freeTiles.slice(0, 12)) {
+    const p = world.findPath(curTile, { tx: pt.tx, tz: pt.tz }, { adjacent: true });
+    if (p && p.length > 0) {
+      const stand = p[p.length - 1];
+      if (stand.tx === pt.tx && stand.tz === pt.tz) {
+        const adj = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+          .map(([dx, dz]) => ({ tx: pt.tx + dx, tz: pt.tz + dz }))
+          .find((c) => world.isWalkable(c.tx, c.tz) && world.findPath(curTile, c));
+        if (!adj) continue;
+        return { baseId: baseEntry.id, key: pt.key, tile: pt, ip: adj };
+      }
+      return { baseId: baseEntry.id, key: pt.key, tile: pt, ip: stand };
+    }
+  }
+  return null;
+}
+
+// === MEMORY-ONLY TARGET PICKER FOR SEEN-WINDOW BARRICADE (Part C) ===
+export function findSeenWindowToBarricade(body, world, curTile, buildingId, isBlacklisted) {
+  if (!body.memory || !buildingId) return null;
+  for (const entry of body.memory.recall('window', body)) {
+    if (isBlacklisted(entry.id) || entry.state === 'barricaded') continue;
+    const obj = world.getObject(entry.id);
+    if (!obj || obj.kind !== 'window' || obj.props?.buildingId !== buildingId) continue;
+    if (obj.props?.state === 'barricaded' || obj.props?.boarded) continue;
+    const ip = world.interactionPoint(entry.id, 'inside');
+    if (!ip || !world.isWalkable(ip.tx, ip.tz)) continue;
+    if (curTile.tx === ip.tx && curTile.tz === ip.tz) return { id: entry.id, ip };
+    const p = world.findPath(curTile, ip);
+    if (p && p.length > 0) return { id: entry.id, ip };
+  }
+  return null;
+}

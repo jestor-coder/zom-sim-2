@@ -13,6 +13,12 @@ export function registerZombieLookup(world, fn) {
   }
 }
 
+export function getZombiesForWorld(world) {
+  const fn = world ? zombieLookupByWorld.get(world) : null;
+  const list = fn ? fn() : [];
+  return Array.isArray(list) ? list : [];
+}
+
 export function getWeaponSpec(weaponId, config = null) {
   const table = getWeaponsTable(config);
   const spec = table[weaponId] || null;

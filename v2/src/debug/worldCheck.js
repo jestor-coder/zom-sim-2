@@ -20,14 +20,8 @@ import { checkSnapshotAndSeed, checkLosAndPerception } from './worldCheckStep9.j
 import { checkBotsSpawnAndReach, checkBotActionsMatrix, checkBotInventoryRoundTrip, checkBotSnapshotMidAction } from './worldCheckBots.js';
 import { checkOpeningFramesAligned, checkAllTownIpsReachable, checkDoorAwareWalking } from './worldCheckStep10Fix.js';
 import {
-  checkL2SurvivorModels,
-  checkL2SkeletonIndependence,
-  checkL2SurvivorHeight,
-  checkL2AnimatorFallback,
-  checkL2AnimatorPause,
-  checkL2WeaponsHiddenOnSpawn,
-  checkL2HeldItemAxeOnly,
-  checkL2WindowVault,
+  checkL2SurvivorModels, checkL2SkeletonIndependence, checkL2SurvivorHeight, checkL2AnimatorFallback,
+  checkL2AnimatorPause, checkL2WeaponsHiddenOnSpawn, checkL2HeldItemAxeOnly, checkL2WindowVault,
 } from './worldCheckL2Step1.js';
 import {
   checkL2NeedsRates, checkL2NeedsSpeedAndPause, checkL2MemoryVision,
@@ -39,12 +33,13 @@ import {
 } from './worldCheckL2Step3.js';
 import { runL2Step4Checks } from './worldCheckL2Step4.js';
 import { runL2Step5Checks } from './worldCheckL2Step5.js';
+import { runL2Step6Checks } from './worldCheckL2Step6.js';
 import { HEAVY_CHECK_IDS, isHeavyCheck, makeSkippedHeavyResult, runHeavyWorldChecks } from './heavyChecks.js';
 export { HEAVY_CHECK_IDS, runHeavyWorldChecks };
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
-  const version = options.version || 'v2.L2.11';
+  const version = options.version || 'v2.L2.13';
   const skipHeavy = Boolean(options.skipHeavy);
   const runCheck = (id, title, fn) => {
     if (skipHeavy && isHeavyCheck(id)) return makeSkippedHeavyResult(id, title);
@@ -379,6 +374,7 @@ export function runWorldCheck(world, options = {}) {
   // === LAYER 2 STEP 4 & 5 CHECKS ===
   runL2Step4Checks(results, runCheck, options);
   runL2Step5Checks(world, results, runCheck, options);
+  runL2Step6Checks(world, results, runCheck, options);
 
   const allPass = results.every((r) => r.pass);
   return { version, mapId: mapInfo.id, seed, date: options.date || new Date().toISOString(), allPass, summary: allPass ? 'ALL PASS' : 'FAIL', results };

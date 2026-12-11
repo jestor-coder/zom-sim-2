@@ -268,7 +268,7 @@ export function createGltfCache(autoScale, config, logger = null) {
     return { minX: box.min.x, maxX: box.max.x, minY: box.min.y, maxY: box.max.y, minZ: box.min.z, maxZ: box.max.z };
   }
 
-  function addInstancedAsset(parent, key, instances, disposables, { noGlass = false, tintHex = null } = {}) {
+  function addInstancedAsset(parent, key, instances, disposables, { noGlass = false, tintHex = null, polygonOffset = false } = {}) {
     const entry = loadedByKey.get(key);
     const parts = noGlass && entry?.partsNoGlass ? entry.partsNoGlass : entry?.parts;
     if (!parts || !parts.length || !instances.length) return false;
@@ -277,9 +277,15 @@ export function createGltfCache(autoScale, config, logger = null) {
     const finalMatrix = new THREE.Matrix4();
 
     for (const part of parts) {
-      const mat = tintHex && !part.isGlass
-        ? tuneMaterialForMobile(part.material, tintHex)
+      const needCloneMat = (tintHex && !part.isGlass) || polygonOffset;
+      const mat = needCloneMat
+        ? tuneMaterialForMobile(part.material, tintHex && !part.isGlass ? tintHex : null)
         : part.material;
+      if (polygonOffset && mat) {
+        mat.polygonOffset = true;
+        mat.polygonOffsetFactor = 1;
+        mat.polygonOffsetUnits = 1;
+      }
       const inst = new THREE.InstancedMesh(part.geometry, mat, instances.length);
       inst.userData.sharedGeo = true;
       for (let i = 0; i < instances.length; i += 1) {
@@ -293,7 +299,7 @@ export function createGltfCache(autoScale, config, logger = null) {
       }
       inst.instanceMatrix.needsUpdate = true;
       parent.add(inst);
-      if (tintHex && !part.isGlass) disposables.push(mat);
+      if (needCloneMat) disposables.push(mat);
     }
     return true;
   }

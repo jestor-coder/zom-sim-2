@@ -3,7 +3,8 @@
 // Keeps needsBrain.js modular and strictly under 400 lines. Zero Three.js, zero DOM, zero window.
 
 import { isClosedDoor } from '../world/worldIndex.js';
-import { moveTo, closeDoor, barricadeDoor, chopTree, fillWater, searchContainer, pickUp } from './botActions.js';
+import { moveTo, closeDoor, barricadeDoor, barricadeWindow, chopTree, fillWater, searchContainer, pickUp } from './botActions.js';
+import { buildFenceSegment, resolveFenceConfig } from './buildFence.js';
 import { equipBest, COMBAT_LOOT_ITEMS } from './equip.js';
 import { attack } from './combat.js';
 
@@ -61,8 +62,35 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     }
     state.step = 'hiding';
     state.goal.plan = 'hide_here';
+    state.rethinkTimer = 0;
     body.clearPath();
     body.currentAction = { type: 'idle', hiding: true, targetId: g.targetId };
+    return;
+  }
+  if (g.plan === 'hide_barricade_window') {
+    if (g.windowId && body.countItem('wood') >= cfg.barricadeWood) {
+      const wRes = barricadeWindow(body, world, g.windowId);
+      if (botLog) botLog.record(world.getTime(), body.id, 'barricadeWindow', g.windowId, wRes);
+      if (wRes.ok && body.memory) body.memory.update(g.windowId, { state: 'barricaded' }, state.gameTimeSec);
+      else if (!wRes.ok) recordFailure(body, world, g.windowId, wRes.reason, cfg, config, false);
+    }
+    state.step = 'hiding';
+    state.goal.plan = 'hide_here';
+    state.rethinkTimer = 0;
+    body.clearPath();
+    body.currentAction = { type: 'idle', hiding: true, targetId: g.targetId };
+    return;
+  }
+  if (g.plan === 'build_fence') {
+    const fCfg = resolveFenceConfig(config);
+    state.step = 'building';
+    state.buildTimerSec = fCfg.buildSec.wood;
+    body.clearPath();
+    if (g.fenceTile) {
+      const c = world.tileToWorldCenter(g.fenceTile.tx, g.fenceTile.tz);
+      body.facePoint(c.x, c.z);
+    }
+    body.currentAction = { type: 'barricade', targetId: g.fenceKey || null };
     return;
   }
   if (g.plan === 'enter_rest') {
@@ -161,4 +189,21 @@ export function executeFightStep(state, body, world, dt, ctx, cfg, helpers) {
   body.running = false;
   const st = body.stepMovement(world, dt, { botLog });
   if (st.blocked) body.clearPath();
+}
+
+export function executeBuildingStep(state, body, world, stepGameSec, ctx, cfg, helpers) {
+  const { zombies = [], botLog = null, config = null } = ctx;
+  const { clearGoal, blacklistId } = helpers;
+  const g = state.goal;
+  if (!g || !g.fenceTile) { clearGoal(body); return; }
+
+  body.running = false;
+  body.currentAction = { type: 'barricade', targetId: g.fenceKey || null };
+  state.buildTimerSec = Math.max(0, Number(state.buildTimerSec || 0) - stepGameSec);
+  if (state.buildTimerSec > 0) return;
+
+  const res = buildFenceSegment(body, world, g.fenceTile, config, { zombies });
+  if (botLog) botLog.record(world.getTime(), body.id, 'buildFence', `${g.fenceTile.tx},${g.fenceTile.tz}`, res);
+  if (!res.ok && g.fenceKey) blacklistId(g.fenceKey, cfg);
+  clearGoal(body);
 }

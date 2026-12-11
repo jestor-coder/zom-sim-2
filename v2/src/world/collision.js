@@ -270,7 +270,7 @@ export function createCollisionWorld(state, navGrid) {
           fromMesh: Boolean(mb),
           blocksMove: true,
           blocksSight: isObjectBlockingSight(obj),
-          blocksCamera: obj.kind === 'army_wall' || obj.kind === 'door' || obj.kind === 'window',
+          blocksCamera: obj.kind === 'army_wall' || obj.kind === 'door' || obj.kind === 'window' || obj.kind === 'fence_segment',
         });
       }
     }

@@ -255,7 +255,7 @@ export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
       if (aKey && gltfCache?.has(aKey)) {
         if (!furnGlb.has(aKey)) furnGlb.set(aKey, []);
         const rotY = alignRotationForBounds(gltfCache.getEntry(aKey), obj.facing, bd.sizeX, bd.sizeZ);
-        const tr = { x: obj.pose.x, y: 0.08, z: obj.pose.z, rotY };
+        const tr = { x: obj.pose.x, y: 0.082, z: obj.pose.z, rotY };
         furnGlb.get(aKey).push(tr);
         if (recordInitialBounds && isBlocker) {
           const box = gltfCache.computeInstanceBox(aKey, tr);
@@ -264,12 +264,13 @@ export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
       } else {
         const hex = colors.furniture?.[fType] || colors.furniture?.[obj.sizeId] || '#8b6f47';
         if (!furnFb.has(hex)) furnFb.set(hex, []);
-        furnFb.get(hex).push({ x: obj.pose.x, y: 0.08 + bd.sizeY * 0.5, z: obj.pose.z, sx: bd.sizeX, sy: bd.sizeY, sz: bd.sizeZ });
+        const yFloor = obj.tags.includes(TAGS.RUG) ? 0.084 : 0.082;
+        furnFb.get(hex).push({ x: obj.pose.x, y: yFloor + bd.sizeY * 0.5, z: obj.pose.z, sx: bd.sizeX, sy: bd.sizeY, sz: bd.sizeZ });
         if (recordInitialBounds && isBlocker) {
           renderedBlockers.push({
             id: obj.id, kind: 'furniture',
             minX: obj.pose.x - bd.sizeX * 0.5, maxX: obj.pose.x + bd.sizeX * 0.5,
-            minY: 0.08, maxY: 0.08 + bd.sizeY,
+            minY: 0.082, maxY: 0.082 + bd.sizeY,
             minZ: obj.pose.z - bd.sizeZ * 0.5, maxZ: obj.pose.z + bd.sizeZ * 0.5,
           });
         }

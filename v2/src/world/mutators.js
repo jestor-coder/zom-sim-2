@@ -4,6 +4,7 @@
 
 import { TAGS } from './tags.js';
 import { isBreakableObject, getFurnitureBreakDrop } from './breakables.js';
+import { makeFenceSegmentObject } from './fencePerimeter.js';
 
 function addItemToList(list, item, qty) {
   const n = Math.max(1, Math.floor(Number(qty) || 1));
@@ -180,6 +181,10 @@ export function createWorldMutators(state, { navGrid, collision }) {
       obj.props.boarded = false;
       obj.props.barricadeHp = 0;
       syncDoorBuildingLock(obj, false);
+    } else if (obj.kind === 'fence_segment') {
+      obj.props.state = 'broken';
+      obj.props.hp = 0;
+      obj.props.broken = true;
     } else if (obj.kind === 'furniture') {
       if (obj.props.state === 'broken') return true;
       obj.props.state = 'broken';
@@ -340,11 +345,48 @@ export function createWorldMutators(state, { navGrid, collision }) {
       breakObject(id, options);
       return { ok: true, broken: true, hp: 0, barricadeHp: 0 };
     }
+    if (obj.kind === 'fence_segment') {
+      commitChange('damageBreakable', id, { kind: 'fence_segment', hp: nextHp, maxHp: obj.props.maxHp }, { ...options, skipRebuild: true });
+    }
     return { ok: true, broken: false, hp: nextHp, barricadeHp: 0 };
+  }
+
+  function addFenceSegment({ tx, tz, facing = 'N', material = 'wood', hp = 60, buildingId = null }, options = {}) {
+    const fx = Math.floor(Number(tx));
+    const fz = Math.floor(Number(tz));
+    if (!Number.isInteger(fx) || !Number.isInteger(fz) || !navGrid.inBounds(fx, fz)) return null;
+    let id = `fence_${fx}_${fz}`;
+    if (state.objectsById.has(id)) {
+      const existing = state.objectsById.get(id);
+      if (existing.kind === 'fence_segment' && existing.props?.broken) removeDynamicObject(id);
+      else return null;
+    }
+    const obj = makeFenceSegmentObject(
+      { id, tx: fx, tz: fz, facing, material, hp, buildingId },
+      tileSizeM,
+      state.config?.scale?.targets?.fence || null
+    );
+    addDynamicObject(obj);
+    commitChange('addFenceSegment', id, { kind: 'fence_segment', tx: fx, tz: fz, material: obj.props.material }, options);
+    return id;
+  }
+
+  function upgradeFenceSegmentObj(id, nextMaterial, nextHp, options = {}) {
+    const obj = getMutable(id);
+    if (!obj || obj.kind !== 'fence_segment') return false;
+    obj.props.material = String(nextMaterial);
+    obj.props.hp = Math.max(1, Number(nextHp) || 120);
+    obj.props.maxHp = obj.props.hp;
+    obj.props.state = 'intact';
+    obj.props.broken = false;
+    obj.name = `${obj.props.material} fence`;
+    if (!obj.tags.includes(TAGS.BLOCKS_MOVE)) obj.tags.push(TAGS.BLOCKS_MOVE);
+    commitChange('upgradeFenceSegment', id, { kind: 'fence_segment', material: obj.props.material, hp: obj.props.hp }, options);
+    return true;
   }
 
   return {
     setTag, setLocked, setGlass, setBoarded, setTreeAlive, setSegmentState,
-    breakObject, barricade, resetBreakable, damageBreakable, syncMeshBounds, putInContainer, takeFromContainer,
+    breakObject, barricade, resetBreakable, damageBreakable, addFenceSegment, upgradeFenceSegmentObj, syncMeshBounds, putInContainer, takeFromContainer,
   };
 }

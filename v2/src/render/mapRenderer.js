@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { TAGS } from '../world/worldIndex.js';
 import { pickVehicleAssetKey } from '../assets/manifest.js';
 import { buildAllBuildings, alignRotationForBounds } from './buildingRenderer.js';
+import { createFenceRenderer } from './fenceRenderer.js';
 
 const TILE_PX = 16;
 
@@ -112,10 +113,16 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
 
   const terrainTex = buildTerrainCanvas(world, colors);
   const groundGeo = new THREE.PlaneGeometry(worldSizeM, worldSizeM);
-  const groundMat = new THREE.MeshLambertMaterial({ map: terrainTex });
+  // === GROUND_FLICKER_FIX: lower ground plane below y=0 & enable polygonOffset ===
+  const groundMat = new THREE.MeshLambertMaterial({
+    map: terrainTex,
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 1,
+  });
   const groundMesh = new THREE.Mesh(groundGeo, groundMat);
   groundMesh.rotation.x = -Math.PI / 2;
-  groundMesh.position.set(worldSizeM * 0.5, 0, worldSizeM * 0.5);
+  groundMesh.position.set(worldSizeM * 0.5, -0.02, worldSizeM * 0.5);
   root.add(groundMesh);
   disposables.push(terrainTex, groundGeo, groundMat);
 
@@ -187,12 +194,12 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
     } else if (obj.kind === 'water_source' && obj.sizeId === 'water_filter') {
       if (gltfCache?.has('water_filter')) {
         const rotY = alignRotationForBounds(gltfCache.getEntry('water_filter'), obj.facing, b?.sizeX ?? 1.2, b?.sizeZ ?? 0.9);
-        const tr = { x: obj.pose.x, y: 0.08, z: obj.pose.z, rotY };
+        const tr = { x: obj.pose.x, y: 0.082, z: obj.pose.z, rotY };
         pushAsset('water_filter', tr);
         recordGlbBlocker(obj, 'water_filter', tr);
       } else {
         const sx = b?.sizeX ?? 1.2; const sy = b?.sizeY ?? 1.4; const sz = b?.sizeZ ?? 0.9;
-        fbFilters.push({ x: obj.pose.x, y: 0.08 + sy * 0.5, z: obj.pose.z, sx, sy, sz });
+        fbFilters.push({ x: obj.pose.x, y: 0.082 + sy * 0.5, z: obj.pose.z, sx, sy, sz });
         recordFallbackBlocker(obj, sx, sy, sz, 0.08);
       }
     } else if (obj.kind === 'tree') {
@@ -268,6 +275,8 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
   addBoxes(root, fbLampHeads, colors.objects.streetlamp, disposables);
   for (const [vType, items] of Object.entries(fbVehicles)) addBoxes(root, items, colors.objects[vType] || colors.objects.sedan, disposables);
 
+  const fenceRenderer = createFenceRenderer(root, world, config, gltfCache, events);
+
   // Live visual rebuild whenever breakObject / barricade / resetBreakable mutates a building object
   let unsubChanged = null;
   if (events) {
@@ -309,6 +318,7 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
 
   function dispose() {
     if (unsubChanged) unsubChanged();
+    fenceRenderer.dispose();
     for (const d of disposables) if (d && typeof d.dispose === 'function') d.dispose();
     scene.remove(root);
   }
@@ -318,6 +328,7 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
     update,
     setCutawayRoofs,
     isCutawayRoofs: () => forceCutaway,
+    getGroundInfo: () => ({ y: groundMesh.position.y, polygonOffset: Boolean(groundMat.polygonOffset) }),
     getRenderedBounds: () => ({
       walls: [...renderedWalls],
       windows: [...renderedWindows],

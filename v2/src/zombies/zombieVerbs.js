@@ -38,7 +38,7 @@ export function moveZombieTo(body, world, targetTile, options = {}) {
 
 export function attackBarricade(body, world, targetId, config = null) {
   const obj = world.getObject(targetId);
-  if (!obj || (obj.kind !== 'door' && obj.kind !== 'window')) return { ok: false, reason: 'not_breakable_opening' };
+  if (!obj || (obj.kind !== 'door' && obj.kind !== 'window' && obj.kind !== 'fence_segment')) return { ok: false, reason: 'not_breakable_opening' };
   const bt = body.getTile(world);
   if (Math.abs(bt.tx - obj.tx) + Math.abs(bt.tz - obj.tz) > 1) return { ok: false, reason: 'too_far' };
   if (world.isWalkable(obj.tx, obj.tz, { mode: 'zombie' })) return { ok: true, reason: 'already_open', broken: true };
@@ -51,7 +51,7 @@ export function attackBarricade(body, world, targetId, config = null) {
 
   const isBoarded = Boolean(obj.props?.boarded || obj.props?.state === 'barricaded');
   const curHp = Number(obj.props?.hp ?? 30);
-  if (!isBoarded && curHp <= cfg.barricadeDamage) {
+  if (obj.kind !== 'fence_segment' && !isBoarded && curHp <= cfg.barricadeDamage) {
     const res = obj.kind === 'door' ? breakDoor(body, world, targetId) : breakWindow(body, world, targetId);
     return { ok: res.ok, reason: res.reason, broken: Boolean(res.ok) };
   }
@@ -60,6 +60,7 @@ export function attackBarricade(body, world, targetId, config = null) {
     const dmgRes = world.damageBreakable(targetId, cfg.barricadeDamage);
     return { ok: Boolean(dmgRes?.ok), reason: dmgRes?.broken ? 'opening_broken' : 'damaged', broken: Boolean(dmgRes?.broken) };
   }
+  if (obj.kind === 'fence_segment') { const ok = world.breakObject(targetId); return { ok, reason: ok ? 'fence_broken' : 'break_rejected', broken: ok }; }
   const res = obj.kind === 'door' ? breakDoor(body, world, targetId) : breakWindow(body, world, targetId);
   return { ok: res.ok, reason: res.reason, broken: Boolean(res.ok) };
 }
@@ -109,7 +110,58 @@ function pickSidesForOpening(body, world, obj) {
     : { approach: ins, through: out };
 }
 
+function pickSidesForFence(body, world, seg, targetTile) {
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const walkable = [];
+  for (const [dx, dz] of dirs) {
+    const tx = seg.tx + dx; const tz = seg.tz + dz;
+    if (world.isWalkable(tx, tz, { mode: 'zombie' })) walkable.push({ tx, tz });
+  }
+  if (!walkable.length) return null;
+  const curW = { x: body.x, z: body.z };
+  const tgtW = world.tileToWorldCenter(targetTile.tx, targetTile.tz);
+  let approach = null; let bestA = Infinity;
+  for (const c of walkable) {
+    const cw = world.tileToWorldCenter(c.tx, c.tz);
+    const d = Math.hypot(cw.x - curW.x, cw.z - curW.z);
+    if (d < bestA) { bestA = d; approach = c; }
+  }
+  let through = null; let bestT = Infinity;
+  for (const c of walkable) {
+    if (c.tx === approach.tx && c.tz === approach.tz) continue;
+    const cw = world.tileToWorldCenter(c.tx, c.tz);
+    const d = Math.hypot(cw.x - tgtW.x, cw.z - tgtW.z);
+    if (d < bestT) { bestT = d; through = c; }
+  }
+  return { approach, through: through || { tx: seg.tx, tz: seg.tz } };
+}
+
 export function findOpeningOrBlocker(body, world, curTile, targetTile) {
+  // 0. Check built fence segments first: broken gap wins over intact segment
+  const fences = world.objectsWith(TAGS.FENCE).filter((o) => o.kind === 'fence_segment');
+  if (fences.length) {
+    const openFences = [];
+    const intactFences = [];
+    for (const seg of fences) {
+      const sides = pickSidesForFence(body, world, seg, targetTile);
+      if (!sides) continue;
+      const dist = Math.hypot(seg.pose.x - body.x, seg.pose.z - body.z);
+      if (world.isWalkable(seg.tx, seg.tz, { mode: 'zombie' })) openFences.push({ obj: seg, sides, dist });
+      else intactFences.push({ obj: seg, sides, dist });
+    }
+    openFences.sort((a, b) => a.dist - b.dist);
+    for (const c of openFences) {
+      if (world.findPath(curTile, c.sides.approach, { mode: 'zombie' })) {
+        return { kind: 'opening', obj: c.obj, approach: c.sides.approach, through: c.sides.through };
+      }
+    }
+    intactFences.sort((a, b) => a.dist - b.dist);
+    for (const c of intactFences) {
+      if (world.findPath(curTile, c.sides.approach, { mode: 'zombie' })) {
+        return { kind: 'blocker', obj: c.obj, approach: c.sides.approach, through: c.sides.through };
+      }
+    }
+  }
   const bldg = findBuildingContaining(world, targetTile);
   if (bldg) {
     const ids = [...(bldg.props?.doorIds || []), ...(bldg.props?.windowIds || [])];

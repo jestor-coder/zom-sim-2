@@ -29,6 +29,7 @@ export const TAGS = Object.freeze({
   ARMY_GATE: 'army_gate',
   ARMY_BUILDING: 'army_building',
   FENCE: 'fence',
+  BUILDABLE: 'buildable',
   ROOF: 'roof',
   RUG: 'rug',
 });
@@ -48,6 +49,7 @@ export const REQUIRED_TAGS_BY_KIND = Object.freeze({
   window: [TAGS.CLIMBABLE],
   furniture: [TAGS.FURNITURE],
   floor_drop: [TAGS.FLOOR_DROP, TAGS.LOOTABLE],
+  fence_segment: [TAGS.FENCE, TAGS.BUILDABLE, TAGS.BREAKABLE],
 });
 
 export function hasTag(obj, tag) {
@@ -91,7 +93,7 @@ export function isObjectBlockingMove(obj, mode = 'survivor') {
     if (mode === 'zombie' && obj.props?.zombieBlocked === true) return true;
     return hasTag(obj, TAGS.BLOCKS_MOVE);
   }
-  if (hasTag(obj, TAGS.BREAKABLE) && obj.props?.broken === true) return false;
+  if (hasTag(obj, TAGS.BREAKABLE) && (obj.props?.broken === true || obj.props?.state === 'broken')) return false;
   return hasTag(obj, TAGS.BLOCKS_MOVE);
 }
 
@@ -99,7 +101,7 @@ export function isObjectBlockingSight(obj) {
   if (!obj) return false;
   if (obj.kind === 'tree' && obj.props?.alive === false) return false;
   if (obj.kind === 'furniture' && (obj.props?.state === 'broken' || obj.props?.broken === true)) return false;
-  if (hasTag(obj, TAGS.BREAKABLE) && obj.props?.broken === true) return false;
+  if (hasTag(obj, TAGS.BREAKABLE) && (obj.props?.broken === true || obj.props?.state === 'broken')) return false;
   return hasTag(obj, TAGS.BLOCKS_SIGHT);
 }
 

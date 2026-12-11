@@ -18,6 +18,7 @@ import { createMapRenderer } from './render/mapRenderer.js';
 import { createBeautyPass } from './render/beautyPass.js';
 import { createLighting } from './render/lighting.js';
 import { createOverlays } from './render/overlays.js';
+import { createDebugAgentOverlay } from './render/debugAgentOverlay.js';
 import { createScaleCheck } from './render/scaleCheck.js';
 import { buildL2Step1LiveProbe, computeSimDt } from './render/botAnimator.js';
 import { createBotRenderer } from './render/botRenderer.js';
@@ -136,7 +137,7 @@ async function boot() {
 
   const worldCheckOptions = {
     version: V2_VERSION, seed: rng.getSeed(), config, rawMap, lootTables,
-    renderedBounds, scaleReport: scaleCheck.getReport(), l2Step1Probe, l2Step4Probe, l2Step5Probe,
+    renderedBounds, scaleReport: scaleCheck.getReport(), l2Step1Probe, l2Step4Probe, l2Step5Probe, groundInfo: mapRenderer.getGroundInfo(),
   };
   let worldCheckReport = runWorldCheck(world, { ...worldCheckOptions, skipHeavy: true });
 
@@ -156,6 +157,8 @@ async function boot() {
     volumesVisible: false,
     ipVisible: false,
   });
+
+  const debugAgentOverlay = createDebugAgentOverlay(worldRenderer.scene, hudRoot, world, config, { enabled: urlParams.debug });
 
   const breakablePopup = createBreakablePopup(hudRoot, worldRenderer.domElement, {
     world,
@@ -345,6 +348,9 @@ async function boot() {
     botRenderer.sync(botManager.getBots(), simDt);
     zombieRenderer.sync(zombieManager.getZombies(), simDt);
     overlays.syncZombiePaths(zombieManager.getZombies());
+    const selT = botPanel.getSelectedTarget();
+    const folT = followCam.getFollowed();
+    debugAgentOverlay.sync(rawDt, { bots: botManager.getBots(), getBotGoal: botManager.getBotGoal, selectedBotId: (selT?.kind === 'bot' ? selT.id : null) || (folT?.kind === 'bot' ? folT.id : null), timeInfo });
     botPanel.update();
 
     lighting.update(timeInfo);

@@ -164,7 +164,7 @@ function furnishBuilding(bldg, existingObjs, recipe, scaleTargets, tileSizeM, rn
         tags: [...new Set([TAGS.FURNITURE, ...(item.tags || [TAGS.RUG])])],
         anchorTx: spot.tx, anchorTz: spot.tz, tx: spot.tx, tz: spot.tz, w: 1, d: 1,
         facing: spot.facing,
-        pose: { x: (spot.tx + 0.5) * tileSizeM, y: 0, z: (spot.tz + 0.5) * tileSizeM, facing: spot.facing },
+        pose: { x: (spot.tx + 0.5) * tileSizeM, y: 0.08, z: (spot.tz + 0.5) * tileSizeM, facing: spot.facing },
         footprint: { tx: spot.tx, tz: spot.tz, w: 1, d: 1 },
         bounds: null,
         sizeId: item.sizeId || 'rug',

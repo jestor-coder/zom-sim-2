@@ -6,6 +6,7 @@
 
 import { TAGS, isClosedDoor } from '../world/worldIndex.js';
 import { hasUsableWeapon, hasGunWithAmmo } from './equip.js';
+import { findFenceBuildTarget, findSeenWindowToBarricade } from './buildFence.js';
 
 const GEAR_PRIORITY_HINTS = ['weapon_locker', 'weapon_rack', 'ammo_crate', 'police', 'army', 'armoury', 'barracks', 'hardware', 'locker'];
 
@@ -276,12 +277,16 @@ export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, co
     const openDoor = doors.find((d) => !isClosedDoor(d) && d.props?.state === 'intact');
     const closedDoor = doors.find((d) => isClosedDoor(d) && d.props?.state === 'intact');
     const wantBarricade = Boolean(closedDoor && threat && body.countItem('wood') >= cfg.barricadeWood);
+    const seenWin = (!openDoor && !wantBarricade && threat && body.countItem('wood') >= cfg.barricadeWood)
+      ? findSeenWindowToBarricade(body, world, curTile, indoors.obj?.id, isBlacklisted)
+      : null;
     const actDoor = openDoor || (wantBarricade ? closedDoor : null);
     candidates.push({
       name: 'hide', score: body.fear + cfg.criticalBonus + 5, need: 'fear', needVal: Math.round(body.fear),
-      targetId: indoors.id, doorId: actDoor?.id || doors[0]?.id || null,
-      ip: actDoor ? getTargetIp(world, actDoor.id, ['exit']) : null,
-      plan: openDoor ? 'hide_close' : (wantBarricade ? 'hide_barricade' : 'hide_here'),
+      targetId: seenWin ? seenWin.id : indoors.id, doorId: actDoor?.id || doors[0]?.id || null,
+      windowId: seenWin ? seenWin.id : null,
+      ip: seenWin ? seenWin.ip : (actDoor ? getTargetIp(world, actDoor.id, ['exit']) : null),
+      plan: openDoor ? 'hide_close' : (wantBarricade ? 'hide_barricade' : (seenWin ? 'hide_barricade_window' : 'hide_here')),
     });
   } else if (threat && threat.dist <= cfg.fleeDistM) {
     const shelter = findFleeShelterTarget(body, world, curTile, threat, isBlacklisted);
@@ -343,7 +348,20 @@ export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, co
     }
   }
 
+  // === BUILD_FENCE_GOAL ===
   const woodQty = body.countItem('wood');
+  const urgentNeed = body.hunger < cfg.lowAt || body.thirst < cfg.lowAt || body.energy < cfg.lowAt;
+  if (!threat && !urgentNeed && woodQty >= cfg.fenceWood) {
+    const fTarget = findFenceBuildTarget(body, world, curTile, isBlacklisted);
+    if (fTarget) {
+      candidates.push({
+        name: 'buildFence', score: cfg.buildFenceWish, need: 'wood', needVal: woodQty,
+        targetId: fTarget.baseId, fenceTile: fTarget.tile, fenceKey: fTarget.key,
+        ip: fTarget.ip, plan: 'build_fence',
+      });
+    }
+  }
+
   if (woodQty < cfg.woodTarget) {
     const tree = findTreeTarget(body, world, curTile, isBlacklisted);
     if (tree) candidates.push({ name: 'gatherWood', score: cfg.woodWish, need: 'wood', needVal: woodQty, targetId: tree.id, ip: tree.ip, plan: 'chop' });
