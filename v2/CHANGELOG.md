@@ -1,4 +1,7 @@
-# Changelog — Zombie Sim v2 (`v2.L2.14`)
+# Changelog — Zombie Sim v2 (`v2.L2.15`)
+
+## v2.L2.15 — Step 6b Follow-Up: WC-L2-42 End-State Fix
+- `src/debug/worldCheckL2Step6b.js`: allow `BREAK_BARRICADE` alongside `WANDER` / `LOSE_TARGET` in `WC-L2-42` (`checkL2ZombieNoOpeningFlipFlop`) and report `endState` in details.
 
 ## v2.L2.14 — Step 6b Fix: Zombie Opening Loop Guard, Fence Gates & STATE_LOOP Anomaly
 - **Version bumped** to `v2.L2.14` (`src/version.js`, `data/settings.json`, `src/core/config.js`).

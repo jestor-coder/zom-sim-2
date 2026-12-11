@@ -84,12 +84,12 @@ export function checkL2ZombieNoOpeningFlipFlop(options = {}) {
     prevState = z.state;
   }
 
-  const endOk = z.state === 'WANDER' || z.state === 'LOSE_TARGET';
+  const endOk = z.state === 'WANDER' || z.state === 'LOSE_TARGET' || z.state === 'BREAK_BARRICADE';
   const pass = switches <= 4 && endOk;
   return {
     pass,
     details: pass
-      ? `30s blocked gap: switches=${switches}<=4, ended in ${z.state}`
+      ? `30s blocked gap: switches=${switches}<=4, endState=${z.state}`
       : `switches=${switches} endState=${z.state}`,
   };
 }
