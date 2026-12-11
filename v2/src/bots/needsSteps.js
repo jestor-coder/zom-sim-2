@@ -137,7 +137,7 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     const hasFood = Array.isArray(sRes.items) && sRes.items.some((it) => it.item === 'food' && it.qty > 0);
     if (!hasFood) {
       stockUpContainer(body, world, g.targetId, [...COMBAT_LOOT_ITEMS, 'water_bottle', 'empty_bottle'], botLog, config, state.gameTimeSec);
-      if (body.memory && (!sRes.items || sRes.items.length === 0)) body.memory.update(g.targetId, { state: 'empty' }, state.gameTimeSec);
+      if (body.memory) body.memory.update(g.targetId, { state: (!sRes.items || sRes.items.length === 0) ? 'empty' : 'nofood' }, state.gameTimeSec); // remember 'no food here' so hungry bots explore instead of re-searching
       blacklistId(g.targetId, cfg);
       clearGoal(body);
       return;

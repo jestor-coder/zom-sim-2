@@ -1,4 +1,8 @@
-# Changelog — Zombie Sim v2 (`v2.L2.17`)
+# Changelog — Zombie Sim v2 (`v2.L2.18`)
+
+## v2.L2.18 — WC-L2-17 starvation fix
+- **Memory (`src/bots/memory.js`, `src/bots/needsSteps.js`, `src/bots/needsTargets.js`):** containers with loot but no food are remembered as `nofood`; `findFoodContainerTarget` skips them, so a hungry bot explores for new food instead of re-searching the same no-food containers (bot4 starved 8.9h since Step 6). WC-L2-17 now zeroH=0.0h.
+- **Overlay (`src/render/debugAgentOverlay.js`):** `nofood` pins stay yellow (loot).
 
 ## v2.L2.17 — Layer 2 Visuals: Night Lamp Mood & Apocalypse Clutter
 - **Version bumped** to `v2.L2.17` (`src/version.js`, `data/settings.json`, `src/core/config.js`, `CHANGELOG.md` title).

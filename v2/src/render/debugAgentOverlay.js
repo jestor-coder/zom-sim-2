@@ -120,7 +120,7 @@ export function createDebugAgentOverlay(scene, hudRoot, world, config, { enabled
       pinInst.setMatrixAt(i, dummy.matrix);
       const col = m.kind === 'zombie' ? PIN_COLOR_ZOMBIE
         : (m.kind === 'water_source' ? PIN_COLOR_WATER
-          : (m.state === 'has_loot' ? PIN_COLOR_LOOT : PIN_COLOR_OTHER));
+          : ((m.state === 'has_loot' || m.state === 'nofood') ? PIN_COLOR_LOOT : PIN_COLOR_OTHER));
       pinInst.setColorAt(i, col);
     }
     pinInst.count = memList.length;

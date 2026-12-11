@@ -53,7 +53,8 @@ function deriveObjectKindAndState(obj) {
     if (obj.props?.state === 'broken' || obj.props?.broken) return { kind: firstTag, state: 'broken' };
     if (obj.props?.locked) return { kind: firstTag, state: 'locked' };
     if (Array.isArray(obj.props?.contents)) {
-      return { kind: firstTag, state: obj.props.contents.length > 0 ? 'has_loot' : 'empty' };
+      const c = obj.props.contents; // 'nofood' = loot but no food, so hungry bots skip it and explore
+      return { kind: firstTag, state: c.length === 0 ? 'empty' : (c.some((it) => it?.item === 'food') ? 'has_loot' : 'nofood') };
     }
     return { kind: firstTag, state: 'intact' };
   }

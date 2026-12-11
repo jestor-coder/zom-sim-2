@@ -37,7 +37,7 @@ export function findWaterTarget(body, world, curTile, isBlacklisted) {
 export function findFoodContainerTarget(body, world, curTile, isBlacklisted) {
   for (const entry of (body.memory ? body.memory.recall(null, body) : [])) {
     if (isBlacklisted(entry.id)) continue;
-    if (entry.state === 'empty' || entry.state === 'broken' || entry.state === 'locked') continue;
+    if (entry.state === 'empty' || entry.state === 'nofood' || entry.state === 'broken' || entry.state === 'locked') continue; // nofood = searched, only non-food left
     const obj = world.getObject(entry.id);
     if (!obj || !obj.tags.includes(TAGS.LOOTABLE) || obj.props?.locked === true) continue;
     const ip = getTargetIp(world, entry.id, ['search']);
