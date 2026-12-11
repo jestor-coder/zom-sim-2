@@ -168,6 +168,20 @@ export function findRestTarget(body, world, curTile, isBlacklisted) {
   return null;
 }
 
+// === FLEE_SPOT_OK ===
+// A flee spot must be >1.5 m from us (else startGoal "arrives" with no moveTo), not nearer the zombie than we are, and the zombie not on the way.
+function isFleeSpotOk(body, world, threat, ip) {
+  const p = world.tileToWorldCenter(ip.tx, ip.tz);
+  const vx = p.x - body.x, vz = p.z - body.z;
+  if (Math.hypot(vx, vz) < 1.5) return false;
+  if (!threat) return true;
+  if (Math.hypot(p.x - threat.x, p.z - threat.z) < Math.hypot(body.x - threat.x, body.z - threat.z)) return false;
+  const t0 = ((threat.x - body.x) * vx + (threat.z - body.z) * vz) / (vx * vx + vz * vz);
+  if (t0 <= 0) return true; // zombie is behind us: not in the way
+  const t = Math.min(1, t0);
+  return Math.hypot(body.x + vx * t - threat.x, body.z + vz * t - threat.z) >= 1.5;
+}
+
 export function findFleeShelterTarget(body, world, curTile, threat, isBlacklisted) {
   if (!body.memory) return null;
   const candidates = [];
@@ -179,7 +193,7 @@ export function findFleeShelterTarget(body, world, curTile, threat, isBlackliste
     if (isBlacklisted(memId) || isBlacklisted(doorObj.id)) return;
     if (doorObj.props?.locked || doorObj.props?.state === 'barricaded' || doorObj.props?.boarded) return;
     const ip = getTargetIp(world, doorObj.id, ['exit']);
-    if (!ip || !isReachable(world, curTile, ip)) return;
+    if (!ip || !isFleeSpotOk(body, world, threat, ip) || !isReachable(world, curTile, ip)) return;
     const inW = world.tileToWorldCenter(ip.tx, ip.tz);
     const distSelf = Math.hypot(inW.x - body.x, inW.z - body.z);
     const distThreat = threat ? Math.hypot(inW.x - threat.x, inW.z - threat.z) : 50;
@@ -212,9 +226,29 @@ export function pickFleeAwayTile(body, world, threat, radiusM = 24) {
       const sa = Math.sin(ang);
       const tx = Math.max(1, Math.min(size - 2, Math.round(curTile.tx + (ux * ca - uz * sa) * rTiles * mult)));
       const tz = Math.max(1, Math.min(size - 2, Math.round(curTile.tz + (ux * sa + uz * ca) * rTiles * mult)));
-      if ((tx !== curTile.tx || tz !== curTile.tz) && isReachable(world, curTile, { tx, tz })) return { tx, tz };
+      if ((tx !== curTile.tx || tz !== curTile.tz) && isFleeSpotOk(body, world, threat, { tx, tz }) && isReachable(world, curTile, { tx, tz })) return { tx, tz };
     }
   }
+  return pickFarthestTile(body, world, threat);
+}
+
+// === FARTHEST_TILE ===
+// No valid flee angle: keep moving to the reachable tile farthest from the zombie (never stand still).
+function pickFarthestTile(body, world, threat) {
+  const cur = body.getTile(world);
+  const R = 10;
+  const spots = [];
+  for (let dz = -R; dz <= R; dz += 1) {
+    for (let dx = -R; dx <= R; dx += 1) {
+      const tile = { tx: cur.tx + dx, tz: cur.tz + dz };
+      if ((dx || dz) && world.isWalkable(tile.tx, tile.tz) && isFleeSpotOk(body, world, threat, tile)) {
+        const w = world.tileToWorldCenter(tile.tx, tile.tz);
+        spots.push({ tile, d: threat ? Math.hypot(w.x - threat.x, w.z - threat.z) : 0 });
+      }
+    }
+  }
+  spots.sort((a, b) => b.d - a.d);
+  for (const sp of spots.slice(0, 12)) if (isReachable(world, cur, sp.tile)) return sp.tile;
   return null;
 }
 
@@ -269,15 +303,13 @@ export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, co
   const armed = hasUsableWeapon(body, config);
   const gunArmed = hasGunWithAmmo(body, config);
 
-  // Zombie in bite reach while indoors: hiding only gets us bitten, so fight back even unarmed (fists) or hurt.
-  const cornered = Boolean(indoors && threat && threat.dist <= 2 && nearbyZombies.length <= cfg.maxZombiesToFight);
-  const canFight = cornered || Boolean(
+  const canFight = Boolean(
     threat && threat.dist <= cfg.fightDistM && armed &&
     body.hp > cfg.fleeHp && nearbyZombies.length <= cfg.maxZombiesToFight
   );
 
   if (canFight) {
-    const score = cornered ? 200 : (100 - body.fear * 0.5) + (gunArmed ? cfg.fightBonusArmed : 0); // cornered beats rest/drink/hide
+    const score = (100 - body.fear * 0.5) + (gunArmed ? cfg.fightBonusArmed : 0);
     candidates.push({
       name: 'fight', score, need: 'zombie', needVal: Math.round(threat.dist),
       targetId: threat.id, ip: null, plan: 'fight',
@@ -299,14 +331,18 @@ export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, co
       plan: openDoor ? 'hide_close' : (wantBarricade ? 'hide_barricade' : (seenWin ? 'hide_barricade_window' : 'hide_here')),
     });
   } else if (threat && threat.dist <= cfg.fleeDistM) {
-    const shelter = findFleeShelterTarget(body, world, curTile, threat, isBlacklisted);
-    const awayTile = shelter ? null : pickFleeAwayTile(body, world, threat);
-    if (shelter || awayTile) {
+    // keep running to the current flee spot while it stays valid (stops flip-flopping between two spots)
+    const keep = (state.goal?.name === 'flee' && state.step === 'moving' && state.goal.ip && isFleeSpotOk(body, world, threat, state.goal.ip)) ? state.goal : null;
+    const shelter = keep ? null : findFleeShelterTarget(body, world, curTile, threat, isBlacklisted);
+    const awayTile = (keep || shelter) ? null : pickFleeAwayTile(body, world, threat);
+    if (keep) {
+      candidates.push({ ...keep, score: Math.max(body.fear, 15) + cfg.criticalBonus, needVal: Math.round(body.fear) });
+    } else if (shelter || awayTile) {
       const score = Math.max(body.fear, 15) + cfg.criticalBonus;
       candidates.push(shelter
         ? { name: 'flee', score, need: 'fear', needVal: Math.round(body.fear), targetId: shelter.id, doorId: shelter.doorId, ip: shelter.ip, plan: 'flee_shelter' }
         : { name: 'flee', score, need: 'fear', needVal: Math.round(body.fear), targetId: null, doorId: null, ip: awayTile, plan: 'flee_away' });
-    } else if (threat.dist <= cfg.fightDistM && (body.hp > cfg.fleeHp || threat.dist <= 2)) {
+    } else if (threat.dist <= cfg.fightDistM && body.hp > cfg.fleeHp) {
       candidates.push({
         name: 'fight', score: 100 - body.fear * 0.5, need: 'cornered', needVal: Math.round(threat.dist),
         targetId: threat.id, ip: null, plan: 'fight',

@@ -1,4 +1,9 @@
-# Changelog — Zombie Sim v2 (`v2.L3.4`)
+# Changelog — Zombie Sim v2 (`v2.L3.5`)
+
+## v2.L3.5 — Fix: flee picks a real safe spot (and the L3.4 cornered fist-fight is removed)
+- **Root cause:** `findFleeShelterTarget` could return the bot's own house door whose inside tile was the bot's own tile, so `startGoal` "arrived" with no `moveTo`, turned into `hide` and stood still while the zombie walked in.
+- **Flee spot filter (`src/bots/needsTargets.js`, `isFleeSpotOk`):** door shelters and flee-angle tiles are rejected if within 1.5 m of the bot, nearer the zombie than the bot, or with the zombie on the way. If no flee angle is valid, `pickFarthestTile` sends the bot to the reachable tile farthest from the zombie (never stands still). A running flee keeps its current spot while it stays valid (no flip-flop between two spots).
+- **Reverted the v2.L3.4 cornered fight** (`cornered` flag, score-200 forced fist-fight, hp bypass in the no-escape fallback, fight-step <2 m disengage): fight logic is exactly as in v2.L3.3. The flee angles, hide branch, fight-vs-flee check, fleeHideHoldSec hysteresis and the L3.3 breakout are unchanged.
 
 ## v2.L3.4 — Fix: cornered survivors fight back
 - **Cornered fix (`src/bots/needsTargets.js`, `src/bots/needsSteps.js`):** an indoor survivor with a zombie within 2 m used to re-pick `flee`/`hide` (the door's exit tile was its own tile, so no `moveTo` ever followed) and stood still until bitten to death; unarmed bots never fought. Now indoors + zombie in bite reach = `fight` (score 200, fists allowed, even at low hp), and the fight step no longer disengages at low hp while the zombie is in reach. Outdoor flee is unchanged; a no-escape flee also falls back to fighting when the zombie is in reach.
