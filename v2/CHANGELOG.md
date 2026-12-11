@@ -1,4 +1,18 @@
-# Changelog — Zombie Sim v2 (`v2.L2.13`)
+# Changelog — Zombie Sim v2 (`v2.L2.14`)
+
+## v2.L2.14 — Step 6b Fix: Zombie Opening Loop Guard, Fence Gates & STATE_LOOP Anomaly
+- **Version bumped** to `v2.L2.14` (`src/version.js`, `data/settings.json`, `src/core/config.js`).
+- **Bug 1 — Zombie CHASE ↔ ENTER_OPENING flip-flop fix (`src/zombies/zombieBrain.js`, `src/zombies/zombieVerbs.js`, `src/bots/anomalyDetector.js`):**
+  - Added `// === OPENING_LOOP_GUARD ===` in `zombieBrain.js`: tracks `st.failedOpenings` (12 s cooldown counted down each tick and serialized with `st`). If `moveZombieTo(throughTile)` fails, `stepMovement` is blocked, or arrival happens off `throughTile`, the opening is marked failed and the zombie transitions to `LOSE_TARGET` (not `CHASE`).
+  - Added flip guard: more than 4 `CHASE <-> ENTER_OPENING` switches in 10 s sends the zombie to `LOSE_TARGET` and ignores that target for 8 s.
+  - Updated `findOpeningOrBlocker()` in `zombieVerbs.js` to skip any opening/blocker in `failedOpenings`, prefer opposite cardinal sides across fences, and only return an opening when `world.findPath(throughTile, targetTile, { mode: 'zombie', adjacent: true })` succeeds.
+  - Added `STATE_LOOP` anomaly detection (`> 20` switches between the same two states in 60 game-seconds) to `anomalyDetector.js` and the Download Log `--- Anomalies ---` + `Summary` lines.
+- **Bug 2 — Fence perimeter gates (`src/world/fencePerimeter.js`, `mutators.js`, `worldIndex.js`, `src/bots/buildFence.js`, `src/render/fenceRenderer.js`):**
+  - `computePerimeterLayout` / `computePerimeterGates` reserve at least 1 gate tile per road-facing side (and at least 2 gates total) nearest base doors (plus door exits & perimeter water-source IPs); gate tiles are never built as solid fence.
+  - Built gates (`isGate: true`, `zombieBlocked: true`, `TAGS.ENTRANCE`, no `blocksMove`) are walkable for survivors (`mode: 'survivor'`) and blocked for zombies (`mode: 'zombie'`) until broken; `buildFence` never builds a solid segment that would leave zero usable gates.
+  - `fenceRenderer.js` draws gates visibly distinct with two sturdy side posts and a darker lower gate panel.
+- **World Check (`src/debug/worldCheckL2Step6b.js`, `src/debug/worldCheck.js`):** Added light startup checks `WC-L2-42`, `WC-L2-43`, and `WC-L2-44`.
+- **Preserved untouched:** `testScript.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`, `needsTargets.js`, `followCam.js`, `hud.js`, `heavyChecks.js`, `mapRenderer.js`, `worldCheckL2Step5.js`, and all `v2.L2.10`–`v2.L2.13` fixes.
 
 ## v2.L2.13 — Layer 2 Step 6: Ground Flicker Fix, Fence Building, Window Barricading, Debug Overlay, Anomaly Log & 30-Day Headless Test
 - **Version bumped** to `v2.L2.13` (`src/version.js`, `data/settings.json`, `src/core/config.js`).

@@ -20,6 +20,10 @@ export function resolveZombieCfg(config) {
     loseAfterSec: Math.max(1, Number(z.loseAfterSec ?? 20)),
     barricadeDamage: Math.max(1, Number(z.barricadeDamage ?? 15)),
     fearOnBite: Math.max(0, Number(z.fearOnBite ?? 20)),
+    failedOpeningSec: Math.max(1, Number(z.failedOpeningSec ?? 12)),
+    flipLimit: Math.max(1, Math.floor(Number(z.flipLimit ?? 4))),
+    flipWindowSec: Math.max(1, Number(z.flipWindowSec ?? 10)),
+    ignoreTargetSec: Math.max(1, Number(z.ignoreTargetSec ?? 8)),
   };
 }
 
@@ -111,15 +115,31 @@ function pickSidesForOpening(body, world, obj) {
 }
 
 function pickSidesForFence(body, world, seg, targetTile) {
-  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const curW = { x: body.x, z: body.z };
+  const tgtW = world.tileToWorldCenter(targetTile.tx, targetTile.tz);
+  // Prefer opposite cardinal sides across the fence so the zombie crosses cleanly to the far side
+  const axes = [[[0, -1], [0, 1]], [[-1, 0], [1, 0]]];
+  let bestOpp = null;
+  let bestOppScore = Infinity;
+  for (const [d1, d2] of axes) {
+    const a = { tx: seg.tx + d1[0], tz: seg.tz + d1[1] };
+    const b = { tx: seg.tx + d2[0], tz: seg.tz + d2[1] };
+    if (!world.isWalkable(a.tx, a.tz, { mode: 'zombie' }) || !world.isWalkable(b.tx, b.tz, { mode: 'zombie' })) continue;
+    const aw = world.tileToWorldCenter(a.tx, a.tz);
+    const bw = world.tileToWorldCenter(b.tx, b.tz);
+    const s1 = Math.hypot(aw.x - curW.x, aw.z - curW.z) + Math.hypot(bw.x - tgtW.x, bw.z - tgtW.z);
+    const s2 = Math.hypot(bw.x - curW.x, bw.z - curW.z) + Math.hypot(aw.x - tgtW.x, aw.z - tgtW.z);
+    if (s1 < bestOppScore) { bestOppScore = s1; bestOpp = { approach: a, through: b }; }
+    if (s2 < bestOppScore) { bestOppScore = s2; bestOpp = { approach: b, through: a }; }
+  }
+  if (bestOpp) return bestOpp;
+
   const walkable = [];
-  for (const [dx, dz] of dirs) {
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
     const tx = seg.tx + dx; const tz = seg.tz + dz;
     if (world.isWalkable(tx, tz, { mode: 'zombie' })) walkable.push({ tx, tz });
   }
   if (!walkable.length) return null;
-  const curW = { x: body.x, z: body.z };
-  const tgtW = world.tileToWorldCenter(targetTile.tx, targetTile.tz);
   let approach = null; let bestA = Infinity;
   for (const c of walkable) {
     const cw = world.tileToWorldCenter(c.tx, c.tz);
@@ -136,13 +156,23 @@ function pickSidesForFence(body, world, seg, targetTile) {
   return { approach, through: through || { tx: seg.tx, tz: seg.tz } };
 }
 
-export function findOpeningOrBlocker(body, world, curTile, targetTile) {
+export function findOpeningOrBlocker(body, world, curTile, targetTile, failedOpenings = null) {
+  const isFailed = (id) => Boolean(id && failedOpenings && Number(failedOpenings[id]) > 0);
+  const canReachTargetFrom = (through) => Boolean(
+    through && world.isWalkable(through.tx, through.tz, { mode: 'zombie' }) &&
+    (
+      (through.tx === targetTile.tx && through.tz === targetTile.tz) ||
+      world.findPath(through, targetTile, { mode: 'zombie', adjacent: true })
+    )
+  );
+
   // 0. Check built fence segments first: broken gap wins over intact segment
   const fences = world.objectsWith(TAGS.FENCE).filter((o) => o.kind === 'fence_segment');
   if (fences.length) {
     const openFences = [];
     const intactFences = [];
     for (const seg of fences) {
+      if (isFailed(seg.id)) continue;
       const sides = pickSidesForFence(body, world, seg, targetTile);
       if (!sides) continue;
       const dist = Math.hypot(seg.pose.x - body.x, seg.pose.z - body.z);
@@ -151,7 +181,7 @@ export function findOpeningOrBlocker(body, world, curTile, targetTile) {
     }
     openFences.sort((a, b) => a.dist - b.dist);
     for (const c of openFences) {
-      if (world.findPath(curTile, c.sides.approach, { mode: 'zombie' })) {
+      if (canReachTargetFrom(c.sides.through) && world.findPath(curTile, c.sides.approach, { mode: 'zombie' })) {
         return { kind: 'opening', obj: c.obj, approach: c.sides.approach, through: c.sides.through };
       }
     }
@@ -162,12 +192,14 @@ export function findOpeningOrBlocker(body, world, curTile, targetTile) {
       }
     }
   }
+
   const bldg = findBuildingContaining(world, targetTile);
   if (bldg) {
     const ids = [...(bldg.props?.doorIds || []), ...(bldg.props?.windowIds || [])];
     const openCandidates = [];
     const blockedCandidates = [];
     for (const id of ids) {
+      if (isFailed(id)) continue;
       const obj = world.getObject(id);
       if (!obj) continue;
       const sides = pickSidesForOpening(body, world, obj);
@@ -179,7 +211,7 @@ export function findOpeningOrBlocker(body, world, curTile, targetTile) {
     // Opening rule: NEVER retarget a barricade while any reachable opening exists!
     openCandidates.sort((a, b) => a.dist - b.dist);
     for (const c of openCandidates) {
-      if (world.findPath(curTile, c.sides.approach, { mode: 'zombie' })) {
+      if (canReachTargetFrom(c.sides.through) && world.findPath(curTile, c.sides.approach, { mode: 'zombie' })) {
         return { kind: 'opening', obj: c.obj, approach: c.sides.approach, through: c.sides.through };
       }
     }
@@ -195,10 +227,13 @@ export function findOpeningOrBlocker(body, world, curTile, targetTile) {
   if (survPath) {
     for (const step of survPath) {
       const blocker = world.objectAt(step.tx, step.tz).find(
-        (o) => (o.kind === 'door' || o.kind === 'window') && !world.isWalkable(o.tx, o.tz, { mode: 'zombie' })
+        (o) => (o.kind === 'door' || o.kind === 'window' || o.kind === 'fence_segment') &&
+          !world.isWalkable(o.tx, o.tz, { mode: 'zombie' }) && !isFailed(o.id)
       );
       if (blocker) {
-        const sides = pickSidesForOpening(body, world, blocker);
+        const sides = blocker.kind === 'fence_segment'
+          ? pickSidesForFence(body, world, blocker, targetTile)
+          : pickSidesForOpening(body, world, blocker);
         if (sides && world.findPath(curTile, sides.approach, { mode: 'zombie' })) {
           return { kind: 'blocker', obj: blocker, approach: sides.approach, through: sides.through };
         }

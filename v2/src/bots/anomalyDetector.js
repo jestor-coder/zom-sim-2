@@ -1,10 +1,30 @@
 // === ANOMALY_DETECTOR ===
 // Pure log analyzer for Download Log and headless 30-day test summaries.
 // Detects STUCK, PATH_FAIL, repeated failed actions on the same target (deduped),
-// and chopping/attacking air. Zero Three.js, zero DOM, zero window.
+// chopping/attacking air, and STATE_LOOP (>20 switches between the same two states in 60s).
+// Zero Three.js, zero DOM, zero window.
 
 const AIR_CHOP_REASONS = new Set(['already_chopped', 'not_choppable_tree', 'too_far']);
 const AIR_ATTACK_REASONS = new Set(['target_dead', 'out_of_range', 'no_weapon']);
+
+function parseStampGameSec(stamp) {
+  const m = String(stamp || '').match(/D(\d+)\s+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if (!m) return null;
+  const day = Math.max(1, Number(m[1]));
+  const hour = Number(m[2]);
+  const min = Number(m[3]);
+  const sec = m[4] !== undefined ? Number(m[4]) : 0;
+  return (day - 1) * 86400 + hour * 3600 + min * 60 + sec;
+}
+
+function extractEntryState(e) {
+  if (e.state) return String(e.state);
+  if (e.action === 'zombie') {
+    const raw = String(e.reason || e.target || '').trim().split(/\s+/)[0];
+    return raw ? raw.split('/')[0] : null;
+  }
+  return null;
+}
 
 export function analyzeBotLog(entries = [], counts = {}, combatStats = null) {
   let stuck = 0;
@@ -16,6 +36,11 @@ export function analyzeBotLog(entries = [], counts = {}, combatStats = null) {
   const repeatedSeen = new Set();
   const sampleLines = [];
   const sampleSeen = new Set();
+
+  // === STATE_LOOP_TRACKING ===
+  const lastStateByAgent = new Map();
+  const switchTimesByPair = new Map();
+  const loopMaxByPair = new Map();
 
   let deaths = 0;
   let fenceBuilt = 0;
@@ -38,6 +63,26 @@ export function analyzeBotLog(entries = [], counts = {}, combatStats = null) {
     if (act === 'barricadeDoor' && e.ok) { doorsBoarded += 1; itemsUsed += 1; }
     if (act === 'chopTree' && e.ok) treesChopped += 1;
     if ((act === 'eat' || act === 'drink') && e.ok) itemsUsed += 1;
+
+    const stName = extractEntryState(e);
+    if (stName && e.botId) {
+      const prevSt = lastStateByAgent.get(e.botId);
+      lastStateByAgent.set(e.botId, stName);
+      if (prevSt && prevSt !== stName) {
+        const pairKey = `${e.botId}|${[prevSt, stName].sort().join('<->')}`;
+        const tSec = Number.isFinite(e.gameTimeSec)
+          ? Number(e.gameTimeSec)
+          : (Number.isFinite(e.timeSec) ? Number(e.timeSec) : (parseStampGameSec(e.time) ?? 0));
+        if (!switchTimesByPair.has(pairKey)) switchTimesByPair.set(pairKey, []);
+        const times = switchTimesByPair.get(pairKey);
+        times.push(tSec);
+        while (times.length && (tSec - times[0]) > 60) times.shift();
+        if (times.length > 20) {
+          const prevMax = loopMaxByPair.get(pairKey) || 0;
+          if (times.length > prevMax) loopMaxByPair.set(pairKey, times.length);
+        }
+      }
+    }
 
     if (act === 'stuck' || act === 'unstuck' || reason.includes('stuck') || reason.includes('trapped')) {
       stuck += 1;
@@ -79,7 +124,13 @@ export function analyzeBotLog(entries = [], counts = {}, combatStats = null) {
     }
   }
 
-  // Reconcile totals with counts table (survives log ring-buffer trimming over 30 days)
+  const stateLoopLines = [];
+  for (const [pairKey, count] of loopMaxByPair.entries()) {
+    const [agentId, states] = pairKey.split('|');
+    stateLoopLines.push(`STATE_LOOP ${agentId} ${states} (${count} in 60s)`);
+  }
+  const stateLoops = loopMaxByPair.size;
+
   let failedActions = 0;
   for (const [act, c] of Object.entries(counts || {})) {
     failedActions += Number(c?.fail || 0);
@@ -105,7 +156,8 @@ export function analyzeBotLog(entries = [], counts = {}, combatStats = null) {
       PATH_FAIL: pathFail,
       REPEATED_FAIL: repeatedLines.length,
       AIR_ACTION: airAction,
-      lines: [...sampleLines, ...repeatedLines].slice(0, 16),
+      STATE_LOOP: stateLoops,
+      lines: [...stateLoopLines, ...sampleLines, ...repeatedLines].slice(0, 16),
     },
     summary: {
       deaths,
@@ -117,6 +169,7 @@ export function analyzeBotLog(entries = [], counts = {}, combatStats = null) {
       doorsBoarded,
       treesChopped,
       kills,
+      stateLoops,
     },
   };
 }
@@ -126,11 +179,11 @@ export function formatAnomalySection(analysis) {
   const s = analysis.summary;
   const lines = [
     '--- Anomalies ---',
-    `STUCK=${a.STUCK} PATH_FAIL=${a.PATH_FAIL} REPEATED_FAIL=${a.REPEATED_FAIL} AIR_ACTION=${a.AIR_ACTION}`,
+    `STUCK=${a.STUCK} PATH_FAIL=${a.PATH_FAIL} REPEATED_FAIL=${a.REPEATED_FAIL} AIR_ACTION=${a.AIR_ACTION} STATE_LOOP=${a.STATE_LOOP}`,
   ];
   for (const ln of a.lines) lines.push(`  ! ${ln}`);
   lines.push(
-    `Summary: deaths=${s.deaths} stuckAgents=${s.stuckAgents} failedActions=${s.failedActions} itemsUsed=${s.itemsUsed} fenceBuilt=${s.fenceBuilt} windowsBoarded=${s.windowsBoarded}`
+    `Summary: deaths=${s.deaths} stuckAgents=${s.stuckAgents} failedActions=${s.failedActions} itemsUsed=${s.itemsUsed} fenceBuilt=${s.fenceBuilt} windowsBoarded=${s.windowsBoarded} stateLoops=${s.stateLoops}`
   );
   return lines;
 }

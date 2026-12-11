@@ -26,7 +26,7 @@ import {
 } from './breakables.js';
 import { createWorldMutators } from './mutators.js';
 import { createWorldQueries } from './query.js';
-import { computePerimeter } from './fencePerimeter.js';
+import { computePerimeter, computePerimeterGates, computePerimeterLayout } from './fencePerimeter.js';
 
 export {
   loadMap,
@@ -48,6 +48,8 @@ export {
   APPROVED_ITEM_IDS,
   APPROVED_ITEM_SET,
   computePerimeter,
+  computePerimeterGates,
+  computePerimeterLayout,
 };
 
 function populateIndexes(objects, objectsById, tileIndex) {

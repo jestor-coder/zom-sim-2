@@ -1,7 +1,8 @@
 // === FENCE_RENDERER ===
 // Renders built fence_segment world objects using the Kenney fence model (or box fallback),
 // sized to settings.scale.targets.fence (1.8 m), tinted by material (wood/concrete/steel),
-// visually showing damage and broken gaps. Live-rebuilds on world:changed.
+// visually showing damage, broken gaps, and distinct fence gates (two posts + darker gate panel).
+// Live-rebuilds on world:changed.
 
 import * as THREE from 'three';
 import { TAGS } from '../world/worldIndex.js';
@@ -11,6 +12,8 @@ const DEFAULT_COLORS = Object.freeze({
   concrete: '#a0aec0',
   steel: '#4a5568',
   damaged: '#6b4423',
+  gate: '#5c3d24',
+  gatePost: '#3d2817',
 });
 
 function clearGroup(group) {
@@ -62,8 +65,10 @@ export function createFenceRenderer(parent, world, config, gltfCache = null, eve
     if (!segments.length) return;
 
     const hasGlb = Boolean(gltfCache?.has('fence_segment'));
-    const glbBuckets = new Map(); // tintHex -> [tr]
-    const boxBuckets = new Map(); // tintHex -> [box]
+    const glbBuckets = new Map();
+    const boxBuckets = new Map();
+    const gatePosts = [];
+    const gatePanels = [];
     const brokenDebris = [];
     const dummyDisposables = [];
 
@@ -86,9 +91,28 @@ export function createFenceRenderer(parent, world, config, gltfCache = null, eve
 
       const ratio = Math.max(0.25, Math.min(1, hp / maxHp));
       const damaged = ratio < 0.99;
-      const tintHex = damaged ? colors.damaged : (colors[mat] || colors.wood);
       const syScale = damaged ? (0.78 + ratio * 0.22) : 1.0;
 
+      // === GATE_VISUAL: two sturdy side posts + visibly darker low gate panel ===
+      if (seg.props?.isGate) {
+        const postH = fenceH * 1.05 * syScale;
+        const offset = fenceW * 0.43;
+        const dx = isEW ? 0 : offset;
+        const dz = isEW ? offset : 0;
+        gatePosts.push(
+          { x: seg.pose.x - dx, y: postH * 0.5, z: seg.pose.z - dz, rotY, sx: 0.22, sy: postH, sz: 0.26 },
+          { x: seg.pose.x + dx, y: postH * 0.5, z: seg.pose.z + dz, rotY, sx: 0.22, sy: postH, sz: 0.26 }
+        );
+        const panelH = fenceH * 0.74 * syScale;
+        gatePanels.push({
+          x: seg.pose.x, y: 0.14 + panelH * 0.5, z: seg.pose.z,
+          rotY, rotZ: damaged ? 0.06 : 0,
+          sx: fenceW * 0.72, sy: panelH, sz: Math.max(0.12, fenceD * 0.7),
+        });
+        continue;
+      }
+
+      const tintHex = damaged ? colors.damaged : (colors[mat] || colors.wood);
       if (hasGlb) {
         if (!glbBuckets.has(tintHex)) glbBuckets.set(tintHex, []);
         glbBuckets.get(tintHex).push({ x: seg.pose.x, y: 0, z: seg.pose.z, rotY, sx: 1, sy: syScale, sz: 1 });
@@ -106,9 +130,9 @@ export function createFenceRenderer(parent, world, config, gltfCache = null, eve
     for (const [hex, list] of glbBuckets.entries()) {
       gltfCache.addInstancedAsset(group, 'fence_segment', list, dummyDisposables, { tintHex: hex });
     }
-    for (const [hex, list] of boxBuckets.entries()) {
-      addBoxes(group, list, hex);
-    }
+    for (const [hex, list] of boxBuckets.entries()) addBoxes(group, list, hex);
+    addBoxes(group, gatePosts, colors.gatePost);
+    addBoxes(group, gatePanels, colors.gate);
     addBoxes(group, brokenDebris, colors.damaged);
   }
 

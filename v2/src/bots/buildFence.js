@@ -4,7 +4,7 @@
 // Zero Three.js, zero DOM, zero window.
 
 import { TAGS } from '../world/worldIndex.js';
-import { computePerimeter } from '../world/fencePerimeter.js';
+import { computePerimeter, computePerimeterGates, computePerimeterLayout } from '../world/fencePerimeter.js';
 import { getZombiesForWorld } from './combat.js';
 
 const DEFAULT_ORDER = ['wood', 'concrete', 'steel'];
@@ -45,6 +45,15 @@ function isTileBlockedForFence(world, tx, tz) {
   return false;
 }
 
+function hasUsableGateForBuilding(world, buildingId, excludeKey = null) {
+  const gates = computePerimeterGates(world, buildingId);
+  for (const g of gates) {
+    if (excludeKey && `${g.tx},${g.tz}` === excludeKey) continue;
+    if (world.isWalkable(g.tx, g.tz, { mode: 'survivor' })) return true;
+  }
+  return false;
+}
+
 function hasHostileAdjacent(world, tx, tz, config, options = {}) {
   const cfg = resolveFenceConfig(config);
   const zombies = Array.isArray(options.zombies) ? options.zombies : getZombiesForWorld(world);
@@ -74,6 +83,15 @@ export function buildFenceSegment(body, world, tile, config = null, options = {}
   if (hasHostileAdjacent(world, tx, tz, config, options)) {
     return { ok: false, reason: 'hostile nearby' };
   }
+  const wantGate = Boolean(tile.isGate);
+  if (tile.buildingId) {
+    const reservedGates = computePerimeterGates(world, tile.buildingId);
+    const isReservedGate = reservedGates.some((g) => g.tx === tx && g.tz === tz);
+    if (!wantGate && isReservedGate) return { ok: false, reason: 'blocked' };
+    if (!wantGate && !hasUsableGateForBuilding(world, tile.buildingId, `${tx},${tz}`)) {
+      return { ok: false, reason: 'blocked' };
+    }
+  }
   if (isTileBlockedForFence(world, tx, tz)) {
     return { ok: false, reason: 'blocked' };
   }
@@ -96,6 +114,7 @@ export function buildFenceSegment(body, world, tile, config = null, options = {}
     material: 'wood',
     hp: cfg.hp.wood,
     buildingId: tile.buildingId || null,
+    isGate: wantGate,
   });
   if (!segId) {
     body.addItem('wood', cfg.woodPerSegment);
@@ -160,20 +179,27 @@ export function findFenceBuildTarget(body, world, curTile, isBlacklisted) {
   const bldgs = body.memory.recall('building', body);
   if (!bldgs.length) return null;
   const baseEntry = bldgs.find((e) => world.getObject(e.id)?.tags?.includes(TAGS.HOME_BASE)) || bldgs[0];
-  const perimeter = computePerimeter(world, baseEntry.id);
-  if (!perimeter.length) return null;
+  const { fences, gates } = computePerimeterLayout(world, baseEntry.id);
+  if (!fences.length && !gates.length) return null;
+  // Never build a solid segment if doing so would leave zero survivor-usable gates
+  const hasGateExit = hasUsableGateForBuilding(world, baseEntry.id);
 
   const freeTiles = [];
-  for (const pt of perimeter) {
+  for (const pt of gates) {
     const k = `fence_${pt.tx}_${pt.tz}`;
     if (isBlacklisted(k)) continue;
     if (isTileBlockedForFence(world, pt.tx, pt.tz)) continue;
-    // Skip any tile that is a water_source interaction point so we don't block wells
-    const adjWater = world.objectAt(pt.tx - 1, pt.tz).concat(world.objectAt(pt.tx + 1, pt.tz), world.objectAt(pt.tx, pt.tz - 1), world.objectAt(pt.tx, pt.tz + 1))
-      .some((o) => o.kind === 'water_source');
-    if (adjWater) continue;
     const d = (pt.tx - curTile.tx) ** 2 + (pt.tz - curTile.tz) ** 2;
-    freeTiles.push({ ...pt, d, key: k });
+    freeTiles.push({ ...pt, isGate: true, d, key: k });
+  }
+  if (hasGateExit) {
+    for (const pt of fences) {
+      const k = `fence_${pt.tx}_${pt.tz}`;
+      if (isBlacklisted(k)) continue;
+      if (isTileBlockedForFence(world, pt.tx, pt.tz)) continue;
+      const d = (pt.tx - curTile.tx) ** 2 + (pt.tz - curTile.tz) ** 2;
+      freeTiles.push({ ...pt, isGate: false, d, key: k });
+    }
   }
   freeTiles.sort((a, b) => a.d - b.d);
 

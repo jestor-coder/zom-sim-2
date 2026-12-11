@@ -351,7 +351,7 @@ export function createWorldMutators(state, { navGrid, collision }) {
     return { ok: true, broken: false, hp: nextHp, barricadeHp: 0 };
   }
 
-  function addFenceSegment({ tx, tz, facing = 'N', material = 'wood', hp = 60, buildingId = null }, options = {}) {
+  function addFenceSegment({ tx, tz, facing = 'N', material = 'wood', hp = 60, buildingId = null, isGate = false }, options = {}) {
     const fx = Math.floor(Number(tx));
     const fz = Math.floor(Number(tz));
     if (!Number.isInteger(fx) || !Number.isInteger(fz) || !navGrid.inBounds(fx, fz)) return null;
@@ -362,12 +362,12 @@ export function createWorldMutators(state, { navGrid, collision }) {
       else return null;
     }
     const obj = makeFenceSegmentObject(
-      { id, tx: fx, tz: fz, facing, material, hp, buildingId },
+      { id, tx: fx, tz: fz, facing, material, hp, buildingId, isGate: Boolean(isGate) },
       tileSizeM,
       state.config?.scale?.targets?.fence || null
     );
     addDynamicObject(obj);
-    commitChange('addFenceSegment', id, { kind: 'fence_segment', tx: fx, tz: fz, material: obj.props.material }, options);
+    commitChange('addFenceSegment', id, { kind: 'fence_segment', tx: fx, tz: fz, material: obj.props.material, isGate: Boolean(isGate) }, options);
     return id;
   }
 
@@ -379,8 +379,8 @@ export function createWorldMutators(state, { navGrid, collision }) {
     obj.props.maxHp = obj.props.hp;
     obj.props.state = 'intact';
     obj.props.broken = false;
-    obj.name = `${obj.props.material} fence`;
-    if (!obj.tags.includes(TAGS.BLOCKS_MOVE)) obj.tags.push(TAGS.BLOCKS_MOVE);
+    obj.name = obj.props.isGate ? `${obj.props.material} gate` : `${obj.props.material} fence`;
+    if (!obj.props.isGate && !obj.tags.includes(TAGS.BLOCKS_MOVE)) obj.tags.push(TAGS.BLOCKS_MOVE);
     commitChange('upgradeFenceSegment', id, { kind: 'fence_segment', material: obj.props.material, hp: obj.props.hp }, options);
     return true;
   }

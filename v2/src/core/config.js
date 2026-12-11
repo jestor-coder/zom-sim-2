@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L2.13',
+  version: 'v2.L2.14',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -230,7 +230,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
     order: ['wood', 'concrete', 'steel'],
     hp: { wood: 60, concrete: 120, steel: 200 },
     buildSec: { wood: 25, concrete: 25, steel: 25 },
-    colors: { wood: '#a67c52', concrete: '#a0aec0', steel: '#4a5568', damaged: '#6b4423' },
+    minGates: 2,
+    roadLookTiles: 8,
+    colors: { wood: '#a67c52', concrete: '#a0aec0', steel: '#4a5568', damaged: '#6b4423', gate: '#5c3d24', gatePost: '#3d2817' },
   },
   combat: {
     meleeRangeM: 1.4,
@@ -263,6 +265,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
     radiusM: 0.35,
     barricadeDamage: 15,
     fearOnBite: 20,
+    failedOpeningSec: 12,
+    flipLimit: 4,
+    flipWindowSec: 10,
+    ignoreTargetSec: 8,
   },
 });
 
