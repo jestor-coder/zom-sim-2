@@ -29,12 +29,14 @@ import { runL2Step5Checks } from './worldCheckL2Step5.js';
 import { runL2Step6Checks } from './worldCheckL2Step6.js';
 import { runL2Step6bChecks } from './worldCheckL2Step6b.js';
 import { runL2VisualChecks } from './worldCheckL2Visuals.js';
+import { runL3Step1Checks } from './worldCheckL3Step1.js';
+import { formatFailTracesFromReport } from './failTrace.js';
 import { HEAVY_CHECK_IDS, isHeavyCheck, makeSkippedHeavyResult, runHeavyWorldChecks } from './heavyChecks.js';
 export { HEAVY_CHECK_IDS, runHeavyWorldChecks };
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
-  const version = options.version || 'v2.L2.18';
+  const version = options.version || 'v2.L3.1';
   const skipHeavy = Boolean(options.skipHeavy);
   const runCheck = (id, title, fn) => {
     if (skipHeavy && isHeavyCheck(id)) return makeSkippedHeavyResult(id, title);
@@ -372,9 +374,11 @@ export function runWorldCheck(world, options = {}) {
   runL2Step6Checks(world, results, runCheck, options);
   runL2Step6bChecks(results, runCheck, options);
   runL2VisualChecks(world, results, runCheck, options);
+  runL3Step1Checks(results, runCheck, options);
 
   const allPass = results.every((r) => r.pass);
-  return { version, mapId: mapInfo.id, seed, date: options.date || new Date().toISOString(), allPass, summary: allPass ? 'ALL PASS' : 'FAIL', results };
+  const failTraceMaxLines = Number(options.config?.debug?.failTraceMaxLines ?? 400);
+  return { version, mapId: mapInfo.id, seed, date: options.date || new Date().toISOString(), allPass, summary: allPass ? 'ALL PASS' : 'FAIL', failTraceMaxLines, results };
 }
 
 export function formatWorldCheckReport(report) {
@@ -386,5 +390,7 @@ export function formatWorldCheckReport(report) {
   if (report.results.some((r) => r.skipped && (r.id === 'WC-L2-32' || r.id === 'WC-L2-33'))) lines.push('WC-L2-32/33: skipped (heavy, tap Run heavy checks)');
   lines.push('');
   for (const r of report.results) lines.push(`${r.skipped ? 'SKIP' : (r.pass ? 'PASS' : 'FAIL')}  ${r.id}  ${r.title}  (${r.details})`);
+  const ft = formatFailTracesFromReport(report);
+  if (ft.length) lines.push('', ...ft);
   return lines.join('\n') + '\n';
 }

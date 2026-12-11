@@ -36,6 +36,7 @@ function resolveBrainConfig(config) {
     fightBonusArmed: Number(b.fightBonusArmed ?? 20),
     gearUpWish: Number(b.gearUpWish ?? 20),
     buildFenceWish: Number(b.buildFenceWish ?? 28),
+    fleeHideHoldSec: Math.max(0, Number(b.fleeHideHoldSec ?? 20)),
     fenceWood: Math.max(1, Math.floor(Number(config?.fence?.woodPerSegment ?? 4))),
     lowAt: Number(n.lowAt ?? 30),
     criticalAt: Number(n.criticalAt ?? 10),
@@ -59,6 +60,7 @@ export function createNeedsBrain(botIndex = 0) {
     failStreaks: {},
     lastTileKey: '',
     sameTileGameSec: 0,
+    fleeHideSinceSec: null,
   };
   let visitedSet = new Set();
 
@@ -103,6 +105,7 @@ export function createNeedsBrain(botIndex = 0) {
     state.step = 'idle';
     state.nextVerb = null;
     state.rethinkTimer = 0;
+    state.fleeHideSinceSec = null;
     if (body) { body.running = false; body.clearPath(); body.currentAction = null; }
   }
 
@@ -115,8 +118,13 @@ export function createNeedsBrain(botIndex = 0) {
       state.goal.needVal = picked.needVal;
       return;
     }
+    const prevName = state.goal?.name;
+    const prevSince = state.fleeHideSinceSec;
     clearGoal(body);
     state.goal = { ...picked };
+    state.fleeHideSinceSec = (picked.name === 'flee' || picked.name === 'hide')
+      ? (prevName === picked.name && prevSince !== null ? prevSince : state.gameTimeSec)
+      : null;
     state.rethinkTimer = cfg.rethinkEveryGameSec;
     if (botLog) botLog.record(world.getTime(), body.id, 'goal', `${picked.name} (${picked.need} ${picked.needVal})`, { ok: true, reason: picked.name });
 
@@ -154,7 +162,9 @@ export function createNeedsBrain(botIndex = 0) {
     body.running = picked.name === 'flee';
     const cur = body.getTile(world);
     if (cur.tx === destIp.tx && cur.tz === destIp.tz) {
+      const prevNm = state.goal?.name;
       executeArrivalStep(state, body, world, botLog, config, cfg, helpers);
+      if (prevNm === 'flee' && state.goal?.name === 'hide') state.fleeHideSinceSec = state.gameTimeSec;
       return;
     }
     const mv = moveTo(body, world, destIp, { targetId: picked.targetId });
@@ -239,8 +249,17 @@ export function createNeedsBrain(botIndex = 0) {
     if (!state.goal || state.step === 'idle' || state.rethinkTimer <= 0) {
       state.rethinkTimer = cfg.rethinkEveryGameSec;
       const picked = scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, config, visitedSet);
-      if (!state.goal || state.step === 'idle' || picked.name !== state.goal.name || picked.plan !== state.goal.plan ||
-          (picked.targetId && picked.targetId !== state.goal.targetId && picked.score > state.goal.score + 10)) {
+      // === FLEE_HIDE_HYSTERESIS ===
+      const curG = state.goal?.name;
+      const flipFleeHide = (curG === 'flee' && picked.name === 'hide') || (curG === 'hide' && picked.name === 'flee');
+      const holdFleeHide = Boolean(
+        flipFleeHide && state.step !== 'idle' && state.fleeHideSinceSec !== null &&
+        (state.gameTimeSec - state.fleeHideSinceSec) < cfg.fleeHideHoldSec &&
+        findNearestThreatZombie(body, cfg.fleeDistM, state.gameTimeSec) &&
+        (state.step === 'hiding' || (state.step === 'moving' && body.path.length > 0))
+      );
+      if (!holdFleeHide && (!state.goal || state.step === 'idle' || picked.name !== state.goal.name || picked.plan !== state.goal.plan ||
+          (picked.targetId && picked.targetId !== state.goal.targetId && picked.score > state.goal.score + 10))) {
         if (state.step === 'resting' && state.goal?.name === 'rest' && picked.name !== 'rest' && botLog) {
           botLog.record(world.getTime(), body.id, 'rest', state.goal.targetId || 'shelter', { ok: true, reason: 'interrupted' });
         }
@@ -272,7 +291,11 @@ export function createNeedsBrain(botIndex = 0) {
     if (state.step === 'moving') {
       body.running = state.goal?.name === 'flee';
       const st = body.stepMovement(world, dt, { botLog });
-      if (st.arrived) executeArrivalStep(state, body, world, botLog, config, cfg, helpers);
+      if (st.arrived) {
+        const prevNm = state.goal?.name;
+        executeArrivalStep(state, body, world, botLog, config, cfg, helpers);
+        if (prevNm === 'flee' && state.goal?.name === 'hide') state.fleeHideSinceSec = state.gameTimeSec;
+      }
       else if (st.blocked) {
         if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', state.goal?.targetId || '-', { ok: false, reason: 'path_blocked' });
         recordFailure(body, world, state.goal?.targetId, 'path_blocked', cfg, config, false);
@@ -305,6 +328,7 @@ export function createNeedsBrain(botIndex = 0) {
     state.failStreaks = data.failStreaks && typeof data.failStreaks === 'object' ? { ...data.failStreaks } : {};
     state.lastTileKey = String(data.lastTileKey || '');
     state.sameTileGameSec = Number(data.sameTileGameSec ?? 0);
+    state.fleeHideSinceSec = Number.isFinite(data.fleeHideSinceSec) ? Number(data.fleeHideSinceSec) : null;
   }
 
   return { type: 'needs', tick, queueOverride, getGoal, serialize, restore };

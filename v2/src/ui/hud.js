@@ -22,6 +22,7 @@ export function createHud(rootElement, options) {
     onRecordToggle,
     onToggleBots,
     onCycleCamera,
+    onOpenAi,
     onToggleGrid,
     onToggleScaleCheck,
     onToggleNav,
@@ -103,6 +104,7 @@ export function createHud(rootElement, options) {
     camBtn.addEventListener('click', triggerCycle);
     bar.appendChild(camBtn);
   }
+  addBtn(bar, '🔑 AI', 'AI settings & prompt preview', onOpenAi);
 
   const debugGroup = document.createElement('div');
   debugGroup.className = 'hud-debug-group';

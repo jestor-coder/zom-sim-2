@@ -8,6 +8,7 @@ import { createGameClock } from '../clock/gameClock.js';
 import { createWorld, parseMap } from '../world/worldIndex.js';
 import { createBotManager } from '../bots/botManager.js';
 import { createZombieManager } from '../zombies/zombieManager.js';
+import { createFailTraceCollector } from './failTrace.js';
 
 export function runHeadlessDays(options = {}) {
   const { rawMap, config, lootTables } = options;
@@ -44,11 +45,13 @@ export function runHeadlessDays(options = {}) {
     zombies: zombies.getZombies().map((z) => ({ x: z.x, z: z.z, hp: z.hp, dead: z.dead, st: z.state })),
   });
 
+  const trace = createFailTraceCollector(config);
   clock.setSpeed(speed);
   for (let i = 0; i < totalCalls; i += 1) {
     clock.advance(stepDt);
     bots.update(stepDt, zombies.getZombies());
     zombies.update(stepDt, bots.getBots());
+    trace.sampleIfDue((i + 1) * gameSecPerCall, { world, clock, bots: bots.getBots(), zombies: zombies.getZombies(), getBotGoal: (id) => bots.getBotGoal(id) });
 
     if (i % 10 === 0 || i === totalCalls - 1) {
       for (const b of bots.getBots()) {
@@ -79,8 +82,9 @@ export function runHeadlessDays(options = {}) {
 
   const analysis = bots.botLog.getAnalysis();
   const t1 = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
-  return {
-    ok: !nanFound && !offWalkable && snapOk,
+  const ok = !nanFound && !offWalkable && snapOk;
+  const result = {
+    ok,
     days,
     nanFound,
     offWalkable,
@@ -89,4 +93,21 @@ export function runHeadlessDays(options = {}) {
     anomalies: analysis.anomalies,
     summary: analysis.summary,
   };
+  if (!ok) {
+    const worstBot = [...bots.getBots()].sort((a, b) => (a.hp + a.hunger + a.thirst) - (b.hp + b.hunger + b.thirst))[0];
+    const focusBotIds = worstBot ? [worstBot.id] : [];
+    const focusZombieIds = zombies.getZombies().slice(0, 1).map((z) => z.id);
+    result.failTrace = trace.buildTrace({
+      wcId: options.wcId || 'WC-L2-41',
+      details: `${days}d fail: nan=${nanFound} off=${offWalkable} snap=${snapOk}`,
+      world,
+      bots: bots.getBots(),
+      zombies: zombies.getZombies(),
+      getBotGoal: (id) => bots.getBotGoal(id),
+      botLog: bots.botLog,
+      focusBotIds,
+      focusZombieIds,
+    });
+  }
+  return result;
 }

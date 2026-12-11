@@ -1,4 +1,12 @@
-# Changelog — Zombie Sim v2 (`v2.L2.18`)
+# Changelog — Zombie Sim v2 (`v2.L3.1`)
+
+## v2.L3.1 — Layer 3 Step 1: AI Foundation (No Network Calls), Flee/Hide Hysteresis & Fail Traces
+- **Version bumped** to `v2.L3.1` (`src/version.js`, `data/settings.json`, `src/core/config.js`, fallback strings in `src/debug/worldCheck.js` and `src/bots/botLog.js`, `CHANGELOG.md`).
+- **🔑 AI modal & local settings (`src/ui/aiModal.js`, `src/ui/hud.js`, `src/main.js`):** Added normal-flow `🔑 AI` HUD button opening a local-only settings modal saved under `localStorage['zombieSim_aiSettings_v1']` (`enabled: false` default, DeepSeek/Groq choices, model, single `aiBotId`, masked password key field with Clear key, and on-demand "Show AI prompt" preview). Zero network calls and zero behaviour change in this step.
+- **Perception/memory AI foundation (`src/ai/observe.js`, `src/ai/goals.js`, `src/ai/prompt.js`, `data/settings.json`):** Added pure `buildObservation` (strictly body state + clock + `body.memory.recall`, capped by `settings.ai.maxRemembered: 20` and `maxNoises: 5`), `buildGoalMenu` + non-throwing `validateGoalReply` (observed targets only), and key-free `buildPrompt`.
+- **Flee/hide hysteresis (`src/bots/needsBrain.js`, `data/settings.json`):** Added `// === FLEE_HIDE_HYSTERESIS ===` holding `flee` or `hide` for at least `settings.brain.fleeHideHoldSec` (`20` game-seconds) before switching to the other while the threat remains and the goal is active.
+- **Fail traces in Download Log (`src/debug/failTrace.js`, `src/debug/worldCheckHelpers.js`, `src/bots/botLog.js`, `src/ui/botPanel.js`, `src/debug/worldCheck.js`, `worldCheckL2Step3..6.js`, `headlessRun.js`):** Failed World Checks now append capped (`settings.debug.failTraceMaxLines: 400`) `== FAIL TRACE <WC id> ==` sections with hourly samples and last 30 bot-log entries to Download Log and World Check reports (zero overhead on PASS, zero keys).
+- **World Check (`src/debug/worldCheckL3Step1.js`, `src/debug/worldCheck.js`):** Added light startup checks `WC-L3-01`–`WC-L3-07`.
 
 ## v2.L2.18 — WC-L2-17 starvation fix
 - **Memory (`src/bots/memory.js`, `src/bots/needsSteps.js`, `src/bots/needsTargets.js`):** containers with loot but no food are remembered as `nofood`; `findFoodContainerTarget` skips them, so a hungry bot explores for new food instead of re-searching the same no-food containers (bot4 starved 8.9h since Step 6). WC-L2-17 now zeroH=0.0h.

@@ -6,7 +6,9 @@ import { TAGS, isObjectBlockingMove } from '../world/worldIndex.js';
 export function runSafe(id, title, fn) {
   try {
     const res = fn();
-    return { id, title, pass: Boolean(res.pass), details: String(res.details || '') };
+    const out = { id, title, pass: Boolean(res.pass), details: String(res.details || '') };
+    if (!out.pass && res.failTrace) out.failTrace = res.failTrace;
+    return out;
   } catch (err) {
     return { id, title, pass: false, details: `EXCEPTION: ${err?.message || String(err)}` };
   }

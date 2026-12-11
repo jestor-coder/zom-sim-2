@@ -341,7 +341,7 @@ export function checkL2FenceAndStateSnapshot(options = {}) {
 export function checkL2ThirtyDayHeadless(options = {}) {
   const res = runHeadlessDays({ ...options, days: 30, seed: (Number(options.seed) || 1337) + 1141 });
   if (!res.ok) {
-    return { pass: false, details: `30d fail: nan=${res.nanFound} off=${res.offWalkable} snap=${res.snapOk}` };
+    return { pass: false, details: `30d fail: nan=${res.nanFound} off=${res.offWalkable} snap=${res.snapOk}`, failTrace: res.failTrace || null };
   }
   const s = res.summary;
   return {

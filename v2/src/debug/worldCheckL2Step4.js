@@ -13,6 +13,7 @@ import { closeDoor } from '../bots/botActions.js';
 import { createZombieManager } from '../zombies/zombieManager.js';
 import { createZombieBody } from '../zombies/zombieBody.js';
 import { createZombieBrain } from '../zombies/zombieBrain.js';
+import { createFailTraceCollector } from './failTrace.js';
 import {
   checkL2DrinkWaterGoal, checkL2HungryExploreThenSearch,
   checkL2MemoryOnlyTargets, checkL2ThreeDaySurvival, checkL2TestBrainSwitch,
@@ -280,11 +281,14 @@ export function checkL2OneDayWithZombies(options = {}) {
   let maxChaseStuckH = 0;
   let snapOk = false;
 
+  const trace = createFailTraceCollector(config);
+  let worstChaseId = zList[0]?.id || null;
   clock.setSpeed(4);
   for (let i = 0; i < totalCalls; i += 1) {
     clock.advance(0.05);
     bots.update(0.05, zombies.getZombies());
     zombies.update(0.05, bots.getBots());
+    trace.sampleIfDue((i + 1) * gameSecPerCall, { world, clock, bots: bots.getBots(), zombies: zombies.getZombies(), getBotGoal: (id) => bots.getBotGoal(id) });
     for (const b of bots.getBots()) {
       if (!Number.isFinite(b.x) || !Number.isFinite(b.z)) { nanFound = true; break; }
       const t = b.getTile(world);
@@ -298,7 +302,7 @@ export function checkL2OneDayWithZombies(options = {}) {
       const tr = chaseTileSec.get(z.id) || { key, sec: 0 };
       if (z.state === 'CHASE' && tr.key === key) {
         tr.sec += gameSecPerCall;
-        if (tr.sec / 3600 > maxChaseStuckH) maxChaseStuckH = tr.sec / 3600;
+        if (tr.sec / 3600 > maxChaseStuckH) { maxChaseStuckH = tr.sec / 3600; worstChaseId = z.id; }
       } else { tr.key = key; tr.sec = 0; }
       chaseTileSec.set(z.id, tr);
     }
@@ -312,9 +316,14 @@ export function checkL2OneDayWithZombies(options = {}) {
     if (nanFound || offWalkable) break;
   }
   const pass = !nanFound && !offWalkable && maxChaseStuckH <= 1.0 && snapOk && zList.length > 0;
+  const details = pass ? `1d 4b+6z: walkable, 0 NaN, chaseStuck=${maxChaseStuckH.toFixed(2)}h, snap OK` : `nan=${nanFound} off=${offWalkable} stuck=${maxChaseStuckH.toFixed(2)} snap=${snapOk}`;
+  if (pass) return { pass, details };
+  const focusBots = bots.getBots().slice(0, 1).map((b) => b.id);
+  const focusZ = worstChaseId ? [worstChaseId] : [];
   return {
     pass,
-    details: pass ? `1d 4b+6z: walkable, 0 NaN, chaseStuck=${maxChaseStuckH.toFixed(2)}h, snap OK` : `nan=${nanFound} off=${offWalkable} stuck=${maxChaseStuckH.toFixed(2)} snap=${snapOk}`,
+    details,
+    failTrace: trace.buildTrace({ wcId: 'WC-L2-24', details, world, bots: bots.getBots(), zombies: zombies.getZombies(), getBotGoal: (id) => bots.getBotGoal(id), botLog: bots.botLog, focusBotIds: focusBots, focusZombieIds: focusZ }),
   };
 }
 

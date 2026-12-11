@@ -18,6 +18,7 @@ import { createZombieBrain, biteSurvivor } from '../zombies/zombieBrain.js';
 import { setHeldItem, inspectWeaponNodes, getWeaponNodeList, itemIdToWeaponNode } from '../render/heldItem.js';
 import { createFollowCamState, stepFollowCamState } from '../camera/followCamMath.js';
 import { isPointInsideVolume } from '../camera/cameraClamp.js';
+import { createFailTraceCollector } from './failTrace.js';
 
 function makeSandbox(options, seedOffset = 0) {
   const { rawMap, config, lootTables } = options;
@@ -261,11 +262,13 @@ export function checkL2TwoDayCombatRun(options = {}) {
     z: zombies.getZombies().map((z) => ({ hp: z.hp, dead: z.dead })),
   });
 
+  const trace = createFailTraceCollector(config);
   clock.setSpeed(4);
   for (let i = 0; i < totalCalls; i += 1) {
     clock.advance(0.05);
     bots.update(0.05, zombies.getZombies());
     zombies.update(0.05, bots.getBots());
+    trace.sampleIfDue((i + 1) * gameSecPerCall, { world, clock, bots: bots.getBots(), zombies: zombies.getZombies(), getBotGoal: (id) => bots.getBotGoal(id) });
     for (const b of bots.getBots()) {
       if (!Number.isFinite(b.x) || !Number.isFinite(b.z)) { nanFound = true; break; }
       const t = b.getTile(world);
@@ -289,7 +292,13 @@ export function checkL2TwoDayCombatRun(options = {}) {
 
   const kills = zombies.getZombies().filter((z) => z.dead).length; // count dead zombies (log is capped, early kill lines get trimmed)
   const pass = !nanFound && !offWalk && !negAmmo && kills >= 1 && snapOk;
-  return { pass, details: pass ? `2d 4b+6z: kills=${kills}, 0 NaN, walkable, ammo>=0, snap OK` : `nan=${nanFound} off=${offWalk} neg=${negAmmo} kills=${kills} snap=${snapOk}` };
+  const details = pass ? `2d 4b+6z: kills=${kills}, 0 NaN, walkable, ammo>=0, snap OK` : `nan=${nanFound} off=${offWalk} neg=${negAmmo} kills=${kills} snap=${snapOk}`;
+  if (pass) return { pass, details };
+  return {
+    pass,
+    details,
+    failTrace: trace.buildTrace({ wcId: 'WC-L2-32', details, world, bots: bots.getBots(), zombies: zombies.getZombies(), getBotGoal: (id) => bots.getBotGoal(id), botLog: bots.botLog, focusBotIds: [sList[0]?.id].filter(Boolean), focusZombieIds: [zList[0]?.id].filter(Boolean) }),
+  };
 }
 
 // === WC-L2-33: FOLLOW CAM INSIDE HOME BASE STAYS IN BUILDING & CLEAR OF WALLS (200F) ===
@@ -318,7 +327,7 @@ export function checkL2FollowCamIndoors(world, config) {
   const wallVols = volumes.filter((v) => v.kind === 'building_wall' || v.kind === 'army_wall');
   const camState = createFollowCamState(config);
 
-  let wpIdx = 1; let outOfBldg = 0; let insideWall = 0;
+  let wpIdx = 1; let outOfBldg = 0; let insideWall = 0; const badFrames = [];
   for (let f = 0; f < 200; f += 1) {
     if (!bot.path.length) {
       const p = world.findPath(bot.getTile(world), innerTiles[wpIdx % innerTiles.length]);
@@ -327,11 +336,17 @@ export function checkL2FollowCamIndoors(world, config) {
     }
     bot.stepMovement(world, 0.033);
     const p = stepFollowCamState(camState, bot, 0.033, { config, volumes, buildings, tileSizeM }).pos;
-    if (p.x < minX || p.x > maxX || p.z < minZ || p.z > maxZ || p.y < 0 || p.y > wallH) outOfBldg += 1;
-    if (wallVols.some((v) => isPointInsideVolume(p, v, 0))) insideWall += 1;
+    const isOut = p.x < minX || p.x > maxX || p.z < minZ || p.z > maxZ || p.y < 0 || p.y > wallH;
+    const isWall = wallVols.some((v) => isPointInsideVolume(p, v, 0));
+    if (isOut) outOfBldg += 1;
+    if (isWall) insideWall += 1;
+    if ((isOut || isWall) && badFrames.length < 15) badFrames.push(`f=${f} cam=(${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(2)}) out=${isOut} wall=${isWall}`);
   }
   const pass = outOfBldg === 0 && insideWall === 0;
-  return { pass, details: pass ? `200f inside ${home.id}: 0 out-of-bldg, 0 wall-clip` : `out=${outOfBldg} wall=${insideWall}` };
+  const details = pass ? `200f inside ${home.id}: 0 out-of-bldg, 0 wall-clip` : `out=${outOfBldg} wall=${insideWall}`;
+  if (pass) return { pass, details };
+  const trace = createFailTraceCollector(config);
+  return { pass, details, failTrace: trace.buildTrace({ wcId: 'WC-L2-33', details, world, bots: [bot], extraLines: badFrames }) };
 }
 
 export function runL2Step5Checks(world, results, runSafe, options) {

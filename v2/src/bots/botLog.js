@@ -3,6 +3,7 @@
 // Zero Three.js, zero DOM, zero window. Never logs any API keys.
 
 import { analyzeBotLog, formatAnomalySection } from './anomalyDetector.js';
+import { formatFailTracesFromReport } from '../debug/failTrace.js';
 
 export const TRACKED_ACTIONS = Object.freeze([
   'moveTo',
@@ -181,7 +182,7 @@ export function createBotLog(maxEntries = 1000) {
   }
 
   function formatDownloadLog(meta = {}) {
-    const version = meta.version || 'v2.L2.18';
+    const version = meta.version || 'v2.L3.1';
     const seed = meta.seed ?? '-';
     const mapId = meta.mapId || 'town';
     const date = meta.date || new Date().toISOString();
@@ -219,6 +220,8 @@ export function createBotLog(maxEntries = 1000) {
     for (const [act, c] of Object.entries(counts)) {
       lines.push(`${act.padEnd(16, ' ')}  ok:${String(c.pass).padStart(4, ' ')}  FAIL:${String(c.fail).padStart(4, ' ')}`);
     }
+    const failTraceLines = formatFailTracesFromReport(meta.worldCheckReport, meta.config);
+    if (failTraceLines.length) lines.push('', ...failTraceLines);
     lines.push('', '--- Log Lines ---');
     for (const e of entries) lines.push(e.line);
     return lines.join('\n') + '\n';

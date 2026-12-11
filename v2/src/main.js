@@ -35,6 +35,10 @@ import { createHud } from './ui/hud.js';
 import { createDebugPanel } from './ui/debugPanel.js';
 import { createBreakablePopup } from './ui/breakablePopup.js';
 import { createBotPanel } from './ui/botPanel.js';
+import { createAiModal } from './ui/aiModal.js';
+import { buildObservation } from './ai/observe.js';
+import { buildGoalMenu } from './ai/goals.js';
+import { buildPrompt } from './ai/prompt.js';
 
 function readUrlParams() {
   const params = new URLSearchParams(window.location.search);
@@ -175,7 +179,7 @@ async function boot() {
     botManager,
     zombieManager,
     world,
-    version: V2_VERSION, seed: rng.getSeed(), clutterStats: clutterPass.stats,
+    version: V2_VERSION, seed: rng.getSeed(), clutterStats: clutterPass.stats, config, getWorldCheckReport: () => worldCheckReport,
     onFollowTarget: (kind, id) => { if (followCam) followCam.follow(kind, id); },
   });
 
@@ -219,6 +223,13 @@ async function boot() {
     },
   });
 
+  const aiModal = createAiModal(hudRoot, { config, getBots: () => botManager.getBots(), onShowPrompt: (s) => {
+    const list = botManager.getBots();
+    if (!list.length) return 'Spawn bots first (tap Bots) to preview the AI prompt.';
+    const bot = list.find((b) => b.id === s.aiBotId) || list[0];
+    const obs = buildObservation(bot, world, clock, config, { currentGoal: botManager.getBotGoal(bot.id) });
+    return buildPrompt(obs, buildGoalMenu(obs, config));
+  } });
   let hud = null;
   const recorder = createRecorder(worldRenderer.domElement, hudRoot, {
     fps: 30,
@@ -288,6 +299,7 @@ async function boot() {
     onRecordToggle: () => recorder.toggle(),
     onToggleBots: () => { const on = botManager.toggle(); if (on) zombieManager.spawn(botManager.getBots()); else { followCam.setOverview(); zombieManager.despawn(); } syncDebugUi(); },
     onCycleCamera: () => { if (!botManager.isSpawned()) return; followCam.cycleSurvivorOrFree(); syncCamButton(); },
+    onOpenAi: () => aiModal.open(),
     onToggleGrid: () => { overlays.toggleGrid(); syncDebugUi(); },
     onToggleScaleCheck: () => { scaleCheck.toggle(); syncDebugUi(); },
     onToggleNav: () => { overlays.toggleNav(); syncDebugUi(); },

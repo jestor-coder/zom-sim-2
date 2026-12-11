@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L2.18',
+  version: 'v2.L3.1',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -222,6 +222,23 @@ export const DEFAULT_SETTINGS = Object.freeze({
     fightBonusArmed: 20,
     gearUpWish: 20,
     buildFenceWish: 28,
+    fleeHideHoldSec: 20,
+  },
+  ai: {
+    storageKey: 'zombieSim_aiSettings_v1',
+    defaultProvider: 'deepseek',
+    providers: {
+      deepseek: { label: 'DeepSeek', defaultModel: 'deepseek-chat' },
+      groq: { label: 'Groq', defaultModel: 'llama-3.3-70b-versatile' },
+    },
+    defaultBotId: 'bot1',
+    maxRemembered: 20,
+    maxNoises: 5,
+  },
+  debug: {
+    failTraceMaxLines: 400,
+    failTraceSampleEveryGameSec: 3600,
+    failTraceLastLogs: 30,
   },
   fence: {
     woodPerSegment: 4,

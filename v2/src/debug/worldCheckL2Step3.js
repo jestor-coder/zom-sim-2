@@ -12,6 +12,7 @@ import { createGameClock } from '../clock/gameClock.js';
 import { createWorld, parseMap, TAGS } from '../world/worldIndex.js';
 import { createBotManager } from '../bots/botManager.js';
 import { createNeedsBrain } from '../bots/needsBrain.js';
+import { createFailTraceCollector } from './failTrace.js';
 import { checkBotsSpawnAndReach, checkBotActionsMatrix, checkBotInventoryRoundTrip, checkBotSnapshotMidAction } from './worldCheckBots.js';
 
 function makeSandbox(options, seedOffset = 0, brain = 'needs') {
@@ -213,10 +214,12 @@ export function checkL2ThreeDaySurvival(options = {}) {
     });
   }
 
+  const trace = createFailTraceCollector(config);
   clock.setSpeed(4);
   for (let i = 0; i < totalCalls; i += 1) {
     clock.advance(0.05);
     manager.update(0.05);
+    trace.sampleIfDue((i + 1) * gameSecPerStep, { world, clock, bots, getBotGoal: (id) => manager.getBotGoal(id) });
     for (const b of bots) {
       const tr = trackers.get(b.id);
       tr.zeroHungerSec = b.hunger <= 0 ? (tr.zeroHungerSec + gameSecPerStep) : 0;
@@ -262,9 +265,18 @@ export function checkL2ThreeDaySurvival(options = {}) {
   }
 
   const pass = worstZeroH <= 6 && worstZeroT <= 6 && worstStuckH <= 2 && maxFailStreak <= maxRetries;
+  const details = `3d 4-bot: zeroH=${worstZeroH.toFixed(1)}h zeroT=${worstZeroT.toFixed(1)}h stuck=${worstStuckH.toFixed(1)}h maxFails=${maxFailStreak}/${maxRetries}`;
+  if (pass) return { pass, details };
+  let worstId = bots[0]?.id || 'bot1';
+  let worstScore = -1;
+  for (const [id, tr] of trackers.entries()) {
+    const sc = tr.maxZeroHungerSec + tr.maxZeroThirstSec + tr.maxSameTileSec;
+    if (sc > worstScore) { worstScore = sc; worstId = id; }
+  }
   return {
     pass,
-    details: `3d 4-bot: zeroH=${worstZeroH.toFixed(1)}h zeroT=${worstZeroT.toFixed(1)}h stuck=${worstStuckH.toFixed(1)}h maxFails=${maxFailStreak}/${maxRetries}`,
+    details,
+    failTrace: trace.buildTrace({ wcId: 'WC-L2-17', details, world, bots, getBotGoal: (id) => manager.getBotGoal(id), botLog: manager.botLog, focusBotIds: [worstId] }),
   };
 }
 
