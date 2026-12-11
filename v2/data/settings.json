@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.3",
+  "version": "v2.L3.4",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",

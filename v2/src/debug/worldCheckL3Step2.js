@@ -362,7 +362,7 @@ export function checkL3KeysNeverLeak(options = {}) {
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 4000 });
 
   const dbgText = ctrl.formatDebugText();
-  const dlLog = bots.botLog.formatDownloadLog({ version: 'v2.L3.3', seed: 1317, mapId: world.getMapInfo().id, aiDebugText: dbgText, config });
+  const dlLog = bots.botLog.formatDownloadLog({ version: 'v2.L3.4', seed: 1317, mapId: world.getMapInfo().id, aiDebugText: dbgText, config });
   collected.push(dbgText, dlLog, JSON.stringify(ctrl.getStats()), JSON.stringify(ctrl.getDecisionLog()));
 
   const redactedSample = redact(`err ${fakeKey} / ${fakeGroq} / Bearer ${fakeKey}`, fakeKey);

@@ -1,4 +1,7 @@
-# Changelog — Zombie Sim v2 (`v2.L3.3`)
+# Changelog — Zombie Sim v2 (`v2.L3.4`)
+
+## v2.L3.4 — Fix: cornered survivors fight back
+- **Cornered fix (`src/bots/needsTargets.js`, `src/bots/needsSteps.js`):** an indoor survivor with a zombie within 2 m used to re-pick `flee`/`hide` (the door's exit tile was its own tile, so no `moveTo` ever followed) and stood still until bitten to death; unarmed bots never fought. Now indoors + zombie in bite reach = `fight` (score 200, fists allowed, even at low hp), and the fight step no longer disengages at low hp while the zombie is in reach. Outdoor flee is unchanged; a no-escape flee also falls back to fighting when the zombie is in reach.
 
 ## v2.L3.3 — Fixes: Groq model + break out of own barricade
 - **Groq default model** changed to `qwen/qwen3.8-27b` (Groq removed `llama-3.3-70b-versatile`, which caused http_400 fallbacks).

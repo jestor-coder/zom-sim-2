@@ -269,13 +269,15 @@ export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, co
   const armed = hasUsableWeapon(body, config);
   const gunArmed = hasGunWithAmmo(body, config);
 
-  const canFight = Boolean(
+  // Zombie in bite reach while indoors: hiding only gets us bitten, so fight back even unarmed (fists) or hurt.
+  const cornered = Boolean(indoors && threat && threat.dist <= 2 && nearbyZombies.length <= cfg.maxZombiesToFight);
+  const canFight = cornered || Boolean(
     threat && threat.dist <= cfg.fightDistM && armed &&
     body.hp > cfg.fleeHp && nearbyZombies.length <= cfg.maxZombiesToFight
   );
 
   if (canFight) {
-    const score = (100 - body.fear * 0.5) + (gunArmed ? cfg.fightBonusArmed : 0);
+    const score = cornered ? 200 : (100 - body.fear * 0.5) + (gunArmed ? cfg.fightBonusArmed : 0); // cornered beats rest/drink/hide
     candidates.push({
       name: 'fight', score, need: 'zombie', needVal: Math.round(threat.dist),
       targetId: threat.id, ip: null, plan: 'fight',
@@ -304,7 +306,7 @@ export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, co
       candidates.push(shelter
         ? { name: 'flee', score, need: 'fear', needVal: Math.round(body.fear), targetId: shelter.id, doorId: shelter.doorId, ip: shelter.ip, plan: 'flee_shelter' }
         : { name: 'flee', score, need: 'fear', needVal: Math.round(body.fear), targetId: null, doorId: null, ip: awayTile, plan: 'flee_away' });
-    } else if (threat.dist <= cfg.fightDistM && body.hp > cfg.fleeHp) {
+    } else if (threat.dist <= cfg.fightDistM && (body.hp > cfg.fleeHp || threat.dist <= 2)) {
       candidates.push({
         name: 'fight', score: 100 - body.fear * 0.5, need: 'cornered', needVal: Math.round(threat.dist),
         targetId: threat.id, ip: null, plan: 'fight',

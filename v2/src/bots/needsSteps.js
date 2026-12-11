@@ -172,7 +172,7 @@ export function executeFightStep(state, body, world, dt, ctx, cfg, helpers) {
     return;
   }
   if (body.memory) body.memory.update(targetId, { x: liveZ.x, z: liveZ.z, state: liveZ.state }, state.gameTimeSec);
-  if (body.hp <= cfg.fleeHp) { state.rethinkTimer = 0; return; }
+  if (body.hp <= cfg.fleeHp && Math.hypot(liveZ.x - body.x, liveZ.z - body.z) > 2) { state.rethinkTimer = 0; return; } // low hp: only disengage if not in bite reach
 
   equipBest(body, config, { botLog, world });
   body.facePoint(liveZ.x, liveZ.z);
