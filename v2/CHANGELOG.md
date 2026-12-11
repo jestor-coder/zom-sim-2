@@ -1,5 +1,8 @@
 # Changelog — Zombie Sim v2 (`v2.L2.15`)
 
+## v2.L2.16 — WC-L2-32 counts dead zombies
+- WC-L2-32 now counts dead zombies instead of "kill" log lines, because the capped bot log was trimming the early kill entry (`src/debug/worldCheckL2Step5.js`).
+
 ## v2.L2.15 — Step 6b Follow-Up: WC-L2-42 End-State Fix
 - `src/debug/worldCheckL2Step6b.js`: allow `BREAK_BARRICADE` alongside `WANDER` / `LOSE_TARGET` in `WC-L2-42` (`checkL2ZombieNoOpeningFlipFlop`) and report `endState` in details.
 

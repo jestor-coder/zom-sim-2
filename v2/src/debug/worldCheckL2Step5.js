@@ -287,7 +287,7 @@ export function checkL2TwoDayCombatRun(options = {}) {
     if (nanFound || offWalk || negAmmo) break;
   }
 
-  const kills = bots.botLog.getEntries().filter((e) => e.action === 'kill').length;
+  const kills = zombies.getZombies().filter((z) => z.dead).length; // count dead zombies (log is capped, early kill lines get trimmed)
   const pass = !nanFound && !offWalk && !negAmmo && kills >= 1 && snapOk;
   return { pass, details: pass ? `2d 4b+6z: kills=${kills}, 0 NaN, walkable, ammo>=0, snap OK` : `nan=${nanFound} off=${offWalk} neg=${negAmmo} kills=${kills} snap=${snapOk}` };
 }
