@@ -10,7 +10,7 @@ export const AI_SETTINGS_STORAGE_KEY = 'zombieSim_aiSettings_v1';
 
 const DEFAULT_PROVIDERS = Object.freeze({
   deepseek: { label: 'DeepSeek', defaultModel: 'deepseek-chat', endpoint: 'https://api.deepseek.com/chat/completions' },
-  groq: { label: 'Groq', defaultModel: 'llama-3.3-70b-versatile', endpoint: 'https://api.groq.com/openai/v1/chat/completions' },
+  groq: { label: 'Groq', defaultModel: 'qwen/qwen3.8-27b', endpoint: 'https://api.groq.com/openai/v1/chat/completions' },
 });
 
 function resolveAiCfg(config) {
