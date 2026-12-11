@@ -16,6 +16,8 @@ import { createGltfCache } from './assets/gltfCache.js';
 import { createWorldRenderer } from './render/worldRenderer.js';
 import { createMapRenderer } from './render/mapRenderer.js';
 import { createBeautyPass } from './render/beautyPass.js';
+import { createClutterPass } from './render/clutterPass.js';
+import { createLampMood } from './render/lampMood.js';
 import { createLighting } from './render/lighting.js';
 import { createOverlays } from './render/overlays.js';
 import { createDebugAgentOverlay } from './render/debugAgentOverlay.js';
@@ -51,6 +53,7 @@ function readUrlParams() {
     bots: params.get('bots') === '1',
     brain: params.get('brain') || null,
     zombies: params.get('zombies') !== '0',
+    clutter: parseNum('clutter'),
   };
 }
 
@@ -109,27 +112,25 @@ async function boot() {
   const autoScale = createAutoScale(config, log);
   const gltfCache = createGltfCache(autoScale, config, log);
 
+  const clutterMax = Math.max(1, Number(config.clutter?.maxDensity ?? 3));
+  const clutterDensity = Math.max(0, Math.min(clutterMax, urlParams.clutter ?? Number(config.clutter?.density ?? 1.0)));
   await gltfCache.loadAll((done, total, path) => {
     const pct = 10 + (done / Math.max(1, total)) * 85;
-    const shortName = path.split('/').slice(-2).join('/');
-    setProgress(pct, `Assets ${done}/${total}: ${shortName}`);
-  });
+    setProgress(pct, `Assets ${done}/${total}: ${path.split('/').slice(-2).join('/')}`);
+  }, { skipClutter: clutterDensity <= 0 });
 
   setProgress(98, 'Building town…');
   const worldRenderer = createWorldRenderer(stage, config);
   const lighting = createLighting(worldRenderer.scene, config, { worldSizeM: mapInfo.worldSizeM });
   const mapRenderer = createMapRenderer(worldRenderer.scene, world, config, rng, gltfCache, events);
   createBeautyPass(worldRenderer.scene, world, gltfCache, rng);
+  const lampMood = createLampMood(worldRenderer.scene, world, config, rng, gltfCache);
+  const clutterPass = createClutterPass(worldRenderer.scene, world, config, gltfCache, { seed: rng.getSeed(), density: clutterDensity, mapRenderer });
 
   const renderedBounds = mapRenderer.getRenderedBounds();
   const initialDebugOn = urlParams.debug || urlParams.scale;
 
-  const scaleCheck = createScaleCheck(worldRenderer.scene, config, autoScale, {
-    world,
-    gltfCache,
-    renderedBounds,
-    debugVisible: initialDebugOn,
-  });
+  const scaleCheck = createScaleCheck(worldRenderer.scene, config, autoScale, { world, gltfCache, renderedBounds, debugVisible: initialDebugOn });
 
   const l2Step1Probe = buildL2Step1LiveProbe(gltfCache, config);
   const l2Step4Probe = buildL2Step4LiveProbe(gltfCache);
@@ -137,7 +138,7 @@ async function boot() {
 
   const worldCheckOptions = {
     version: V2_VERSION, seed: rng.getSeed(), config, rawMap, lootTables,
-    renderedBounds, scaleReport: scaleCheck.getReport(), l2Step1Probe, l2Step4Probe, l2Step5Probe, groundInfo: mapRenderer.getGroundInfo(),
+    renderedBounds, scaleReport: scaleCheck.getReport(), l2Step1Probe, l2Step4Probe, l2Step5Probe, groundInfo: mapRenderer.getGroundInfo(), lampMoodProbe: lampMood.getProbe(), clutterProbe: clutterPass.getProbe(),
   };
   let worldCheckReport = runWorldCheck(world, { ...worldCheckOptions, skipHeavy: true });
 
@@ -160,19 +161,11 @@ async function boot() {
 
   const debugAgentOverlay = createDebugAgentOverlay(worldRenderer.scene, hudRoot, world, config, { enabled: urlParams.debug });
 
-  const breakablePopup = createBreakablePopup(hudRoot, worldRenderer.domElement, {
-    world,
-    camera: cameraRig.camera,
-    isEnabled: () => overlays.isIpVisible(),
-  });
+  const breakablePopup = createBreakablePopup(hudRoot, worldRenderer.domElement, { world, camera: cameraRig.camera, isEnabled: () => overlays.isIpVisible() });
 
   // === LAYER 2 STEP 1 ANIMATED SURVIVOR TEST BOTS ===
   const botManager = createBotManager(world, { config, clock, rng, events, log, brain: urlParams.brain });
-  const botRenderer = createBotRenderer(worldRenderer.scene, world, gltfCache, events, {
-    config,
-    botLog: botManager.botLog,
-    log,
-  });
+  const botRenderer = createBotRenderer(worldRenderer.scene, world, gltfCache, events, { config, botLog: botManager.botLog, log });
   const zombieManager = createZombieManager(world, {
     config, clock, rng, events, botLog: botManager.botLog, log, enabled: urlParams.zombies,
   });
@@ -182,8 +175,7 @@ async function boot() {
     botManager,
     zombieManager,
     world,
-    version: V2_VERSION,
-    seed: rng.getSeed(),
+    version: V2_VERSION, seed: rng.getSeed(), clutterStats: clutterPass.stats,
     onFollowTarget: (kind, id) => { if (followCam) followCam.follow(kind, id); },
   });
 
@@ -255,7 +247,7 @@ async function boot() {
     counts: {
       buildings: world.objectsWith(TAGS.BUILDING).length,
       furnishings: world.objectsWith(TAGS.FURNITURE).length,
-      volumes: world.getRuleVolumes().length,
+      volumes: world.getRuleVolumes().length, litLamps: lampMood.getLitCount(),
     },
     onRunWc17: () => recorder.runSelfTest(3000),
     onRunHeavyChecks: async () => { worldCheckReport = await runHeavyChecksMerged(worldCheckReport, world, worldCheckOptions); return worldCheckReport; },
@@ -318,6 +310,7 @@ async function boot() {
   });
 
   lighting.update(clock.getTime());
+  lampMood.update(clock.getTime());
   hud.update(clock.getTime());
   syncDebugUi();
   setProgress(100, 'Ready');
@@ -354,6 +347,7 @@ async function boot() {
     botPanel.update();
 
     lighting.update(timeInfo);
+    lampMood.update(timeInfo);
     if (followCam.isActive()) {
       followCam.update(rawDt);
       mapRenderer.update(followCam.getTarget());

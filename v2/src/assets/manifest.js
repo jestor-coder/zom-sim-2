@@ -88,6 +88,24 @@ export const ASSET_MANIFEST = Object.freeze({
   gravestone_cross: { path: './assets/kenney/graveyard/gravestone-cross.glb', sizeId: 'gravestone' },
   gravestone_round: { path: './assets/kenney/graveyard/gravestone-round.glb', sizeId: 'gravestone' },
 
+  // Apocalypse clutter (clutterOnly: skipped when clutter.density === 0)
+  clut_trashbag_1: { path: './assets/quaternius/zombie-kit/Environment/TrashBag_1.gltf', sizeId: 'clut_trashbag_1', clutterOnly: true },
+  clut_trashbag_2: { path: './assets/quaternius/zombie-kit/Environment/TrashBag_2.gltf', sizeId: 'clut_trashbag_2', clutterOnly: true },
+  clut_barrel: { path: './assets/quaternius/zombie-kit/Environment/Barrel.gltf', sizeId: 'barrel', clutterOnly: true },
+  clut_trashcan: { path: './assets/kenney/furniture/trashcan.glb', sizeId: 'clut_trashcan', clutterOnly: true },
+  clut_pallet_broken: { path: './assets/quaternius/zombie-kit/Environment/Pallet_Broken.gltf', sizeId: 'clut_pallet_broken', clutterOnly: true },
+  clut_box_open: { path: './assets/kenney/survival/box-open.glb', sizeId: 'crate', clutterOnly: true },
+  clut_rubble: { path: './assets/kenney/graveyard/debris.glb', sizeId: 'clut_rubble', clutterOnly: true },
+  clut_cinderblock: { path: './assets/quaternius/zombie-kit/Environment/CinderBlock.gltf', sizeId: 'clut_cinderblock', clutterOnly: true },
+  clut_wheel: { path: './assets/quaternius/zombie-kit/Environment/Wheel.gltf', sizeId: 'clut_wheel', clutterOnly: true },
+  clut_wheels_stack: { path: './assets/quaternius/zombie-kit/Environment/Wheels_Stack.gltf', sizeId: 'clut_wheels_stack', clutterOnly: true },
+  clut_car_bumper: { path: './assets/kenney/cars/debris-bumper.glb', sizeId: 'clut_car_bumper', clutterOnly: true },
+  clut_car_door: { path: './assets/kenney/cars/debris-door.glb', sizeId: 'clut_car_door', clutterOnly: true },
+  clut_barrier_plastic: { path: './assets/quaternius/zombie-kit/Environment/PlasticBarrier.gltf', sizeId: 'clut_barrier_plastic', clutterOnly: true },
+  clut_blood_1: { path: './assets/quaternius/zombie-kit/Environment/Blood_1.gltf', sizeId: 'clut_blood_1', clutterOnly: true },
+  clut_blood_2: { path: './assets/quaternius/zombie-kit/Environment/Blood_2.gltf', sizeId: 'clut_blood_2', clutterOnly: true },
+  clut_blood_3: { path: './assets/quaternius/zombie-kit/Environment/Blood_3.gltf', sizeId: 'clut_blood_3', clutterOnly: true },
+
   // Kenney Furniture Kit (embedded textures — exact settings.json autoScale fit)
   furn_bed: { path: './assets/kenney/furniture/bedSingle.glb', sizeId: 'bed', kind: 'furniture', fitBox: true },
   furn_hospital_bed: { path: './assets/kenney/furniture/bedSingle.glb', sizeId: 'hospital_bed', kind: 'furniture', fitBox: true },

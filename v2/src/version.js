@@ -1,2 +1,2 @@
 // === VERSION ===
-export const V2_VERSION = 'v2.L2.16';
+export const V2_VERSION = 'v2.L2.17';

@@ -48,7 +48,7 @@ export function createDebugPanel(rootElement, options) {
   mapLine.className = 'debug-meta';
   if (mapInfo) {
     const objStr = counts
-      ? ` · ${counts.buildings} bldgs · ${counts.furnishings ?? 0} furn · ${counts.volumes} vols`
+      ? ` · ${counts.buildings} bldgs · ${counts.furnishings ?? 0} furn · ${counts.volumes} vols${Number.isFinite(counts.litLamps) ? ` · lit lamps: ${counts.litLamps}` : ''}`
       : '';
     mapLine.textContent =
       `Map: ${mapInfo.id} (${mapInfo.size}×${mapInfo.size} @ ${mapInfo.tileSizeM}m)${objStr}`;

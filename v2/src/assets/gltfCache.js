@@ -170,6 +170,7 @@ export function createGltfCache(autoScale, config, logger = null) {
   const loadedByKey = new Map();
   const failedKeys = [];
   const failedPaths = new Set();
+  let activeManifestTotal = Object.keys(ASSET_MANIFEST).length;
 
   const tileSizeM = Number(config?.tileSizeM) || 2;
   const wallHeightM = Number(config?.buildings?.wallHeightM) || 3.0;
@@ -184,8 +185,9 @@ export function createGltfCache(autoScale, config, logger = null) {
     return promise;
   }
 
-  async function loadAll(onProgress = null) {
-    const entries = Object.entries(ASSET_MANIFEST);
+  async function loadAll(onProgress = null, { skipClutter = false } = {}) {
+    const entries = Object.entries(ASSET_MANIFEST).filter(([, def]) => !(skipClutter && def.clutterOnly));
+    activeManifestTotal = entries.length;
     const uniquePaths = [...new Set(entries.map(([, def]) => def.path))];
     let done = 0;
     const total = uniquePaths.length;
@@ -261,14 +263,14 @@ export function createGltfCache(autoScale, config, logger = null) {
     if (!srcBox) return null;
     const dummy = new THREE.Object3D();
     dummy.position.set(tr.x, tr.y || 0, tr.z);
-    dummy.rotation.set(0, tr.rotY || 0, 0);
+    dummy.rotation.set(tr.rotX || 0, tr.rotY || 0, tr.rotZ || 0);
     dummy.scale.set(tr.sx ?? 1, tr.sy ?? 1, tr.sz ?? 1);
     dummy.updateMatrix();
     const box = srcBox.clone().applyMatrix4(dummy.matrix);
     return { minX: box.min.x, maxX: box.max.x, minY: box.min.y, maxY: box.max.y, minZ: box.min.z, maxZ: box.max.z };
   }
 
-  function addInstancedAsset(parent, key, instances, disposables, { noGlass = false, tintHex = null, polygonOffset = false } = {}) {
+  function addInstancedAsset(parent, key, instances, disposables, { noGlass = false, tintHex = null, polygonOffset = false, polygonOffsetFactor = 1, polygonOffsetUnits = 1, depthWrite = true, doubleSide = false } = {}) {
     const entry = loadedByKey.get(key);
     const parts = noGlass && entry?.partsNoGlass ? entry.partsNoGlass : entry?.parts;
     if (!parts || !parts.length || !instances.length) return false;
@@ -276,22 +278,27 @@ export function createGltfCache(autoScale, config, logger = null) {
     const dummy = new THREE.Object3D();
     const finalMatrix = new THREE.Matrix4();
 
+    let meshCount = 0;
     for (const part of parts) {
-      const needCloneMat = (tintHex && !part.isGlass) || polygonOffset;
+      const needCloneMat = (tintHex && !part.isGlass) || polygonOffset || depthWrite === false || doubleSide;
       const mat = needCloneMat
         ? tuneMaterialForMobile(part.material, tintHex && !part.isGlass ? tintHex : null)
         : part.material;
-      if (polygonOffset && mat) {
-        mat.polygonOffset = true;
-        mat.polygonOffsetFactor = 1;
-        mat.polygonOffsetUnits = 1;
+      if (mat) {
+        if (polygonOffset) {
+          mat.polygonOffset = true;
+          mat.polygonOffsetFactor = polygonOffsetFactor;
+          mat.polygonOffsetUnits = polygonOffsetUnits;
+        }
+        if (depthWrite === false) mat.depthWrite = false;
+        if (doubleSide) mat.side = THREE.DoubleSide;
       }
       const inst = new THREE.InstancedMesh(part.geometry, mat, instances.length);
       inst.userData.sharedGeo = true;
       for (let i = 0; i < instances.length; i += 1) {
         const it = instances[i];
         dummy.position.set(it.x, it.y || 0, it.z);
-        dummy.rotation.set(0, it.rotY || 0, 0);
+        dummy.rotation.set(it.rotX || 0, it.rotY || 0, it.rotZ || 0);
         dummy.scale.set(it.sx ?? 1, it.sy ?? 1, it.sz ?? 1);
         dummy.updateMatrix();
         finalMatrix.multiplyMatrices(dummy.matrix, part.localMatrix);
@@ -300,8 +307,9 @@ export function createGltfCache(autoScale, config, logger = null) {
       inst.instanceMatrix.needsUpdate = true;
       parent.add(inst);
       if (needCloneMat) disposables.push(mat);
+      meshCount += 1;
     }
-    return true;
+    return meshCount;
   }
 
   return {
@@ -321,7 +329,7 @@ export function createGltfCache(autoScale, config, logger = null) {
     getFailures: () => [...failedKeys],
     getStats: () => ({
       loaded: loadedByKey.size,
-      total: Object.keys(ASSET_MANIFEST).length,
+      total: activeManifestTotal,
       failedCount: failedKeys.length,
     }),
   };

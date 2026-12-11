@@ -1,4 +1,10 @@
-# Changelog — Zombie Sim v2 (`v2.L2.15`)
+# Changelog — Zombie Sim v2 (`v2.L2.17`)
+
+## v2.L2.17 — Layer 2 Visuals: Night Lamp Mood & Apocalypse Clutter
+- **Version bumped** to `v2.L2.17` (`src/version.js`, `data/settings.json`, `src/core/config.js`, `CHANGELOG.md` title).
+- **Feature 1 — Night Lamp Mood (`src/world/lampMoodLogic.js`, `src/render/lampMood.js`, `src/render/mapRenderer.js`, `src/ui/debugPanel.js`, `src/main.js`):** Deterministically lights 4–5 spaced (`>= 30 m`) real `streetlamp` objects with warm `PointLight`s (`castShadow = false`, max 5, `visible = false` in day) + an instanced glowing-head mesh, smoothly fading across dusk/dawn from `settings.lampMood`.
+- **Feature 2 — Apocalypse Clutter (`src/world/clutterPlacement.js`, `src/render/clutterPass.js`, `src/world/mutators.js`, `src/assets/manifest.js`, `src/assets/gltfCache.js`, `src/bots/botLog.js`, `src/ui/botPanel.js`):** Deterministic seeded clutter (`settings.clutter.density` default `1.0`, `?clutter=0..3`, zero load/placement at `0`, own RNG) across 10 instanced types (trash bags, paper litter, tipped bins/barrels, broken pallets/crates, tires, rubble/cinder blocks, car debris, barriers, flat `Blood_1/2/3` decals at `y = 0.015..0.028` with `depthWrite: false` + `polygonOffset`, and tilted dark wrecked cars). Small clutter is visual-only; wrecks register as real blockers via `addWreckVehicle` + `syncMeshBounds` while preserving reachability of all doors, gates, and IPs. Added `clutter density=<d> instances=<n> wrecks=<n>` to Download Log.
+- **World Check (`src/debug/worldCheckL2Visuals.js`, `src/debug/worldCheck.js`):** Added light startup checks `WC-L2-45`–`WC-L2-51`.
 
 ## v2.L2.16 — WC-L2-32 counts dead zombies
 - WC-L2-32 now counts dead zombies instead of "kill" log lines, because the capped bot log was trimming the early kill entry (`src/debug/worldCheckL2Step5.js`).

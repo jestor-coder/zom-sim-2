@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L2.16',
+  version: 'v2.L2.17',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -269,6 +269,28 @@ export const DEFAULT_SETTINGS = Object.freeze({
     flipLimit: 4,
     flipWindowSec: 10,
     ignoreTargetSec: 8,
+  },
+  lampMood: {
+    litCount: 5, minSpacingM: 30, seedSalt: 4099,
+    color: '#ffb866', headColor: '#ffe2a8', intensity: 18, distance: 18, decay: 1.6, headRadiusM: 0.24,
+    fadeInStartHour: 17.5, fadeInEndHour: 19.5, fadeOutStartHour: 5.5, fadeOutEndHour: 7.5,
+  },
+  clutter: {
+    density: 1.0, maxDensity: 3.0, seedSalt: 7919, maxInstances: 450, maxWrecks: 8,
+    minWreckSpacingM: 6, keepClearDoorTiles: 2, decalYMin: 0.015, decalYMax: 0.028,
+    wreckMaxTiltRad: 0.08, wreckTintHex: '#66625a', maxDrawCalls: 20,
+    types: {
+      trashBags: { count: 48, prob: 0.14, scaleMin: 0.8, scaleMax: 1.2 },
+      litter: { count: 110, prob: 0.28, scaleMin: 0.16, scaleMax: 0.3 },
+      tippedBins: { count: 28, prob: 0.09, scaleMin: 0.9, scaleMax: 1.05 },
+      cratesPallets: { count: 32, prob: 0.12, scaleMin: 0.9, scaleMax: 1.1 },
+      tires: { count: 30, prob: 0.1, scaleMin: 0.9, scaleMax: 1.1 },
+      rubble: { count: 44, prob: 0.12, scaleMin: 0.85, scaleMax: 1.2 },
+      carDebris: { count: 26, prob: 0.08, scaleMin: 0.9, scaleMax: 1.2 },
+      barriers: { count: 16, prob: 0.06, scaleMin: 0.95, scaleMax: 1.05 },
+      bloodStains: { count: 38, prob: 0.1, scale1Min: 0.3, scale1Max: 0.5, scale23Min: 0.4, scale23Max: 0.7 },
+      wrecks: { count: 6, prob: 0.08, debrisPerWreck: 2 },
+    },
   },
 });
 

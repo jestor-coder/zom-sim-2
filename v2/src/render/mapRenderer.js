@@ -8,6 +8,7 @@ import { TAGS } from '../world/worldIndex.js';
 import { pickVehicleAssetKey } from '../assets/manifest.js';
 import { buildAllBuildings, alignRotationForBounds } from './buildingRenderer.js';
 import { createFenceRenderer } from './fenceRenderer.js';
+import { lampRotYTowardRoad } from '../world/lampMoodLogic.js';
 
 const TILE_PX = 16;
 
@@ -87,18 +88,6 @@ const addBoxes = (p, items, hex, d) => addInstanced(p, new THREE.BoxGeometry(1, 
 const addCyls = (p, items, hex, seg, d) => addInstanced(p, new THREE.CylinderGeometry(0.45, 0.5, 1, seg), items, hex, d);
 
 // === CREATE_MAP_RENDERER ===
-// === STREETLAMP FACING: point the lamp arm (model arm is -Z) at the nearest road tile ===
-function lampRotYTowardRoad(world, obj) {
-  const grid = world.getTerrainGrid();
-  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-  for (let r = 1; r <= 3; r += 1) {
-    for (const [dx, dz] of dirs) {
-      if (grid[obj.tz + dz * r]?.[obj.tx + dx * r] === 'road') return Math.atan2(-dx, -dz);
-    }
-  }
-  return 0;
-}
-
 export function createMapRenderer(scene, world, config, rng, gltfCache = null, events = null) {
   const info = world.getMapInfo();
   const { tileSizeM, worldSizeM } = info;
@@ -329,6 +318,7 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
     setCutawayRoofs,
     isCutawayRoofs: () => forceCutaway,
     getGroundInfo: () => ({ y: groundMesh.position.y, polygonOffset: Boolean(groundMat.polygonOffset) }),
+    appendRenderedBlocker: (entry) => { if (entry) renderedBlockers.push(entry); },
     getRenderedBounds: () => ({
       walls: [...renderedWalls],
       windows: [...renderedWindows],

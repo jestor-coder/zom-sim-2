@@ -181,7 +181,7 @@ export function createBotLog(maxEntries = 1000) {
   }
 
   function formatDownloadLog(meta = {}) {
-    const version = meta.version || 'v2.L2.13';
+    const version = meta.version || 'v2.L2.17';
     const seed = meta.seed ?? '-';
     const mapId = meta.mapId || 'town';
     const date = meta.date || new Date().toISOString();
@@ -192,6 +192,10 @@ export function createBotLog(maxEntries = 1000) {
       `Map: ${mapId} | Seed: ${seed} | Date: ${date}`,
       `Totals: ${totals.pass} ok / ${totals.fail} FAIL (${totals.total} attempts)`,
     ];
+    if (meta.clutterStats) {
+      const cs = meta.clutterStats;
+      lines.push(`clutter density=${cs.density} instances=${cs.instances} wrecks=${cs.wrecks}`);
+    }
     if (animInfo.size > 0) {
       lines.push('', '--- Animations ---');
       for (const rec of animInfo.values()) {

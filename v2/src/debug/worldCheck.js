@@ -4,15 +4,8 @@
 
 import { TAGS, getMissingRequiredTags } from '../world/worldIndex.js';
 import {
-  runSafe,
-  validatePathSteps,
-  findHomeStartTile,
-  findOneTileThrust,
-  checkLootAndAntibiotics,
-  checkBlockerBounds,
-  checkWallAndWindowAlignment,
-  checkBuildingFootprints,
-  checkInteriors,
+  runSafe, validatePathSteps, findHomeStartTile, findOneTileThrust, checkLootAndAntibiotics,
+  checkBlockerBounds, checkWallAndWindowAlignment, checkBuildingFootprints, checkInteriors,
 } from './worldCheckHelpers.js';
 import { checkBreakablesMultiSeed, checkItemChartAllowlist } from './worldCheckBreakables.js';
 import { checkClock, checkCameraClamp, checkScale } from './worldCheckStep8.js';
@@ -35,12 +28,13 @@ import { runL2Step4Checks } from './worldCheckL2Step4.js';
 import { runL2Step5Checks } from './worldCheckL2Step5.js';
 import { runL2Step6Checks } from './worldCheckL2Step6.js';
 import { runL2Step6bChecks } from './worldCheckL2Step6b.js';
+import { runL2VisualChecks } from './worldCheckL2Visuals.js';
 import { HEAVY_CHECK_IDS, isHeavyCheck, makeSkippedHeavyResult, runHeavyWorldChecks } from './heavyChecks.js';
 export { HEAVY_CHECK_IDS, runHeavyWorldChecks };
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
-  const version = options.version || 'v2.L2.14';
+  const version = options.version || 'v2.L2.17';
   const skipHeavy = Boolean(options.skipHeavy);
   const runCheck = (id, title, fn) => {
     if (skipHeavy && isHeavyCheck(id)) return makeSkippedHeavyResult(id, title);
@@ -377,6 +371,7 @@ export function runWorldCheck(world, options = {}) {
   runL2Step5Checks(world, results, runCheck, options);
   runL2Step6Checks(world, results, runCheck, options);
   runL2Step6bChecks(results, runCheck, options);
+  runL2VisualChecks(world, results, runCheck, options);
 
   const allPass = results.every((r) => r.pass);
   return { version, mapId: mapInfo.id, seed, date: options.date || new Date().toISOString(), allPass, summary: allPass ? 'ALL PASS' : 'FAIL', results };

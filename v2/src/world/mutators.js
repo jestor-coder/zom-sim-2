@@ -5,6 +5,7 @@
 import { TAGS } from './tags.js';
 import { isBreakableObject, getFurnitureBreakDrop } from './breakables.js';
 import { makeFenceSegmentObject } from './fencePerimeter.js';
+import { makeWreckVehicleObject } from './clutterPlacement.js';
 
 function addItemToList(list, item, qty) {
   const n = Math.max(1, Math.floor(Number(qty) || 1));
@@ -205,28 +206,13 @@ export function createWorldMutators(state, { navGrid, collision }) {
       const dropTx = obj.tx;
       const dropTz = obj.tz;
       addDynamicObject({
-        id: dropId,
-        kind: 'floor_drop',
-        name: `${obj.name || 'Debris'} Drops`,
-        tags: [TAGS.FLOOR_DROP, TAGS.LOOTABLE],
-        anchorTx: dropTx,
-        anchorTz: dropTz,
-        tx: dropTx,
-        tz: dropTz,
-        w: 1,
-        d: 1,
-        facing: 'S',
+        id: dropId, kind: 'floor_drop', name: `${obj.name || 'Debris'} Drops`,
+        tags: [TAGS.FLOOR_DROP, TAGS.LOOTABLE], anchorTx: dropTx, anchorTz: dropTz,
+        tx: dropTx, tz: dropTz, w: 1, d: 1, facing: 'S',
         pose: { x: (dropTx + 0.5) * tileSizeM, y: 0, z: (dropTz + 0.5) * tileSizeM, facing: 'S' },
-        footprint: { tx: dropTx, tz: dropTz, w: 1, d: 1 },
-        bounds: { sizeX: 0.7, sizeY: 0.25, sizeZ: 0.7 },
-        sizeId: null,
-        asset: null,
-        interactionPoints: { search: { tx: dropTx, tz: dropTz, facing: 'S' } },
-        props: {
-          buildingId,
-          sourceObjectId: obj.id,
-          contents: droppedItems.map((e) => ({ ...e })),
-        },
+        footprint: { tx: dropTx, tz: dropTz, w: 1, d: 1 }, bounds: { sizeX: 0.7, sizeY: 0.25, sizeZ: 0.7 },
+        sizeId: null, asset: null, interactionPoints: { search: { tx: dropTx, tz: dropTz, facing: 'S' } },
+        props: { buildingId, sourceObjectId: obj.id, contents: droppedItems.map((e) => ({ ...e })) },
       });
     }
 
@@ -385,8 +371,24 @@ export function createWorldMutators(state, { navGrid, collision }) {
     return true;
   }
 
+  function addWreckVehicle(spec, options = {}) {
+    if (!spec?.id || state.objectsById.has(spec.id) || !spec.searchIp) return null;
+    const obj = makeWreckVehicleObject(spec, tileSizeM, state.config);
+    addDynamicObject(obj);
+    commitChange('addWreckVehicle', obj.id, { kind: 'vehicle', isWreck: true }, options);
+    return obj.id;
+  }
+
+  function removeWreckVehicle(id, options = {}) {
+    const obj = getMutable(id);
+    if (!obj || !obj.props?.isWreck) return false;
+    removeDynamicObject(id);
+    commitChange('removeWreckVehicle', id, { kind: 'vehicle', isWreck: true }, options);
+    return true;
+  }
+
   return {
     setTag, setLocked, setGlass, setBoarded, setTreeAlive, setSegmentState,
-    breakObject, barricade, resetBreakable, damageBreakable, addFenceSegment, upgradeFenceSegmentObj, syncMeshBounds, putInContainer, takeFromContainer,
+    breakObject, barricade, resetBreakable, damageBreakable, addFenceSegment, upgradeFenceSegmentObj, addWreckVehicle, removeWreckVehicle, syncMeshBounds, putInContainer, takeFromContainer,
   };
 }
