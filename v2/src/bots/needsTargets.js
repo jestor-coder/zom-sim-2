@@ -7,8 +7,9 @@
 import { TAGS, isClosedDoor } from '../world/worldIndex.js';
 import { hasUsableWeapon, hasGunWithAmmo } from './equip.js';
 import { findFenceBuildTarget, findSeenWindowToBarricade } from './buildFence.js';
+import { findEscapeOtherExit } from './escapeExit.js';
 
-const GEAR_PRIORITY_HINTS = ['weapon_locker', 'weapon_rack', 'ammo_crate', 'police', 'army', 'armoury', 'barracks', 'hardware', 'locker'];
+const GEAR_PRIORITY_HINTS = ['weapon_locker', 'weapon_rack', 'ammo_crate', 'police', 'army', 'armoury', 'barracks', 'hardware', 'garage', 'locker'];
 
 export function getTargetIp(world, id, uses) {
   for (const use of uses) {
@@ -51,11 +52,11 @@ function isPriorityGearRef(id, obj) {
   return GEAR_PRIORITY_HINTS.some((h) => hay.includes(h));
 }
 
-export function findGearContainerTarget(body, world, curTile, isBlacklisted, visitedSet = null) {
+export function findGearContainerTarget(body, world, curTile, isBlacklisted, visitedSet = null, isGearSearched = null) {
   if (!body.memory) return null;
   const containers = [];
   for (const entry of body.memory.recall(null, body)) {
-    if (isBlacklisted(entry.id)) continue;
+    if (isBlacklisted(entry.id) || (isGearSearched && isGearSearched(entry.id))) continue;
     if (entry.state === 'empty' || entry.state === 'broken' || entry.state === 'locked') continue;
     const obj = world.getObject(entry.id);
     if (!obj || !obj.tags.includes(TAGS.LOOTABLE) || obj.props?.locked === true) continue;
@@ -65,11 +66,9 @@ export function findGearContainerTarget(body, world, curTile, isBlacklisted, vis
     const dist = Math.hypot(entry.x - body.x, entry.z - body.z);
     containers.push({ id: entry.id, ip, plan: 'gear_search', prio, dist });
   }
-  if (containers.length) {
-    containers.sort((a, b) => (a.prio !== b.prio ? a.prio - b.prio : a.dist - b.dist));
-    return containers[0];
-  }
-  // Prefer entering a remembered police/army/hardware building door if we haven't searched inside yet
+  containers.sort((a, b) => (a.prio !== b.prio ? a.prio - b.prio : a.dist - b.dist));
+  if (containers.length && containers[0].prio === 0) return containers[0];
+  // Prefer entering a remembered police/army/hardware/garage building BEFORE mundane containers
   for (const bEntry of body.memory.recall('building', body)) {
     if (isBlacklisted(bEntry.id)) continue;
     const bObj = world.getObject(bEntry.id);
@@ -79,10 +78,10 @@ export function findGearContainerTarget(body, world, curTile, isBlacklisted, vis
       const key = `${d.insideTile.tx},${d.insideTile.tz}`;
       if (visitedSet && visitedSet.has(key)) continue;
       const ip = { tx: d.insideTile.tx, tz: d.insideTile.tz };
-      if (isReachable(world, curTile, ip)) return { id: bEntry.id, ip, plan: 'gear_enter' };
+      if (isReachable(world, curTile, ip)) return { id: bEntry.id, ip, plan: 'gear_enter', prio: 0 };
     }
   }
-  return null;
+  return containers.length ? containers[0] : null;
 }
 
 export function findTreeTarget(body, world, curTile, isBlacklisted) {
@@ -294,7 +293,7 @@ function breakOutGoal(world, indoors, need, needVal, score) {
 }
 
 // === SCORE_AND_PICK_GOAL ===
-export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, config = null, visitedSet = null) {
+export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, config = null, visitedSet = null, isGearSearched = null) {
   const curTile = body.getTile(world);
   const candidates = [];
   const indoors = findIndoorsBuilding(body, world, curTile);
@@ -331,11 +330,17 @@ export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, co
       plan: openDoor ? 'hide_close' : (wantBarricade ? 'hide_barricade' : (seenWin ? 'hide_barricade_window' : 'hide_here')),
     });
   } else if (threat && threat.dist <= cfg.fleeDistM) {
+    // === ESCAPE_OTHER_EXIT ===
+    const keepEsc = (state.goal?.name === 'flee' && state.step === 'moving' &&
+      (state.goal.plan === 'flee_escape_door' || state.goal.plan === 'flee_escape_window')) ? state.goal : null;
+    const escExit = keepEsc || (indoors ? findEscapeOtherExit(body, world, curTile, indoors, threat, cfg, isBlacklisted, { getBuildingDoors, isReachable }) : null);
     // keep running to the current flee spot while it stays valid (stops flip-flopping between two spots)
-    const keep = (state.goal?.name === 'flee' && state.step === 'moving' && state.goal.ip && isFleeSpotOk(body, world, threat, state.goal.ip)) ? state.goal : null;
-    const shelter = keep ? null : findFleeShelterTarget(body, world, curTile, threat, isBlacklisted);
-    const awayTile = (keep || shelter) ? null : pickFleeAwayTile(body, world, threat);
-    if (keep) {
+    const keep = escExit ? null : ((state.goal?.name === 'flee' && state.step === 'moving' && state.goal.ip && isFleeSpotOk(body, world, threat, state.goal.ip)) ? state.goal : null);
+    const shelter = (escExit || keep) ? null : findFleeShelterTarget(body, world, curTile, threat, isBlacklisted);
+    const awayTile = (escExit || keep || shelter) ? null : pickFleeAwayTile(body, world, threat);
+    if (escExit) {
+      candidates.push({ ...escExit, name: 'flee', score: Math.max(body.fear, 15) + cfg.criticalBonus, need: 'fear', needVal: Math.round(body.fear) });
+    } else if (keep) {
       candidates.push({ ...keep, score: Math.max(body.fear, 15) + cfg.criticalBonus, needVal: Math.round(body.fear) });
     } else if (shelter || awayTile) {
       const score = Math.max(body.fear, 15) + cfg.criticalBonus;
@@ -388,9 +393,10 @@ export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, co
   }
 
   if (!armed) {
-    const gear = findGearContainerTarget(body, world, curTile, isBlacklisted, visitedSet);
+    const gear = findGearContainerTarget(body, world, curTile, isBlacklisted, visitedSet, isGearSearched);
     if (gear) {
-      candidates.push({ name: 'gearUp', score: cfg.gearUpWish, need: 'weapon', needVal: 0, targetId: gear.id, ip: gear.ip, plan: gear.plan });
+      const gScore = cfg.gearUpWish + (gear.prio === 0 ? (cfg.gearUpPriorityBonus ?? 10) : 0);
+      candidates.push({ name: 'gearUp', score: gScore, need: 'weapon', needVal: 0, targetId: gear.id, ip: gear.ip, plan: gear.plan });
     }
   }
 

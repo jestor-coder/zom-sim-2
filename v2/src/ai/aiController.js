@@ -9,7 +9,7 @@ import { buildObservation } from './observe.js';
 import { buildGoalMenu, validateGoalReply } from './goals.js';
 import { buildPrompt } from './prompt.js';
 import { callProvider, testConnection } from './providers.js';
-import { createAiStats, redact } from './aiStats.js';
+import { createAiStats, redact, summarizeObservationNeeds } from './aiStats.js';
 
 function hashStr(s) {
   let h = 2166136261 >>> 0;
@@ -26,7 +26,7 @@ function stripJsonFence(text) {
 // === CREATE_AI_CONTROLLER ===
 export function createAiController({
   config = null, getSettings = null, fetchImpl = null,
-  nowMs = null, setTimer = null, clearTimer = null,
+  nowMs = null, setTimer = null, clearTimer = null, onDecision = null,
 } = {}) {
   const clockNow = typeof nowMs === 'function' ? nowMs : () => Date.now();
   const aiCfg = config?.ai || {};
@@ -64,15 +64,20 @@ export function createAiController({
   }
 
   function pushDecision(rec, apiKey = '') {
-    decisions.push({
+    const entry = {
       gameTime: String(rec.gameTime || lastStamp),
+      gameTimeSec: Number.isFinite(rec.gameTimeSec) ? Math.round(Number(rec.gameTimeSec)) : 0,
       botId: String(rec.botId || '-'),
       goal: rec.goal ? String(rec.goal) : null,
       targetId: rec.targetId ? String(rec.targetId) : null,
       source: rec.source === 'ai' ? 'ai' : 'fallback',
       reason: redact(String(rec.reason || 'ok'), apiKey),
-    });
+    };
+    decisions.push(entry);
     if (decisions.length > decisionLogMax) decisions.shift();
+    if (typeof onDecision === 'function') {
+      try { onDecision({ ...entry }); } catch { /* ignore */ }
+    }
   }
 
   function resetPauseAndBackoff() {
@@ -97,10 +102,10 @@ export function createAiController({
     brain.setAiEventHandler((ev) => {
       if (!ev) return;
       if (ev.status === 'applied') {
-        pushDecision({ gameTime: lastStamp, botId, goal: ev.goal, targetId: ev.targetId, source: 'ai', reason: 'ok' }, apiKey);
+        pushDecision({ gameTime: lastStamp, gameTimeSec: ev.gameTimeSec, botId, goal: ev.goal, targetId: ev.targetId, source: 'ai', reason: 'ok' }, apiKey);
       } else if (ev.status === 'dropped') {
         stats.recordFallback(lastStamp, botId, ev.reason || 'resolve_failed', null, apiKey);
-        pushDecision({ gameTime: lastStamp, botId, goal: ev.goal, targetId: ev.targetId, source: 'fallback', reason: ev.reason || 'resolve_failed' }, apiKey);
+        pushDecision({ gameTime: lastStamp, gameTimeSec: ev.gameTimeSec, botId, goal: ev.goal, targetId: ev.targetId, source: 'fallback', reason: ev.reason || 'resolve_failed' }, apiKey);
       }
       emitChange();
     });
@@ -184,13 +189,15 @@ export function createAiController({
 
     const obs = buildObservation(body, world, clock, config, { currentGoal: curGoal });
     const prompt = buildPrompt(obs, buildGoalMenu(obs, config));
+    const needsCtx = summarizeObservationNeeds(obs);
 
     inFlight = true;
     lastRequestRealMs = now;
     lastAttemptGameSec = curGameSec;
     lastSkipKey = '';
     callGameTimes.push(curGameSec);
-    stats.recordSent(stamp, body.id, trigger, apiKey);
+    stats.recordSent(stamp, body.id, trigger, apiKey, needsCtx);
+    const promptRec = stats.recordPromptSent(stamp, body.id, trigger, prompt, apiKey);
     emitChange();
 
     const req = { botId: body.id, provider: settings.provider, model: settings.model, apiKey };
@@ -208,8 +215,9 @@ export function createAiController({
 
       if (!res || !res.ok) {
         const reason = res?.reason || 'network_error';
-        stats.recordFallback(replyStamp, body.id, reason, res, req.apiKey);
-        pushDecision({ gameTime: replyStamp, botId: body.id, goal: goalNow?.name || null, targetId: goalNow?.targetId || null, source: 'fallback', reason }, req.apiKey);
+        stats.recordPromptReply(promptRec, `ERROR: ${reason}`, req.apiKey);
+        stats.recordFallback(replyStamp, body.id, reason, res, req.apiKey, needsCtx);
+        pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: goalNow?.name || null, targetId: goalNow?.targetId || null, source: 'fallback', reason }, req.apiKey);
         if (reason === 'rate_limited') {
           consecutive429 += 1;
           const expWait = Math.min(backoffMaxSec, backoffBaseSec * (2 ** (consecutive429 - 1)));
@@ -230,22 +238,24 @@ export function createAiController({
       backoffUntilRealMs = 0;
 
       // Rebuild valid-goal menu at reply time to reject stale/forgotten targets
+      stats.recordPromptReply(promptRec, res.text || '', req.apiKey);
       const freshObs = buildObservation(body, world, clock, config, { currentGoal: goalNow });
+      const replyNeedsCtx = summarizeObservationNeeds(freshObs) || needsCtx;
       const check = validateGoalReply(stripJsonFence(res.text), buildGoalMenu(freshObs, config));
       if (!check.ok) {
-        stats.recordFallback(replyStamp, body.id, check.reason || 'bad_json', res, req.apiKey);
-        pushDecision({ gameTime: replyStamp, botId: body.id, goal: goalNow?.name || null, targetId: goalNow?.targetId || null, source: 'fallback', reason: check.reason || 'bad_json' }, req.apiKey);
+        stats.recordFallback(replyStamp, body.id, check.reason || 'bad_json', res, req.apiKey, replyNeedsCtx);
+        pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: goalNow?.name || null, targetId: goalNow?.targetId || null, source: 'fallback', reason: check.reason || 'bad_json' }, req.apiKey);
         stats.setStatus('idle');
         emitChange();
         return;
       }
 
-      stats.recordOk(replyStamp, body.id, check.goal, check.targetId, res, req.apiKey);
+      stats.recordOk(replyStamp, body.id, check.goal, check.targetId, res, req.apiKey, replyNeedsCtx);
       stats.setStatus('idle');
       const targetBrain = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(body.id) : brain;
       if (targetBrain && typeof targetBrain.setAiGoal === 'function') {
         bindBrainEvents(targetBrain, body.id, req.apiKey);
-        targetBrain.setAiGoal({ goal: check.goal, targetId: check.targetId, expiresGameSec: replyGameSec + goalTtlSec });
+        targetBrain.setAiGoal({ goal: check.goal, targetId: check.targetId, queuedGameSec: replyGameSec, expiresGameSec: replyGameSec + goalTtlSec });
       }
       emitChange();
     });
@@ -274,8 +284,32 @@ export function createAiController({
     emitChange();
   }
 
+  function resetAfterLoad({ bots = [], botManager = null, clock = null } = {}) {
+    inFlight = false;
+    boundBrain = null;
+    lastRequestRealMs = clockNow();
+    const s = readSettings();
+    const list = Array.isArray(bots) ? bots : (botManager ? botManager.getBots() : []);
+    const body = list.find((b) => b && b.id === s.aiBotId) || list[0] || null;
+    if (body) {
+      lastBotId = body.id;
+      const g = typeof botManager?.getBotGoal === 'function' ? botManager.getBotGoal(body.id) : null;
+      const br = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(body.id) : null;
+      const stp = typeof br?.getStep === 'function' ? br.getStep() : (g ? 'active' : 'idle');
+      prevGoalKey = g ? `${g.name}|${g.targetId || ''}|${stp}` : 'idle';
+      const remZ = body.memory ? body.memory.recall('zombie', body).filter((z) => z.state !== 'DEAD') : [];
+      prevKnownZombies = new Set(remZ.map((z) => z.id));
+    } else {
+      prevGoalKey = 'idle';
+      prevKnownZombies = new Set();
+    }
+    lastAttemptGameSec = typeof botManager?.getElapsedGameSec === 'function'
+      ? botManager.getElapsedGameSec()
+      : Number(clock?.getState?.()?.totalGameSeconds ?? 0);
+  }
+
   return {
-    update, runTestConnection, notifySettingsChanged,
+    update, runTestConnection, notifySettingsChanged, resetAfterLoad,
     getStats: () => stats.getSnapshot(),
     getChangeSeq: () => stats.getChangeSeq(),
     getDecisionLog: () => decisions.map((d) => ({ ...d })),

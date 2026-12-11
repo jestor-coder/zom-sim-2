@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.5',
+  version: 'v2.L3.6',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -223,6 +223,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
     gearUpWish: 20,
     buildFenceWish: 28,
     fleeHideHoldSec: 20,
+    gearUpPriorityBonus: 10,
+    escapeDoorThreatM: 4.5,
+    escapeMinAwayM: 2.0,
   },
   ai: {
     storageKey: 'zombieSim_aiSettings_v1',
@@ -247,11 +250,18 @@ export const DEFAULT_SETTINGS = Object.freeze({
     decisionLogMax: 200,
     logMax: 40,
   },
+  save: {
+    storageKey: 'zombieSim_runSave_v1',
+    dbName: 'zombieSim_runs_v1',
+    everyRealSec: 30,
+  },
   debug: {
     failTraceMaxLines: 400,
     failTraceSampleEveryGameSec: 3600,
     failTraceLastLogs: 30,
     aiDebugMaxLines: 80,
+    aiPromptMaxChars: 3000,
+    aiPromptHistoryMax: 3,
   },
   fence: {
     woodPerSegment: 4,

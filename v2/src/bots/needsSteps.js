@@ -3,9 +3,9 @@
 // Keeps needsBrain.js modular and strictly under 400 lines. Zero Three.js, zero DOM, zero window.
 
 import { isClosedDoor } from '../world/worldIndex.js';
-import { moveTo, breakDoor, closeDoor, barricadeDoor, barricadeWindow, chopTree, fillWater, searchContainer, pickUp } from './botActions.js';
+import { moveTo, breakDoor, closeDoor, barricadeDoor, barricadeWindow, breakWindow, climbWindow, chopTree, fillWater, searchContainer, pickUp, drop } from './botActions.js';
 import { buildFenceSegment, resolveFenceConfig } from './buildFence.js';
-import { equipBest, COMBAT_LOOT_ITEMS } from './equip.js';
+import { equipBest, hasUsableWeapon, WEAPON_ITEM_IDS, COMBAT_LOOT_ITEMS } from './equip.js';
 import { attack } from './combat.js';
 
 export function tryCloseDoorSafe(body, world, doorId, botLog) {
@@ -17,9 +17,23 @@ export function tryCloseDoorSafe(body, world, doorId, botLog) {
   return res.ok;
 }
 
+const EXPENDABLE_FOR_WEAPON = Object.freeze(['flare', 'flashlight', 'concrete', 'steel', 'wood', 'empty_bottle', 'bandage']);
+const COMBAT_LOOT_SET = new Set(COMBAT_LOOT_ITEMS);
+
+function makeRoomForWeaponIfFull(body, world, itemId, targetId, botLog, config) {
+  if (!WEAPON_ITEM_IDS.includes(itemId) || hasUsableWeapon(body, config) || body.canAddItem(itemId, 1)) return;
+  const src = world.getObject(targetId);
+  if (!src?.props?.contents?.some((c) => c.item === itemId && c.qty > 0)) return;
+  const victim = EXPENDABLE_FOR_WEAPON.find((id) => body.hasItem(id, 1));
+  if (!victim) return;
+  const dRes = drop(body, world, victim, null);
+  if (botLog) botLog.record(world.getTime(), body.id, 'drop', victim, dRes);
+}
+
 export function stockUpContainer(body, world, targetId, itemOrder, botLog, config, gameTimeSec) {
   let tookAny = false;
   for (const item of itemOrder) {
+    makeRoomForWeaponIfFull(body, world, item, targetId, botLog, config);
     for (let n = 0; n < 10; n += 1) {
       const r = pickUp(body, world, item, targetId);
       if (!r.ok) break;
@@ -29,20 +43,39 @@ export function stockUpContainer(body, world, targetId, itemOrder, botLog, confi
   }
   if (tookAny) equipBest(body, config, { botLog, world });
   const afterObj = world.getObject(targetId);
-  if (body.memory && (!afterObj || !afterObj.props?.contents?.length)) {
+  const left = afterObj?.props?.contents || [];
+  if (body.memory && (!afterObj || left.length === 0)) {
     body.memory.update(targetId, { state: 'empty' }, gameTimeSec);
   }
   return tookAny;
 }
 
 export function executeArrivalStep(state, body, world, botLog, config, cfg, helpers) {
-  const { clearGoal, recordFailure, blacklistId } = helpers;
+  const { clearGoal, recordFailure, blacklistId, markGearSearched } = helpers;
   const g = state.goal;
   if (!g) return;
   body.running = false;
 
-  if (g.plan === 'explore' || g.plan === 'flee_away' || g.plan === 'gear_enter') {
+  if (g.plan === 'explore' || g.plan === 'flee_away' || g.plan === 'flee_escape_door' || g.plan === 'gear_enter') {
+    if (g.plan === 'gear_enter' && g.targetId) {
+      const bObj = world.getObject(g.targetId);
+      if (bObj?.pose) body.facePoint(bObj.pose.x, bObj.pose.z);
+    }
     if (body.memory) body.memory.scan(body, world, world, state.gameTimeSec, config, { force: true });
+    clearGoal(body);
+    return;
+  }
+  if (g.plan === 'flee_escape_window') {
+    const win = g.windowId ? world.getObject(g.windowId) : null;
+    if (!win) { clearGoal(body); return; }
+    if (win.props?.state !== 'broken' && win.props?.glass !== 'broken') {
+      const bRes = breakWindow(body, world, g.windowId);
+      if (botLog) botLog.record(world.getTime(), body.id, 'breakWindow', g.windowId, bRes);
+      if (!bRes.ok) { recordFailure(body, world, g.windowId, bRes.reason, cfg, config); clearGoal(body); return; }
+    }
+    const cRes = climbWindow(body, world, g.windowId);
+    if (botLog) botLog.record(world.getTime(), body.id, 'climbWindow', g.windowId, cRes);
+    if (!cRes.ok) recordFailure(body, world, g.windowId, cRes.reason, cfg, config);
     clearGoal(body);
     return;
   }
@@ -133,6 +166,8 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     if (!sRes.ok) { recordFailure(body, world, g.targetId, sRes.reason, cfg, config, sRes.reason === 'container_locked'); clearGoal(body); return; }
     delete state.failStreaks[g.targetId];
     stockUpContainer(body, world, g.targetId, [...COMBAT_LOOT_ITEMS, 'food', 'water_bottle'], botLog, config, state.gameTimeSec);
+    const rem = world.getObject(g.targetId)?.props?.contents || [];
+    if (markGearSearched && !rem.some((c) => COMBAT_LOOT_SET.has(c.item) && c.qty > 0)) markGearSearched(g.targetId);
     blacklistId(g.targetId, cfg);
     clearGoal(body);
     return;
@@ -145,6 +180,7 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     if (!hasFood) {
       stockUpContainer(body, world, g.targetId, [...COMBAT_LOOT_ITEMS, 'water_bottle', 'empty_bottle'], botLog, config, state.gameTimeSec);
       if (body.memory) body.memory.update(g.targetId, { state: (!sRes.items || sRes.items.length === 0) ? 'empty' : 'nofood' }, state.gameTimeSec); // remember 'no food here' so hungry bots explore instead of re-searching
+      if (markGearSearched && !(world.getObject(g.targetId)?.props?.contents || []).some((c) => COMBAT_LOOT_SET.has(c.item) && c.qty > 0)) markGearSearched(g.targetId);
       blacklistId(g.targetId, cfg);
       clearGoal(body);
       return;
@@ -155,6 +191,7 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     delete state.failStreaks[g.targetId];
     // === STOCK UP: take remaining food, water, weapons, ammo and armour ===
     stockUpContainer(body, world, g.targetId, ['food', 'water_bottle', 'empty_bottle', ...COMBAT_LOOT_ITEMS], botLog, config, state.gameTimeSec);
+    if (markGearSearched && !(world.getObject(g.targetId)?.props?.contents || []).some((c) => COMBAT_LOOT_SET.has(c.item) && c.qty > 0)) markGearSearched(g.targetId);
     state.step = 'post_action';
     state.nextVerb = 'eat';
   }

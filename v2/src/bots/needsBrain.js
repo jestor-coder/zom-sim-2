@@ -38,6 +38,9 @@ function resolveBrainConfig(config) {
     gearUpWish: Number(b.gearUpWish ?? 20),
     buildFenceWish: Number(b.buildFenceWish ?? 28),
     fleeHideHoldSec: Math.max(0, Number(b.fleeHideHoldSec ?? 20)),
+    gearUpPriorityBonus: Number(b.gearUpPriorityBonus ?? 10),
+    escapeDoorThreatM: Math.max(1.5, Number(b.escapeDoorThreatM ?? 4.5)),
+    escapeMinAwayM: Math.max(1.0, Number(b.escapeMinAwayM ?? 2.0)),
     fenceWood: Math.max(1, Math.floor(Number(config?.fence?.woodPerSegment ?? 4))),
     lowAt: Number(n.lowAt ?? 30),
     criticalAt: Number(n.criticalAt ?? 10),
@@ -63,6 +66,7 @@ export function createNeedsBrain(botIndex = 0) {
     sameTileGameSec: 0,
     fleeHideSinceSec: null,
     aiGoal: null,
+    gearSearched: {},
   };
   let aiEventHandler = null;
   let visitedSet = new Set();
@@ -112,7 +116,9 @@ export function createNeedsBrain(botIndex = 0) {
     if (body) { body.running = false; body.clearPath(); body.currentAction = null; }
   }
 
-  const helpers = { clearGoal, recordFailure, blacklistId };
+  const isGearSearched = (id) => Boolean(id && state.gearSearched[id]);
+  const markGearSearched = (id) => { if (id) state.gearSearched[id] = true; };
+  const helpers = { clearGoal, recordFailure, blacklistId, markGearSearched };
 
   function startGoal(body, world, rng, botLog, config, cfg, picked) {
     if (!picked) return;
@@ -182,6 +188,7 @@ export function createNeedsBrain(botIndex = 0) {
     state.aiGoal = {
       goal: String(spec.goal),
       targetId: spec.targetId ? String(spec.targetId) : null,
+      queuedGameSec: Number.isFinite(spec.queuedGameSec) ? Number(spec.queuedGameSec) : state.gameTimeSec,
       expiresGameSec: Number.isFinite(spec.expiresGameSec) ? Number(spec.expiresGameSec) : (state.gameTimeSec + 600),
     };
     return true;
@@ -228,6 +235,7 @@ export function createNeedsBrain(botIndex = 0) {
   function tick(body, world, dt, ctx = {}) {
     if (!body || body.dead) return;
     const { rng = null, botLog = null, config = null, gameTimeSec = null, gameSec = null } = ctx;
+    if (body.vault) { body.stepMovement(world, dt, { botLog }); return; }
     const cfg = resolveBrainConfig(config);
     const stepGameSec = Number.isFinite(gameSec) ? Math.max(0, gameSec) : Math.max(0, (Number(dt) || 0) * cfg.gameSecPerRealSec);
     state.gameTimeSec = Number.isFinite(gameTimeSec) ? Number(gameTimeSec) : (state.gameTimeSec + stepGameSec);
@@ -285,14 +293,14 @@ export function createNeedsBrain(botIndex = 0) {
             if (aiPicked) {
               aiPicked.aiExpiresGameSec = spec.expiresGameSec;
               startGoal(body, world, rng, botLog, config, cfg, aiPicked);
-              if (aiEventHandler) aiEventHandler({ status: 'applied', goal: aiPicked.name, targetId: aiPicked.targetId, gameTimeSec: state.gameTimeSec });
+              if (aiEventHandler) aiEventHandler({ status: 'applied', goal: aiPicked.name, targetId: aiPicked.targetId, gameTimeSec: Number.isFinite(spec.queuedGameSec) ? spec.queuedGameSec : state.gameTimeSec });
               return;
             }
             if (aiEventHandler) aiEventHandler({ status: 'dropped', goal: spec.goal, targetId: spec.targetId, reason: 'resolve_failed', gameTimeSec: state.gameTimeSec });
           }
         }
       }
-      const picked = scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, config, visitedSet);
+      const picked = scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, config, visitedSet, isGearSearched);
       // === FLEE_HIDE_HYSTERESIS ===
       const curG = state.goal?.name;
       const flipFleeHide = (curG === 'flee' && picked.name === 'hide') || (curG === 'hide' && picked.name === 'flee');
@@ -374,6 +382,7 @@ export function createNeedsBrain(botIndex = 0) {
     state.sameTileGameSec = Number(data.sameTileGameSec ?? 0);
     state.fleeHideSinceSec = Number.isFinite(data.fleeHideSinceSec) ? Number(data.fleeHideSinceSec) : null;
     state.aiGoal = data.aiGoal && typeof data.aiGoal === 'object' ? JSON.parse(JSON.stringify(data.aiGoal)) : null;
+    state.gearSearched = data.gearSearched && typeof data.gearSearched === 'object' ? { ...data.gearSearched } : {};
   }
 
   return { type: 'needs', tick, queueOverride, setAiGoal, setAiEventHandler, getStep: () => state.step, getGoal, serialize, restore };

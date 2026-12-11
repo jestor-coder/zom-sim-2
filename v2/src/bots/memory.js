@@ -58,6 +58,9 @@ function deriveObjectKindAndState(obj) {
     }
     return { kind: firstTag, state: 'intact' };
   }
+  if (obj.kind === 'vehicle' && Array.isArray(obj.props?.contents)) {
+    return { kind: firstTag, state: obj.props.contents.length === 0 ? 'empty' : 'has_loot' };
+  }
   if (obj.kind === 'floor_drop') {
     const hasLoot = Array.isArray(obj.props?.contents) && obj.props.contents.length > 0;
     return { kind: firstTag, state: hasLoot ? 'has_loot' : 'empty' };

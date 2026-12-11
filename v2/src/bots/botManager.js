@@ -248,6 +248,40 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
     return true;
   }
 
+  function serialize() {
+    return {
+      spawned,
+      brainType: activeBrainType,
+      elapsedGameSec,
+      bots: bots.map((e) => ({ brainType: e.brainType, body: e.body.serialize(), brain: e.brain.serialize() })),
+    };
+  }
+
+  function restore(data) {
+    if (!data || typeof data !== 'object') return false;
+    if (cachedPerc) cachedPerc.refresh();
+    spawned = Boolean(data.spawned);
+    activeBrainType = normalizeBrainType(data.brainType || activeBrainType);
+    elapsedGameSec = Number.isFinite(data.elapsedGameSec)
+      ? Number(data.elapsedGameSec)
+      : (clock ? Number(clock.getState().totalGameSeconds || 0) : 0);
+    bots = [];
+    if (spawned && Array.isArray(data.bots)) {
+      data.bots.forEach((rec, idx) => {
+        const bType = normalizeBrainType(rec.brainType || activeBrainType);
+        const body = createBotBody({
+          id: rec.body.id, name: rec.body.name, color: rec.body.color,
+          x: rec.body.x, z: rec.body.z, facing: rec.body.facing, config, botLog,
+        });
+        body.restore(rec.body);
+        const botBrain = makeBrain(bType, idx);
+        botBrain.restore(rec.brain);
+        bots.push({ body, brain: botBrain, brainType: bType, lastZombiesSeen: 0 });
+      });
+    }
+    return true;
+  }
+
   function dispose() {
     if (unsubNoise) unsubNoise();
     if (unsubWorld) unsubWorld();
@@ -257,6 +291,6 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
   return {
     spawn, despawn, toggle, isSpawned: () => spawned, getBrainType: () => activeBrainType,
     getBotGoal, getBotBrain, getElapsedGameSec: () => elapsedGameSec, update, handleNoise, sendNearestBotToIp, getBots, getBot, botLog,
-    getSnapshot, loadSnapshot, dispose,
+    getSnapshot, loadSnapshot, serialize, restore, dispose,
   };
 }

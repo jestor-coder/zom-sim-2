@@ -23,6 +23,7 @@ export function createHud(rootElement, options) {
     onToggleBots,
     onCycleCamera,
     onOpenAi,
+    onResumeSave,
     onToggleGrid,
     onToggleScaleCheck,
     onToggleNav,
@@ -105,6 +106,8 @@ export function createHud(rootElement, options) {
     bar.appendChild(camBtn);
   }
   addBtn(bar, '🔑 AI', 'AI settings & prompt preview', onOpenAi);
+  const resumeBtn = addBtn(bar, 'Resume save', 'Resume last saved run', onResumeSave);
+  if (resumeBtn) resumeBtn.hidden = true;
   const aiStatusEl = document.createElement('span');
   aiStatusEl.className = 'hud-time';
   aiStatusEl.style.fontSize = '12px';
@@ -177,8 +180,12 @@ export function createHud(rootElement, options) {
   }
 
   let lastAiKey = '';
-  function setAiStatus({ visible = false, status = 'off', calls = 0, tokens = 0 } = {}) {
-    const txt = visible ? `AI: ${status} · ${calls} calls · ${tokens} tok` : '';
+  function setResumeAvailable(avail) {
+    if (resumeBtn) resumeBtn.hidden = !avail;
+  }
+
+  function setAiStatus({ visible = false, status = 'off', calls = 0, tokens = 0, text = null } = {}) {
+    const txt = visible ? (text || `AI: ${status} · ${calls} calls · ${tokens} tok`) : '';
     const key = `${visible ? 1 : 0}|${txt}`;
     if (key === lastAiKey) return;
     lastAiKey = key;
@@ -186,5 +193,5 @@ export function createHud(rootElement, options) {
     if (visible) aiStatusEl.textContent = txt;
   }
 
-  return { element: bar, update, setRecordingState, setToggleStates, setCameraButton, setAiStatus };
+  return { element: bar, update, setRecordingState, setToggleStates, setCameraButton, setAiStatus, setResumeAvailable };
 }

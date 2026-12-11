@@ -40,6 +40,10 @@ import { createAiController } from './ai/aiController.js';
 import { buildObservation } from './ai/observe.js';
 import { buildGoalMenu } from './ai/goals.js';
 import { buildPrompt } from './ai/prompt.js';
+import { createDecisionLog } from './save/decisionLog.js';
+import { createRunSaveStore } from './save/runSave.js';
+import { createReplayDriver, loadReplaySource } from './save/replay.js';
+import { createSaveController, showNoticeToast } from './save/saveWiring.js';
 
 function readUrlParams() {
   const params = new URLSearchParams(window.location.search);
@@ -59,6 +63,7 @@ function readUrlParams() {
     brain: params.get('brain') || null,
     zombies: params.get('zombies') !== '0',
     clutter: parseNum('clutter'),
+    replay: params.get('replay') || null,
   };
 }
 
@@ -90,23 +95,29 @@ async function boot() {
   ]);
   const config = createConfig(rawSettings);
 
-  const mapUrl = urlParams.map ? `./data/maps/${urlParams.map}.json` : config.defaultMapUrl;
+  const runSaveStore = createRunSaveStore(config);
+  let replayDriver = null; let replayNotice = null;
+  if (urlParams.replay) {
+    const rLoad = await loadReplaySource(urlParams.replay, { runSaveStore });
+    if (rLoad.ok) replayDriver = createReplayDriver(rLoad.log, { config });
+    else replayNotice = `Replay unavailable (${rLoad.reason}) — running normally.`;
+  }
+  const rp = replayDriver ? replayDriver.getBootParams() : null;
+  const useMap = rp?.mapId || urlParams.map;
+  const mapUrl = useMap ? `./data/maps/${useMap}.json` : config.defaultMapUrl;
   const mapRes = await fetch(mapUrl, { cache: 'no-cache' });
   if (!mapRes.ok) throw new Error(`Failed to load map "${mapUrl}": HTTP ${mapRes.status}`);
   const rawMap = await mapRes.json();
   const mapData = parseMap(rawMap);
 
-  const seed = urlParams.seed ?? mapData.seedDefault ?? config.seedDefault;
+  const seed = rp?.seed ?? urlParams.seed ?? mapData.seedDefault ?? config.seedDefault;
   const rng = createRng(seed);
   const events = createEventBus();
   const log = createLogger();
   log.info('BOOT', `Starting Zombie Sim ${V2_VERSION} (seed=${rng.getSeed()})`);
 
-  const clock = createGameClock(config.time, {
-    events,
-    startDay: urlParams.day,
-    startHour: urlParams.hour,
-  });
+  const startDay = rp?.startDay ?? urlParams.day; const startHour = rp?.startHour ?? urlParams.hour;
+  const clock = createGameClock(config.time, { events, startDay, startHour });
 
   const world = createWorld(mapData, { config, lootTables, clock, rng, events, log });
   const mapInfo = world.getMapInfo();
@@ -147,22 +158,9 @@ async function boot() {
   };
   let worldCheckReport = runWorldCheck(world, { ...worldCheckOptions, skipHeavy: true });
 
-  const cameraRig = createCameraRig(worldRenderer.domElement, config, {
-    worldBoundsM: mapInfo.worldSizeM,
-    homeTarget: world.getHomeFocus(),
-    getRuleVolumes: () => world.getRuleVolumes(),
-  });
+  const cameraRig = createCameraRig(worldRenderer.domElement, config, { worldBoundsM: mapInfo.worldSizeM, homeTarget: world.getHomeFocus(), getRuleVolumes: () => world.getRuleVolumes() });
 
-  const overlays = createOverlays(worldRenderer.scene, config, {
-    world,
-    events,
-    worldSizeM: mapInfo.worldSizeM,
-    debugMode: urlParams.debug,
-    gridVisible: initialDebugOn,
-    navVisible: false,
-    volumesVisible: false,
-    ipVisible: false,
-  });
+  const overlays = createOverlays(worldRenderer.scene, config, { world, events, worldSizeM: mapInfo.worldSizeM, debugMode: urlParams.debug, gridVisible: initialDebugOn, navVisible: false, volumesVisible: false, ipVisible: false });
 
   const debugAgentOverlay = createDebugAgentOverlay(worldRenderer.scene, hudRoot, world, config, { enabled: urlParams.debug });
 
@@ -176,7 +174,10 @@ async function boot() {
   });
   const zombieRenderer = createZombieRenderer(worldRenderer.scene, gltfCache, { config, log });
   let followCam = null;
-  const aiController = createAiController({ config, getSettings: () => getAiSettings(config), fetchImpl: typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null });
+  const decisionLog = createDecisionLog({ version: V2_VERSION, seed: rng.getSeed(), mapId: mapInfo.id, startDay: startDay ?? config.time.startDay, startHour: startHour ?? config.time.startHour, aiBotId: getAiSettings(config).aiBotId, maxEntries: config.ai?.decisionLogMax });
+  let saveCtrl = null;
+  const aiController = createAiController({ config, getSettings: () => getAiSettings(config), fetchImpl: replayDriver ? null : (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null), onDecision: (rec) => { decisionLog.record(rec, getAiSettings(config).apiKey); if (!replayDriver && saveCtrl) saveCtrl.triggerAutoSave(); } });
+  saveCtrl = createSaveController({ version: V2_VERSION, seed: rng.getSeed(), config, world, botManager, zombieManager, clock, decisionLog, runSaveStore, aiController, onStateRestored: () => { if (hud) hud.setResumeAvailable(false); syncDebugUi(); syncAiHud(); } });
   const botPanel = createBotPanel(hudRoot, {
     botManager, zombieManager, world, version: V2_VERSION, seed: rng.getSeed(), clutterStats: clutterPass.stats, config,
     getWorldCheckReport: () => worldCheckReport, getAiDebugText: () => aiController.formatDebugText(),
@@ -195,7 +196,7 @@ async function boot() {
     },
   });
 
-  if (urlParams.bots) {
+  if (urlParams.bots || replayDriver) {
     botManager.spawn();
     zombieManager.spawn(botManager.getBots());
   }
@@ -219,7 +220,9 @@ async function boot() {
   const aiModal = createAiModal(hudRoot, {
     config, getBots: () => botManager.getBots(), getStats: () => aiController.getStats(),
     onTestConnection: (s) => aiController.runTestConnection(s),
-    onSettingsChanged: () => { aiController.notifySettingsChanged(); syncAiHud(); },
+    onSettingsChanged: (s) => { decisionLog.setAiBotId(s?.aiBotId); aiController.notifySettingsChanged(); syncAiHud(); },
+    onDownloadSave: () => saveCtrl.downloadSave(), onLoadSaveFile: (obj) => saveCtrl.loadSaveObject(obj),
+    onResumeLastSave: () => saveCtrl.resumeLastSave(), onDownloadReplay: () => saveCtrl.downloadReplay(), checkHasSave: () => runSaveStore.hasSave(),
     onStatsSubscribe: (fn) => aiController.onChange(() => { syncAiHud(); fn(); }),
     onShowPrompt: (s) => {
       const list = botManager.getBots();
@@ -240,6 +243,7 @@ async function boot() {
 
   function syncAiHud() {
     if (!hud) return;
+    if (replayDriver) { const rs = replayDriver.getStatus(); hud.setAiStatus({ visible: true, text: `REPLAY ${rs.applied}/${rs.total}` }); return; }
     const s = getAiSettings(config); const st = aiController.getStats();
     hud.setAiStatus({ visible: Boolean(s.enabled), status: st.status, calls: st.calls, tokens: st.totalTokens });
   }
@@ -279,14 +283,7 @@ async function boot() {
     if (!ipOn) breakablePopup.hide();
     if (hud) hud.setToggleStates({ botsOn, gridOn, scaleOn, navOn, volumesOn, ipOn, cutawayOn });
     debugPanel.setVisible(initialDebugOn || scaleOn || gridOn || navOn || volumesOn || ipOn || cutawayOn);
-    debugPanel.renderReport({
-      scaleReport: scaleCheck.getReport(),
-      worldCheckReport,
-      gridVisible: gridOn,
-      navVisible: navOn,
-      volumesVisible: volumesOn,
-      ipVisible: ipOn,
-    });
+    debugPanel.renderReport({ scaleReport: scaleCheck.getReport(), worldCheckReport, gridVisible: gridOn, navVisible: navOn, volumesVisible: volumesOn, ipVisible: ipOn });
     botRenderer.sync(botManager.getBots(), 0);
     zombieRenderer.sync(zombieManager.getZombies(), 0);
     overlays.syncZombiePaths(zombieManager.getZombies());
@@ -303,7 +300,7 @@ async function boot() {
     onRecordToggle: () => recorder.toggle(),
     onToggleBots: () => { const on = botManager.toggle(); if (on) zombieManager.spawn(botManager.getBots()); else { followCam.setOverview(); zombieManager.despawn(); } syncDebugUi(); },
     onCycleCamera: () => { if (!botManager.isSpawned()) return; followCam.cycleSurvivorOrFree(); syncCamButton(); },
-    onOpenAi: () => aiModal.open(),
+    onOpenAi: () => aiModal.open(), onResumeSave: () => { saveCtrl.resumeLastSave(); },
     onToggleGrid: () => { overlays.toggleGrid(); syncDebugUi(); },
     onToggleScaleCheck: () => { scaleCheck.toggle(); syncDebugUi(); },
     onToggleNav: () => { overlays.toggleNav(); syncDebugUi(); },
@@ -325,8 +322,9 @@ async function boot() {
     }
   });
 
-  lighting.update(clock.getTime()); lampMood.update(clock.getTime()); hud.update(clock.getTime()); syncAiHud();
-  syncDebugUi();
+  lighting.update(clock.getTime()); lampMood.update(clock.getTime()); hud.update(clock.getTime()); syncAiHud(); syncDebugUi();
+  if (replayNotice) showNoticeToast(hudRoot, replayNotice);
+  if (!replayDriver) runSaveStore.hasSave().then((has) => { if (has && !botManager.isSpawned()) hud.setResumeAvailable(true); });
   setProgress(100, 'Ready');
   if (loadEl) loadEl.classList.add('is-done');
 
@@ -347,7 +345,10 @@ async function boot() {
     const timeInfo = clock.getTime();
     const liveZombies = zombieManager.getZombies();
     botManager.update(rawDt, liveZombies);
-    if (botManager.isSpawned() && clock.getSpeed() > 0) aiController.update({ bots: botManager.getBots(), botManager, world, clock });
+    if (botManager.isSpawned() && clock.getSpeed() > 0) {
+      if (replayDriver) { if (replayDriver.step({ bots: botManager.getBots(), botManager, gameTimeSec: botManager.getElapsedGameSec() }) > 0) syncAiHud(); }
+      else { aiController.update({ bots: botManager.getBots(), botManager, world, clock }); saveCtrl.tick(rawDt, false); }
+    }
     zombieManager.update(rawDt, botManager.getBots());
     botRenderer.sync(botManager.getBots(), simDt);
     zombieRenderer.sync(zombieManager.getZombies(), simDt);
@@ -374,15 +375,7 @@ async function boot() {
 
     fpsFrames += 1;
     fpsAccum += rawDt;
-    if (fpsAccum >= 0.5) {
-      debugPanel.setPerfStats({
-        fps: fpsFrames / fpsAccum,
-        calls: worldRenderer.renderer.info.render.calls,
-        assetStats,
-      });
-      fpsFrames = 0;
-      fpsAccum = 0;
-    }
+    if (fpsAccum >= 0.5) { debugPanel.setPerfStats({ fps: fpsFrames / fpsAccum, calls: worldRenderer.renderer.info.render.calls, assetStats }); fpsFrames = 0; fpsAccum = 0; }
 
     requestAnimationFrame(frame);
   }

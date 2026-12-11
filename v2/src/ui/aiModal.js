@@ -117,6 +117,7 @@ function ensureAiModalStyles() {
 export function createAiModal(rootElement, {
   config = null, getBots = null, onShowPrompt = null,
   onTestConnection = null, getStats = null, onSettingsChanged = null, onStatsSubscribe = null,
+  onDownloadSave = null, onLoadSaveFile = null, onResumeLastSave = null, onDownloadReplay = null, checkHasSave = null,
 } = {}) {
   ensureAiModalStyles();
   const cfg = resolveAiCfg(config);
@@ -129,16 +130,11 @@ export function createAiModal(rootElement, {
   card.className = 'ai-card';
   card.addEventListener('pointerdown', (e) => e.stopPropagation());
 
-  const head = document.createElement('div');
-  head.className = 'ai-head';
-  const title = document.createElement('span');
-  title.className = 'ai-title';
-  title.textContent = '🔑 AI Settings';
-  const closeBtn = document.createElement('button');
-  closeBtn.type = 'button';
-  closeBtn.className = 'break-popup-close';
-  closeBtn.textContent = '×';
-  closeBtn.title = 'Close';
+  const mk = (tag, cls, text) => { const el = document.createElement(tag); if (cls) el.className = cls; if (text) el.textContent = text; return el; };
+  const head = mk('div', 'ai-head');
+  const title = mk('span', 'ai-title', '🔑 AI Settings');
+  const closeBtn = mk('button', 'break-popup-close', '×');
+  closeBtn.type = 'button'; closeBtn.title = 'Close';
   head.append(title, closeBtn);
 
   const enableRow = document.createElement('label');
@@ -149,41 +145,21 @@ export function createAiModal(rootElement, {
   enableText.textContent = 'Enable AI survivor (asks LLM at decision points)';
   enableRow.append(enableChk, enableText);
 
-  const provField = document.createElement('div');
-  provField.className = 'ai-field';
-  const provLabel = document.createElement('label');
-  provLabel.className = 'ai-label';
-  provLabel.textContent = 'Provider';
-  const provSel = document.createElement('select');
-  provSel.className = 'ai-select';
+  const provField = mk('div', 'ai-field');
+  const provSel = mk('select', 'ai-select');
   for (const [key, info] of Object.entries(cfg.providers)) {
-    const opt = document.createElement('option');
-    opt.value = key;
-    opt.textContent = info?.label || key;
-    provSel.appendChild(opt);
+    const opt = mk('option', '', info?.label || key); opt.value = key; provSel.appendChild(opt);
   }
-  provField.append(provLabel, provSel);
+  provField.append(mk('label', 'ai-label', 'Provider'), provSel);
 
-  const modelField = document.createElement('div');
-  modelField.className = 'ai-field';
-  const modelLabel = document.createElement('label');
-  modelLabel.className = 'ai-label';
-  modelLabel.textContent = 'Model';
-  const modelInput = document.createElement('input');
-  modelInput.type = 'text';
-  modelInput.className = 'ai-input';
-  modelInput.autocomplete = 'off';
-  modelInput.spellcheck = false;
-  modelField.append(modelLabel, modelInput);
+  const modelField = mk('div', 'ai-field');
+  const modelInput = mk('input', 'ai-input');
+  modelInput.type = 'text'; modelInput.autocomplete = 'off'; modelInput.spellcheck = false;
+  modelField.append(mk('label', 'ai-label', 'Model'), modelInput);
 
-  const botField = document.createElement('div');
-  botField.className = 'ai-field';
-  const botLabel = document.createElement('label');
-  botLabel.className = 'ai-label';
-  botLabel.textContent = 'AI Survivor (1 bot)';
-  const botSel = document.createElement('select');
-  botSel.className = 'ai-select';
-  botField.append(botLabel, botSel);
+  const botField = mk('div', 'ai-field');
+  const botSel = mk('select', 'ai-select');
+  botField.append(mk('label', 'ai-label', 'AI Survivor (1 bot)'), botSel);
 
   const keyField = document.createElement('div');
   keyField.className = 'ai-field';
@@ -203,28 +179,34 @@ export function createAiModal(rootElement, {
   keyPrivacy.textContent = "Key stays in this browser only and is sent only to the chosen provider's official endpoint.";
   keyField.append(keyLabel, keyInput, keyStatus, keyPrivacy);
 
-  const actions = document.createElement('div');
-  actions.className = 'ai-row';
-  const saveBtn = document.createElement('button');
-  saveBtn.type = 'button';
-  saveBtn.className = 'hud-btn is-active';
-  saveBtn.textContent = 'Save';
-  const testBtn = document.createElement('button');
-  testBtn.type = 'button';
-  testBtn.className = 'hud-btn';
-  testBtn.textContent = 'Test connection';
-  const clearKeyBtn = document.createElement('button');
-  clearKeyBtn.type = 'button';
-  clearKeyBtn.className = 'hud-btn';
-  clearKeyBtn.textContent = 'Clear key';
-  const showPromptBtn = document.createElement('button');
-  showPromptBtn.type = 'button';
-  showPromptBtn.className = 'hud-btn';
-  showPromptBtn.textContent = 'Show AI prompt';
+  const mkBtn = (label, cls = 'hud-btn') => { const b = mk('button', cls, label); b.type = 'button'; return b; };
+  const actions = mk('div', 'ai-row');
+  const saveBtn = mkBtn('Save', 'hud-btn is-active');
+  const testBtn = mkBtn('Test connection');
+  const clearKeyBtn = mkBtn('Clear key');
+  const showPromptBtn = mkBtn('Show AI prompt');
   actions.append(saveBtn, testBtn, clearKeyBtn, showPromptBtn);
 
   const msgEl = document.createElement('div');
   msgEl.className = 'ai-note';
+
+  const saveRow = document.createElement('div');
+  saveRow.className = 'ai-row';
+  const dlSaveBtn = document.createElement('button');
+  dlSaveBtn.type = 'button'; dlSaveBtn.className = 'hud-btn'; dlSaveBtn.textContent = 'Download save';
+  const loadSaveBtn = document.createElement('button');
+  loadSaveBtn.type = 'button'; loadSaveBtn.className = 'hud-btn'; loadSaveBtn.textContent = 'Load save';
+  const resumeBtn = document.createElement('button');
+  resumeBtn.type = 'button'; resumeBtn.className = 'hud-btn'; resumeBtn.textContent = 'Resume last save';
+  const dlReplayBtn = document.createElement('button');
+  dlReplayBtn.type = 'button'; dlReplayBtn.className = 'hud-btn'; dlReplayBtn.textContent = 'Download replay log';
+  const fileInput = document.createElement('input');
+  fileInput.type = 'file'; fileInput.accept = '.json,application/json'; fileInput.hidden = true;
+  if (onDownloadSave) saveRow.appendChild(dlSaveBtn);
+  if (onLoadSaveFile) saveRow.appendChild(loadSaveBtn);
+  if (onResumeLastSave) saveRow.appendChild(resumeBtn);
+  if (onDownloadReplay) saveRow.appendChild(dlReplayBtn);
+  saveRow.appendChild(fileInput);
 
   const statsBox = document.createElement('div');
   statsBox.className = 'ai-stats';
@@ -233,7 +215,7 @@ export function createAiModal(rootElement, {
   promptBox.className = 'ai-prompt-box';
   promptBox.hidden = true;
 
-  card.append(head, enableRow, provField, modelField, botField, keyField, actions, msgEl, statsBox, promptBox);
+  card.append(head, enableRow, provField, modelField, botField, keyField, actions, saveRow, msgEl, statsBox, promptBox);
   backdrop.appendChild(card);
   rootElement.appendChild(backdrop);
 
@@ -347,8 +329,45 @@ export function createAiModal(rootElement, {
     ? onStatsSubscribe(() => { if (!backdrop.hidden) renderStats(); })
     : null;
 
+  dlSaveBtn.addEventListener('click', () => {
+    const res = typeof onDownloadSave === 'function' ? onDownloadSave() : null;
+    msgEl.textContent = res?.message || 'Save downloaded.';
+  });
+
+  loadSaveBtn.addEventListener('click', () => { fileInput.value = ''; fileInput.click(); });
+  fileInput.addEventListener('change', async () => {
+    const f = fileInput.files?.[0];
+    if (!f || typeof onLoadSaveFile !== 'function') return;
+    try {
+      const parsed = JSON.parse(await f.text());
+      const res = await onLoadSaveFile(parsed);
+      msgEl.textContent = res?.ok ? 'Save loaded.' : `Load failed (${res?.reason || 'invalid'}).`;
+      renderStats();
+    } catch {
+      msgEl.textContent = 'Invalid save JSON file.';
+    }
+  });
+
+  resumeBtn.addEventListener('click', async () => {
+    if (typeof onResumeLastSave !== 'function') return;
+    const res = await onResumeLastSave();
+    msgEl.textContent = res?.ok ? 'Resumed last saved run.' : (res?.reason === 'no_save' ? 'No saved run found.' : `Resume failed (${res?.reason || 'error'}).`);
+    renderStats();
+  });
+
+  dlReplayBtn.addEventListener('click', () => {
+    const res = typeof onDownloadReplay === 'function' ? onDownloadReplay() : null;
+    msgEl.textContent = res?.message || 'Replay log downloaded.';
+  });
+
+  async function refreshSaveBtn() {
+    if (!onResumeLastSave || typeof checkHasSave !== 'function') return;
+    try { resumeBtn.disabled = !(await checkHasSave()); } catch { resumeBtn.disabled = true; }
+  }
+
   function open() {
     syncFromStorage();
+    refreshSaveBtn();
     msgEl.textContent = '';
     promptBox.hidden = true;
     backdrop.hidden = false;

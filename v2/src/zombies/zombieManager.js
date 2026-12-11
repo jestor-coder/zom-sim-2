@@ -182,6 +182,6 @@ export function createZombieManager(
 
   return {
     spawn, despawn, isEnabled: () => isEnabled, isSpawned: () => spawned,
-    update, handleNoise, getZombies, getZombie, getStats, getSnapshot, loadSnapshot, dispose,
+    update, handleNoise, getZombies, getZombie, getStats, getSnapshot, loadSnapshot, serialize: getSnapshot, restore: loadSnapshot, dispose,
   };
 }

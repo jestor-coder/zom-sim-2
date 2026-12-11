@@ -1,0 +1,103 @@
+// === REPLAY ===
+// Pure deterministic ?replay= driver: feeds logged AI goals at their recorded gameTimeSec
+// through the same AI_GOAL_HOOK (brain.setAiGoal) with ZERO API calls and ZERO key reads.
+// Works at any clock speed (1x / 2x / 4x). Zero Three.js, zero DOM, zero window.
+
+import { validateReplayLog } from './decisionLog.js';
+
+// === CREATE_REPLAY_DRIVER ===
+export function createReplayDriver(rawLog, { config = null } = {}) {
+  const chk = validateReplayLog(rawLog);
+  if (!chk.ok) return null;
+
+  const log = chk.log;
+  const goalTtlSec = Math.max(30, Number(config?.ai?.goalTtlGameSec ?? 600));
+  const queue = log.entries
+    .filter((e) => e.source === 'ai' && e.goal)
+    .map((e) => ({ ...e }))
+    .sort((a, b) => (a.gameTimeSec !== b.gameTimeSec ? a.gameTimeSec - b.gameTimeSec : a.seq - b.seq));
+
+  let cursor = 0;
+  let appliedCount = 0;
+
+  function getBootParams() {
+    return {
+      seed: log.seed,
+      mapId: log.mapId,
+      startDay: log.startDay,
+      startHour: log.startHour,
+      aiBotId: log.aiBotId,
+    };
+  }
+
+  function step({ bots = [], botManager = null, gameTimeSec = 0 } = {}) {
+    if (cursor >= queue.length || !botManager) return 0;
+    const nowSec = Number(gameTimeSec) || 0;
+    let appliedNow = 0;
+
+    while (cursor < queue.length && queue[cursor].gameTimeSec <= nowSec) {
+      const entry = queue[cursor];
+      cursor += 1;
+      const list = Array.isArray(bots) && bots.length ? bots : botManager.getBots();
+      const body = list.find((b) => b && b.id === entry.botId) || list[0];
+      if (!body || body.dead) continue;
+      const brain = typeof botManager.getBotBrain === 'function' ? botManager.getBotBrain(body.id) : null;
+      if (brain && typeof brain.setAiGoal === 'function') {
+        brain.setAiGoal({
+          goal: entry.goal,
+          targetId: entry.targetId,
+          expiresGameSec: nowSec + goalTtlSec,
+        });
+        appliedCount += 1;
+        appliedNow += 1;
+      }
+    }
+    return appliedNow;
+  }
+
+  function getStatus() {
+    return {
+      active: true,
+      applied: appliedCount,
+      cursor,
+      total: queue.length,
+      done: cursor >= queue.length,
+      seed: log.seed,
+      mapId: log.mapId,
+    };
+  }
+
+  return { getBootParams, step, getStatus };
+}
+
+// === LOAD_REPLAY_SOURCE ===
+export async function loadReplaySource(replayParam, { runSaveStore = null, fetchImpl = null } = {}) {
+  const param = typeof replayParam === 'string' ? replayParam.trim() : '';
+  if (!param) return { ok: false, reason: 'empty_replay_param', log: null };
+
+  if (param === 'last') {
+    if (!runSaveStore) return { ok: false, reason: 'no_saved_run', log: null };
+    const saved = await runSaveStore.load();
+    if (!saved || !saved.decisionLog) return { ok: false, reason: 'no_saved_replay_log', log: null };
+    return validateReplayLog(saved.decisionLog);
+  }
+
+  // Only allow relative paths (never external hosts or provider URLs)
+  if (/^[a-z]+:/i.test(param) || param.startsWith('//')) {
+    return { ok: false, reason: 'replay_url_must_be_relative', log: null };
+  }
+
+  const fn = fetchImpl || (typeof globalThis !== 'undefined' && typeof globalThis.fetch === 'function'
+    ? globalThis.fetch.bind(globalThis)
+    : null);
+  if (typeof fn !== 'function') return { ok: false, reason: 'fetch_unavailable', log: null };
+
+  try {
+    const res = await fn(param, { cache: 'no-cache' });
+    if (!res || !res.ok) return { ok: false, reason: `replay_http_${res?.status || 0}`, log: null };
+    const data = await res.json();
+    return validateReplayLog(data);
+  } catch {
+    return { ok: false, reason: 'replay_load_failed', log: null };
+  }
+}

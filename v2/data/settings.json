@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.5",
+  "version": "v2.L3.6",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -2493,7 +2493,10 @@
     "fightBonusArmed": 20,
     "gearUpWish": 20,
     "buildFenceWish": 28,
-    "fleeHideHoldSec": 20
+    "fleeHideHoldSec": 20,
+    "gearUpPriorityBonus": 10,
+    "escapeDoorThreatM": 4.5,
+    "escapeMinAwayM": 2.0
   },
   "world": {
     "doorsClosedAtStart": 0.5
@@ -2727,6 +2730,13 @@
     "failTraceMaxLines": 400,
     "failTraceSampleEveryGameSec": 3600,
     "failTraceLastLogs": 30,
-    "aiDebugMaxLines": 80
+    "aiDebugMaxLines": 80,
+    "aiPromptMaxChars": 3000,
+    "aiPromptHistoryMax": 3
+  },
+  "save": {
+    "storageKey": "zombieSim_runSave_v1",
+    "dbName": "zombieSim_runs_v1",
+    "everyRealSec": 30
   }
 }

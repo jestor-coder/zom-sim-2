@@ -9,6 +9,7 @@ import { checkL2OneDayWithZombies } from './worldCheckL2Step4.js';
 import { checkL2TwoDayCombatRun, checkL2FollowCamIndoors } from './worldCheckL2Step5.js';
 import { checkL2ThirtyDayHeadless } from './worldCheckL2Step6.js';
 import { checkL3OneDayMockAiRun } from './worldCheckL3Step2Heavy.js';
+import { checkL3MultiDayWeaponsRun } from './worldCheckL3Step3Heavy.js';
 
 export const HEAVY_CHECK_IDS = Object.freeze([
   'WC-L2-16',
@@ -18,6 +19,7 @@ export const HEAVY_CHECK_IDS = Object.freeze([
   'WC-L2-33',
   'WC-L2-41',
   'WC-L3-18',
+  'WC-L3-25',
 ]);
 
 const HEAVY_CHECK_SET = new Set(HEAVY_CHECK_IDS);
@@ -48,6 +50,7 @@ function buildHeavySpecs(world, options) {
     { id: 'WC-L2-33', title: 'L2: follow cam indoors stays in building & clear of walls (200f)', fn: () => checkL2FollowCamIndoors(world, options.config) },
     { id: 'WC-L2-41', title: 'L2: 30-day headless run (no NaN, walkable, snap, summary)', fn: () => checkL2ThirtyDayHeadless(options) },
     { id: 'WC-L3-18', title: 'L3: 1d headless mock-AI run within caps & <= base+1 anomalies', fn: () => checkL3OneDayMockAiRun(options) },
+    { id: 'WC-L3-25', title: 'L3: 2d headless run arms >=1 bot via looting w/ clean anomalies', fn: () => checkL3MultiDayWeaponsRun(options) },
   ];
 }
 
