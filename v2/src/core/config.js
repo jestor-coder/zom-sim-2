@@ -229,7 +229,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     defaultProvider: 'groq',
     providers: {
       deepseek: { label: 'DeepSeek', defaultModel: 'deepseek-chat', endpoint: 'https://api.deepseek.com/chat/completions' },
-      groq: { label: 'Groq', defaultModel: 'llama-3.3-70b-versatile', endpoint: 'https://api.groq.com/openai/v1/chat/completions' },
+      groq: { label: 'Groq', defaultModel: 'qwen/qwen3.8-27b', endpoint: 'https://api.groq.com/openai/v1/chat/completions' },
     },
     defaultBotId: 'bot1',
     maxRemembered: 20,
