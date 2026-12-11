@@ -105,6 +105,11 @@ export function createHud(rootElement, options) {
     bar.appendChild(camBtn);
   }
   addBtn(bar, '🔑 AI', 'AI settings & prompt preview', onOpenAi);
+  const aiStatusEl = document.createElement('span');
+  aiStatusEl.className = 'hud-time';
+  aiStatusEl.style.fontSize = '12px';
+  aiStatusEl.hidden = true;
+  bar.appendChild(aiStatusEl);
 
   const debugGroup = document.createElement('div');
   debugGroup.className = 'hud-debug-group';
@@ -171,5 +176,15 @@ export function createHud(rootElement, options) {
     camBtn.classList.toggle('is-active', Boolean(following));
   }
 
-  return { element: bar, update, setRecordingState, setToggleStates, setCameraButton };
+  let lastAiKey = '';
+  function setAiStatus({ visible = false, status = 'off', calls = 0, tokens = 0 } = {}) {
+    const txt = visible ? `AI: ${status} · ${calls} calls · ${tokens} tok` : '';
+    const key = `${visible ? 1 : 0}|${txt}`;
+    if (key === lastAiKey) return;
+    lastAiKey = key;
+    aiStatusEl.hidden = !visible;
+    if (visible) aiStatusEl.textContent = txt;
+  }
+
+  return { element: bar, update, setRecordingState, setToggleStates, setCameraButton, setAiStatus };
 }

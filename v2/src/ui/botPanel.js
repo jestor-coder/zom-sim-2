@@ -53,7 +53,7 @@ function ensureStyles() {
   document.head.appendChild(style);
 }
 
-export function createBotPanel(rootElement, { botManager, zombieManager = null, world, version, seed, clutterStats = null, onFollowTarget = null, getWorldCheckReport = null, config = null }) {
+export function createBotPanel(rootElement, { botManager, zombieManager = null, world, version, seed, clutterStats = null, onFollowTarget = null, getWorldCheckReport = null, getAiDebugText = null, config = null }) {
   ensureStyles();
 
   // === PASS/FAIL SUMMARY PANEL ===
@@ -129,6 +129,7 @@ export function createBotPanel(rootElement, { botManager, zombieManager = null, 
       zombieStats: zombieManager ? zombieManager.getStats() : null,
       clutterStats,
       worldCheckReport: typeof getWorldCheckReport === 'function' ? getWorldCheckReport() : null,
+      aiDebugText: typeof getAiDebugText === 'function' ? getAiDebugText() : null,
       config,
     });
     const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });

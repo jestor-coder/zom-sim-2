@@ -35,7 +35,8 @@ import { createHud } from './ui/hud.js';
 import { createDebugPanel } from './ui/debugPanel.js';
 import { createBreakablePopup } from './ui/breakablePopup.js';
 import { createBotPanel } from './ui/botPanel.js';
-import { createAiModal } from './ui/aiModal.js';
+import { createAiModal, getAiSettings } from './ui/aiModal.js';
+import { createAiController } from './ai/aiController.js';
 import { buildObservation } from './ai/observe.js';
 import { buildGoalMenu } from './ai/goals.js';
 import { buildPrompt } from './ai/prompt.js';
@@ -175,11 +176,10 @@ async function boot() {
   });
   const zombieRenderer = createZombieRenderer(worldRenderer.scene, gltfCache, { config, log });
   let followCam = null;
+  const aiController = createAiController({ config, getSettings: () => getAiSettings(config), fetchImpl: typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null });
   const botPanel = createBotPanel(hudRoot, {
-    botManager,
-    zombieManager,
-    world,
-    version: V2_VERSION, seed: rng.getSeed(), clutterStats: clutterPass.stats, config, getWorldCheckReport: () => worldCheckReport,
+    botManager, zombieManager, world, version: V2_VERSION, seed: rng.getSeed(), clutterStats: clutterPass.stats, config,
+    getWorldCheckReport: () => worldCheckReport, getAiDebugText: () => aiController.formatDebugText(),
     onFollowTarget: (kind, id) => { if (followCam) followCam.follow(kind, id); },
   });
 
@@ -212,24 +212,23 @@ async function boot() {
       }
     },
     pickZombieAt: (x, y, el) => zombieRenderer.pickZombieAt(x, y, el, activeCam()),
-    onTapZombie: (z, cx, cy) => {
-      breakablePopup.hide();
-      botPanel.showZombieInspector(z, cx, cy);
-    },
-    onLongPressBot: (bot, cx, cy) => {
-      breakablePopup.hide();
-      botPanel.hideZombieInspector();
-      botPanel.showBotInspector(bot, cx, cy);
-    },
+    onTapZombie: (z, cx, cy) => { breakablePopup.hide(); botPanel.showZombieInspector(z, cx, cy); },
+    onLongPressBot: (bot, cx, cy) => { breakablePopup.hide(); botPanel.hideZombieInspector(); botPanel.showBotInspector(bot, cx, cy); },
   });
 
-  const aiModal = createAiModal(hudRoot, { config, getBots: () => botManager.getBots(), onShowPrompt: (s) => {
-    const list = botManager.getBots();
-    if (!list.length) return 'Spawn bots first (tap Bots) to preview the AI prompt.';
-    const bot = list.find((b) => b.id === s.aiBotId) || list[0];
-    const obs = buildObservation(bot, world, clock, config, { currentGoal: botManager.getBotGoal(bot.id) });
-    return buildPrompt(obs, buildGoalMenu(obs, config));
-  } });
+  const aiModal = createAiModal(hudRoot, {
+    config, getBots: () => botManager.getBots(), getStats: () => aiController.getStats(),
+    onTestConnection: (s) => aiController.runTestConnection(s),
+    onSettingsChanged: () => { aiController.notifySettingsChanged(); syncAiHud(); },
+    onStatsSubscribe: (fn) => aiController.onChange(() => { syncAiHud(); fn(); }),
+    onShowPrompt: (s) => {
+      const list = botManager.getBots();
+      if (!list.length) return 'Spawn bots first (tap Bots) to preview the AI prompt.';
+      const bot = list.find((b) => b.id === s.aiBotId) || list[0];
+      const obs = buildObservation(bot, world, clock, config, { currentGoal: botManager.getBotGoal(bot.id) });
+      return buildPrompt(obs, buildGoalMenu(obs, config));
+    },
+  });
   let hud = null;
   const recorder = createRecorder(worldRenderer.domElement, hudRoot, {
     fps: 30,
@@ -239,6 +238,11 @@ async function boot() {
     },
   });
 
+  function syncAiHud() {
+    if (!hud) return;
+    const s = getAiSettings(config); const st = aiController.getStats();
+    hud.setAiStatus({ visible: Boolean(s.enabled), status: st.status, calls: st.calls, tokens: st.totalTokens });
+  }
   function syncCamButton() {
     if (!hud) return;
     if (!botManager.isSpawned()) { hud.setCameraButton({ following: false, name: 'Free' }); return; }
@@ -321,18 +325,12 @@ async function boot() {
     }
   });
 
-  lighting.update(clock.getTime());
-  lampMood.update(clock.getTime());
-  hud.update(clock.getTime());
+  lighting.update(clock.getTime()); lampMood.update(clock.getTime()); hud.update(clock.getTime()); syncAiHud();
   syncDebugUi();
   setProgress(100, 'Ready');
   if (loadEl) loadEl.classList.add('is-done');
 
-  window.addEventListener('resize', () => {
-    worldRenderer.resize();
-    cameraRig.resize();
-    followCam.resize();
-  });
+  window.addEventListener('resize', () => { worldRenderer.resize(); cameraRig.resize(); followCam.resize(); });
 
   let lastTs = performance.now();
   let fpsFrames = 0;
@@ -349,6 +347,7 @@ async function boot() {
     const timeInfo = clock.getTime();
     const liveZombies = zombieManager.getZombies();
     botManager.update(rawDt, liveZombies);
+    if (botManager.isSpawned() && clock.getSpeed() > 0) aiController.update({ bots: botManager.getBots(), botManager, world, clock });
     zombieManager.update(rawDt, botManager.getBots());
     botRenderer.sync(botManager.getBots(), simDt);
     zombieRenderer.sync(zombieManager.getZombies(), simDt);
@@ -371,9 +370,7 @@ async function boot() {
     }
     syncCamButton();
     hud.update(timeInfo);
-    if (recorder.isRecording()) {
-      hud.setRecordingState(true, recorder.getElapsedLabel());
-    }
+    if (recorder.isRecording()) hud.setRecordingState(true, recorder.getElapsedLabel());
 
     fpsFrames += 1;
     fpsAccum += rawDt;

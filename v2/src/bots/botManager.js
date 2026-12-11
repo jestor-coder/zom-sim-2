@@ -196,6 +196,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
 
   const getBots = () => bots.map((e) => e.body);
   const getBot = (id) => (bots.find((e) => e.body.id === id)?.body || null);
+  const getBotBrain = (id) => (bots.find((e) => e.body.id === id)?.brain || null);
 
   function getBotGoal(id) {
     const found = bots.find((e) => e.body.id === id);
@@ -255,7 +256,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
 
   return {
     spawn, despawn, toggle, isSpawned: () => spawned, getBrainType: () => activeBrainType,
-    getBotGoal, update, handleNoise, sendNearestBotToIp, getBots, getBot, botLog,
+    getBotGoal, getBotBrain, getElapsedGameSec: () => elapsedGameSec, update, handleNoise, sendNearestBotToIp, getBots, getBot, botLog,
     getSnapshot, loadSnapshot, dispose,
   };
 }

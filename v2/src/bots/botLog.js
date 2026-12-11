@@ -182,7 +182,7 @@ export function createBotLog(maxEntries = 1000) {
   }
 
   function formatDownloadLog(meta = {}) {
-    const version = meta.version || 'v2.L3.1';
+    const version = meta.version || 'v2.L3.2';
     const seed = meta.seed ?? '-';
     const mapId = meta.mapId || 'town';
     const date = meta.date || new Date().toISOString();
@@ -216,6 +216,7 @@ export function createBotLog(maxEntries = 1000) {
     lines.push(`shots: ${combatStats.shotsFired} fired / ${combatStats.shotsHit} hit | ammoUsed: ${combatStats.ammoUsed} | deaths: ${combatStats.deaths}`);
     const analysis = analyzeBotLog(entries, counts, combatStats);
     lines.push('', ...formatAnomalySection(analysis));
+    if (meta.aiDebugText) lines.push('', String(meta.aiDebugText));
     lines.push('', '--- Per-Action Pass / Fail ---');
     for (const [act, c] of Object.entries(counts)) {
       lines.push(`${act.padEnd(16, ' ')}  ok:${String(c.pass).padStart(4, ' ')}  FAIL:${String(c.fail).padStart(4, ' ')}`);

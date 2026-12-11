@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.1',
+  version: 'v2.L3.2',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -226,19 +226,32 @@ export const DEFAULT_SETTINGS = Object.freeze({
   },
   ai: {
     storageKey: 'zombieSim_aiSettings_v1',
-    defaultProvider: 'deepseek',
+    defaultProvider: 'groq',
     providers: {
-      deepseek: { label: 'DeepSeek', defaultModel: 'deepseek-chat' },
-      groq: { label: 'Groq', defaultModel: 'llama-3.3-70b-versatile' },
+      deepseek: { label: 'DeepSeek', defaultModel: 'deepseek-chat', endpoint: 'https://api.deepseek.com/chat/completions' },
+      groq: { label: 'Groq', defaultModel: 'llama-3.3-70b-versatile', endpoint: 'https://api.groq.com/openai/v1/chat/completions' },
     },
     defaultBotId: 'bot1',
     maxRemembered: 20,
     maxNoises: 5,
+    timeoutMs: 15000,
+    temperature: 0.2,
+    maxTokens: 80,
+    jsonMode: true,
+    minGapRealSec: 20,
+    maxCallsPerGameHour: 6,
+    maxSilenceGameMin: 60,
+    goalTtlGameSec: 600,
+    backoffBaseSec: 30,
+    backoffMaxSec: 300,
+    decisionLogMax: 200,
+    logMax: 40,
   },
   debug: {
     failTraceMaxLines: 400,
     failTraceSampleEveryGameSec: 3600,
     failTraceLastLogs: 30,
+    aiDebugMaxLines: 80,
   },
   fence: {
     woodPerSegment: 4,

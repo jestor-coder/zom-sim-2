@@ -10,6 +10,7 @@ import { rest } from './rest.js';
 import { equipBest } from './equip.js';
 import { findNearestThreatZombie, pickExploreTile, scoreAndPickGoal } from './needsTargets.js';
 import { executeArrivalStep, executeFightStep, executeBuildingStep } from './needsSteps.js';
+import { resolveAiGoalCandidate } from './aiGoalResolve.js';
 
 const SECONDS_PER_GAME_DAY = 24 * 60 * 60;
 
@@ -61,7 +62,9 @@ export function createNeedsBrain(botIndex = 0) {
     lastTileKey: '',
     sameTileGameSec: 0,
     fleeHideSinceSec: null,
+    aiGoal: null,
   };
+  let aiEventHandler = null;
   let visitedSet = new Set();
 
   function markVisited(tx, tz) {
@@ -173,6 +176,19 @@ export function createNeedsBrain(botIndex = 0) {
     state.step = 'moving';
   }
 
+  // === AI_GOAL_HOOK ===
+  function setAiGoal(spec) {
+    if (!spec || typeof spec !== 'object' || !spec.goal) { state.aiGoal = null; return false; }
+    state.aiGoal = {
+      goal: String(spec.goal),
+      targetId: spec.targetId ? String(spec.targetId) : null,
+      expiresGameSec: Number.isFinite(spec.expiresGameSec) ? Number(spec.expiresGameSec) : (state.gameTimeSec + 600),
+    };
+    return true;
+  }
+
+  function setAiEventHandler(fn) { aiEventHandler = typeof fn === 'function' ? fn : null; }
+
   function queueOverride(task) {
     state.overrideTask = task ? JSON.parse(JSON.stringify(task)) : null;
     state.overrideMoving = false;
@@ -245,9 +261,37 @@ export function createNeedsBrain(botIndex = 0) {
       return;
     }
 
+    if (state.goal?.source === 'ai' && Number.isFinite(state.goal.aiExpiresGameSec) && state.gameTimeSec >= state.goal.aiExpiresGameSec) {
+      clearGoal(body);
+    }
+
     state.rethinkTimer -= stepGameSec;
     if (!state.goal || state.step === 'idle' || state.rethinkTimer <= 0) {
       state.rethinkTimer = cfg.rethinkEveryGameSec;
+      // === AI_GOAL_HOOK_APPLY ===
+      if (state.aiGoal) {
+        if (state.gameTimeSec >= state.aiGoal.expiresGameSec) {
+          state.aiGoal = null;
+        } else {
+          const threatNow = findNearestThreatZombie(body, cfg.fleeDistM, state.gameTimeSec);
+          const reflexBusy = Boolean(
+            (threatNow && (state.goal?.name === 'flee' || state.goal?.name === 'hide' || state.goal?.name === 'fight' || body.fear > cfg.lowAt)) ||
+            body.hunger < cfg.criticalAt || body.thirst < cfg.criticalAt
+          );
+          if (!reflexBusy) {
+            const spec = state.aiGoal;
+            state.aiGoal = null;
+            const aiPicked = resolveAiGoalCandidate(spec, body, world, cfg, state, isBlacklisted);
+            if (aiPicked) {
+              aiPicked.aiExpiresGameSec = spec.expiresGameSec;
+              startGoal(body, world, rng, botLog, config, cfg, aiPicked);
+              if (aiEventHandler) aiEventHandler({ status: 'applied', goal: aiPicked.name, targetId: aiPicked.targetId, gameTimeSec: state.gameTimeSec });
+              return;
+            }
+            if (aiEventHandler) aiEventHandler({ status: 'dropped', goal: spec.goal, targetId: spec.targetId, reason: 'resolve_failed', gameTimeSec: state.gameTimeSec });
+          }
+        }
+      }
       const picked = scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, config, visitedSet);
       // === FLEE_HIDE_HYSTERESIS ===
       const curG = state.goal?.name;
@@ -329,7 +373,8 @@ export function createNeedsBrain(botIndex = 0) {
     state.lastTileKey = String(data.lastTileKey || '');
     state.sameTileGameSec = Number(data.sameTileGameSec ?? 0);
     state.fleeHideSinceSec = Number.isFinite(data.fleeHideSinceSec) ? Number(data.fleeHideSinceSec) : null;
+    state.aiGoal = data.aiGoal && typeof data.aiGoal === 'object' ? JSON.parse(JSON.stringify(data.aiGoal)) : null;
   }
 
-  return { type: 'needs', tick, queueOverride, getGoal, serialize, restore };
+  return { type: 'needs', tick, queueOverride, setAiGoal, setAiEventHandler, getStep: () => state.step, getGoal, serialize, restore };
 }
