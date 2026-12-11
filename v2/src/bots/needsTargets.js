@@ -251,6 +251,14 @@ export function pickExploreTile(body, world, rng, cfg, visitedSet, isBlacklisted
   return null;
 }
 
+// === BREAK_OUT ===
+// Sealed in by our own door barricade with nothing reachable: walk to the inside of that door and break it open.
+function breakOutGoal(world, indoors, need, needVal, score) {
+  const door = indoors ? getBuildingDoors(world, indoors.obj).find((d) => d.props?.state === 'barricaded' || d.props?.boarded) : null;
+  const ip = door ? getTargetIp(world, door.id, ['exit']) : null;
+  return ip ? { name: 'breakOut', score, need, needVal, targetId: indoors.id, doorId: door.id, ip, plan: 'break_out' } : null;
+}
+
 // === SCORE_AND_PICK_GOAL ===
 export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, config = null, visitedSet = null) {
   const curTile = body.getTile(world);
@@ -313,7 +321,7 @@ export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, co
       const ws = body.hasItem('empty_bottle', 1) ? findWaterTarget(body, world, curTile, isBlacklisted) : null;
       candidates.push(ws
         ? { name: 'drinkWater', score, need: 'thirst', needVal: val, targetId: ws.id, ip: ws.ip, plan: 'fill_drink' }
-        : { name: 'explore', score, need: 'thirst', needVal: val, targetId: null, ip: null, plan: 'explore', preferBuildings: true });
+        : (breakOutGoal(world, indoors, 'thirst', val, score) || { name: 'explore', score, need: 'thirst', needVal: val, targetId: null, ip: null, plan: 'explore', preferBuildings: true }));
     }
   }
 
@@ -326,7 +334,7 @@ export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, co
       const cont = findFoodContainerTarget(body, world, curTile, isBlacklisted);
       candidates.push(cont
         ? { name: 'eatFood', score, need: 'hunger', needVal: val, targetId: cont.id, ip: cont.ip, plan: 'search_eat' }
-        : { name: 'explore', score, need: 'hunger', needVal: val, targetId: null, ip: null, plan: 'explore', preferBuildings: true });
+        : (breakOutGoal(world, indoors, 'hunger', val, score) || { name: 'explore', score, need: 'hunger', needVal: val, targetId: null, ip: null, plan: 'explore', preferBuildings: true }));
     }
   }
 

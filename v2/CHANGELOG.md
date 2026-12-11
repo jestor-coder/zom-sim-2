@@ -1,4 +1,8 @@
-# Changelog — Zombie Sim v2 (`v2.L3.2`)
+# Changelog — Zombie Sim v2 (`v2.L3.3`)
+
+## v2.L3.3 — Fixes: Groq model + break out of own barricade
+- **Groq default model** changed to `qwen/qwen3.8-27b` (Groq removed `llama-3.3-70b-versatile`, which caused http_400 fallbacks).
+- **Sealed-in fix (`src/bots/needsTargets.js`, `src/bots/needsSteps.js`):** a hiding bot that barricaded its own door could never leave, so with low thirst/hunger and no reachable target it looped `explore` + `path_blocked` all night. Added `breakOutGoal()` (indoors + barricaded door + nothing reachable → `breakOut` to inside of that door) and a `break_out` arrival step that calls `breakDoor`.
 
 ## v2.L3.2 — Layer 3 Step 2: Real AI Provider Calls, Decision Points, Fallback & Counters
 - **Version bumped** to `v2.L3.2` (`src/version.js`, `data/settings.json`, `src/core/config.js`, fallback strings in `src/debug/worldCheck.js` and `src/bots/botLog.js`, `CHANGELOG.md`).

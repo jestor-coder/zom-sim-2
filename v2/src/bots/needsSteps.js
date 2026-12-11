@@ -3,7 +3,7 @@
 // Keeps needsBrain.js modular and strictly under 400 lines. Zero Three.js, zero DOM, zero window.
 
 import { isClosedDoor } from '../world/worldIndex.js';
-import { moveTo, closeDoor, barricadeDoor, barricadeWindow, chopTree, fillWater, searchContainer, pickUp } from './botActions.js';
+import { moveTo, breakDoor, closeDoor, barricadeDoor, barricadeWindow, chopTree, fillWater, searchContainer, pickUp } from './botActions.js';
 import { buildFenceSegment, resolveFenceConfig } from './buildFence.js';
 import { equipBest, COMBAT_LOOT_ITEMS } from './equip.js';
 import { attack } from './combat.js';
@@ -98,6 +98,13 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     state.step = 'resting';
     body.clearPath();
     body.currentAction = { type: 'idle', resting: true, targetId: g.targetId };
+    return;
+  }
+  if (g.plan === 'break_out') { // sealed in by own barricade: break the door open
+    const res = breakDoor(body, world, g.doorId);
+    if (botLog) botLog.record(world.getTime(), body.id, 'breakDoor', g.doorId, res);
+    if (!res.ok) recordFailure(body, world, g.targetId, res.reason, cfg, config);
+    clearGoal(body);
     return;
   }
   if (g.plan === 'fill_drink') {
