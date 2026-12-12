@@ -32,6 +32,7 @@ export const SURVIVOR_CLIP_MAP = Object.freeze({
   climbWindow: { clip: 'Jump', loop: false, returnToIdle: true },
   eat: { clip: 'Yes', loop: false, returnToIdle: true },
   drink: { clip: 'Yes', loop: false, returnToIdle: true },
+  useBandage: { clip: 'Yes', loop: false, returnToIdle: true },
   fail: { clip: 'No', loop: false, returnToIdle: true },
   attack: { clip: 'Slash', loop: false, returnToIdle: true },
   attack_melee: { clip: 'Slash', loop: false, returnToIdle: true },

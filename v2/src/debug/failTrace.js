@@ -48,11 +48,13 @@ export function createFailTraceCollector(config = null) {
       pushSample(botSamples, b.id, {
         time: stamp,
         tile: `${t.tx},${t.tz}`,
+        hp: Math.round(Number(b.hp ?? 0)),
         hunger: Math.round(Number(b.hunger ?? 0)),
         thirst: Math.round(Number(b.thirst ?? 0)),
         energy: Math.round(Number(b.energy ?? 0)),
         fear: Math.round(Number(b.fear ?? 0)),
         goal: g?.name || 'idle',
+        tier: Number.isFinite(g?.tier) ? Number(g.tier) : null,
         targetId: g?.targetId || '-',
       });
     }
@@ -107,6 +109,7 @@ export function createFailTraceCollector(config = null) {
         needs: getNeeds(b),
         inventory: typeof b.getInventory === 'function' ? b.getInventory() : [],
         goal: g?.name || 'idle',
+        tier: Number.isFinite(g?.tier) ? Number(g.tier) : null,
         targetId: g?.targetId || '-',
         step,
         samples: (botSamples.get(b.id) || []).map((s) => ({ ...s })),
@@ -142,11 +145,27 @@ export function createFailTraceCollector(config = null) {
       };
     });
 
+    const rawFailEvents = botLog
+      ? (typeof botLog.getFailureEntries === 'function'
+        ? botLog.getFailureEntries()
+        : botLog.getEntries().filter((e) => e && (e.action === 'stuck' || (e.action === 'moveTo' && !e.ok))))
+      : [];
+    const failureLines = rawFailEvents.slice(-lastLogsLimit).map((e) => {
+      const fromS = e.fromTile ? `(${e.fromTile.tx},${e.fromTile.tz})` : '';
+      const toS = e.toTile ? `(${e.toTile.tx},${e.toTile.tz})` : '';
+      const pathS = fromS && toS ? ` ${fromS}->${toS}` : (e.target ? ` ${e.target}` : '');
+      const tTag = Number.isFinite(e.tier) ? `[T${e.tier}]` : '';
+      const gS = e.goal ? ` goal=${e.goal}${tTag}` : '';
+      const stS = e.step ? ` step=${e.step}` : '';
+      return `[${e.time}] ${e.botId} ${e.action}${pathS} reason=${e.reason}${gS}${stS}`;
+    });
+
     return {
       wcId: String(wcId || 'WC'),
       details: String(details || ''),
       bots: botEntries,
       zombies: zombieEntries,
+      failureLines,
       extraLines: Array.isArray(extraLines) ? extraLines.map(String) : [],
     };
   }
@@ -165,16 +184,23 @@ export function formatFailTrace(wcResult, config = null) {
   const tr = wcResult.failTrace;
   if (tr && typeof tr === 'object') {
     for (const ex of (tr.extraLines || [])) lines.push(String(ex));
+    if (tr.failureLines?.length) {
+      lines.push(`failure lines (${tr.failureLines.length}):`);
+      for (const fl of tr.failureLines) lines.push(`  ${fl}`);
+    }
     for (const b of (tr.bots || [])) {
       const n = b.needs || {};
+      const bTier = Number.isFinite(b.tier) ? `[T${b.tier}]` : '';
       lines.push(
-        `bot ${b.id} tile=(${b.tile}) hp=${b.hp}/${b.maxHp}${b.dead ? ' DEAD' : ''} goal=${b.goal}(${b.targetId}) step=${b.step}`,
+        `bot ${b.id} tile=(${b.tile}) hp=${b.hp}/${b.maxHp}${b.dead ? ' DEAD' : ''} goal=${b.goal}${bTier}(${b.targetId}) step=${b.step}`,
         `  needs: H=${n.hunger ?? 0} T=${n.thirst ?? 0} E=${n.energy ?? 0} F=${n.fear ?? 0} Inj=${n.injury ?? 0} | inv: ${fmtInv(b.inventory)}`
       );
       if (b.samples?.length) {
         lines.push(`  hourly (${b.samples.length}):`);
         for (const s of b.samples) {
-          lines.push(`    ${s.time} (${s.tile}) H=${s.hunger} T=${s.thirst} E=${s.energy} F=${s.fear} goal=${s.goal} target=${s.targetId}`);
+          const sTier = Number.isFinite(s.tier) ? `[T${s.tier}]` : '';
+          const hpPart = Number.isFinite(s.hp) ? ` HP=${s.hp}` : '';
+          lines.push(`    ${s.time} (${s.tile})${hpPart} H=${s.hunger} T=${s.thirst} E=${s.energy} F=${s.fear} goal=${s.goal}${sTier} target=${s.targetId}`);
         }
       }
       if (b.logs?.length) {

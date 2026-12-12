@@ -2,7 +2,7 @@
 // Pure action logger and per-action pass/fail counter for test bots.
 // Zero Three.js, zero DOM, zero window. Never logs any API keys.
 
-import { analyzeBotLog, formatAnomalySection } from './anomalyDetector.js';
+import { analyzeBotLog, formatAnomalySection, formatActionFailsSection } from './anomalyDetector.js';
 import { formatFailTracesFromReport } from '../debug/failTrace.js';
 
 export const TRACKED_ACTIONS = Object.freeze([
@@ -21,6 +21,7 @@ export const TRACKED_ACTIONS = Object.freeze([
   'drop',
   'eat',
   'drink',
+  'useBandage',
   'rest',
   'attack',
   'buildFence',
@@ -47,6 +48,8 @@ export function createBotLog(maxEntries = 1000, config = null) {
   let moveFailLogged = 0;
   const moveFailLogMax = Math.max(10, Math.floor(Number(config?.debug?.moveFailLogMax ?? 80)));
   const moveFailStats = { byReason: {}, byTarget: {} };
+  const actionFailStats = {};
+  const failEvents = [];
   const combatStats = { killsByBot: {}, shotsFired: 0, shotsHit: 0, ammoUsed: 0, deaths: 0 };
 
   function resetCounts() {
@@ -114,7 +117,8 @@ export function createBotLog(maxEntries = 1000, config = null) {
       const fromStr = result?.fromTile ? `(${result.fromTile.tx},${result.fromTile.tz})` : '';
       const toStr = result?.toTile ? `(${result.toTile.tx},${result.toTile.tz})` : '';
       const pathStr = fromStr && toStr ? ` ${fromStr}->${toStr}` : (toStr ? ` ->${toStr}` : '');
-      const goalStr = result?.goal ? ` goal=${result.goal}` : '';
+      const tierTag = Number.isFinite(result?.tier) ? `[T${result.tier}]` : '';
+      const goalStr = result?.goal ? ` goal=${result.goal}${tierTag}` : '';
       line = `[${stamp}] ${botId} moveTo FAIL ${tId}${pathStr} reason=${reason}${goalStr}`;
     } else {
       line = `[${stamp}] ${botId} ${action} ${targetStr} -> ${outcome}`;
@@ -140,9 +144,23 @@ export function createBotLog(maxEntries = 1000, config = null) {
     }
 
     const moveTargetKey = (action === 'moveTo' && !ok) ? String(result?.targetId || targetStr) : null;
+    if (!ok && action !== 'need' && action !== 'goal' && action !== 'zombie' && action !== 'noise' && action !== 'stuck') {
+      if (!actionFailStats[action]) actionFailStats[action] = { byReason: {}, byTarget: {} };
+      const tKey = String(result?.targetId || targetStr);
+      actionFailStats[action].byReason[reason] = (actionFailStats[action].byReason[reason] || 0) + 1;
+      actionFailStats[action].byTarget[tKey] = (actionFailStats[action].byTarget[tKey] || 0) + 1;
+    }
     if (action === 'moveTo' && !ok) {
       moveFailStats.byReason[reason] = (moveFailStats.byReason[reason] || 0) + 1;
       moveFailStats.byTarget[moveTargetKey] = (moveFailStats.byTarget[moveTargetKey] || 0) + 1;
+    }
+    if (action === 'stuck' || (action === 'moveTo' && !ok)) {
+      failEvents.push({
+        time: stamp, botId: String(botId), action: String(action), target: targetStr,
+        targetId: String(result?.targetId || targetStr), fromTile: result?.fromTile || null, toTile: result?.toTile || null,
+        reason, goal: result?.goal || null, tier: Number.isFinite(result?.tier) ? Number(result.tier) : null, step: result?.step || null, line,
+      });
+      if (failEvents.length > 120) failEvents.shift();
     }
     seqCounter += 1;
     const entry = {
@@ -201,7 +219,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
   }
 
   function formatDownloadLog(meta = {}) {
-    const version = meta.version || 'v2.L3.10';
+    const version = meta.version || 'v2.L3.11';
     const seed = meta.seed ?? '-';
     const mapId = meta.mapId || 'town';
     const date = meta.date || new Date().toISOString();
@@ -233,13 +251,15 @@ export function createBotLog(maxEntries = 1000, config = null) {
     lines.push('', '--- Combat ---');
     lines.push(`kills: ${killParts.length ? killParts.join(' ') : 'none'}`);
     lines.push(`shots: ${combatStats.shotsFired} fired / ${combatStats.shotsHit} hit | ammoUsed: ${combatStats.ammoUsed} | deaths: ${combatStats.deaths}`);
-    const analysis = analyzeBotLog(entries, counts, combatStats, moveFailStats);
+    const analysis = analyzeBotLog(entries, counts, combatStats, moveFailStats, actionFailStats);
     lines.push('', ...formatAnomalySection(analysis));
     if (meta.aiDebugText) lines.push('', String(meta.aiDebugText));
     lines.push('', '--- Per-Action Pass / Fail ---');
     for (const [act, c] of Object.entries(counts)) {
       lines.push(`${act.padEnd(16, ' ')}  ok:${String(c.pass).padStart(4, ' ')}  FAIL:${String(c.fail).padStart(4, ' ')}`);
     }
+    const actFailLines = formatActionFailsSection(actionFailStats, counts);
+    if (actFailLines.length) lines.push('', ...actFailLines);
     const failTraceLines = formatFailTracesFromReport(meta.worldCheckReport, meta.config);
     if (failTraceLines.length) lines.push('', ...failTraceLines);
     lines.push('', '--- Log Lines ---');
@@ -258,7 +278,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
   }
 
   function getAnalysis() {
-    return analyzeBotLog(entries, counts, combatStats, moveFailStats);
+    return analyzeBotLog(entries, counts, combatStats, moveFailStats, actionFailStats);
   }
 
   function clear() {
@@ -267,6 +287,8 @@ export function createBotLog(maxEntries = 1000, config = null) {
     moveFailLogged = 0;
     moveFailStats.byReason = {};
     moveFailStats.byTarget = {};
+    for (const k of Object.keys(actionFailStats)) delete actionFailStats[k];
+    failEvents.length = 0;
     combatStats.killsByBot = {};
     combatStats.shotsFired = 0;
     combatStats.shotsHit = 0;
@@ -284,6 +306,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
     getAnimInfo,
     getCounts,
     getEntries,
+    getFailureEntries: () => failEvents.map((e) => ({ ...e })),
     getBotEntries,
     getLatestForBot,
     getLatestActionForBot,

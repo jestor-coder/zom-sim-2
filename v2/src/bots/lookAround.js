@@ -33,12 +33,12 @@ export function markBuildingSwept(body, state, buildingId, gameTimeSec) {
   }
 }
 
-export function hasZombieWithinSafeM(body, safeM, gameTimeSec) {
+export function hasZombieWithinSafeM(body, safeM, gameTimeSec, maxAgeSec = 60) {
   if (!body?.memory) return false;
-  const maxAgeSec = 600;
+  const cap = Math.max(1, Number(maxAgeSec ?? 60));
   for (const z of body.memory.recall('zombie', body)) {
     if (z.state === 'DEAD') continue;
-    if (Number.isFinite(gameTimeSec) && (gameTimeSec - z.seenAt) > maxAgeSec) continue;
+    if (Number.isFinite(gameTimeSec) && (gameTimeSec - z.seenAt) > cap) continue;
     if (Math.hypot(z.x - body.x, z.z - body.z) <= safeM) return true;
   }
   return false;
@@ -88,7 +88,8 @@ export function findLookAroundCandidate(body, world, curTile, indoors, cfg, stat
   if (isBuildingSwept(body, state, bldgId)) return null;
 
   const vc = resolveValuesConfig(config);
-  if (hasZombieWithinSafeM(body, Math.max(vc.lookAroundSafeM, cfg.fleeDistM || 0), state.gameTimeSec)) return null;
+  const freshCap = Number(cfg?.ladder?.dangerClearSec ?? config?.brain?.ladder?.dangerClearSec ?? 60);
+  if (hasZombieWithinSafeM(body, Math.max(vc.lookAroundSafeM, cfg.fleeDistM || 0), state.gameTimeSec, freshCap)) return null;
   if (state.goal?.name === 'flee' || state.goal?.name === 'fight') return null;
   if (body.hunger < cfg.lowAt || body.thirst < cfg.lowAt || body.energy < cfg.lowAt) return null;
 
@@ -108,6 +109,7 @@ export function findLookAroundCandidate(body, world, curTile, indoors, cfg, stat
   const nextCont = findNextBuildingContainer(body, world, curTile, bldgId, isBlacklisted, state, config, helpers);
   if (nextCont) {
     return {
+      tier: 5,
       name: 'lookAround',
       score: goalScore,
       need: 'sweep',
@@ -121,6 +123,7 @@ export function findLookAroundCandidate(body, world, curTile, indoors, cfg, stat
 
   if (!activeSweep || !activeSweep.scannedRoom) {
     return {
+      tier: 5,
       name: 'lookAround',
       score: goalScore,
       need: 'sweep',
@@ -159,7 +162,8 @@ export function executeBuildingEnterArrival(state, body, world, botLog, config, 
   const vc = resolveValuesConfig(config);
   scanRoomDirections(body, world, config, bldgId, state.gameTimeSec);
 
-  if (hasZombieWithinSafeM(body, Math.max(vc.lookAroundSafeM, cfg.fleeDistM || 0), state.gameTimeSec) ||
+  const freshCap = Number(cfg?.ladder?.dangerClearSec ?? config?.brain?.ladder?.dangerClearSec ?? 60);
+  if (hasZombieWithinSafeM(body, Math.max(vc.lookAroundSafeM, cfg.fleeDistM || 0), state.gameTimeSec, freshCap) ||
       body.hunger < cfg.lowAt || body.thirst < cfg.lowAt || body.energy < cfg.lowAt) {
     clearGoal(body);
     return;
@@ -190,6 +194,7 @@ export function executeBuildingEnterArrival(state, body, world, botLog, config, 
   }
 
   state.goal = {
+    tier: 5,
     name: 'lookAround',
     score: isGearTrip ? vc.gearTripGoalScore : vc.lookAroundGoalScore,
     need: 'sweep',
@@ -199,14 +204,14 @@ export function executeBuildingEnterArrival(state, body, world, botLog, config, 
     ip: nextCont.ip,
     plan: 'look_around',
   };
-  if (botLog) botLog.record(world.getTime(), body.id, 'goal', `lookAround (sweep ${state.sweep.count})`, { ok: true, reason: 'lookAround' });
+  if (botLog) botLog.record(world.getTime(), body.id, 'goal', `lookAround [T5] (sweep ${state.sweep.count})`, { ok: true, reason: 'lookAround' });
 
   if (cur.tx === nextCont.ip.tx && cur.tz === nextCont.ip.tz) {
     executeLookAroundArrival(state, body, world, botLog, config, cfg, helpers);
     return;
   }
   const mv = moveTo(body, world, nextCont.ip, { targetId: nextCont.id });
-  if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', `${nextCont.ip.tx},${nextCont.ip.tz}`, mv.ok ? mv : { ...mv, targetId: nextCont.id, fromTile: cur, toTile: nextCont.ip, goal: 'lookAround' });
+  if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', `${nextCont.ip.tx},${nextCont.ip.tz}`, mv.ok ? mv : { ...mv, targetId: nextCont.id, fromTile: cur, toTile: nextCont.ip, goal: 'lookAround', tier: 5, step: state.step });
   if (!mv.ok) {
     if (!state.sweep.searchedIds.includes(nextCont.id)) state.sweep.searchedIds.push(nextCont.id);
     if (blacklistId) blacklistId(nextCont.id, cfg);
@@ -224,7 +229,8 @@ export function executeLookAroundArrival(state, body, world, botLog, config, cfg
   const bldgId = g.buildingId || world.getObject(g.targetId)?.props?.buildingId || null;
   const vc = resolveValuesConfig(config);
 
-  if (hasZombieWithinSafeM(body, Math.max(vc.lookAroundSafeM, cfg.fleeDistM || 0), state.gameTimeSec) ||
+  const freshCap = Number(cfg?.ladder?.dangerClearSec ?? config?.brain?.ladder?.dangerClearSec ?? 60);
+  if (hasZombieWithinSafeM(body, Math.max(vc.lookAroundSafeM, cfg.fleeDistM || 0), state.gameTimeSec, freshCap) ||
       body.hunger < cfg.lowAt || body.thirst < cfg.lowAt || body.energy < cfg.lowAt) {
     clearGoal(body);
     return;
@@ -256,11 +262,13 @@ export function executeLookAroundArrival(state, body, world, botLog, config, cfg
   for (const rec of ranked) {
     const maxTake = SINGLE_COPY_ITEMS.has(rec.item) ? (body.hasItem(rec.item, 1) ? 0 : 1) : Math.min(rec.qty, 10);
     for (let n = 0; n < maxTake; n += 1) {
-      if (!makeRoomFor(body, world, rec.item, config, { day, containerContents: found }, botLog)) break;
+      const liveCont = world.getObject(g.targetId)?.props?.contents || [];
+      if (!liveCont.some((c) => c.item === rec.item && c.qty > 0)) break;
+      if (!makeRoomFor(body, world, rec.item, config, { day, containerContents: liveCont }, botLog)) break;
       const pRes = pickUp(body, world, rec.item, g.targetId);
+      if (botLog) botLog.record(world.getTime(), body.id, 'pickUp', g.targetId, pRes);
       if (!pRes.ok) break;
       tookAny = true;
-      if (botLog) botLog.record(world.getTime(), body.id, 'pickUp', g.targetId, pRes);
     }
   }
   if (tookAny) equipBest(body, config, { botLog, world });

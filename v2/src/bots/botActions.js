@@ -379,6 +379,17 @@ export function drinkFromSource(body, world, targetId, config = null) {
   return { ok: true, reason: 'drank_from_source' };
 }
 
+// === USE_BANDAGE ===
+export function useBandage(body, world, config = null) {
+  if (!body) return { ok: false, reason: 'invalid_body' };
+  if (!body.hasItem('bandage', 1)) return { ok: false, reason: 'no_bandage' };
+  if (body.hp >= body.maxHp) return { ok: false, reason: 'hp_full' };
+  body.removeItem('bandage', 1);
+  const heal = Math.max(1, Number(config?.bots?.bandageHealHp ?? 30));
+  body.hp = Math.min(body.maxHp, body.hp + heal);
+  return { ok: true, reason: 'bandaged', hp: body.hp };
+}
+
 export const BOT_ACTION_NAMES = Object.freeze([
   'moveTo', 'openDoor', 'closeDoor', 'breakDoor', 'barricadeDoor',
   'breakWindow', 'barricadeWindow', 'climbWindow', 'chopTree',

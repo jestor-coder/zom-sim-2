@@ -192,7 +192,7 @@ export function checkL3MoveFailLogging(options = {}) {
   log.record(world.getTime(), bot.id, 'moveTo', `${badTile.tx},${badTile.tz}`, {
     ...mv, targetId: 'furn_bad_test', fromTile: ent, toTile: badTile, goal: 'gearUp',
   });
-  const text = log.formatDownloadLog({ version: 'v2.L3.10', seed: 1341, mapId: world.getMapInfo().id, config });
+  const text = log.formatDownloadLog({ version: 'v2.L3.11', seed: 1341, mapId: world.getMapInfo().id, config });
 
   const hasDetailLine = text.includes('bot1 moveTo FAIL furn_bad_test') &&
     text.includes(`(${ent.tx},${ent.tz})->(-5,-5)`) &&

@@ -155,9 +155,11 @@ export function createAiController({
     prevKnownZombies = new Set(remZombies.map((z) => z.id));
 
     const fleeDistM = Number(config?.brain?.fleeDistM ?? 20);
-    const threatNearby = Boolean(findNearestThreatZombie(body, fleeDistM, curGameSec));
+    const freshSec = Number(config?.brain?.ladder?.threatFreshSec ?? 30);
+    const threatNearby = Boolean(findNearestThreatZombie(body, fleeDistM, curGameSec, freshSec));
     const criticalAt = Number(config?.needs?.criticalAt ?? 10);
     const reflexActive = Boolean(
+      (curGoal && Number.isFinite(curGoal.tier) && curGoal.tier <= 2) ||
       (threatNearby && ((curGoal && (curGoal.name === 'flee' || curGoal.name === 'hide' || curGoal.name === 'fight')) || body.fear > Number(config?.needs?.lowAt ?? 30))) ||
       body.hunger < criticalAt || body.thirst < criticalAt
     );

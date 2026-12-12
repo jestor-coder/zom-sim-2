@@ -26,7 +26,7 @@ function extractEntryState(e) {
   return null;
 }
 
-export function analyzeBotLog(entries = [], counts = {}, combatStats = null, moveFailStats = null) {
+export function analyzeBotLog(entries = [], counts = {}, combatStats = null, moveFailStats = null, actionFailStats = null) {
   let stuck = 0;
   let pathFail = 0;
   let airAction = 0;
@@ -166,6 +166,7 @@ export function analyzeBotLog(entries = [], counts = {}, combatStats = null, mov
   const topTargets = Object.entries(finalByTarget).sort((a, b) => b[1] - a[1]).slice(0, 5);
 
   return {
+    actionFails: actionFailStats ? JSON.parse(JSON.stringify(actionFailStats)) : {},
     anomalies: {
       STUCK: stuck,
       PATH_FAIL: totalMoveFail,
@@ -207,4 +208,19 @@ export function formatAnomalySection(analysis) {
     `Summary: deaths=${s.deaths} stuckAgents=${s.stuckAgents} failedActions=${s.failedActions} itemsUsed=${s.itemsUsed} fenceBuilt=${s.fenceBuilt} windowsBoarded=${s.windowsBoarded} stateLoops=${s.stateLoops}`
   );
   return lines;
+}
+
+// === FORMAT_ACTION_FAILS_BY_REASON (Part C2: every action with FAIL > 0 by reason + top 3 targets) ===
+export function formatActionFailsSection(actionFailStats = null, counts = null) {
+  if (!actionFailStats || typeof actionFailStats !== 'object') return [];
+  const rows = [];
+  for (const [act, st] of Object.entries(actionFailStats)) {
+    const total = Number(counts?.[act]?.fail || 0) || Object.values(st?.byReason || {}).reduce((a, b) => a + Number(b || 0), 0);
+    if (total <= 0) continue;
+    const reasons = Object.entries(st?.byReason || {}).sort((a, b) => b[1] - a[1]).map(([r, n]) => `${r}=${n}`).join(' ');
+    const topT = Object.entries(st?.byTarget || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t, n]) => `${t}=${n}`).join(' ');
+    rows.push(`  ${act} (FAIL ${total}): ${reasons || 'unknown'}${topT ? ` | top: ${topT}` : ''}`);
+  }
+  if (!rows.length) return [];
+  return ['--- Action fails by reason ---', ...rows];
 }

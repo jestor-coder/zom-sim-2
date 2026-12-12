@@ -35,13 +35,14 @@ import { runL3Step3Checks } from './worldCheckL3Step3.js';
 import { runL3ValueChecks } from './worldCheckL3Value.js';
 import { runL3Fix2Checks } from './worldCheckL3Fix2.js';
 import { runL3Fix3Checks } from './worldCheckL3Fix3.js';
+import { runL3LadderChecks } from './worldCheckL3Ladder.js';
 import { formatFailTracesFromReport } from './failTrace.js';
 import { HEAVY_CHECK_IDS, isHeavyCheck, makeSkippedHeavyResult, runHeavyWorldChecks } from './heavyChecks.js';
 export { HEAVY_CHECK_IDS, runHeavyWorldChecks };
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
-  const version = options.version || 'v2.L3.10';
+  const version = options.version || 'v2.L3.11';
   const skipHeavy = Boolean(options.skipHeavy);
   const runCheck = (id, title, fn) => {
     if (skipHeavy && isHeavyCheck(id)) return makeSkippedHeavyResult(id, title);
@@ -361,13 +362,11 @@ export function runWorldCheck(world, options = {}) {
   results.push(runSafe('WC-L2-11', 'L2: tree in view remembered; behind body/wall ignored', () => checkL2MemoryVision(options)));
   results.push(runSafe('WC-L2-12', 'L2: chopped tree updates in memory & stale entries drop', () => checkL2MemoryUpdateAndStale(options)));
   results.push(runSafe('WC-L2-13', 'L2: snapshot save/load preserves needs & memory equal', () => checkL2NeedsAndMemorySnapshot(options)));
-  // === LAYER 2 STEP 3 CHECKS ===
   results.push(runSafe('WC-L2-14', 'L2: thirsty bot w/ empty bottle & known water fills & drinks <= 2h', () => checkL2DrinkWaterGoal(options)));
   results.push(runSafe('WC-L2-15', 'L2: hungry bot explores w/o memory, searches after seeing container', () => checkL2HungryExploreThenSearch(options)));
   results.push(runCheck('WC-L2-16', 'L2: brain never targets unremembered object id (1 game day)', () => checkL2MemoryOnlyTargets(options)));
   results.push(runCheck('WC-L2-17', 'L2: 3 game days headless (4 bots): no starve/stuck/retry loops', () => checkL2ThreeDaySurvival(options)));
   results.push(runSafe('WC-L2-18', 'L2: ?brain=test drives testScript & WC-21..24 pass', () => checkL2TestBrainSwitch(options)));
-  // === LAYER 2 & 3 CHECKS ===
   runL2Step4Checks(results, runCheck, options);
   runL2Step5Checks(world, results, runCheck, options);
   runL2Step6Checks(world, results, runCheck, options);
@@ -379,6 +378,7 @@ export function runWorldCheck(world, options = {}) {
   runL3ValueChecks(results, runCheck, options);
   runL3Fix2Checks(results, runCheck, options);
   runL3Fix3Checks(results, runCheck, options);
+  runL3LadderChecks(results, runCheck, options);
   const allPass = results.every((r) => r.pass);
   const failTraceMaxLines = Number(options.config?.debug?.failTraceMaxLines ?? 400);
   return { version, mapId: mapInfo.id, seed, date: options.date || new Date().toISOString(), allPass, summary: allPass ? 'ALL PASS' : 'FAIL', failTraceMaxLines, results };

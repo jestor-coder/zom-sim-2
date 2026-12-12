@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.10',
+  version: 'v2.L3.11',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -182,8 +182,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     doorsClosedAtStart: 0.5,
   },
   bots: {
-    runSpeedMps: 3.0,
-    runSpeedThreshold: 2.5,
+    runSpeedMps: 3.0, runSpeedThreshold: 2.5, bandageHealHp: 30,
   },
   needs: {
     hungerPerGameHour: 2,
@@ -231,6 +230,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
     hideBreakNeedAt: 10, hideBreakSafeM: 12, hideBreakRecentSec: 120,
     fightWhenBittenSec: 720, meleeFightMaxZombies: 1, gunFightMaxZombies: 3, fightMinWeaponValue: 2, fleeCalmSec: 600,
     restProactiveAt: 45, restProactiveAtNight: 60,
+    ladder: {
+      hideSafeSweep: true, gunCloseKeepFightM: 3.5, closeShelterDoorAtNight: true,
+      dangerClearM: 25, dangerClearSec: 60, threatFreshSec: 30, memoryRouteSec: 600,
+      hpCriticalAt: 25, hpLowAt: 60, shelterHour: 19, shelterLeadHours: 1, maxTierSwitchesPerHour: 6,
+    },
   },
   ai: {
     storageKey: 'zombieSim_aiSettings_v1',

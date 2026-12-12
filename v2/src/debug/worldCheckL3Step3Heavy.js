@@ -57,7 +57,8 @@ export function checkL3MultiDayWeaponsRun(options = {}) {
   const details = `2d weapons run (seed ${seed}): armed=[${[...armedEver].join(',') || 'none'}] STUCK=${a.STUCK} PATH_FAIL=${a.PATH_FAIL}`;
   if (pass) return { pass, details };
   const failCounts = new Map();
-  for (const e of bots.botLog.getEntries()) {
+  const failSrc = typeof bots.botLog.getFailureEntries === 'function' ? bots.botLog.getFailureEntries() : bots.botLog.getEntries();
+  for (const e of failSrc) {
     if (!e || !e.botId) continue;
     if (e.action === 'stuck' || (e.action === 'moveTo' && !e.ok)) {
       failCounts.set(e.botId, (failCounts.get(e.botId) || 0) + 1);

@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.10",
+  "version": "v2.L3.11",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -2454,7 +2454,8 @@
         "qty": 1
       }
     ],
-    "runSpeedMps": 3.0
+    "runSpeedMps": 3.0,
+    "bandageHealHp": 30
   },
   "needs": {
     "hungerPerGameHour": 2,
@@ -2508,7 +2509,21 @@
     "fightMinWeaponValue": 2,
     "fleeCalmSec": 600,
     "restProactiveAt": 45,
-    "restProactiveAtNight": 60
+    "restProactiveAtNight": 60,
+    "ladder": {
+      "hideSafeSweep": true,
+      "gunCloseKeepFightM": 3.5,
+      "closeShelterDoorAtNight": true,
+      "dangerClearM": 25,
+      "dangerClearSec": 60,
+      "threatFreshSec": 30,
+      "memoryRouteSec": 600,
+      "hpCriticalAt": 25,
+      "hpLowAt": 60,
+      "shelterHour": 19,
+      "shelterLeadHours": 1,
+      "maxTierSwitchesPerHour": 6
+    }
   },
   "world": {
     "doorsClosedAtStart": 0.5

@@ -91,7 +91,15 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
     const heard = world.whoHears({ x: event.x, z: event.z, kind: event.kind, radius: event.radius, listeners });
     for (const listener of heard) {
       const target = alive.find((e) => e.body.id === listener.id);
-      if (target && target.body.memory) target.body.memory.hear(event, elapsedGameSec, config);
+      if (!target || !target.body.memory) continue;
+      target.body.memory.hear(event, elapsedGameSec, config);
+      if (event.kind === 'chop') {
+        for (const tr of target.body.memory.recall('tree', target.body)) {
+          if (Math.hypot(tr.x - event.x, tr.z - event.z) <= 3.5 && world.getObject(tr.id)?.props?.alive === false) {
+            target.body.memory.update(tr.id, { kind: 'stump', state: 'chopped' }, elapsedGameSec);
+          }
+        }
+      }
     }
     return heard;
   }
@@ -203,9 +211,13 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
   function getBotGoal(id) {
     const found = bots.find((e) => e.body.id === id);
     if (!found) return null;
-    if (found.body.dead) return { name: 'dead', score: 0, targetId: null };
+    if (found.body.dead) return { tier: null, name: 'dead', score: 0, targetId: null };
     if (typeof found.brain.getGoal === 'function') return found.brain.getGoal();
-    return found.brainType === 'test' ? { name: 'testScript', score: 0, targetId: null } : null;
+    return found.brainType === 'test' ? { tier: null, name: 'testScript', score: 0, targetId: null } : null;
+  }
+  function getBotTierSwitches(id) {
+    const found = bots.find((e) => e.body.id === id);
+    return (found && typeof found.brain.getTierSwitches === 'function') ? found.brain.getTierSwitches() : {};
   }
 
   function getSnapshot(zombieManager = null) {
@@ -292,7 +304,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
 
   return {
     spawn, despawn, toggle, isSpawned: () => spawned, getBrainType: () => activeBrainType,
-    getBotGoal, getBotBrain, getElapsedGameSec: () => elapsedGameSec, update, handleNoise, sendNearestBotToIp, getBots, getBot, botLog,
+    getBotGoal, getBotBrain, getBotTierSwitches, getElapsedGameSec: () => elapsedGameSec, update, handleNoise, sendNearestBotToIp, getBots, getBot, botLog,
     getSnapshot, loadSnapshot, serialize, restore, dispose,
   };
 }
