@@ -58,10 +58,14 @@ export function stockUpContainer(body, world, targetId, itemOrder, botLog, confi
 function ensureWaterSlot(body, world, botLog, config) {
   if (body.canAddItem('water_bottle', 1) || body.countItem('empty_bottle') <= 1) return;
   const day = Number(world.getTime?.()?.day ?? 1);
-  const swap = pickLowestValueDrop(body, 'water_bottle', config, { day });
-  if (!swap) return;
-  const dRes = drop(body, world, swap.dropItem, null);
-  if (botLog) botLog.record(world.getTime(), body.id, 'drop', swap.dropItem, dRes);
+  // dropping 1 from a stack frees no slot: keep dropping until water fits (keep 1 empty bottle)
+  for (let guard = 0; guard < 20 && !body.canAddItem('water_bottle', 1); guard += 1) {
+    const swap = pickLowestValueDrop(body, 'water_bottle', config, { day });
+    if (!swap || (swap.dropItem === 'empty_bottle' && body.countItem('empty_bottle') <= 1)) return;
+    const dRes = drop(body, world, swap.dropItem, null);
+    if (botLog) botLog.record(world.getTime(), body.id, 'drop', swap.dropItem, dRes);
+    if (!dRes.ok) return;
+  }
 }
 
 export function executeArrivalStep(state, body, world, botLog, config, cfg, helpers) {
