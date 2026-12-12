@@ -3,9 +3,9 @@
 // Keeps needsBrain.js modular and strictly under 400 lines. Zero Three.js, zero DOM, zero window.
 
 import { isClosedDoor } from '../world/worldIndex.js';
-import { moveTo, breakDoor, closeDoor, barricadeDoor, barricadeWindow, breakWindow, climbWindow, chopTree, fillWater, fillAllBottles, searchContainer, pickUp, drop, eat, drink } from './botActions.js';
+import { moveTo, breakDoor, closeDoor, barricadeDoor, barricadeWindow, breakWindow, climbWindow, chopTree, fillWater, fillAllBottles, drinkFromSource, searchContainer, pickUp, drop, eat, drink } from './botActions.js';
 import { buildFenceSegment, resolveFenceConfig } from './buildFence.js';
-import { equipBest, COMBAT_LOOT_ITEMS } from './equip.js';
+import { equipBest, hasGunWithAmmo, WEAPON_ITEM_IDS, ARMOUR_ITEM_IDS, COMBAT_LOOT_ITEMS } from './equip.js';
 import { resolveValuesConfig, pickLowestValueDrop } from './itemValue.js';
 import { executeLookAroundArrival, executeLookAroundScan, executeBuildingEnterArrival, isBuildingSwept, hasZombieWithinSafeM } from './lookAround.js';
 import { findIndoorsBuilding, findNearestThreatZombie, isHideSafeToBreak } from './needsTargets.js';
@@ -21,24 +21,45 @@ export function tryCloseDoorSafe(body, world, doorId, botLog) {
 }
 
 const COMBAT_LOOT_SET = new Set(COMBAT_LOOT_ITEMS);
+const SINGLE_COPY_SET = new Set([...WEAPON_ITEM_IDS, ...ARMOUR_ITEM_IDS, 'backpack', 'flashlight']);
 
-function makeRoomByValueIfFull(body, world, itemId, targetId, botLog, config) {
-  if (body.canAddItem(itemId, 1)) return;
-  const src = world.getObject(targetId);
-  const contents = src?.props?.contents || [];
-  if (!contents.some((c) => c.item === itemId && c.qty > 0)) return;
-  const day = Number(world.getTime?.()?.day ?? 1);
-  const swap = pickLowestValueDrop(body, itemId, config, { day, containerContents: contents });
-  if (!swap) return;
-  const dRes = drop(body, world, swap.dropItem, null);
-  if (botLog) botLog.record(world.getTime(), body.id, 'drop', swap.dropItem, dRes);
+// === MAKE_ROOM_FOR (shared dry-run loop; never drops unless item actually fits) ===
+export function makeRoomFor(body, world, itemId, config, ctx = {}, botLog = null) {
+  if (!body || !world || !itemId) return false;
+  if (body.canAddItem(itemId, 1)) return true;
+  const day = Number(ctx.day ?? world.getTime?.()?.day ?? 1);
+  const simInv = body.getInventory();
+  const simCount = (id) => simInv.reduce((t, s) => (s.item === id ? t + s.qty : t), 0);
+  const simCanAdd = (id) => simInv.some((s) => s.item === id && s.qty < body.maxStack) || simInv.length < body.maxSlots;
+  const simBody = { ...body, inventory: simInv, getInventory: () => simInv, countItem: simCount, hasItem: (id, q = 1) => simCount(id) >= q, canAddItem: simCanAdd };
+  const plan = [];
+  for (let guard = 0; guard < 20 && !simCanAdd(itemId); guard += 1) {
+    const swap = pickLowestValueDrop(simBody, itemId, config, { ...ctx, day });
+    if (!swap || (ctx.keepLastEmptyBottle && swap.dropItem === 'empty_bottle' && simCount('empty_bottle') <= 1)) return false;
+    const idx = simInv.findLastIndex ? simInv.findLastIndex((s) => s.item === swap.dropItem) : simInv.findIndex((s) => s.item === swap.dropItem);
+    if (idx < 0) return false;
+    simInv[idx].qty -= 1;
+    if (simInv[idx].qty <= 0) simInv.splice(idx, 1);
+    plan.push(swap.dropItem);
+  }
+  if (!simCanAdd(itemId)) return false;
+  for (const dropItem of plan) {
+    const dRes = drop(body, world, dropItem, null);
+    if (botLog) botLog.record(world.getTime(), body.id, 'drop', dropItem, dRes);
+    if (!dRes.ok) return false;
+  }
+  return body.canAddItem(itemId, 1);
 }
 
 export function stockUpContainer(body, world, targetId, itemOrder, botLog, config, gameTimeSec) {
   let tookAny = false;
+  const day = Number(world.getTime?.()?.day ?? 1);
   for (const item of itemOrder) {
-    for (let n = 0; n < 10; n += 1) {
-      makeRoomByValueIfFull(body, world, item, targetId, botLog, config);
+    const maxTake = SINGLE_COPY_SET.has(item) ? (body.hasItem(item, 1) ? 0 : 1) : 10;
+    for (let n = 0; n < maxTake; n += 1) {
+      const contents = world.getObject(targetId)?.props?.contents || [];
+      if (!contents.some((c) => c.item === item && c.qty > 0)) break;
+      if (!makeRoomFor(body, world, item, config, { day, containerContents: contents }, botLog)) break;
       const r = pickUp(body, world, item, targetId);
       if (!r.ok) break;
       tookAny = true;
@@ -167,6 +188,14 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     clearGoal(body);
     return;
   }
+  if (g.plan === 'drink_source') {
+    const res = drinkFromSource(body, world, g.targetId, config);
+    if (botLog) botLog.record(world.getTime(), body.id, 'drink', g.targetId, res);
+    if (!res.ok) recordFailure(body, world, g.targetId, res.reason, cfg, config);
+    else delete state.failStreaks[g.targetId];
+    clearGoal(body);
+    return;
+  }
   if (g.plan === 'fill_drink') {
     ensureWaterSlot(body, world, botLog, config);
     const res = fillWater(body, world, g.targetId);
@@ -250,16 +279,21 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
 export function executeFightStep(state, body, world, dt, ctx, cfg, helpers) {
   const { zombies = [], perc = null, rng = null, botLog = null, config = null } = ctx;
   const { clearGoal, recordFailure } = helpers;
-  const targetId = state.goal?.targetId;
+  let targetId = state.goal?.targetId;
   if (!targetId) { clearGoal(body); return; }
-  const liveZ = Array.isArray(zombies) ? zombies.find((z) => z && z.id === targetId) : null;
-  if (!liveZ || liveZ.dead || liveZ.hp <= 0) {
-    if (body.memory) body.memory.update(targetId, null);
-    clearGoal(body);
-    return;
+  let liveZ = Array.isArray(zombies) ? zombies.find((z) => z && z.id === targetId && !z.dead && z.hp > 0) : null;
+  if (Array.isArray(zombies) && body.memory) {
+    let bestD = liveZ ? Math.hypot(liveZ.x - body.x, liveZ.z - body.z) : Infinity;
+    for (const z of zombies) {
+      if (!z || z.dead || z.hp <= 0 || !body.memory.knows(z.id)) continue;
+      const d = Math.hypot(z.x - body.x, z.z - body.z);
+      if (d < 2.2 && d < bestD - 0.5) { liveZ = z; targetId = z.id; state.goal.targetId = z.id; bestD = d; }
+    }
   }
+  if (!liveZ || liveZ.dead || liveZ.hp <= 0) { if (body.memory) body.memory.update(targetId, null); clearGoal(body); return; }
   if (body.memory) body.memory.update(targetId, { x: liveZ.x, z: liveZ.z, state: liveZ.state }, state.gameTimeSec);
-  if (body.hp <= cfg.fleeHp) { state.rethinkTimer = 0; return; }
+  const keepShooting = hasGunWithAmmo(body, config) && Math.hypot(liveZ.x - body.x, liveZ.z - body.z) <= 3.5;
+  if (body.hp <= cfg.fleeHp && !keepShooting) { state.rethinkTimer = 0; return; }
 
   equipBest(body, config, { botLog, world });
   body.facePoint(liveZ.x, liveZ.z);
@@ -276,9 +310,12 @@ export function executeFightStep(state, body, world, dt, ctx, cfg, helpers) {
   if (res.reason === 'cooldown') return;
 
   if (!body.path.length) {
-    const zTile = world.worldToTile(liveZ.x, liveZ.z);
+    const cur = body.getTile(world); const zTile = world.worldToTile(liveZ.x, liveZ.z);
     const mv = moveTo(body, world, zTile, { adjacent: true, targetId });
-    if (!mv.ok) { recordFailure(body, world, targetId, mv.reason, cfg, config, false); clearGoal(body); return; }
+    if (!mv.ok) {
+      if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', targetId, { ...mv, targetId, fromTile: cur, toTile: zTile, goal: 'fight' });
+      recordFailure(body, world, targetId, mv.reason, cfg, config, false); clearGoal(body); return;
+    }
   }
   body.running = false;
   const st = body.stepMovement(world, dt, { botLog });
@@ -347,7 +384,9 @@ export function executeMovingStep(state, body, world, dt, stepGameSec, botLog, c
     executeArrivalStep(state, body, world, botLog, config, cfg, helpers);
     if (prevNm === 'flee' && state.goal?.name === 'hide') state.fleeHideSinceSec = state.gameTimeSec;
   } else if (st.blocked) {
-    if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', state.goal?.targetId || '-', { ok: false, reason: 'path_blocked' });
+    const curT = body.getTile(world);
+    const tId = state.goal?.targetId || (state.goal?.ip ? `${state.goal.ip.tx},${state.goal.ip.tz}` : '-');
+    if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', tId, { ok: false, reason: 'path_blocked', targetId: tId, fromTile: curT, toTile: state.goal?.ip || null, goal: state.goal?.name || 'idle' });
     if (state.goal?.name === 'lookAround' && state.goal.targetId) {
       if (state.sweep && !state.sweep.searchedIds.includes(state.goal.targetId)) state.sweep.searchedIds.push(state.goal.targetId);
       blacklistId(state.goal.targetId, cfg);

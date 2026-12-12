@@ -26,7 +26,7 @@ function extractEntryState(e) {
   return null;
 }
 
-export function analyzeBotLog(entries = [], counts = {}, combatStats = null) {
+export function analyzeBotLog(entries = [], counts = {}, combatStats = null, moveFailStats = null) {
   let stuck = 0;
   let pathFail = 0;
   let airAction = 0;
@@ -36,6 +36,8 @@ export function analyzeBotLog(entries = [], counts = {}, combatStats = null) {
   const repeatedSeen = new Set();
   const sampleLines = [];
   const sampleSeen = new Set();
+  const pathFailByReason = {};
+  const pathFailByTarget = {};
 
   // === STATE_LOOP_TRACKING ===
   const lastStateByAgent = new Map();
@@ -97,10 +99,14 @@ export function analyzeBotLog(entries = [], counts = {}, combatStats = null) {
 
     if (act === 'moveTo' && !e.ok) {
       pathFail += 1;
-      const k = `PATH_FAIL:${e.botId}:${e.target}`;
+      const rKey = reason || 'unknown';
+      const tKey = String(e.targetId || e.target || '-').split(' ')[0];
+      pathFailByReason[rKey] = (pathFailByReason[rKey] || 0) + 1;
+      pathFailByTarget[tKey] = (pathFailByTarget[tKey] || 0) + 1;
+      const k = `PATH_FAIL:${e.botId}:${tKey}:${rKey}`;
       if (!sampleSeen.has(k) && sampleLines.length < 12) {
         sampleSeen.add(k);
-        sampleLines.push(`PATH_FAIL ${e.botId} -> ${e.target} (${reason})`);
+        sampleLines.push(`PATH_FAIL ${e.botId} -> ${e.target} (${rKey})`);
       }
     }
 
@@ -150,10 +156,21 @@ export function analyzeBotLog(entries = [], counts = {}, combatStats = null) {
       Number(counts?.upgradeFence?.pass || 0) * 2 + Number(cStats.ammoUsed || 0)
   );
 
+  const finalByReason = moveFailStats?.byReason && Object.keys(moveFailStats.byReason).length
+    ? { ...moveFailStats.byReason }
+    : pathFailByReason;
+  const finalByTarget = moveFailStats?.byTarget && Object.keys(moveFailStats.byTarget).length
+    ? { ...moveFailStats.byTarget }
+    : pathFailByTarget;
+  const totalMoveFail = Math.max(pathFail, Number(counts?.moveTo?.fail || 0));
+  const topTargets = Object.entries(finalByTarget).sort((a, b) => b[1] - a[1]).slice(0, 5);
+
   return {
     anomalies: {
       STUCK: stuck,
-      PATH_FAIL: pathFail,
+      PATH_FAIL: totalMoveFail,
+      pathFailByReason: finalByReason,
+      pathFailTopTargets: topTargets,
       REPEATED_FAIL: repeatedLines.length,
       AIR_ACTION: airAction,
       STATE_LOOP: stateLoops,
@@ -181,6 +198,10 @@ export function formatAnomalySection(analysis) {
     '--- Anomalies ---',
     `STUCK=${a.STUCK} PATH_FAIL=${a.PATH_FAIL} REPEATED_FAIL=${a.REPEATED_FAIL} AIR_ACTION=${a.AIR_ACTION} STATE_LOOP=${a.STATE_LOOP}`,
   ];
+  const reasonParts = Object.entries(a.pathFailByReason || {}).sort((x, y) => y[1] - x[1]).map(([r, n]) => `${r}=${n}`);
+  if (reasonParts.length) lines.push(`  PATH_FAIL by reason: ${reasonParts.join(' ')}`);
+  const targetParts = (a.pathFailTopTargets || []).map(([t, n]) => `${t}=${n}`);
+  if (targetParts.length) lines.push(`  PATH_FAIL top targets: ${targetParts.join(' ')}`);
   for (const ln of a.lines) lines.push(`  ! ${ln}`);
   lines.push(
     `Summary: deaths=${s.deaths} stuckAgents=${s.stuckAgents} failedActions=${s.failedActions} itemsUsed=${s.itemsUsed} fenceBuilt=${s.fenceBuilt} windowsBoarded=${s.windowsBoarded} stateLoops=${s.stateLoops}`

@@ -127,7 +127,7 @@ export function findBestUpgradeTarget(body, world, curTile, config, isBlackliste
       const distTiles = Math.hypot(entry.x - body.x, entry.z - body.z) / tileSizeM;
       const weightedGap = rawGap * Number(phase.cfg.weaponMult ?? 1.0);
       const rank = weightedGap - distTiles * vc.upgradeDistPenaltyPerTile;
-      const score = Math.min(62, (vc.upgradeGoalBaseScore + rawGap * vc.upgradeGoalPerGap) * Number(phase.cfg.weaponMult ?? 1.0));
+      const score = Math.min(48, (vc.upgradeGoalBaseScore + rawGap * vc.upgradeGoalPerGap) * Number(phase.cfg.weaponMult ?? 1.0));
       candidates.push({ id: entry.id, ip, plan: 'gear_search', weaponId: itemRec.item, rawGap, weightedGap, rank, score });
     }
   }
@@ -160,7 +160,7 @@ export function findBestUpgradeTarget(body, world, curTile, config, isBlackliste
     const distTiles = Math.hypot(bEntry.x - body.x, bEntry.z - body.z) / tileSizeM;
     const tierPenalty = rep.tier === 'army' ? 1.5 : 0;
     const rank = weightedGap - distTiles * vc.upgradeDistPenaltyPerTile - tierPenalty;
-    const score = Math.min(62, (vc.upgradeGoalBaseScore + rawGap * vc.upgradeGoalPerGap) * Number(phase.cfg.weaponMult ?? 1.0));
+    const score = Math.min(48, (vc.upgradeGoalBaseScore + rawGap * vc.upgradeGoalPerGap) * Number(phase.cfg.weaponMult ?? 1.0));
     candidates.push({ id: bEntry.id, ip: entryIp, plan: 'gear_enter', weaponId: rep.bestWeapon, rawGap, weightedGap, rank, score });
   }
 

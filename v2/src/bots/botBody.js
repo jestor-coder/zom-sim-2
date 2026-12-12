@@ -240,8 +240,9 @@ export function createBotBody(opts = {}) {
       }
     }
 
-    // Door-aware walking: if next step is a closed intact door, stop at the door & open it
-    const closedDoor = world.objectAt(wp.tx, wp.tz).find((o) => isClosedDoor(o));
+    // Door-aware walking: open a closed intact door on either curTile (if closed while bot stood in doorway) or wp
+    const closedDoor = world.objectAt(curTile.tx, curTile.tz).find((o) => isClosedDoor(o)) ||
+      world.objectAt(wp.tx, wp.tz).find((o) => isClosedDoor(o));
     if (closedDoor && Math.abs(curTile.tx - closedDoor.tx) + Math.abs(curTile.tz - closedDoor.tz) <= 1) {
       body.facePoint(closedDoor.pose.x, closedDoor.pose.z);
       const openRes = openDoor(body, world, closedDoor.id);
@@ -308,7 +309,9 @@ export function createBotBody(opts = {}) {
           const fresh = world.findPath(world.worldToTile(body.x, body.z), goal);
           if (fresh && fresh.length > 0) {
             body.path = fresh.map((p) => ({ tx: p.tx, tz: p.tz }));
-            body.pathIndex = fresh.length > 1 ? 1 : 0;
+            const curCenter = world.tileToWorldCenter(fresh[0].tx, fresh[0].tz);
+            const offCenter = Math.hypot(curCenter.x - body.x, curCenter.z - body.z) > 0.25;
+            body.pathIndex = (!offCenter && fresh.length > 1) ? 1 : 0;
             return { moving: true, arrived: false, blocked: false };
           }
         }

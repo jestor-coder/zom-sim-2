@@ -275,7 +275,7 @@ export function checkL3AnimRecoveryAndLog(options = {}) {
   const bLog = createBotLog();
   bLog.setAnimInfo('bot1', 'Characters_Matt', 12);
   bLog.setAnimState('bot1', curAnim, inOneShot);
-  const logTxt = bLog.formatDownloadLog({ version: 'v2.L3.9', seed: 1332 });
+  const logTxt = bLog.formatDownloadLog({ version: 'v2.L3.10', seed: 1332 });
   const logHasAnim = logTxt.includes('--- Animations ---') && logTxt.includes(`anim=${curAnim}`) && logTxt.includes('oneShot=no');
 
   const liveProbe = options.l3ValueAnimProbe?.live ? options.l3ValueAnimProbe : null;

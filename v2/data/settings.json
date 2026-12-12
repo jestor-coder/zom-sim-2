@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.9",
+  "version": "v2.L3.10",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -2501,7 +2501,14 @@
     "exploreMinTiles": 4,
     "hideBreakNeedAt": 10,
     "hideBreakSafeM": 12,
-    "hideBreakRecentSec": 120
+    "hideBreakRecentSec": 120,
+    "fightWhenBittenSec": 720,
+    "meleeFightMaxZombies": 1,
+    "gunFightMaxZombies": 3,
+    "fightMinWeaponValue": 2,
+    "fleeCalmSec": 600,
+    "restProactiveAt": 45,
+    "restProactiveAtNight": 60
   },
   "world": {
     "doorsClosedAtStart": 0.5
@@ -2737,7 +2744,8 @@
     "failTraceLastLogs": 30,
     "aiDebugMaxLines": 80,
     "aiPromptMaxChars": 3000,
-    "aiPromptHistoryMax": 3
+    "aiPromptHistoryMax": 3,
+    "moveFailLogMax": 80
   },
   "save": {
     "storageKey": "zombieSim_runSave_v1",
@@ -2791,7 +2799,7 @@
     "lookAroundSafeM": 8,
     "lookAroundMaxContainers": 4,
     "lookAroundMaxGameSec": 5400,
-    "lookAroundGoalScore": 44,
+    "lookAroundGoalScore": 38,
     "nearbyTilesFromBase": 25,
     "movingOneShotMaxSec": 0.5,
     "phases": {
@@ -2971,11 +2979,14 @@
     },
     "gearTripMaxContainers": 6,
     "gearTripMaxGameSec": 7200,
-    "gearTripGoalScore": 58,
+    "gearTripGoalScore": 48,
     "waterCarryMax": 4,
     "waterKeepMin": 2,
     "waterZombieSafeTiles": 10,
     "upgradeMaxFails": 2,
-    "upgradeTargetMaxGameSec": 18000
+    "upgradeTargetMaxGameSec": 18000,
+    "nightNoNewLoot": true,
+    "drinkDirectFromSource": true,
+    "drinkDirectThirst": 40
   }
 }

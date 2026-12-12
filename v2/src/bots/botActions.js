@@ -48,27 +48,12 @@ function spawnFloorDropViaSnapshot(world, tx, tz, itemId, qty) {
     dropId = `drop_floor_${tx}_${tz}_${suffix}`;
   }
   snap.objects.push({
-    id: dropId,
-    kind: 'floor_drop',
-    name: 'Dropped Item',
-    tags: [TAGS.FLOOR_DROP, TAGS.LOOTABLE],
-    anchorTx: tx,
-    anchorTz: tz,
-    tx,
-    tz,
-    w: 1,
-    d: 1,
-    facing: 'S',
+    id: dropId, kind: 'floor_drop', name: 'Dropped Item', tags: [TAGS.FLOOR_DROP, TAGS.LOOTABLE],
+    anchorTx: tx, anchorTz: tz, tx, tz, w: 1, d: 1, facing: 'S',
     pose: { x: (tx + 0.5) * tileSizeM, y: 0, z: (tz + 0.5) * tileSizeM, facing: 'S' },
-    footprint: { tx, tz, w: 1, d: 1 },
-    bounds: { sizeX: 0.7, sizeY: 0.25, sizeZ: 0.7 },
-    sizeId: null,
-    asset: null,
-    interactionPoints: { search: { tx, tz, facing: 'S' } },
-    props: {
-      buildingId,
-      contents: [{ item: itemId, qty }],
-    },
+    footprint: { tx, tz, w: 1, d: 1 }, bounds: { sizeX: 0.7, sizeY: 0.25, sizeZ: 0.7 },
+    sizeId: null, asset: null, interactionPoints: { search: { tx, tz, facing: 'S' } },
+    props: { buildingId, contents: [{ item: itemId, qty }] },
   });
   world.loadSnapshot(snap);
   return dropId;
@@ -379,6 +364,19 @@ export function drink(body, world, config = null) {
   body.hp = Math.min(body.maxHp, body.hp + heal);
   body.thirst = Math.min(100, body.thirst + 40);
   return { ok: true, reason: 'drank_water' };
+}
+
+// === DRINK_FROM_SOURCE ===
+export function drinkFromSource(body, world, targetId, config = null) {
+  if (!body || !world) return { ok: false, reason: 'invalid_body' };
+  const obj = world.getObject(targetId);
+  if (!obj || !obj.tags.includes(TAGS.WATER_SOURCE)) return { ok: false, reason: 'not_water_source' };
+  if (!isNearObjectOrIp(body, world, obj, 1)) return { ok: false, reason: 'too_far' };
+  body.facePoint(obj.pose.x, obj.pose.z);
+  const thirstGain = Math.max(5, Number(config?.values?.drinkDirectThirst ?? 40));
+  body.hp = Math.min(body.maxHp, body.hp + Number(config?.bots?.drinkHealHp ?? 5));
+  body.thirst = Math.min(100, body.thirst + thirstGain);
+  return { ok: true, reason: 'drank_from_source' };
 }
 
 export const BOT_ACTION_NAMES = Object.freeze([

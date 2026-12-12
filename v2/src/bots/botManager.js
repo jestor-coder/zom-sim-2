@@ -65,7 +65,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
   const gameSecondsPerRealSecond = SECONDS_PER_GAME_DAY / dayRealSeconds;
 
   let activeBrainType = normalizeBrainType(brain || config?.brain?.default || 'needs');
-  const botLog = createBotLog();
+  const botLog = createBotLog(1000, config);
   const cachedPerc = events ? createCachedPerception(world, config) : null;
   let botRng = rng ? rng.fork('test_bots') : createRng(world.getSeed() ^ 0x4b07);
   let bots = [];

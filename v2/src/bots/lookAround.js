@@ -6,10 +6,13 @@
 // swept. Any threat cancels immediately. Zero Three.js, zero DOM, zero window.
 
 import { TAGS } from '../world/worldIndex.js';
-import { moveTo, searchContainer, pickUp, drop } from './botActions.js';
-import { equipBest } from './equip.js';
-import { resolveValuesConfig, valueNow, pickLowestValueDrop } from './itemValue.js';
+import { moveTo, searchContainer, pickUp } from './botActions.js';
+import { equipBest, WEAPON_ITEM_IDS, ARMOUR_ITEM_IDS } from './equip.js';
+import { resolveValuesConfig, valueNow } from './itemValue.js';
+import { makeRoomFor } from './needsSteps.js';
 import { scoreContainerForSweep } from './placeRep.js';
+
+const SINGLE_COPY_ITEMS = new Set([...WEAPON_ITEM_IDS, ...ARMOUR_ITEM_IDS, 'backpack', 'flashlight']);
 
 export function isBuildingSwept(body, state, buildingId) {
   if (!buildingId) return true;
@@ -85,9 +88,9 @@ export function findLookAroundCandidate(body, world, curTile, indoors, cfg, stat
   if (isBuildingSwept(body, state, bldgId)) return null;
 
   const vc = resolveValuesConfig(config);
-  if (hasZombieWithinSafeM(body, vc.lookAroundSafeM, state.gameTimeSec)) return null;
+  if (hasZombieWithinSafeM(body, Math.max(vc.lookAroundSafeM, cfg.fleeDistM || 0), state.gameTimeSec)) return null;
   if (state.goal?.name === 'flee' || state.goal?.name === 'fight') return null;
-  if (body.hunger <= cfg.criticalAt || body.thirst <= cfg.criticalAt) return null;
+  if (body.hunger < cfg.lowAt || body.thirst < cfg.lowAt || body.energy < cfg.lowAt) return null;
 
   const activeSweep = state.sweep && state.sweep.buildingId === bldgId ? state.sweep : null;
   const maxCont = activeSweep?.maxContainers || vc.lookAroundMaxContainers;
@@ -156,7 +159,8 @@ export function executeBuildingEnterArrival(state, body, world, botLog, config, 
   const vc = resolveValuesConfig(config);
   scanRoomDirections(body, world, config, bldgId, state.gameTimeSec);
 
-  if (hasZombieWithinSafeM(body, vc.lookAroundSafeM, state.gameTimeSec)) {
+  if (hasZombieWithinSafeM(body, Math.max(vc.lookAroundSafeM, cfg.fleeDistM || 0), state.gameTimeSec) ||
+      body.hunger < cfg.lowAt || body.thirst < cfg.lowAt || body.energy < cfg.lowAt) {
     clearGoal(body);
     return;
   }
@@ -202,7 +206,7 @@ export function executeBuildingEnterArrival(state, body, world, botLog, config, 
     return;
   }
   const mv = moveTo(body, world, nextCont.ip, { targetId: nextCont.id });
-  if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', `${nextCont.ip.tx},${nextCont.ip.tz}`, mv);
+  if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', `${nextCont.ip.tx},${nextCont.ip.tz}`, mv.ok ? mv : { ...mv, targetId: nextCont.id, fromTile: cur, toTile: nextCont.ip, goal: 'lookAround' });
   if (!mv.ok) {
     if (!state.sweep.searchedIds.includes(nextCont.id)) state.sweep.searchedIds.push(nextCont.id);
     if (blacklistId) blacklistId(nextCont.id, cfg);
@@ -220,7 +224,8 @@ export function executeLookAroundArrival(state, body, world, botLog, config, cfg
   const bldgId = g.buildingId || world.getObject(g.targetId)?.props?.buildingId || null;
   const vc = resolveValuesConfig(config);
 
-  if (hasZombieWithinSafeM(body, vc.lookAroundSafeM, state.gameTimeSec)) {
+  if (hasZombieWithinSafeM(body, Math.max(vc.lookAroundSafeM, cfg.fleeDistM || 0), state.gameTimeSec) ||
+      body.hunger < cfg.lowAt || body.thirst < cfg.lowAt || body.energy < cfg.lowAt) {
     clearGoal(body);
     return;
   }
@@ -249,14 +254,9 @@ export function executeLookAroundArrival(state, body, world, botLog, config, cfg
 
   let tookAny = false;
   for (const rec of ranked) {
-    for (let n = 0; n < Math.min(rec.qty, 10); n += 1) {
-      if (!body.canAddItem(rec.item, 1)) {
-        const swap = pickLowestValueDrop(body, rec.item, config, { day, containerContents: found });
-        if (!swap) break;
-        const dRes = drop(body, world, swap.dropItem, null);
-        if (botLog) botLog.record(world.getTime(), body.id, 'drop', swap.dropItem, dRes);
-        if (!dRes.ok) break;
-      }
+    const maxTake = SINGLE_COPY_ITEMS.has(rec.item) ? (body.hasItem(rec.item, 1) ? 0 : 1) : Math.min(rec.qty, 10);
+    for (let n = 0; n < maxTake; n += 1) {
+      if (!makeRoomFor(body, world, rec.item, config, { day, containerContents: found }, botLog)) break;
       const pRes = pickUp(body, world, rec.item, g.targetId);
       if (!pRes.ok) break;
       tookAny = true;

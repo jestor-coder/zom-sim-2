@@ -7,7 +7,7 @@
 import { moveTo, eat, drink } from './botActions.js';
 import { executeBotAction } from './testScript.js';
 import { rest } from './rest.js';
-import { equipBest } from './equip.js';
+import { equipBest, hasUsableWeapon, hasGunWithAmmo, getBestWeaponId, getWeaponsTable } from './equip.js';
 import { getTargetIp, isReachable, findNearestThreatZombie, pickExploreTile, scoreAndPickGoal } from './needsTargets.js';
 import { executeArrivalStep, executeFightStep, executeBuildingStep, executeHidingStep, executeMovingStep } from './needsSteps.js';
 import { resolveAiGoalCandidate } from './aiGoalResolve.js';
@@ -22,36 +22,26 @@ function resolveBrainConfig(config) {
   const dayReal = Number(config?.time?.dayRealSeconds) || 240;
   return {
     rethinkEveryGameSec: Math.max(10, Number(b.rethinkEveryGameSec ?? 120)),
-    criticalBonus: Number(b.criticalBonus ?? 30),
-    commitBonus: Number(b.commitBonus ?? 15),
-    woodWish: Number(b.woodWish ?? 25),
-    woodTarget: Math.max(1, Number(b.woodTarget ?? 6)),
-    exploreBase: Number(b.exploreBase ?? 15),
-    exploreRadiusM: Math.max(6, Number(b.exploreRadiusM ?? 60)),
-    maxRetries: Math.max(1, Math.floor(Number(b.maxRetries ?? 2))),
-    blacklistGameSec: Math.max(60, Number(b.blacklistGameMin ?? 60) * 60),
-    restUntil: Math.max(30, Math.min(100, Number(b.restUntil ?? 90))),
-    fleeDistM: Math.max(4, Number(b.fleeDistM ?? 20)),
-    barricadeWood: Math.max(1, Math.floor(Number(b.barricadeWood ?? 2))),
-    fightDistM: Math.max(2, Number(b.fightDistM ?? 12)),
-    fleeHp: Math.max(1, Number(b.fleeHp ?? 35)),
-    maxZombiesToFight: Math.max(1, Math.floor(Number(b.maxZombiesToFight ?? 2))),
-    fightBonusArmed: Number(b.fightBonusArmed ?? 20),
-    gearUpWish: Number(b.gearUpWish ?? 30),
-    gearUpExploreWish: Number(b.gearUpExploreWish ?? 29),
-    exploreMinTiles: Math.max(1, Math.floor(Number(b.exploreMinTiles ?? 4))),
-    buildFenceWish: Number(b.buildFenceWish ?? 28),
-    fleeHideHoldSec: Math.max(0, Number(b.fleeHideHoldSec ?? 20)),
-    gearUpPriorityBonus: Number(b.gearUpPriorityBonus ?? 10),
-    escapeDoorThreatM: Math.max(1.5, Number(b.escapeDoorThreatM ?? 4.5)),
+    criticalBonus: Number(b.criticalBonus ?? 30), commitBonus: Number(b.commitBonus ?? 15),
+    woodWish: Number(b.woodWish ?? 25), woodTarget: Math.max(1, Number(b.woodTarget ?? 6)),
+    exploreBase: Number(b.exploreBase ?? 15), exploreRadiusM: Math.max(6, Number(b.exploreRadiusM ?? 60)),
+    maxRetries: Math.max(1, Math.floor(Number(b.maxRetries ?? 2))), blacklistGameSec: Math.max(60, Number(b.blacklistGameMin ?? 60) * 60),
+    restUntil: Math.max(30, Math.min(100, Number(b.restUntil ?? 90))), fleeDistM: Math.max(4, Number(b.fleeDistM ?? 20)),
+    barricadeWood: Math.max(1, Math.floor(Number(b.barricadeWood ?? 2))), fightDistM: Math.max(2, Number(b.fightDistM ?? 12)),
+    fleeHp: Math.max(1, Number(b.fleeHp ?? 35)), maxZombiesToFight: Math.max(1, Math.floor(Number(b.maxZombiesToFight ?? 2))),
+    fightBonusArmed: Number(b.fightBonusArmed ?? 20), gearUpWish: Number(b.gearUpWish ?? 30),
+    gearUpExploreWish: Number(b.gearUpExploreWish ?? 29), exploreMinTiles: Math.max(1, Math.floor(Number(b.exploreMinTiles ?? 4))),
+    buildFenceWish: Number(b.buildFenceWish ?? 28), fleeHideHoldSec: Math.max(0, Number(b.fleeHideHoldSec ?? 20)),
+    gearUpPriorityBonus: Number(b.gearUpPriorityBonus ?? 10), escapeDoorThreatM: Math.max(1.5, Number(b.escapeDoorThreatM ?? 4.5)),
     escapeMinAwayM: Math.max(1.0, Number(b.escapeMinAwayM ?? 2.0)),
-    hideBreakNeedAt: Number(b.hideBreakNeedAt ?? n.criticalAt ?? 10),
-    hideBreakSafeM: Math.max(1, Number(b.hideBreakSafeM ?? 12)),
+    hideBreakNeedAt: Number(b.hideBreakNeedAt ?? n.criticalAt ?? 10), hideBreakSafeM: Math.max(1, Number(b.hideBreakSafeM ?? 12)),
     hideBreakRecentSec: Math.max(10, Number(b.hideBreakRecentSec ?? 120)),
+    fightWhenBittenSec: Math.max(10, Number(b.fightWhenBittenSec ?? 720)), meleeFightMaxZombies: Math.max(1, Math.floor(Number(b.meleeFightMaxZombies ?? 1))),
+    gunFightMaxZombies: Math.max(1, Math.floor(Number(b.gunFightMaxZombies ?? 3))), fightMinWeaponValue: Math.max(0, Number(b.fightMinWeaponValue ?? 2)),
+    fleeCalmSec: Math.max(0, Number(b.fleeCalmSec ?? 600)), restProactiveAt: Math.max(0, Number(b.restProactiveAt ?? 45)),
+    restProactiveAtNight: Math.max(0, Number(b.restProactiveAtNight ?? 60)),
     fenceWood: Math.max(1, Math.floor(Number(config?.fence?.woodPerSegment ?? 4))),
-    lowAt: Number(n.lowAt ?? 30),
-    criticalAt: Number(n.criticalAt ?? 10),
-    gameSecPerRealSec: SECONDS_PER_GAME_DAY / dayReal,
+    lowAt: Number(n.lowAt ?? 30), criticalAt: Number(n.criticalAt ?? 10), gameSecPerRealSec: SECONDS_PER_GAME_DAY / dayReal,
   };
 }
 
@@ -62,6 +52,7 @@ export function createNeedsBrain(botIndex = 0) {
     overrideTask: null, overrideMoving: false, visited: [], blacklist: {}, failStreaks: {},
     lastTileKey: '', sameTileGameSec: 0, fleeHideSinceSec: null, aiGoal: null, gearSearched: {},
     sweptBuildings: {}, sweep: null, upgradeDone: {}, upgradeFails: {}, upgradeWalkSec: {},
+    lastHp: null, lastBittenGameSec: null, lastFleeGameSec: null, lastThreatSeenSec: null,
   };
   let aiEventHandler = null;
   let visitedSet = new Set();
@@ -98,11 +89,7 @@ export function createNeedsBrain(botIndex = 0) {
     }
   }
   function clearGoal(body) {
-    state.goal = null;
-    state.step = 'idle';
-    state.nextVerb = null;
-    state.rethinkTimer = 0;
-    state.fleeHideSinceSec = null;
+    state.goal = null; state.step = 'idle'; state.nextVerb = null; state.rethinkTimer = 0; state.fleeHideSinceSec = null;
     if (body) { body.running = false; body.clearPath(); body.currentAction = null; }
   }
 
@@ -131,6 +118,7 @@ export function createNeedsBrain(botIndex = 0) {
     const prevSince = state.fleeHideSinceSec;
     clearGoal(body);
     state.goal = { ...picked };
+    if (picked.name === 'flee') state.lastFleeGameSec = state.gameTimeSec;
     state.fleeHideSinceSec = (picked.name === 'flee' || picked.name === 'hide')
       ? (prevName === picked.name && prevSince !== null ? prevSince : state.gameTimeSec)
       : null;
@@ -183,7 +171,8 @@ export function createNeedsBrain(botIndex = 0) {
       return;
     }
     const mv = moveTo(body, world, destIp, { targetId: picked.targetId });
-    if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', `${destIp.tx},${destIp.tz}`, mv);
+    const mvTarget = picked.targetId || `${destIp.tx},${destIp.tz}`;
+    if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', `${destIp.tx},${destIp.tz}`, mv.ok ? mv : { ...mv, targetId: mvTarget, fromTile: cur, toTile: destIp, goal: picked.name });
     if (!mv.ok) { if (picked.name === 'upgradeGear') recordUpgradeFail(picked.targetId, resolveValuesConfig(config), body, world); recordFailure(body, world, picked.targetId, mv.reason, cfg, config, true); clearGoal(body); return; }
     state.step = 'moving';
   }
@@ -221,7 +210,8 @@ export function createNeedsBrain(botIndex = 0) {
       const st = body.stepMovement(world, dt, { botLog });
       if (st.arrived) runTask();
       else if (st.blocked) {
-        if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', task.targetId || '-', { ok: false, reason: 'path_blocked' });
+        const curT = body.getTile(world);
+        if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', task.targetId || '-', { ok: false, reason: 'path_blocked', targetId: task.targetId || '-', fromTile: curT, toTile: task.ip || null, goal: 'override' });
         body.currentAction = null; state.overrideTask = null; state.overrideMoving = false;
       }
       return true;
@@ -229,7 +219,7 @@ export function createNeedsBrain(botIndex = 0) {
     const cur = body.getTile(world);
     if (!task.ip || (cur.tx === task.ip.tx && cur.tz === task.ip.tz)) { body.clearPath(); runTask(); return true; }
     const mv = moveTo(body, world, task.ip, { targetId: task.targetId });
-    if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', `${task.ip.tx},${task.ip.tz}`, mv);
+    if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', `${task.ip.tx},${task.ip.tz}`, mv.ok ? mv : { ...mv, targetId: task.targetId || `${task.ip.tx},${task.ip.tz}`, fromTile: cur, toTile: task.ip, goal: 'override' });
     if (!mv.ok) { state.overrideTask = null; return true; }
     body.currentAction = { type: task.action, targetId: task.targetId || null, targetIp: task.ip };
     state.overrideMoving = true;
@@ -262,8 +252,33 @@ export function createNeedsBrain(botIndex = 0) {
       state.sameTileGameSec = 0;
     }
 
-    if (state.goal?.name !== 'flee' && state.goal?.name !== 'hide' && state.goal?.name !== 'fight') {
-      if (findNearestThreatZombie(body, cfg.fleeDistM, state.gameTimeSec)) state.rethinkTimer = 0;
+    const threatNear = findNearestThreatZombie(body, cfg.fleeDistM, state.gameTimeSec);
+    if (threatNear) state.lastThreatSeenSec = state.gameTimeSec;
+    const hpDropped = state.lastHp !== null && body.hp < state.lastHp - 0.01;
+    state.lastHp = body.hp;
+    const biteReach = Math.max(1.6, Number(config?.zombies?.attackRangeM ?? 1.1) * 1.6);
+    if (hpDropped && (threatNear || (Array.isArray(ctx.zombies) && ctx.zombies.some((z) => z && !z.dead && Math.hypot(z.x - body.x, z.z - body.z) <= 3.5)))) {
+      state.lastBittenGameSec = state.gameTimeSec;
+    }
+    const justBitten = hpDropped && state.lastBittenGameSec === state.gameTimeSec;
+    if (state.step === 'resting' && (threatNear || justBitten)) {
+      if (botLog) botLog.record(world.getTime(), body.id, 'rest', state.goal?.targetId || 'shelter', { ok: true, reason: 'interrupted' });
+      clearGoal(body);
+    } else if (state.goal?.name === 'flee' && hasUsableWeapon(body, config)) {
+      const gun = hasGunWithAmmo(body, config);
+      const rngM = gun ? Number(getWeaponsTable(config)[getBestWeaponId(body, config)]?.rangeM ?? cfg.fightDistM) : cfg.fightDistM;
+      if (justBitten || (threatNear && (threatNear.dist <= biteReach || (gun && threatNear.dist <= rngM)))) state.rethinkTimer = 0;
+    } else if (state.goal?.name !== 'flee' && state.goal?.name !== 'hide' && state.goal?.name !== 'fight') {
+      if (threatNear || justBitten) state.rethinkTimer = 0;
+    }
+    if (state.step === 'hiding') {
+      if (body.thirst <= cfg.hideBreakNeedAt && body.hasItem('water_bottle', 1)) {
+        const res = drink(body, world, config);
+        if (botLog) botLog.record(world.getTime(), body.id, 'drink', 'self', res);
+      } else if (body.hunger <= cfg.hideBreakNeedAt && body.hasItem('food', 1)) {
+        const res = eat(body, world, config);
+        if (botLog) botLog.record(world.getTime(), body.id, 'eat', 'self', res);
+      }
     }
 
     if (state.step === 'post_action' && state.nextVerb) {
@@ -355,21 +370,14 @@ export function createNeedsBrain(botIndex = 0) {
   const serialize = () => JSON.parse(JSON.stringify(state));
   function restore(data) {
     if (!data || typeof data !== 'object') return;
-    state.botIndex = Number(data.botIndex ?? 0);
-    state.goal = data.goal ? JSON.parse(JSON.stringify(data.goal)) : null;
-    state.step = String(data.step || 'idle');
-    state.nextVerb = data.nextVerb || null;
-    state.rethinkTimer = Number(data.rethinkTimer ?? 0);
-    state.buildTimerSec = Number(data.buildTimerSec ?? 0);
-    state.gameTimeSec = Number(data.gameTimeSec ?? 0);
-    state.overrideTask = data.overrideTask ? JSON.parse(JSON.stringify(data.overrideTask)) : null;
-    state.overrideMoving = Boolean(data.overrideMoving);
-    state.visited = Array.isArray(data.visited) ? data.visited.map(String) : [];
-    visitedSet = new Set(state.visited);
+    state.botIndex = Number(data.botIndex ?? 0); state.goal = data.goal ? JSON.parse(JSON.stringify(data.goal)) : null;
+    state.step = String(data.step || 'idle'); state.nextVerb = data.nextVerb || null;
+    state.rethinkTimer = Number(data.rethinkTimer ?? 0); state.buildTimerSec = Number(data.buildTimerSec ?? 0); state.gameTimeSec = Number(data.gameTimeSec ?? 0);
+    state.overrideTask = data.overrideTask ? JSON.parse(JSON.stringify(data.overrideTask)) : null; state.overrideMoving = Boolean(data.overrideMoving);
+    state.visited = Array.isArray(data.visited) ? data.visited.map(String) : []; visitedSet = new Set(state.visited);
     state.blacklist = data.blacklist && typeof data.blacklist === 'object' ? { ...data.blacklist } : {};
     state.failStreaks = data.failStreaks && typeof data.failStreaks === 'object' ? { ...data.failStreaks } : {};
-    state.lastTileKey = String(data.lastTileKey || '');
-    state.sameTileGameSec = Number(data.sameTileGameSec ?? 0);
+    state.lastTileKey = String(data.lastTileKey || ''); state.sameTileGameSec = Number(data.sameTileGameSec ?? 0);
     state.fleeHideSinceSec = Number.isFinite(data.fleeHideSinceSec) ? Number(data.fleeHideSinceSec) : null;
     state.aiGoal = data.aiGoal && typeof data.aiGoal === 'object' ? JSON.parse(JSON.stringify(data.aiGoal)) : null;
     state.gearSearched = data.gearSearched && typeof data.gearSearched === 'object' ? { ...data.gearSearched } : {};
@@ -378,6 +386,10 @@ export function createNeedsBrain(botIndex = 0) {
     state.upgradeDone = data.upgradeDone && typeof data.upgradeDone === 'object' ? { ...data.upgradeDone } : {};
     state.upgradeFails = data.upgradeFails && typeof data.upgradeFails === 'object' ? { ...data.upgradeFails } : {};
     state.upgradeWalkSec = data.upgradeWalkSec && typeof data.upgradeWalkSec === 'object' ? { ...data.upgradeWalkSec } : {};
+    state.lastHp = Number.isFinite(data.lastHp) ? Number(data.lastHp) : null;
+    state.lastBittenGameSec = Number.isFinite(data.lastBittenGameSec) ? Number(data.lastBittenGameSec) : null;
+    state.lastFleeGameSec = Number.isFinite(data.lastFleeGameSec) ? Number(data.lastFleeGameSec) : null;
+    state.lastThreatSeenSec = Number.isFinite(data.lastThreatSeenSec) ? Number(data.lastThreatSeenSec) : null;
   }
 
   return { type: 'needs', tick, queueOverride, setAiGoal, setAiEventHandler, getStep: () => state.step, getGoal, serialize, restore };

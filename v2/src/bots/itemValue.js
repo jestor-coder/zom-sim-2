@@ -42,13 +42,16 @@ export function resolveValuesConfig(config = null) {
     lookAroundSafeM: Math.max(1, Number(v.lookAroundSafeM ?? def.lookAroundSafeM ?? 8)),
     lookAroundMaxContainers: Math.max(1, Math.floor(Number(v.lookAroundMaxContainers ?? def.lookAroundMaxContainers ?? 4))),
     lookAroundMaxGameSec: Math.max(30, Number(v.lookAroundMaxGameSec ?? def.lookAroundMaxGameSec ?? 5400)),
-    lookAroundGoalScore: Number(v.lookAroundGoalScore ?? def.lookAroundGoalScore ?? 44),
+    lookAroundGoalScore: Number(v.lookAroundGoalScore ?? def.lookAroundGoalScore ?? 38),
     gearTripMaxContainers: Math.max(1, Math.floor(Number(v.gearTripMaxContainers ?? def.gearTripMaxContainers ?? 6))),
     gearTripMaxGameSec: Math.max(60, Number(v.gearTripMaxGameSec ?? def.gearTripMaxGameSec ?? 7200)),
-    gearTripGoalScore: Number(v.gearTripGoalScore ?? def.gearTripGoalScore ?? 58),
+    gearTripGoalScore: Number(v.gearTripGoalScore ?? def.gearTripGoalScore ?? 48),
+    nightNoNewLoot: v.nightNoNewLoot !== undefined ? Boolean(v.nightNoNewLoot) : Boolean(def.nightNoNewLoot ?? true),
     waterCarryMax: Math.max(0, Math.floor(Number(v.waterCarryMax ?? def.waterCarryMax ?? 4))),
     waterKeepMin: Math.max(0, Math.floor(Number(v.waterKeepMin ?? def.waterKeepMin ?? 2))),
     waterZombieSafeTiles: Math.max(1, Number(v.waterZombieSafeTiles ?? def.waterZombieSafeTiles ?? 10)),
+    drinkDirectFromSource: v.drinkDirectFromSource !== undefined ? Boolean(v.drinkDirectFromSource) : Boolean(def.drinkDirectFromSource ?? true),
+    drinkDirectThirst: Math.max(5, Number(v.drinkDirectThirst ?? def.drinkDirectThirst ?? 40)),
     upgradeMaxFails: Math.max(1, Math.floor(Number(v.upgradeMaxFails ?? def.upgradeMaxFails ?? 2))),
     upgradeTargetMaxGameSec: Math.max(60, Number(v.upgradeTargetMaxGameSec ?? def.upgradeTargetMaxGameSec ?? 18000)),
     nearbyTilesFromBase: Math.max(1, Number(v.nearbyTilesFromBase ?? def.nearbyTilesFromBase ?? 25)),
@@ -214,6 +217,7 @@ export function pickLowestValueDrop(body, candidateItemId, config = null, ctx = 
       if (!(WEAPON_SET.has(candidateItemId) && upgradeGap(body, candidateItemId, config, ctx) > 0)) continue;
     }
     if (slot.item === 'water_bottle' && body.countItem('water_bottle') <= vc.waterKeepMin) continue;
+    if (slot.item === 'food' && body.countItem('food') <= 1 && candidateItemId !== 'food') continue;
     if (slot.item === 'empty_bottle' && body.countItem('empty_bottle') <= 1 && !body.hasItem('water_bottle', 1) && candidateItemId !== 'water_bottle') {
       continue;
     }
