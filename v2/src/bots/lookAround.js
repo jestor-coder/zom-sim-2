@@ -1,13 +1,15 @@
 // === LOOK_AROUND ===
-// Pure indoor room sweep: first time a bot is inside an unswept building with no zombie
-// within settings.values.lookAroundSafeM (8 m), it searches up to lookAroundMaxContainers
-// (4) visible containers, remembers contents, picks up value-improving items, and marks
-// the building swept. Any threat cancels immediately. Zero Three.js, zero DOM, zero window.
+// Pure indoor room sweep: first time a bot is inside an unswept building (including during
+// a safe hide or on arrival from gear_enter/food_enter) with no zombie within
+// settings.values.lookAroundSafeM (8 m), it searches visible containers highest expected
+// value first, remembers contents, picks up value-improving items, and marks the building
+// swept. Any threat cancels immediately. Zero Three.js, zero DOM, zero window.
 
 import { TAGS } from '../world/worldIndex.js';
-import { searchContainer, pickUp, drop } from './botActions.js';
+import { moveTo, searchContainer, pickUp, drop } from './botActions.js';
 import { equipBest } from './equip.js';
 import { resolveValuesConfig, valueNow, pickLowestValueDrop } from './itemValue.js';
+import { scoreContainerForSweep } from './placeRep.js';
 
 export function isBuildingSwept(body, state, buildingId) {
   if (!buildingId) return true;
@@ -39,9 +41,23 @@ export function hasZombieWithinSafeM(body, safeM, gameTimeSec) {
   return false;
 }
 
-function findNextBuildingContainer(body, world, curTile, buildingId, isBlacklisted, state, { getTargetIp, isReachable }) {
+export function scanRoomDirections(body, world, config, buildingId, gameTimeSec) {
+  if (!body?.memory || !world) return;
+  const bObj = buildingId ? world.getObject(buildingId) : null;
+  if (bObj?.pose) body.facePoint(bObj.pose.x, bObj.pose.z);
+  const baseFacing = Number(body.facing) || 0;
+  for (const offset of [0, Math.PI * 0.5, -Math.PI * 0.5]) {
+    body.facing = baseFacing + offset;
+    body.memory.scan(body, world, world, gameTimeSec, config, { force: true });
+  }
+  body.facing = baseFacing;
+}
+
+export function findNextBuildingContainer(body, world, curTile, buildingId, isBlacklisted, state, config, { getTargetIp, isReachable }) {
   if (!body?.memory || !buildingId) return null;
   const searchedNow = state?.sweep?.searchedIds || [];
+  const mode = state?.sweep?.mode || 'gear';
+  const cands = [];
   for (const entry of body.memory.recall(null, body)) {
     if (isBlacklisted && isBlacklisted(entry.id)) continue;
     if (entry.searched || searchedNow.includes(entry.id)) continue;
@@ -50,7 +66,14 @@ function findNextBuildingContainer(body, world, curTile, buildingId, isBlacklist
     if (!obj || obj.props?.buildingId !== buildingId) continue;
     if (!obj.tags.includes(TAGS.LOOTABLE) || obj.props?.locked === true) continue;
     const ip = getTargetIp(world, entry.id, ['search']);
-    if (ip && isReachable(world, curTile, ip)) return { id: entry.id, ip };
+    if (!ip) continue;
+    const valScore = scoreContainerForSweep(obj, mode, config);
+    const dist = Math.hypot(entry.x - body.x, entry.z - body.z);
+    cands.push({ id: entry.id, ip, rank: valScore - dist * 0.15 });
+  }
+  cands.sort((a, b) => b.rank - a.rank);
+  for (const c of cands) {
+    if (isReachable(world, curTile, c.ip)) return { id: c.id, ip: c.ip };
   }
   return null;
 }
@@ -67,19 +90,23 @@ export function findLookAroundCandidate(body, world, curTile, indoors, cfg, stat
   if (body.hunger <= cfg.criticalAt || body.thirst <= cfg.criticalAt) return null;
 
   const activeSweep = state.sweep && state.sweep.buildingId === bldgId ? state.sweep : null;
+  const maxCont = activeSweep?.maxContainers || vc.lookAroundMaxContainers;
+  const maxSec = activeSweep?.maxGameSec || vc.lookAroundMaxGameSec;
+  const goalScore = activeSweep?.mode === 'gear' ? vc.gearTripGoalScore : vc.lookAroundGoalScore;
+
   if (activeSweep) {
     const elapsed = (state.gameTimeSec || 0) - Number(activeSweep.startedGameSec || 0);
-    if (activeSweep.count >= vc.lookAroundMaxContainers || elapsed >= vc.lookAroundMaxGameSec) {
+    if (activeSweep.count >= maxCont || elapsed >= maxSec) {
       markBuildingSwept(body, state, bldgId, state.gameTimeSec);
       return null;
     }
   }
 
-  const nextCont = findNextBuildingContainer(body, world, curTile, bldgId, isBlacklisted, state, helpers);
+  const nextCont = findNextBuildingContainer(body, world, curTile, bldgId, isBlacklisted, state, config, helpers);
   if (nextCont) {
     return {
       name: 'lookAround',
-      score: vc.lookAroundGoalScore,
+      score: goalScore,
       need: 'sweep',
       needVal: activeSweep ? activeSweep.count : 0,
       targetId: nextCont.id,
@@ -92,7 +119,7 @@ export function findLookAroundCandidate(body, world, curTile, indoors, cfg, stat
   if (!activeSweep || !activeSweep.scannedRoom) {
     return {
       name: 'lookAround',
-      score: vc.lookAroundGoalScore,
+      score: goalScore,
       need: 'sweep',
       needVal: 0,
       targetId: indoors.id,
@@ -108,31 +135,108 @@ export function findLookAroundCandidate(body, world, curTile, indoors, cfg, stat
 
 // === EXECUTE_LOOK_AROUND_SCAN ===
 export function executeLookAroundScan(state, body, world, config, buildingId) {
+  const vc = resolveValuesConfig(config);
   if (!state.sweep || state.sweep.buildingId !== buildingId) {
-    state.sweep = { buildingId, count: 0, startedGameSec: state.gameTimeSec, scannedRoom: false, searchedIds: [] };
+    state.sweep = {
+      buildingId, count: 0, startedGameSec: state.gameTimeSec, scannedRoom: false,
+      searchedIds: [], maxContainers: vc.lookAroundMaxContainers, maxGameSec: vc.lookAroundMaxGameSec, mode: 'normal',
+    };
   }
   state.sweep.scannedRoom = true;
-  const bObj = world.getObject(buildingId);
-  if (bObj?.pose) body.facePoint(bObj.pose.x, bObj.pose.z);
-  if (body.memory) body.memory.scan(body, world, world, state.gameTimeSec, config, { force: true });
+  scanRoomDirections(body, world, config, buildingId, state.gameTimeSec);
+}
+
+// === EXECUTE_BUILDING_ENTER_ARRIVAL (gear_enter & food_enter -> immediate sweep) ===
+export function executeBuildingEnterArrival(state, body, world, botLog, config, cfg, helpers, { isGearTrip = true } = {}) {
+  const { clearGoal, blacklistId, markUpgradeDone, getTargetIp, isReachable, isBlacklisted } = helpers;
+  const g = state.goal;
+  const bldgId = g?.targetId || null;
+  if (!bldgId) { clearGoal(body); return; }
+
+  const vc = resolveValuesConfig(config);
+  scanRoomDirections(body, world, config, bldgId, state.gameTimeSec);
+
+  if (hasZombieWithinSafeM(body, vc.lookAroundSafeM, state.gameTimeSec)) {
+    clearGoal(body);
+    return;
+  }
+
+  const maxContainers = isGearTrip ? vc.gearTripMaxContainers : vc.lookAroundMaxContainers;
+  const maxGameSec = isGearTrip ? vc.gearTripMaxGameSec : vc.lookAroundMaxGameSec;
+  const mode = isGearTrip ? 'gear' : 'food';
+  if (!state.sweep || state.sweep.buildingId !== bldgId) {
+    state.sweep = {
+      buildingId: bldgId, count: 0, startedGameSec: state.gameTimeSec,
+      scannedRoom: true, searchedIds: [], maxContainers, maxGameSec, mode,
+    };
+  } else {
+    state.sweep.scannedRoom = true;
+    state.sweep.maxContainers = Math.max(state.sweep.maxContainers || 0, maxContainers);
+    state.sweep.maxGameSec = Math.max(state.sweep.maxGameSec || 0, maxGameSec);
+    if (isGearTrip) state.sweep.mode = 'gear';
+  }
+
+  const cur = body.getTile(world);
+  const nextCont = findNextBuildingContainer(body, world, cur, bldgId, isBlacklisted, state, config, { getTargetIp, isReachable });
+  if (!nextCont) {
+    markBuildingSwept(body, state, bldgId, state.gameTimeSec);
+    if (isGearTrip && markUpgradeDone) markUpgradeDone(bldgId);
+    clearGoal(body);
+    return;
+  }
+
+  state.goal = {
+    name: 'lookAround',
+    score: isGearTrip ? vc.gearTripGoalScore : vc.lookAroundGoalScore,
+    need: 'sweep',
+    needVal: state.sweep.count,
+    targetId: nextCont.id,
+    buildingId: bldgId,
+    ip: nextCont.ip,
+    plan: 'look_around',
+  };
+  if (botLog) botLog.record(world.getTime(), body.id, 'goal', `lookAround (sweep ${state.sweep.count})`, { ok: true, reason: 'lookAround' });
+
+  if (cur.tx === nextCont.ip.tx && cur.tz === nextCont.ip.tz) {
+    executeLookAroundArrival(state, body, world, botLog, config, cfg, helpers);
+    return;
+  }
+  const mv = moveTo(body, world, nextCont.ip, { targetId: nextCont.id });
+  if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', `${nextCont.ip.tx},${nextCont.ip.tz}`, mv);
+  if (!mv.ok) {
+    if (!state.sweep.searchedIds.includes(nextCont.id)) state.sweep.searchedIds.push(nextCont.id);
+    if (blacklistId) blacklistId(nextCont.id, cfg);
+    clearGoal(body);
+    return;
+  }
+  state.step = 'moving';
 }
 
 // === EXECUTE_LOOK_AROUND_ARRIVAL ===
 export function executeLookAroundArrival(state, body, world, botLog, config, cfg, helpers) {
-  const { clearGoal, recordFailure } = helpers;
+  const { clearGoal, recordFailure, markUpgradeDone } = helpers;
   const g = state.goal;
   if (!g || !g.targetId) { clearGoal(body); return; }
   const bldgId = g.buildingId || world.getObject(g.targetId)?.props?.buildingId || null;
   const vc = resolveValuesConfig(config);
 
+  if (hasZombieWithinSafeM(body, vc.lookAroundSafeM, state.gameTimeSec)) {
+    clearGoal(body);
+    return;
+  }
+
   if (!state.sweep || state.sweep.buildingId !== bldgId) {
-    state.sweep = { buildingId: bldgId, count: 0, startedGameSec: state.gameTimeSec, scannedRoom: true, searchedIds: [] };
+    state.sweep = {
+      buildingId: bldgId, count: 0, startedGameSec: state.gameTimeSec, scannedRoom: true,
+      searchedIds: [], maxContainers: vc.lookAroundMaxContainers, maxGameSec: vc.lookAroundMaxGameSec, mode: 'normal',
+    };
   }
 
   const sRes = searchContainer(body, world, g.targetId);
   if (botLog) botLog.record(world.getTime(), body.id, 'searchContainer', g.targetId, sRes);
   if (!sRes.ok) {
-    recordFailure(body, world, g.targetId, sRes.reason, cfg, config, sRes.reason === 'container_locked');
+    if (!state.sweep.searchedIds.includes(g.targetId)) state.sweep.searchedIds.push(g.targetId);
+    recordFailure(body, world, g.targetId, sRes.reason, cfg, config, true);
     clearGoal(body);
     return;
   }
@@ -171,9 +275,12 @@ export function executeLookAroundArrival(state, body, world, botLog, config, cfg
 
   state.sweep.count += 1;
   if (!state.sweep.searchedIds.includes(g.targetId)) state.sweep.searchedIds.push(g.targetId);
+  const maxCont = state.sweep.maxContainers || vc.lookAroundMaxContainers;
+  const maxSec = state.sweep.maxGameSec || vc.lookAroundMaxGameSec;
   const elapsed = (state.gameTimeSec || 0) - Number(state.sweep.startedGameSec || 0);
-  if (bldgId && (state.sweep.count >= vc.lookAroundMaxContainers || elapsed >= vc.lookAroundMaxGameSec)) {
+  if (bldgId && (state.sweep.count >= maxCont || elapsed >= maxSec)) {
     markBuildingSwept(body, state, bldgId, state.gameTimeSec);
+    if (markUpgradeDone) markUpgradeDone(bldgId);
   }
   clearGoal(body);
 }

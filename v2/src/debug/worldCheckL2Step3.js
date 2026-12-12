@@ -116,11 +116,15 @@ export function checkL2HungryExploreThenSearch(options = {}) {
   const firstGoal = brain.getGoal();
   const pickedExplore = Boolean(firstGoal && firstGoal.name === 'explore');
 
-  // Phase 2: place bot facing an unlocked container with a search IP, scan into memory, then tick
+  // Phase 2: place bot (with 0 carried food) facing an unlocked container holding food, scan, then tick
+  while (bot.hasItem('food', 1)) bot.removeItem('food', 1);
   const cont = world.objectsWith(TAGS.LOOTABLE).find(
+    (o) => o.props?.locked !== true && o.interactionPoints?.search && o.props?.contents?.some((c) => c.item === 'food' && c.qty > 0)
+  ) || world.objectsWith(TAGS.LOOTABLE).find(
     (o) => o.props?.locked !== true && o.interactionPoints?.search && o.props?.contents?.length > 0
   );
   if (!cont) return { pass: false, details: 'no lootable container found' };
+  if (!cont.props.contents.some((c) => c.item === 'food' && c.qty > 0)) world.putInContainer(cont.id, 'food', 1, { silent: true });
   const stand = world.tileToWorldCenter(cont.interactionPoints.search.tx, cont.interactionPoints.search.tz);
   bot.x = stand.x;
   bot.z = stand.z;

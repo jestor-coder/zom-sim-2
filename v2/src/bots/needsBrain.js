@@ -8,10 +8,11 @@ import { moveTo, eat, drink } from './botActions.js';
 import { executeBotAction } from './testScript.js';
 import { rest } from './rest.js';
 import { equipBest } from './equip.js';
-import { findNearestThreatZombie, pickExploreTile, scoreAndPickGoal } from './needsTargets.js';
-import { executeArrivalStep, executeFightStep, executeBuildingStep } from './needsSteps.js';
+import { getTargetIp, isReachable, findNearestThreatZombie, pickExploreTile, scoreAndPickGoal } from './needsTargets.js';
+import { executeArrivalStep, executeFightStep, executeBuildingStep, executeHidingStep, executeMovingStep } from './needsSteps.js';
 import { resolveAiGoalCandidate } from './aiGoalResolve.js';
-import { executeLookAroundScan } from './lookAround.js';
+import { resolveValuesConfig } from './itemValue.js';
+import { executeLookAroundScan, markBuildingSwept } from './lookAround.js';
 
 const SECONDS_PER_GAME_DAY = 24 * 60 * 60;
 
@@ -44,6 +45,9 @@ function resolveBrainConfig(config) {
     gearUpPriorityBonus: Number(b.gearUpPriorityBonus ?? 10),
     escapeDoorThreatM: Math.max(1.5, Number(b.escapeDoorThreatM ?? 4.5)),
     escapeMinAwayM: Math.max(1.0, Number(b.escapeMinAwayM ?? 2.0)),
+    hideBreakNeedAt: Number(b.hideBreakNeedAt ?? n.criticalAt ?? 10),
+    hideBreakSafeM: Math.max(1, Number(b.hideBreakSafeM ?? 12)),
+    hideBreakRecentSec: Math.max(10, Number(b.hideBreakRecentSec ?? 120)),
     fenceWood: Math.max(1, Math.floor(Number(config?.fence?.woodPerSegment ?? 4))),
     lowAt: Number(n.lowAt ?? 30),
     criticalAt: Number(n.criticalAt ?? 10),
@@ -54,24 +58,10 @@ function resolveBrainConfig(config) {
 export function createNeedsBrain(botIndex = 0) {
   const state = {
     botIndex: Math.max(0, Math.floor(Number(botIndex) || 0)),
-    goal: null,
-    step: 'idle',
-    nextVerb: null,
-    rethinkTimer: 0,
-    buildTimerSec: 0,
-    gameTimeSec: 0,
-    overrideTask: null,
-    overrideMoving: false,
-    visited: [],
-    blacklist: {},
-    failStreaks: {},
-    lastTileKey: '',
-    sameTileGameSec: 0,
-    fleeHideSinceSec: null,
-    aiGoal: null,
-    gearSearched: {},
-    sweptBuildings: {},
-    sweep: null,
+    goal: null, step: 'idle', nextVerb: null, rethinkTimer: 0, buildTimerSec: 0, gameTimeSec: 0,
+    overrideTask: null, overrideMoving: false, visited: [], blacklist: {}, failStreaks: {},
+    lastTileKey: '', sameTileGameSec: 0, fleeHideSinceSec: null, aiGoal: null, gearSearched: {},
+    sweptBuildings: {}, sweep: null, upgradeDone: {}, upgradeFails: {}, upgradeWalkSec: {},
   };
   let aiEventHandler = null;
   let visitedSet = new Set();
@@ -118,7 +108,17 @@ export function createNeedsBrain(botIndex = 0) {
 
   const isGearSearched = (id) => Boolean(id && state.gearSearched[id]);
   const markGearSearched = (id) => { if (id) state.gearSearched[id] = true; };
-  const helpers = { clearGoal, recordFailure, blacklistId, markGearSearched };
+  const markUpgradeDone = (id) => { if (!id) return; state.upgradeDone[id] = true; delete state.upgradeWalkSec[id]; };
+  function recordUpgradeFail(id, vc, body = null, world = null) {
+    if (!id) return;
+    const n = (state.upgradeFails[id] || 0) + 1;
+    state.upgradeFails[id] = n;
+    if (n >= (vc?.upgradeMaxFails ?? 2)) {
+      markUpgradeDone(id);
+      if (world && world.getObject(id)?.kind === 'building') markBuildingSwept(body, state, id, state.gameTimeSec);
+    }
+  }
+  const helpers = { clearGoal, recordFailure, blacklistId, markGearSearched, markUpgradeDone, recordUpgradeFail, getTargetIp, isReachable, isBlacklisted };
 
   function startGoal(body, world, rng, botLog, config, cfg, picked) {
     if (!picked) return;
@@ -169,6 +169,7 @@ export function createNeedsBrain(botIndex = 0) {
       : picked.ip;
     state.goal.ip = destIp;
     if (!destIp) {
+      if (picked.name === 'upgradeGear') recordUpgradeFail(picked.targetId, resolveValuesConfig(config), body, world);
       if (picked.targetId) recordFailure(body, world, picked.targetId, 'unreachable', cfg, config, true);
       clearGoal(body);
       return;
@@ -183,7 +184,7 @@ export function createNeedsBrain(botIndex = 0) {
     }
     const mv = moveTo(body, world, destIp, { targetId: picked.targetId });
     if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', `${destIp.tx},${destIp.tz}`, mv);
-    if (!mv.ok) { recordFailure(body, world, picked.targetId, mv.reason, cfg, config, true); clearGoal(body); return; }
+    if (!mv.ok) { if (picked.name === 'upgradeGear') recordUpgradeFail(picked.targetId, resolveValuesConfig(config), body, world); recordFailure(body, world, picked.targetId, mv.reason, cfg, config, true); clearGoal(body); return; }
     state.step = 'moving';
   }
 
@@ -255,6 +256,7 @@ export function createNeedsBrain(botIndex = 0) {
     if (state.goal?.targetId && body.memory && !body.memory.knows(state.goal.targetId)) clearGoal(body);
     if (state.step !== 'resting' && state.step !== 'hiding' && state.step !== 'fighting' && state.step !== 'building' && state.sameTileGameSec >= 1800) {
       if (botLog) botLog.record(world.getTime(), body.id, 'stuck', `${cur.tx},${cur.tz}`, { ok: false, reason: 'stuck_30m' });
+      if (state.goal?.name === 'upgradeGear') recordUpgradeFail(state.goal.targetId, resolveValuesConfig(config), body, world);
       if (state.goal?.targetId) blacklistId(state.goal.targetId, cfg);
       clearGoal(body);
       state.sameTileGameSec = 0;
@@ -332,12 +334,7 @@ export function createNeedsBrain(botIndex = 0) {
 
     if (state.step === 'fighting') { executeFightStep(state, body, world, dt, ctx, cfg, helpers); return; }
     if (state.step === 'building') { executeBuildingStep(state, body, world, stepGameSec, ctx, cfg, helpers); return; }
-    if (state.step === 'hiding') {
-      body.running = false;
-      body.currentAction = { type: 'idle', hiding: true, targetId: state.goal?.targetId || null };
-      if (body.fear <= cfg.lowAt) clearGoal(body);
-      return;
-    }
+    if (state.step === 'hiding') { executeHidingStep(state, body, world, cur, botLog, config, cfg, helpers); return; }
     if (state.step === 'resting') {
       body.running = false;
       body.currentAction = { type: 'idle', resting: true, targetId: state.goal?.targetId || null };
@@ -348,20 +345,7 @@ export function createNeedsBrain(botIndex = 0) {
       }
       return;
     }
-    if (state.step === 'moving') {
-      body.running = state.goal?.name === 'flee';
-      const st = body.stepMovement(world, dt, { botLog });
-      if (st.arrived) {
-        const prevNm = state.goal?.name;
-        executeArrivalStep(state, body, world, botLog, config, cfg, helpers);
-        if (prevNm === 'flee' && state.goal?.name === 'hide') state.fleeHideSinceSec = state.gameTimeSec;
-      }
-      else if (st.blocked) {
-        if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', state.goal?.targetId || '-', { ok: false, reason: 'path_blocked' });
-        recordFailure(body, world, state.goal?.targetId, 'path_blocked', cfg, config, false);
-        clearGoal(body);
-      }
-    }
+    if (state.step === 'moving') { executeMovingStep(state, body, world, dt, stepGameSec, botLog, config, cfg, helpers); }
   }
 
   function getGoal() {
@@ -391,6 +375,9 @@ export function createNeedsBrain(botIndex = 0) {
     state.gearSearched = data.gearSearched && typeof data.gearSearched === 'object' ? { ...data.gearSearched } : {};
     state.sweptBuildings = data.sweptBuildings && typeof data.sweptBuildings === 'object' ? { ...data.sweptBuildings } : {};
     state.sweep = data.sweep && typeof data.sweep === 'object' ? JSON.parse(JSON.stringify(data.sweep)) : null;
+    state.upgradeDone = data.upgradeDone && typeof data.upgradeDone === 'object' ? { ...data.upgradeDone } : {};
+    state.upgradeFails = data.upgradeFails && typeof data.upgradeFails === 'object' ? { ...data.upgradeFails } : {};
+    state.upgradeWalkSec = data.upgradeWalkSec && typeof data.upgradeWalkSec === 'object' ? { ...data.upgradeWalkSec } : {};
   }
 
   return { type: 'needs', tick, queueOverride, setAiGoal, setAiEventHandler, getStep: () => state.step, getGoal, serialize, restore };

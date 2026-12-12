@@ -33,13 +33,14 @@ import { runL3Step1Checks } from './worldCheckL3Step1.js';
 import { runL3Step2Checks } from './worldCheckL3Step2.js';
 import { runL3Step3Checks } from './worldCheckL3Step3.js';
 import { runL3ValueChecks } from './worldCheckL3Value.js';
+import { runL3Fix2Checks } from './worldCheckL3Fix2.js';
 import { formatFailTracesFromReport } from './failTrace.js';
 import { HEAVY_CHECK_IDS, isHeavyCheck, makeSkippedHeavyResult, runHeavyWorldChecks } from './heavyChecks.js';
 export { HEAVY_CHECK_IDS, runHeavyWorldChecks };
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
-  const version = options.version || 'v2.L3.8';
+  const version = options.version || 'v2.L3.9';
   const skipHeavy = Boolean(options.skipHeavy);
   const runCheck = (id, title, fn) => {
     if (skipHeavy && isHeavyCheck(id)) return makeSkippedHeavyResult(id, title);
@@ -377,6 +378,7 @@ export function runWorldCheck(world, options = {}) {
   runL3Step2Checks(results, runCheck, options);
   runL3Step3Checks(results, runCheck, options);
   runL3ValueChecks(results, runCheck, options);
+  runL3Fix2Checks(results, runCheck, options);
   const allPass = results.every((r) => r.pass);
   const failTraceMaxLines = Number(options.config?.debug?.failTraceMaxLines ?? 400);
   return { version, mapId: mapInfo.id, seed, date: options.date || new Date().toISOString(), allPass, summary: allPass ? 'ALL PASS' : 'FAIL', failTraceMaxLines, results };

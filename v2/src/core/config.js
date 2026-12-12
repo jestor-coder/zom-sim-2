@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.8',
+  version: 'v2.L3.9',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -228,6 +228,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
     gearUpPriorityBonus: 10,
     escapeDoorThreatM: 4.5,
     escapeMinAwayM: 2.0,
+    hideBreakNeedAt: 10,
+    hideBreakSafeM: 12,
+    hideBreakRecentSec: 120,
   },
   ai: {
     storageKey: 'zombieSim_aiSettings_v1',
@@ -257,7 +260,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
     unknownBase: 1, ammoMatchBase: 4, ammoNoGunBase: 1, gunNoAmmoMult: 0.5,
     needMaxMult: 2.0, medicalNeedMult: 2.0, injuryNeedThreshold: 20, ownMult: [1.0, 0.6, 0.3],
     upgradeGapMin: 3, upgradeGoalBaseScore: 32, upgradeGoalPerGap: 2, upgradeDistPenaltyPerTile: 0.08,
-    foodRepWeight: 2.5, foodMenuTopK: 3, lookAroundSafeM: 8, lookAroundMaxContainers: 4, lookAroundMaxGameSec: 600, lookAroundGoalScore: 36,
+    foodRepWeight: 2.5, foodMenuTopK: 3, lookAroundSafeM: 8, lookAroundMaxContainers: 4, lookAroundMaxGameSec: 5400, lookAroundGoalScore: 44,
+    gearTripMaxContainers: 6, gearTripMaxGameSec: 7200, gearTripGoalScore: 58,
+    waterCarryMax: 4, waterKeepMin: 2, waterZombieSafeTiles: 10, upgradeMaxFails: 2, upgradeTargetMaxGameSec: 18000,
     nearbyTilesFromBase: 25, movingOneShotMaxSec: 0.5,
     phases: {
       settle: { maxDay: 2, barricadeWoodFenceMult: 1.5, nearbyLootMult: 1.3, longTripMult: 0.5, weaponMult: 1.0, foodWaterMult: 1.0, allowTownTrips: false, allowArmyTrips: false },

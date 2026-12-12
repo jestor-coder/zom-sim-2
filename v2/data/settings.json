@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.8",
+  "version": "v2.L3.9",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -2498,7 +2498,10 @@
     "escapeDoorThreatM": 4.5,
     "escapeMinAwayM": 2.0,
     "gearUpExploreWish": 29,
-    "exploreMinTiles": 4
+    "exploreMinTiles": 4,
+    "hideBreakNeedAt": 10,
+    "hideBreakSafeM": 12,
+    "hideBreakRecentSec": 120
   },
   "world": {
     "doorsClosedAtStart": 0.5
@@ -2787,8 +2790,8 @@
     "foodMenuTopK": 3,
     "lookAroundSafeM": 8,
     "lookAroundMaxContainers": 4,
-    "lookAroundMaxGameSec": 600,
-    "lookAroundGoalScore": 36,
+    "lookAroundMaxGameSec": 5400,
+    "lookAroundGoalScore": 44,
     "nearbyTilesFromBase": 25,
     "movingOneShotMaxSec": 0.5,
     "phases": {
@@ -2965,6 +2968,14 @@
         "weapons": 0.2,
         "tier": "home"
       }
-    }
+    },
+    "gearTripMaxContainers": 6,
+    "gearTripMaxGameSec": 7200,
+    "gearTripGoalScore": 58,
+    "waterCarryMax": 4,
+    "waterKeepMin": 2,
+    "waterZombieSafeTiles": 10,
+    "upgradeMaxFails": 2,
+    "upgradeTargetMaxGameSec": 18000
   }
 }

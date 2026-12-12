@@ -1,4 +1,30 @@
-# Changelog — Zombie Sim v2 (`v2.L3.8`)
+# Changelog — Zombie Sim v2 (`v2.L3.9`)
+
+## v2.L3.9 — Layer 3 Fix Round 2: Police Sweep on Arrival, Water Carrying, Hide Critical-Need Break, Upgrade Loop Guard, Safe-Hide Look-Around & Test/Trace Fixes
+- **Version bumped** to `v2.L3.9` (`src/version.js`, `data/settings.json`, `src/core/config.js`, fallback strings in `src/debug/worldCheck.js`, `src/bots/botLog.js`, `src/debug/worldCheckL3Step2.js`, `src/debug/worldCheckL3Step3.js`, `src/debug/worldCheckL3Value.js`, `src/save/decisionLog.js`, `src/save/runSave.js`, `CHANGELOG.md`).
+- **1. Police trip stopped at the door (`WC-L2-17`, `WC-L3-25`, `WC-L3-34`) — `src/bots/lookAround.js`, `needsSteps.js`, `placeRep.js`, `needsTargets.js`, `needsBrain.js`:**
+  - *Root cause:* On `gear_enter` / `food_enter` arrival, `needsSteps.js` only ran `memory.scan` + `clearGoal`, leaving the building unswept so `findBestUpgradeTarget` immediately re-picked `gear_enter` (score ~57 > `lookAround` 36) on the exact door tile the bot was already standing on, idling there for hours.
+  - *Fix:* `gear_enter` / `food_enter` arrival now calls `executeBuildingEnterArrival` to scan the room, immediately sweep containers highest expected value first (`values.gearTripMaxContainers: 6`, `gearTripGoalScore: 58`, `gearTripMaxGameSec: 7200`), and mark the building swept (aborted if a zombie is within `8 m`, or dropped cleanly if unreachable); `findBestUpgradeTarget` and `findGearContainerTarget` never re-target a building the bot is already inside.
+- **2. No water carrying (`WC-L3-35`, `WC-L3-33`) — `src/bots/botActions.js`, `needsSteps.js`, `needsTargets.js`, `itemValue.js`:**
+  - *Root cause:* `fill_drink` only called `fillWater` once and immediately drank that single bottle (and when an 8-slot pack held stacked empty bottles with 0 filled bottles, `fillWater` failed with `inventory_full`), leaving bots carrying 7–8 empty bottles and walking repeatedly to the zombie-heavy grocery water filter.
+  - *Fix:* Kept `fillWater` compatible and added `fillAllBottles`; `fill_drink` frees a slot if needed, fills, drinks, and fills remaining empty bottles up to `values.waterCarryMax` (`4`; `0` = old behaviour); `pickLowestValueDrop` keeps the last `values.waterKeepMin` (`2`) filled bottles; `findWaterTarget` penalises sources with a remembered zombie within `values.waterZombieSafeTiles` (`10`) tiles when another known source exists.
+- **3. Hide beat critical thirst/hunger (`WC-L3-36`) — `src/bots/needsTargets.js`, `needsBrain.js`, `needsSteps.js`, `data/settings.json`:**
+  - *Root cause:* `hide` scored `fear + criticalBonus + 5` (plus `commitBonus`) and `step === 'hiding'` only ended when `fear <= lowAt`, so a high-fear bot stayed hiding even as thirst/hunger dropped to critical with no zombie nearby.
+  - *Fix:* Added `brain.hideBreakNeedAt` (`10`), `brain.hideBreakSafeM` (`12`), and `brain.hideBreakRecentSec` (`120`); a hiding bot now drinks/eats carried water/food in place first, or breaks hide for water/food when no zombie is visible or remembered within `hideBreakSafeM`, while staying in hide whenever a zombie is in view (preserving `fleeHideHoldSec` and escape-exit holds).
+- **4. `upgradeGear` target loop (`WC-L3-37`) — `src/bots/placeRep.js`, `needsSteps.js`, `needsBrain.js`, `data/settings.json`:**
+  - *Root cause:* `gear_search` only blacklisted targets for 60 game minutes while searched containers with leftover items stayed in `body.memory.contents`, so `findBestUpgradeTarget` re-picked the same container every hour with no failure or walk-time cap.
+  - *Fix:* Added per-run `state.upgradeDone`, `state.upgradeFails` (`values.upgradeMaxFails: 2`), and `state.upgradeWalkSec` (`values.upgradeTargetMaxGameSec: 18000`); once searched, failed `upgradeMaxFails` times, or timed out walking, an upgrade target is dropped for the rest of the run.
+- **5. Look-around not run during hide (`WC-L3-30`) — `src/bots/lookAround.js`, `needsTargets.js`, `needsSteps.js`, `data/settings.json`:**
+  - *Root cause:* `values.lookAroundGoalScore` (`36`) lost to `settle`-phase `gatherWood` (`37.5`) and `hide` (`75+`), and `lookAroundMaxGameSec` (`600` = 1.67 real s) expired before a bot could walk across a room.
+  - *Fix:* Raised `lookAroundGoalScore` (`44`) and `lookAroundMaxGameSec` (`5400`), scanned 3 indoor room angles via real LOS, and allowed safe hiding bots with no perceived threat and no zombie within `8 m` to run the existing `lookAround` sweep (cap 4 containers, immediate abort on threat).
+- **6. `WC-L2-15` test clash — `src/debug/worldCheckL2Step3.js`:**
+  - *Root cause:* Phase 2 picked the first lootable container (`car_01`) which rolled no food and was tagged `'nofood'`, so `findFoodContainerTarget` skipped it and fell back to `food_enter`.
+  - *Fix:* `checkL2HungryExploreThenSearch` clears carried food before Phase 2 and picks an unlocked container that actually holds food so the hungry bot searches it directly.
+- **7. `WC-L2-25` recovery:** No code change required; `WC-L2-25` re-runs `WC-L2-14..18` and recovers automatically with fixes 1 and 6.
+- **8. `WC-L3-33` & `WC-L3-25` trace focus — `src/debug/worldCheckL3ValueHeavy.js`, `worldCheckL3Step3Heavy.js`:**
+  - *Root cause:* `WC-L3-33` called `trace.buildTrace()` without `focusBotIds`, so the 400-line trace dumped `bot1` first and truncated before the failing `bot2`.
+  - *Fix:* Both heavy checks now pass `focusBotIds` for the exact failing bot(s) (bad-death bots, first dead bot, or highest-anomaly / worst-needs bot).
+- **World Check (`src/debug/worldCheckL3Fix2.js`, `worldCheck.js`):** Added light startup checks `WC-L3-34`–`WC-L3-37`.
 
 ## v2.L3.8 — Layer 3 Value Step: Item Values, Place Reputation, Day Phases, Look-Around, Hungry-Search Fix & Gliding Fix
 - **Version bumped** to `v2.L3.8` (`src/version.js`, `data/settings.json`, `src/core/config.js`, fallback strings in `src/debug/worldCheck.js`, `src/bots/botLog.js`, `src/debug/worldCheckL3Step2.js`, `src/debug/worldCheckL3Step3.js`, `src/save/decisionLog.js`, `src/save/runSave.js`, `CHANGELOG.md`).

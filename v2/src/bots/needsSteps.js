@@ -3,11 +3,12 @@
 // Keeps needsBrain.js modular and strictly under 400 lines. Zero Three.js, zero DOM, zero window.
 
 import { isClosedDoor } from '../world/worldIndex.js';
-import { moveTo, breakDoor, closeDoor, barricadeDoor, barricadeWindow, breakWindow, climbWindow, chopTree, fillWater, searchContainer, pickUp, drop } from './botActions.js';
+import { moveTo, breakDoor, closeDoor, barricadeDoor, barricadeWindow, breakWindow, climbWindow, chopTree, fillWater, fillAllBottles, searchContainer, pickUp, drop, eat, drink } from './botActions.js';
 import { buildFenceSegment, resolveFenceConfig } from './buildFence.js';
 import { equipBest, COMBAT_LOOT_ITEMS } from './equip.js';
-import { pickLowestValueDrop } from './itemValue.js';
-import { executeLookAroundArrival, executeLookAroundScan } from './lookAround.js';
+import { resolveValuesConfig, pickLowestValueDrop } from './itemValue.js';
+import { executeLookAroundArrival, executeLookAroundScan, executeBuildingEnterArrival, isBuildingSwept, hasZombieWithinSafeM } from './lookAround.js';
+import { findIndoorsBuilding, findNearestThreatZombie, isHideSafeToBreak } from './needsTargets.js';
 import { attack } from './combat.js';
 
 export function tryCloseDoorSafe(body, world, doorId, botLog) {
@@ -54,8 +55,17 @@ export function stockUpContainer(body, world, targetId, itemOrder, botLog, confi
   return tookAny;
 }
 
+function ensureWaterSlot(body, world, botLog, config) {
+  if (body.canAddItem('water_bottle', 1) || body.countItem('empty_bottle') <= 1) return;
+  const day = Number(world.getTime?.()?.day ?? 1);
+  const swap = pickLowestValueDrop(body, 'water_bottle', config, { day });
+  if (!swap) return;
+  const dRes = drop(body, world, swap.dropItem, null);
+  if (botLog) botLog.record(world.getTime(), body.id, 'drop', swap.dropItem, dRes);
+}
+
 export function executeArrivalStep(state, body, world, botLog, config, cfg, helpers) {
-  const { clearGoal, recordFailure, blacklistId, markGearSearched } = helpers;
+  const { clearGoal, recordFailure, blacklistId, markGearSearched, markUpgradeDone, recordUpgradeFail } = helpers;
   const g = state.goal;
   if (!g) return;
   body.running = false;
@@ -69,11 +79,11 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     executeLookAroundArrival(state, body, world, botLog, config, cfg, helpers);
     return;
   }
-  if (g.plan === 'explore' || g.plan === 'flee_away' || g.plan === 'flee_escape_door' || g.plan === 'gear_enter' || g.plan === 'food_enter') {
-    if ((g.plan === 'gear_enter' || g.plan === 'food_enter') && g.targetId) {
-      const bObj = world.getObject(g.targetId);
-      if (bObj?.pose) body.facePoint(bObj.pose.x, bObj.pose.z);
-    }
+  if (g.plan === 'gear_enter' || g.plan === 'food_enter') {
+    executeBuildingEnterArrival(state, body, world, botLog, config, cfg, helpers, { isGearTrip: g.plan === 'gear_enter' });
+    return;
+  }
+  if (g.plan === 'explore' || g.plan === 'flee_away' || g.plan === 'flee_escape_door') {
     if (body.memory) body.memory.scan(body, world, world, state.gameTimeSec, config, { force: true });
     clearGoal(body);
     return;
@@ -154,12 +164,19 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     return;
   }
   if (g.plan === 'fill_drink') {
+    ensureWaterSlot(body, world, botLog, config);
     const res = fillWater(body, world, g.targetId);
     if (botLog) botLog.record(world.getTime(), body.id, 'fillWater', g.targetId, res);
     if (!res.ok) { recordFailure(body, world, g.targetId, res.reason, cfg, config); clearGoal(body); return; }
     delete state.failStreaks[g.targetId];
-    state.step = 'post_action';
-    state.nextVerb = 'drink';
+    const dRes = drink(body, world, config);
+    if (botLog) botLog.record(world.getTime(), body.id, 'drink', 'self', dRes);
+    const vc = resolveValuesConfig(config);
+    if (vc.waterCarryMax > 0 && body.hasItem('empty_bottle', 1)) {
+      ensureWaterSlot(body, world, botLog, config);
+      fillAllBottles(body, world, g.targetId, vc.waterCarryMax, botLog);
+    }
+    clearGoal(body);
     return;
   }
   if (g.plan === 'chop') {
@@ -176,11 +193,17 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
   if (g.plan === 'gear_search') {
     const sRes = searchContainer(body, world, g.targetId);
     if (botLog) botLog.record(world.getTime(), body.id, 'searchContainer', g.targetId, sRes);
-    if (!sRes.ok) { recordFailure(body, world, g.targetId, sRes.reason, cfg, config, sRes.reason === 'container_locked'); clearGoal(body); return; }
+    if (!sRes.ok) {
+      if (g.name === 'upgradeGear' && recordUpgradeFail) recordUpgradeFail(g.targetId, resolveValuesConfig(config), body, world);
+      recordFailure(body, world, g.targetId, sRes.reason, cfg, config, sRes.reason === 'container_locked');
+      clearGoal(body);
+      return;
+    }
     delete state.failStreaks[g.targetId];
     stockUpContainer(body, world, g.targetId, [...COMBAT_LOOT_ITEMS, 'food', 'water_bottle'], botLog, config, state.gameTimeSec);
     const rem = world.getObject(g.targetId)?.props?.contents || [];
     if (markGearSearched && !rem.some((c) => COMBAT_LOOT_SET.has(c.item) && c.qty > 0)) markGearSearched(g.targetId);
+    if (markUpgradeDone) markUpgradeDone(g.targetId);
     blacklistId(g.targetId, cfg);
     clearGoal(body);
     return;
@@ -273,4 +296,61 @@ export function executeBuildingStep(state, body, world, stepGameSec, ctx, cfg, h
   if (botLog) botLog.record(world.getTime(), body.id, 'buildFence', `${g.fenceTile.tx},${g.fenceTile.tz}`, res);
   if (!res.ok && g.fenceKey) blacklistId(g.fenceKey, cfg);
   clearGoal(body);
+}
+
+// === EXECUTE_HIDING_STEP (carried water/food -> safe critical break -> safe look-around) ===
+export function executeHidingStep(state, body, world, cur, botLog, config, cfg, helpers) {
+  body.running = false;
+  body.currentAction = { type: 'idle', hiding: true, targetId: state.goal?.targetId || null };
+  if (body.thirst <= cfg.hideBreakNeedAt && body.hasItem('water_bottle', 1)) {
+    const res = drink(body, world, config);
+    if (botLog) botLog.record(world.getTime(), body.id, 'drink', 'self', res);
+  } else if (body.hunger <= cfg.hideBreakNeedAt && body.hasItem('food', 1)) {
+    const res = eat(body, world, config);
+    if (botLog) botLog.record(world.getTime(), body.id, 'eat', 'self', res);
+  } else if ((body.thirst <= cfg.hideBreakNeedAt || body.hunger <= cfg.hideBreakNeedAt) && isHideSafeToBreak(body, world, cfg, state.gameTimeSec, config)) {
+    state.rethinkTimer = 0;
+  } else {
+    const vc = resolveValuesConfig(config);
+    const ind = findIndoorsBuilding(body, world, cur);
+    if (ind?.obj?.id && !isBuildingSwept(body, state, ind.obj.id) &&
+        !findNearestThreatZombie(body, cfg.fleeDistM, state.gameTimeSec) &&
+        !hasZombieWithinSafeM(body, vc.lookAroundSafeM, state.gameTimeSec)) {
+      state.rethinkTimer = 0;
+    }
+  }
+  if (body.fear <= cfg.lowAt) helpers.clearGoal(body);
+}
+
+// === EXECUTE_MOVING_STEP ===
+export function executeMovingStep(state, body, world, dt, stepGameSec, botLog, config, cfg, helpers) {
+  const { clearGoal, recordFailure, blacklistId, markUpgradeDone, recordUpgradeFail } = helpers;
+  if (state.goal?.name === 'upgradeGear' && state.goal.targetId) {
+    const vc = resolveValuesConfig(config);
+    const tid = state.goal.targetId;
+    state.upgradeWalkSec[tid] = (state.upgradeWalkSec[tid] || 0) + stepGameSec;
+    if (state.upgradeWalkSec[tid] >= vc.upgradeTargetMaxGameSec) {
+      markUpgradeDone(tid);
+      blacklistId(tid, cfg);
+      clearGoal(body);
+      return;
+    }
+  }
+  body.running = state.goal?.name === 'flee';
+  const st = body.stepMovement(world, dt, { botLog });
+  if (st.arrived) {
+    const prevNm = state.goal?.name;
+    executeArrivalStep(state, body, world, botLog, config, cfg, helpers);
+    if (prevNm === 'flee' && state.goal?.name === 'hide') state.fleeHideSinceSec = state.gameTimeSec;
+  } else if (st.blocked) {
+    if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', state.goal?.targetId || '-', { ok: false, reason: 'path_blocked' });
+    if (state.goal?.name === 'lookAround' && state.goal.targetId) {
+      if (state.sweep && !state.sweep.searchedIds.includes(state.goal.targetId)) state.sweep.searchedIds.push(state.goal.targetId);
+      blacklistId(state.goal.targetId, cfg);
+    } else {
+      if (state.goal?.name === 'upgradeGear' && recordUpgradeFail) recordUpgradeFail(state.goal.targetId, resolveValuesConfig(config), body, world);
+      recordFailure(body, world, state.goal?.targetId, 'path_blocked', cfg, config, false);
+    }
+    clearGoal(body);
+  }
 }

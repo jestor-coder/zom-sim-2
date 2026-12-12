@@ -28,6 +28,32 @@ export function getPlaceRep(buildingId, config = null, bldgObj = null) {
   return { tier: 'town' };
 }
 
+const GEAR_CONTAINER_VALUE = Object.freeze({
+  weapon_rack: 10,
+  weapon_locker: 9.5,
+  ammo_crate: 9,
+  locker: 7,
+  team_stash: 6,
+  medical_cabinet: 5,
+  crate: 4.5,
+  shelf: 3.5,
+  cupboard: 3,
+  wardrobe: 2.5,
+  fridge: 2,
+});
+
+// === SCORE_CONTAINER_FOR_SWEEP ===
+export function scoreContainerForSweep(obj, mode = 'gear', config = null) {
+  if (!obj) return 0;
+  const fType = String(obj.props?.furnitureType || '');
+  const bId = obj.props?.buildingId || null;
+  const rep = bId ? getPlaceRep(bId, config) : {};
+  if (mode === 'food') return getFoodRepForObject(obj, config) * 10;
+  const base = Number(GEAR_CONTAINER_VALUE[fType] ?? 2);
+  const wBonus = Number(rep.weapons ?? 0) * 3 + Number(rep.ammo ?? 0) * 2 + Number(rep.armour ?? 0);
+  return base + wBonus;
+}
+
 export function getFoodRepForObject(obj, config = null) {
   if (!obj) return 0.1;
   if (obj.kind === 'vehicle') return 0.15;
@@ -73,16 +99,21 @@ export function isPlaceAllowedInPhase(rep, phase) {
 }
 
 // === FIND_BEST_UPGRADE_TARGET ===
-export function findBestUpgradeTarget(body, world, curTile, config, isBlacklisted, state, { isReachable, getTargetIp }) {
+export function findBestUpgradeTarget(body, world, curTile, config, isBlacklisted, state, { isReachable, getTargetIp, indoorsBuildingId = null }) {
   if (!body?.memory || !world) return null;
   const vc = resolveValuesConfig(config);
   const phase = getDayPhase(world.getTime?.()?.day ?? 1, config);
   const tileSizeM = Math.max(1, Number(world.getMapInfo?.()?.tileSizeM ?? 2));
+  const isUpgradeDropped = (id) => Boolean(
+    !id || state?.upgradeDone?.[id] ||
+    Number(state?.upgradeFails?.[id] || 0) >= vc.upgradeMaxFails ||
+    Number(state?.upgradeWalkSec?.[id] || 0) >= vc.upgradeTargetMaxGameSec
+  );
   const candidates = [];
 
   for (const entry of body.memory.recall(null, body)) {
     if (!entry.searched || !Array.isArray(entry.contents) || !entry.contents.length) continue;
-    if (isBlacklisted && isBlacklisted(entry.id)) continue;
+    if ((isBlacklisted && isBlacklisted(entry.id)) || isUpgradeDropped(entry.id)) continue;
     if (entry.state === 'empty' || entry.state === 'broken' || entry.state === 'locked') continue;
     const obj = world.getObject(entry.id);
     if (!obj || !obj.tags.includes(TAGS.LOOTABLE) || obj.props?.locked === true) continue;
@@ -102,8 +133,9 @@ export function findBestUpgradeTarget(body, world, curTile, config, isBlackliste
   }
 
   for (const bEntry of body.memory.recall('building', body)) {
+    if (indoorsBuildingId && bEntry.id === indoorsBuildingId) continue;
     if (bEntry.swept || bEntry.state === 'swept' || state?.sweptBuildings?.[bEntry.id]) continue;
-    if (isBlacklisted && isBlacklisted(bEntry.id)) continue;
+    if ((isBlacklisted && isBlacklisted(bEntry.id)) || isUpgradeDropped(bEntry.id)) continue;
     const bObj = world.getObject(bEntry.id);
     if (!bObj || bObj.props?.locked === true) continue;
     const rep = bEntry.rep || getPlaceRep(bEntry.id, config, bObj);
@@ -138,11 +170,12 @@ export function findBestUpgradeTarget(body, world, curTile, config, isBlackliste
 }
 
 // === FIND_FOOD_PLACE_TARGET ===
-export function findFoodPlaceTarget(body, world, curTile, config, isBlacklisted, state, { isReachable }) {
+export function findFoodPlaceTarget(body, world, curTile, config, isBlacklisted, state, { isReachable, indoorsBuildingId = null }) {
   if (!body?.memory || !world) return null;
   const tileSizeM = Math.max(1, Number(world.getMapInfo?.()?.tileSizeM ?? 2));
   const cands = [];
   for (const bEntry of body.memory.recall('building', body)) {
+    if (indoorsBuildingId && bEntry.id === indoorsBuildingId) continue;
     if (bEntry.swept || bEntry.state === 'swept' || state?.sweptBuildings?.[bEntry.id]) continue;
     if (isBlacklisted && isBlacklisted(bEntry.id)) continue;
     const bObj = world.getObject(bEntry.id);

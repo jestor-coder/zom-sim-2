@@ -56,13 +56,23 @@ export function checkL3MultiDayWeaponsRun(options = {}) {
   const pass = armedOk && anomaliesOk;
   const details = `2d weapons run (seed ${seed}): armed=[${[...armedEver].join(',') || 'none'}] STUCK=${a.STUCK} PATH_FAIL=${a.PATH_FAIL}`;
   if (pass) return { pass, details };
+  const failCounts = new Map();
+  for (const e of bots.botLog.getEntries()) {
+    if (!e || !e.botId) continue;
+    if (e.action === 'stuck' || (e.action === 'moveTo' && !e.ok)) {
+      failCounts.set(e.botId, (failCounts.get(e.botId) || 0) + 1);
+    }
+  }
+  const rankedFail = [...failCounts.entries()].sort((x, y) => y[1] - x[1]).map((x) => x[0]).slice(0, 2);
+  const worstBot = [...bots.getBots()].sort((x, y) => (x.hp + x.hunger + x.thirst) - (y.hp + y.hunger + y.thirst))[0];
+  const focusBotIds = rankedFail.length ? rankedFail : [worstBot?.id || sList[0]?.id].filter(Boolean);
   return {
     pass,
     details,
     failTrace: trace.buildTrace({
       wcId: 'WC-L3-25', details, world, bots: bots.getBots(), zombies: zombies.getZombies(),
       getBotGoal: (id) => bots.getBotGoal(id), botLog: bots.botLog,
-      focusBotIds: [sList[0]?.id, sList[1]?.id].filter(Boolean),
+      focusBotIds,
     }),
   };
 }

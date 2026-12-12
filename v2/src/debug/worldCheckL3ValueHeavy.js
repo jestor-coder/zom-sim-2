@@ -58,6 +58,8 @@ export function checkL3ValueMultiDayRun(options = {}) {
 
   let policeVisitedBy = null;
   const badDeaths = [];
+  const badDeathBotIds = [];
+  const deadOrder = [];
   const checkedDead = new Set();
 
   clock.setSpeed(4);
@@ -75,9 +77,10 @@ export function checkL3ValueMultiDayRun(options = {}) {
       }
       if (b.dead && !checkedDead.has(b.id)) {
         checkedDead.add(b.id);
+        deadOrder.push(b.id);
         if (b.deathCause === 'starvation' || b.deathCause === 'dehydration') {
           const nearby = hasUnsearchedReachableNearby(world, b, 30);
-          if (nearby) badDeaths.push(`${b.id}:${b.deathCause}(near ${nearby})`);
+          if (nearby) { badDeaths.push(`${b.id}:${b.deathCause}(near ${nearby})`); badDeathBotIds.push(b.id); }
         }
       }
     }
@@ -90,12 +93,18 @@ export function checkL3ValueMultiDayRun(options = {}) {
   const pass = policeOk && starveOk && anomaliesOk;
   const details = `5d value run (seed ${seed}): police=${policeVisitedBy || 'none'} badDeaths=${badDeaths.length} STUCK=${a.STUCK} PATH_FAIL=${a.PATH_FAIL}`;
   if (pass) return { pass, details };
+  const allBots = bots.getBots();
+  const worstNeedBot = [...allBots].sort((x, y) => (x.hp + x.hunger + x.thirst) - (y.hp + y.hunger + y.thirst))[0];
+  const focusBotIds = badDeathBotIds.length
+    ? [...new Set(badDeathBotIds)]
+    : (deadOrder.length ? [deadOrder[0]] : (worstNeedBot ? [worstNeedBot.id] : []));
   return {
     pass,
     details,
     failTrace: trace.buildTrace({
-      wcId: 'WC-L3-33', details, world, bots: bots.getBots(), zombies: zombies.getZombies(),
+      wcId: 'WC-L3-33', details, world, bots: allBots, zombies: zombies.getZombies(),
       getBotGoal: (id) => bots.getBotGoal(id), botLog: bots.botLog,
+      focusBotIds,
       extraLines: badDeaths.length ? [`unneededStarveDeaths: ${badDeaths.join(', ')}`] : [],
     }),
   };

@@ -276,6 +276,19 @@ export function fillWater(body, world, targetId) {
   return { ok: true, reason: 'water_filled' };
 }
 
+// === FILL_ALL_BOTTLES ===
+export function fillAllBottles(body, world, targetId, maxFilled = 4, botLog = null) {
+  const cap = Math.max(0, Math.floor(Number(maxFilled) || 0));
+  let filled = 0;
+  while (body && body.hasItem('empty_bottle', 1) && body.countItem('water_bottle') < cap) {
+    const res = fillWater(body, world, targetId);
+    if (botLog) botLog.record(world.getTime(), body.id, 'fillWater', targetId, res);
+    if (!res.ok) break;
+    filled += 1;
+  }
+  return { ok: filled > 0, filled, totalWater: body ? body.countItem('water_bottle') : 0 };
+}
+
 // === 11. SEARCH_CONTAINER ===
 export function searchContainer(body, world, targetId) {
   const obj = world.getObject(targetId);

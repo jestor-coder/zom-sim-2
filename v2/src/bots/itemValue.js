@@ -41,8 +41,16 @@ export function resolveValuesConfig(config = null) {
     foodMenuTopK: Math.max(1, Math.floor(Number(v.foodMenuTopK ?? def.foodMenuTopK ?? 3))),
     lookAroundSafeM: Math.max(1, Number(v.lookAroundSafeM ?? def.lookAroundSafeM ?? 8)),
     lookAroundMaxContainers: Math.max(1, Math.floor(Number(v.lookAroundMaxContainers ?? def.lookAroundMaxContainers ?? 4))),
-    lookAroundMaxGameSec: Math.max(30, Number(v.lookAroundMaxGameSec ?? def.lookAroundMaxGameSec ?? 600)),
-    lookAroundGoalScore: Number(v.lookAroundGoalScore ?? def.lookAroundGoalScore ?? 36),
+    lookAroundMaxGameSec: Math.max(30, Number(v.lookAroundMaxGameSec ?? def.lookAroundMaxGameSec ?? 5400)),
+    lookAroundGoalScore: Number(v.lookAroundGoalScore ?? def.lookAroundGoalScore ?? 44),
+    gearTripMaxContainers: Math.max(1, Math.floor(Number(v.gearTripMaxContainers ?? def.gearTripMaxContainers ?? 6))),
+    gearTripMaxGameSec: Math.max(60, Number(v.gearTripMaxGameSec ?? def.gearTripMaxGameSec ?? 7200)),
+    gearTripGoalScore: Number(v.gearTripGoalScore ?? def.gearTripGoalScore ?? 58),
+    waterCarryMax: Math.max(0, Math.floor(Number(v.waterCarryMax ?? def.waterCarryMax ?? 4))),
+    waterKeepMin: Math.max(0, Math.floor(Number(v.waterKeepMin ?? def.waterKeepMin ?? 2))),
+    waterZombieSafeTiles: Math.max(1, Number(v.waterZombieSafeTiles ?? def.waterZombieSafeTiles ?? 10)),
+    upgradeMaxFails: Math.max(1, Math.floor(Number(v.upgradeMaxFails ?? def.upgradeMaxFails ?? 2))),
+    upgradeTargetMaxGameSec: Math.max(60, Number(v.upgradeTargetMaxGameSec ?? def.upgradeTargetMaxGameSec ?? 18000)),
     nearbyTilesFromBase: Math.max(1, Number(v.nearbyTilesFromBase ?? def.nearbyTilesFromBase ?? 25)),
     movingOneShotMaxSec: Math.max(0.1, Number(v.movingOneShotMaxSec ?? def.movingOneShotMaxSec ?? 0.5)),
     phases: {
@@ -194,6 +202,7 @@ export function keepOrGive(body, itemId, askerNeedValue, likeBonus = 0, ctx = {}
 export function pickLowestValueDrop(body, candidateItemId, config = null, ctx = {}) {
   if (!body || typeof body.canAddItem !== 'function' || body.canAddItem(candidateItemId, 1)) return null;
   const candVal = valueNow(body, candidateItemId, { ...ctx, config, evaluatingCarried: false });
+  const vc = resolveValuesConfig(config);
   const bestWpn = bestWeaponInfo(body, config);
   const inv = typeof body.getInventory === 'function' ? body.getInventory() : (body.inventory || []);
 
@@ -204,6 +213,7 @@ export function pickLowestValueDrop(body, candidateItemId, config = null, ctx = 
     if (slot.item === bestWpn.id && body.countItem(slot.item) <= 1) {
       if (!(WEAPON_SET.has(candidateItemId) && upgradeGap(body, candidateItemId, config, ctx) > 0)) continue;
     }
+    if (slot.item === 'water_bottle' && body.countItem('water_bottle') <= vc.waterKeepMin) continue;
     if (slot.item === 'empty_bottle' && body.countItem('empty_bottle') <= 1 && !body.hasItem('water_bottle', 1) && candidateItemId !== 'water_bottle') {
       continue;
     }

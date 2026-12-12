@@ -29,16 +29,33 @@ export function isReachable(world, fromTile, ip) {
   return Boolean(p && p.length > 0);
 }
 
-export function findWaterTarget(body, world, curTile, isBlacklisted) {
-  for (const entry of (body.memory ? body.memory.recall('water_source', body) : [])) {
+// === FIND_SAFE_WATER_TARGET ===
+export function findWaterTarget(body, world, curTile, isBlacklisted, config = null, state = null) {
+  if (!body.memory) return null;
+  const vc = resolveValuesConfig(config);
+  const tileSizeM = Math.max(1, Number(world.getMapInfo?.()?.tileSizeM ?? 2));
+  const unsafeM = vc.waterZombieSafeTiles * tileSizeM;
+  const nowSec = state?.gameTimeSec;
+  const liveZ = body.memory.recall('zombie', body).filter(
+    (z) => z.state !== 'DEAD' && (!Number.isFinite(nowSec) || (nowSec - z.seenAt) <= 600)
+  );
+  const cands = [];
+  for (const entry of body.memory.recall('water_source', body)) {
     if (isBlacklisted(entry.id)) continue;
     const ip = getTargetIp(world, entry.id, ['use', 'access']);
-    if (ip && isReachable(world, curTile, ip)) return { id: entry.id, ip };
+    if (!ip) continue;
+    const unsafe = liveZ.some((z) => Math.hypot(z.x - entry.x, z.z - entry.z) <= unsafeM);
+    const dist = Math.hypot(entry.x - body.x, entry.z - body.z);
+    cands.push({ id: entry.id, ip, unsafe, dist });
+  }
+  cands.sort((a, b) => (a.unsafe !== b.unsafe ? (a.unsafe ? 1 : -1) : a.dist - b.dist));
+  for (const c of cands) {
+    if (isReachable(world, curTile, c.ip)) return { id: c.id, ip: c.ip };
   }
   return null;
 }
 
-export function findFoodContainerTarget(body, world, curTile, isBlacklisted, config = null, state = null) {
+export function findFoodContainerTarget(body, world, curTile, isBlacklisted, config = null, state = null, indoorsBuildingId = null) {
   if (!body.memory) return null;
   const vc = resolveValuesConfig(config);
   const cands = [];
@@ -59,10 +76,10 @@ export function findFoodContainerTarget(body, world, curTile, isBlacklisted, con
   for (const c of cands.slice(0, 12)) {
     if (isReachable(world, curTile, c.ip)) return { id: c.id, ip: c.ip, plan: c.plan };
   }
-  return findFoodPlaceTarget(body, world, curTile, config, isBlacklisted, state, { isReachable });
+  return findFoodPlaceTarget(body, world, curTile, config, isBlacklisted, state, { isReachable, indoorsBuildingId });
 }
 
-function findWaterContainerTarget(body, world, curTile, isBlacklisted, config = null, state = null) {
+function findWaterContainerTarget(body, world, curTile, isBlacklisted, config = null, state = null, indoorsBuildingId = null) {
   if (!body.memory) return null;
   const cands = [];
   for (const entry of body.memory.recall(null, body)) {
@@ -80,7 +97,7 @@ function findWaterContainerTarget(body, world, curTile, isBlacklisted, config = 
   for (const c of cands.slice(0, 10)) {
     if (isReachable(world, curTile, c.ip)) return { id: c.id, ip: c.ip, plan: 'search_drink' };
   }
-  return findFoodPlaceTarget(body, world, curTile, config, isBlacklisted, state, { isReachable });
+  return findFoodPlaceTarget(body, world, curTile, config, isBlacklisted, state, { isReachable, indoorsBuildingId });
 }
 
 function isPriorityGearRef(id, obj) {
@@ -88,7 +105,7 @@ function isPriorityGearRef(id, obj) {
   return GEAR_PRIORITY_HINTS.some((h) => hay.includes(h));
 }
 
-export function findGearContainerTarget(body, world, curTile, isBlacklisted, visitedSet = null, isGearSearched = null) {
+export function findGearContainerTarget(body, world, curTile, isBlacklisted, visitedSet = null, isGearSearched = null, state = null, indoorsBuildingId = null) {
   if (!body.memory) return null;
   const containers = [];
   for (const entry of body.memory.recall(null, body)) {
@@ -106,7 +123,8 @@ export function findGearContainerTarget(body, world, curTile, isBlacklisted, vis
   if (containers.length && containers[0].prio === 0) return containers[0];
   if (containers.length) return containers[0];
   for (const bEntry of body.memory.recall('building', body).slice(0, 12)) {
-    if (isBlacklisted(bEntry.id) || bEntry.swept || bEntry.state === 'swept') continue;
+    if (indoorsBuildingId && bEntry.id === indoorsBuildingId) continue;
+    if (isBlacklisted(bEntry.id) || bEntry.swept || bEntry.state === 'swept' || state?.sweptBuildings?.[bEntry.id]) continue;
     const bObj = world.getObject(bEntry.id);
     if (!bObj || bObj.props?.locked === true || !isPriorityGearRef(bEntry.id, bObj)) continue;
     for (const d of (bObj.props?.doors || [])) {
@@ -167,6 +185,24 @@ export function getNearbyRememberedZombies(body, maxDistM, gameTimeSec) {
     if (dist <= maxDistM) out.push({ ...z, dist });
   }
   return out;
+}
+
+// === HIDE_SAFE_TO_BREAK ===
+export function isHideSafeToBreak(body, world, cfg, gameTimeSec, config = null) {
+  if (!body?.memory) return true;
+  const safeM = Math.max(1, Number(cfg?.hideBreakSafeM ?? config?.brain?.hideBreakSafeM ?? 12));
+  const recentSec = Math.max(10, Number(cfg?.hideBreakRecentSec ?? config?.brain?.hideBreakRecentSec ?? 120));
+  const sightMaxM = Number(config?.perception?.survivor?.dayM ?? 40);
+  for (const z of body.memory.recall('zombie', body)) {
+    if (z.state === 'DEAD') continue;
+    const age = Number.isFinite(gameTimeSec) ? Math.max(0, gameTimeSec - z.seenAt) : 0;
+    const dist = Math.hypot(z.x - body.x, z.z - body.z);
+    if (age <= recentSec && dist <= safeM) return false;
+    if (age <= 35 && dist <= sightMaxM && world && typeof world.hasLineOfSight === 'function') {
+      if (world.hasLineOfSight({ x: body.x, z: body.z }, { x: z.x, z: z.z })) return false;
+    }
+  }
+  return true;
 }
 
 export function findNearestThreatZombie(body, fleeDistM, gameTimeSec) {
@@ -367,12 +403,18 @@ export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, co
       ? findSeenWindowToBarricade(body, world, curTile, indoors.obj?.id, isBlacklisted)
       : null;
     const actDoor = openDoor || (wantBarricade ? closedDoor : null);
+    const hideBreakAt = Number(cfg.hideBreakNeedAt ?? cfg.criticalAt ?? 10);
+    const critNeed = body.thirst <= hideBreakAt || body.hunger <= hideBreakAt;
+    const safeBreak = isHideSafeToBreak(body, world, cfg, state.gameTimeSec, config);
+    const baseHideScore = body.fear + cfg.criticalBonus + 5;
+    const hideScore = (critNeed && safeBreak) ? Math.min(baseHideScore, 70) : (!safeBreak ? Math.max(baseHideScore, 135) : baseHideScore);
     candidates.push({
-      name: 'hide', score: body.fear + cfg.criticalBonus + 5, need: 'fear', needVal: Math.round(body.fear),
+      name: 'hide', score: hideScore, need: 'fear', needVal: Math.round(body.fear),
       targetId: seenWin ? seenWin.id : indoors.id, doorId: actDoor?.id || doors[0]?.id || null,
       windowId: seenWin ? seenWin.id : null,
       ip: seenWin ? seenWin.ip : (actDoor ? getTargetIp(world, actDoor.id, ['exit']) : null),
       plan: openDoor ? 'hide_close' : (wantBarricade ? 'hide_barricade' : (seenWin ? 'hide_barricade_window' : 'hide_here')),
+      yieldingToNeed: Boolean(critNeed && safeBreak),
     });
   } else if (threat && threat.dist <= cfg.fleeDistM) {
     // === ESCAPE_OTHER_EXIT ===
@@ -411,14 +453,18 @@ export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, co
       ? Number(pCfg.nearbyLootMult ?? 1.3) : Number(pCfg.longTripMult ?? 0.5);
   };
 
+  const indoorsBldgId = indoors?.obj?.id || null;
+  const hideBreakAt = Number(cfg.hideBreakNeedAt ?? cfg.criticalAt ?? 10);
+
   if (body.thirst < cfg.lowAt) {
     const score = (100 - body.thirst) + (body.thirst <= cfg.criticalAt ? cfg.criticalBonus : 0);
     const val = Math.round(body.thirst);
     if (body.hasItem('water_bottle', 1)) {
-      candidates.push({ name: 'drinkWater', score, need: 'thirst', needVal: val, targetId: null, ip: null, plan: 'drink' });
+      const carryScore = body.thirst <= hideBreakAt ? Math.max(score, 150) : score;
+      candidates.push({ name: 'drinkWater', score: carryScore, need: 'thirst', needVal: val, targetId: null, ip: null, plan: 'drink' });
     } else {
-      const ws = body.hasItem('empty_bottle', 1) ? findWaterTarget(body, world, curTile, isBlacklisted) : null;
-      const wCont = ws ? null : findWaterContainerTarget(body, world, curTile, isBlacklisted, config, state);
+      const ws = body.hasItem('empty_bottle', 1) ? findWaterTarget(body, world, curTile, isBlacklisted, config, state) : null;
+      const wCont = ws ? null : findWaterContainerTarget(body, world, curTile, isBlacklisted, config, state, indoorsBldgId);
       candidates.push(ws
         ? { name: 'drinkWater', score, need: 'thirst', needVal: val, targetId: ws.id, ip: ws.ip, plan: 'fill_drink' }
         : (wCont
@@ -431,9 +477,10 @@ export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, co
     const score = (100 - body.hunger) + (body.hunger <= cfg.criticalAt ? cfg.criticalBonus : 0);
     const val = Math.round(body.hunger);
     if (body.hasItem('food', 1)) {
-      candidates.push({ name: 'eatFood', score, need: 'hunger', needVal: val, targetId: null, ip: null, plan: 'eat' });
+      const carryScore = body.hunger <= hideBreakAt ? Math.max(score, 150) : score;
+      candidates.push({ name: 'eatFood', score: carryScore, need: 'hunger', needVal: val, targetId: null, ip: null, plan: 'eat' });
     } else {
-      const cont = findFoodContainerTarget(body, world, curTile, isBlacklisted, config, state);
+      const cont = findFoodContainerTarget(body, world, curTile, isBlacklisted, config, state, indoorsBldgId);
       candidates.push(cont
         ? { name: 'eatFood', score, need: 'hunger', needVal: val, targetId: cont.id, ip: cont.ip, plan: cont.plan }
         : (breakOutGoal(world, indoors, 'hunger', val, score) || { name: 'explore', score, need: 'hunger', needVal: val, targetId: null, ip: null, plan: 'explore', preferBuildings: true }));
@@ -451,16 +498,22 @@ export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, co
       : { name: 'explore', score, need: 'energy', needVal: val, targetId: null, ip: null, plan: 'explore', preferBuildings: false });
   }
 
-  // === LOOK_AROUND ===
-  if (indoors) {
+  // === LOOK_AROUND (runs indoors when safe, including during a safe hide with no threat) ===
+  const hideCand = candidates.find((c) => c.name === 'hide') || null;
+  if (indoors && !threat) {
     const sweepCand = findLookAroundCandidate(body, world, curTile, indoors, cfg, state, isBlacklisted, config, { getTargetIp, isReachable });
-    if (sweepCand) candidates.push(sweepCand);
+    if (sweepCand) {
+      if (hideCand && !hideCand.yieldingToNeed && body.hunger > hideBreakAt && body.thirst > hideBreakAt) {
+        sweepCand.score = Math.max(sweepCand.score, hideCand.score + cfg.commitBonus + 5);
+      }
+      candidates.push(sweepCand);
+    }
   }
 
   const urgentNeed = body.hunger < cfg.lowAt || body.thirst < cfg.lowAt || body.energy < cfg.lowAt;
 
   if (!armed) {
-    const gear = findGearContainerTarget(body, world, curTile, isBlacklisted, visitedSet, isGearSearched);
+    const gear = findGearContainerTarget(body, world, curTile, isBlacklisted, visitedSet, isGearSearched, state, indoorsBldgId);
     if (gear) {
       const baseG = cfg.gearUpWish + (gear.prio === 0 ? (cfg.gearUpPriorityBonus ?? 10) : 0);
       candidates.push({ name: 'gearUp', score: baseG * Math.max(1.0, tripMultFor(gear.ip)), need: 'weapon', needVal: 0, targetId: gear.id, ip: gear.ip, plan: gear.plan });
@@ -472,7 +525,7 @@ export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, co
     }
   } else if (!threat && !urgentNeed && body.fear <= cfg.lowAt) {
     // === UPGRADE_GEAR ===
-    const upg = findBestUpgradeTarget(body, world, curTile, config, isBlacklisted, state, { isReachable, getTargetIp });
+    const upg = findBestUpgradeTarget(body, world, curTile, config, isBlacklisted, state, { isReachable, getTargetIp, indoorsBuildingId: indoorsBldgId });
     if (upg) {
       candidates.push({
         name: 'upgradeGear', score: upg.score * tripMultFor(upg.ip), need: 'upgrade', needVal: Math.round(upg.rawGap),
@@ -482,7 +535,7 @@ export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, co
   }
 
   if (!threat && !urgentNeed && phase.name === 'expand' && (body.countItem('food') < 2 || body.countItem('water_bottle') < 1)) {
-    const stock = findFoodContainerTarget(body, world, curTile, isBlacklisted, config, state);
+    const stock = findFoodContainerTarget(body, world, curTile, isBlacklisted, config, state, indoorsBldgId);
     if (stock) {
       candidates.push({ name: 'eatFood', score: Math.min(55, cfg.woodWish * Number(pCfg.foodWaterMult ?? 1.5)), need: 'stock', needVal: body.countItem('food'), targetId: stock.id, ip: stock.ip, plan: stock.plan });
     }
@@ -512,7 +565,7 @@ export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, co
 
   // === COMMIT: keep the running goal unless something clearly beats it (stops goal flip-flop) ===
   if (state.goal && state.step !== 'idle') {
-    for (const c of candidates) if (c.name === state.goal.name) c.score += cfg.commitBonus;
+    for (const c of candidates) if (c.name === state.goal.name && !c.yieldingToNeed) c.score += cfg.commitBonus;
   }
   let bestScore = -Infinity;
   for (const c of candidates) if (c.score > bestScore) bestScore = c.score;
