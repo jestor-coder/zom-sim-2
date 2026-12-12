@@ -32,13 +32,14 @@ import { runL2VisualChecks } from './worldCheckL2Visuals.js';
 import { runL3Step1Checks } from './worldCheckL3Step1.js';
 import { runL3Step2Checks } from './worldCheckL3Step2.js';
 import { runL3Step3Checks } from './worldCheckL3Step3.js';
+import { runL3ValueChecks } from './worldCheckL3Value.js';
 import { formatFailTracesFromReport } from './failTrace.js';
 import { HEAVY_CHECK_IDS, isHeavyCheck, makeSkippedHeavyResult, runHeavyWorldChecks } from './heavyChecks.js';
 export { HEAVY_CHECK_IDS, runHeavyWorldChecks };
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
-  const version = options.version || 'v2.L3.7';
+  const version = options.version || 'v2.L3.8';
   const skipHeavy = Boolean(options.skipHeavy);
   const runCheck = (id, title, fn) => {
     if (skipHeavy && isHeavyCheck(id)) return makeSkippedHeavyResult(id, title);
@@ -345,7 +346,6 @@ export function runWorldCheck(world, options = {}) {
   results.push(runSafe('WC-27', 'Door-aware walking: bot opens closed door & stops at barricaded', () =>
     checkDoorAwareWalking(options)
   ));
-
   // === LAYER 2 STEP 1 CHECKS ===
   results.push(runSafe('WC-L2-01', 'L2: 4 survivor models load with SkinnedMesh & required clips', () => checkL2SurvivorModels(options)));
   results.push(runSafe('WC-L2-02', 'L2: each bot has its own independent skeleton', () => checkL2SkeletonIndependence(options)));
@@ -355,14 +355,12 @@ export function runWorldCheck(world, options = {}) {
   results.push(runSafe('WC-L2-06', 'L2: all weapon nodes hidden on all 4 survivors after spawn', () => checkL2WeaponsHiddenOnSpawn(options)));
   results.push(runSafe('WC-L2-07', 'L2: setHeldItem(obj, "Axe") shows only Axe', () => checkL2HeldItemAxeOnly(options)));
   results.push(runSafe('WC-L2-08', 'L2: broken window crossing produces vault arc & lands other side', () => checkL2WindowVault(options)));
-
   // === LAYER 2 STEP 2 CHECKS ===
   results.push(runSafe('WC-L2-09', 'L2: 1h needs drop matches settings (±0.5) & fear decays', () => checkL2NeedsRates(options)));
   results.push(runSafe('WC-L2-10', 'L2: needs freeze when paused & 4x speed = 4x change', () => checkL2NeedsSpeedAndPause(options)));
   results.push(runSafe('WC-L2-11', 'L2: tree in view remembered; behind body/wall ignored', () => checkL2MemoryVision(options)));
   results.push(runSafe('WC-L2-12', 'L2: chopped tree updates in memory & stale entries drop', () => checkL2MemoryUpdateAndStale(options)));
   results.push(runSafe('WC-L2-13', 'L2: snapshot save/load preserves needs & memory equal', () => checkL2NeedsAndMemorySnapshot(options)));
-
   // === LAYER 2 STEP 3 CHECKS ===
   results.push(runSafe('WC-L2-14', 'L2: thirsty bot w/ empty bottle & known water fills & drinks <= 2h', () => checkL2DrinkWaterGoal(options)));
   results.push(runSafe('WC-L2-15', 'L2: hungry bot explores w/o memory, searches after seeing container', () => checkL2HungryExploreThenSearch(options)));
@@ -378,6 +376,7 @@ export function runWorldCheck(world, options = {}) {
   runL3Step1Checks(results, runCheck, options);
   runL3Step2Checks(results, runCheck, options);
   runL3Step3Checks(results, runCheck, options);
+  runL3ValueChecks(results, runCheck, options);
   const allPass = results.every((r) => r.pass);
   const failTraceMaxLines = Number(options.config?.debug?.failTraceMaxLines ?? 400);
   return { version, mapId: mapInfo.id, seed, date: options.date || new Date().toISOString(), allPass, summary: allPass ? 'ALL PASS' : 'FAIL', failTraceMaxLines, results };

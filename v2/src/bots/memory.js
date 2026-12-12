@@ -4,6 +4,7 @@
 // return copies sorted nearest-first. Zero Three.js, zero DOM, zero window.
 
 import { TAGS } from '../world/worldIndex.js';
+const CONTAINER_KIND_TAGS = new Set(['fridge','cupboard','shelf','crate','locker','weapon_locker','weapon_rack','ammo_crate','medical_cabinet','wardrobe','team_stash','container']);
 
 function isSightBlocker(obj) {
   if (!obj || !Array.isArray(obj.tags)) return false;
@@ -50,16 +51,20 @@ function deriveObjectKindAndState(obj) {
     return { kind: firstTag, state: 'intact' };
   }
   if (obj.kind === 'furniture') {
-    if (obj.props?.state === 'broken' || obj.props?.broken) return { kind: firstTag, state: 'broken' };
-    if (obj.props?.locked) return { kind: firstTag, state: 'locked' };
+    const isLoot = Boolean(obj.tags?.includes(TAGS.LOOTABLE) || Array.isArray(obj.props?.contents));
+    const fType = String(obj.props?.furnitureType || '');
+    const cTag = isLoot ? (CONTAINER_KIND_TAGS.has(fType) ? fType : (obj.tags.find((t) => CONTAINER_KIND_TAGS.has(t)) || 'container')) : firstTag;
+    if (obj.props?.state === 'broken' || obj.props?.broken) return { kind: cTag, state: 'broken', lootable: isLoot };
+    if (obj.props?.locked) return { kind: cTag, state: 'locked', lootable: isLoot };
     if (Array.isArray(obj.props?.contents)) {
       const c = obj.props.contents; // 'nofood' = loot but no food, so hungry bots skip it and explore
-      return { kind: firstTag, state: c.length === 0 ? 'empty' : (c.some((it) => it?.item === 'food') ? 'has_loot' : 'nofood') };
+      return { kind: cTag, state: c.length === 0 ? 'empty' : (c.some((it) => it?.item === 'food') ? 'has_loot' : 'nofood'), lootable: isLoot };
     }
-    return { kind: firstTag, state: 'intact' };
+    return { kind: cTag, state: 'intact', lootable: isLoot };
   }
   if (obj.kind === 'vehicle' && Array.isArray(obj.props?.contents)) {
-    return { kind: firstTag, state: obj.props.contents.length === 0 ? 'empty' : 'has_loot' };
+    const c = obj.props.contents; // match furniture 'nofood' so scans never reset searched cars to 'has_loot'
+    return { kind: firstTag, state: c.length === 0 ? 'empty' : (c.some((it) => it?.item === 'food') ? 'has_loot' : 'nofood'), lootable: true };
   }
   if (obj.kind === 'floor_drop') {
     const hasLoot = Array.isArray(obj.props?.contents) && obj.props.contents.length > 0;
@@ -130,7 +135,15 @@ function isObjectVisible(origin, facingVec, obj, perc, opts, tileSizeM, closeM, 
 }
 
 function cloneEntry(e) {
-  return { id: e.id, kind: e.kind, x: e.x, z: e.z, state: e.state, seenAt: e.seenAt };
+  const o = { id: e.id, kind: e.kind, x: e.x, z: e.z, state: e.state, seenAt: e.seenAt };
+  if (e.rep && typeof e.rep === 'object') o.rep = { ...e.rep };
+  if (e.swept !== undefined) o.swept = Boolean(e.swept);
+  if (e.searched !== undefined) o.searched = Boolean(e.searched);
+  if (Array.isArray(e.contents)) o.contents = e.contents.map((c) => ({ item: c.item, qty: c.qty }));
+  if (e.buildingId) o.buildingId = String(e.buildingId);
+  if (e.lootable !== undefined) o.lootable = Boolean(e.lootable);
+  if (e.localKnowledge) o.localKnowledge = true;
+  return o;
 }
 
 function cloneNoise(n) {
@@ -154,22 +167,15 @@ export function createMemory(initial = null) {
     const now = Number(gameTimeSec) || 0;
 
     for (const [id, entry] of objects.entries()) {
-      if (now - entry.seenAt > staleSec) objects.delete(id);
+      if (!entry.localKnowledge && now - entry.seenAt > staleSec) objects.delete(id);
     }
-    for (let i = noises.length - 1; i >= 0; i -= 1) {
-      if (now - noises[i].heardAt > staleSec) noises.splice(i, 1);
-    }
-    while (noises.length > memCfg.maxNoises) {
-      noises.shift();
-    }
+    for (let i = noises.length - 1; i >= 0; i -= 1) if (now - noises[i].heardAt > staleSec) noises.splice(i, 1);
+    while (noises.length > memCfg.maxNoises) noises.shift();
 
     const maxObjects = Math.max(0, memCfg.maxEntries - noises.length);
     if (objects.size > maxObjects) {
-      const sorted = [...objects.values()].sort((a, b) => a.seenAt - b.seenAt);
-      const dropCount = objects.size - maxObjects;
-      for (let i = 0; i < dropCount; i += 1) {
-        objects.delete(sorted[i].id);
-      }
+      const sorted = [...objects.values()].filter((e) => !e.localKnowledge).sort((a, b) => a.seenAt - b.seenAt);
+      for (let i = 0; i < objects.size - maxObjects && i < sorted.length; i += 1) objects.delete(sorted[i].id);
     }
   }
 
@@ -253,15 +259,17 @@ export function createMemory(initial = null) {
       if (!isObjectVisible(origin, facingVec, obj, perc, coneOpts, tileSizeM, closeM, halfConeCos, maxRange)) {
         continue;
       }
-      const { kind, state } = deriveObjectKindAndState(obj);
-      objects.set(obj.id, {
-        id: obj.id,
-        kind,
-        x: Number(obj.pose.x),
-        z: Number(obj.pose.z),
-        state,
-        seenAt: now,
-      });
+      const prev = objects.get(obj.id);
+      const d = deriveObjectKindAndState(obj);
+      const rec = { id: obj.id, kind: d.kind, x: Number(obj.pose.x), z: Number(obj.pose.z), state: (prev?.swept && obj.kind === 'building') ? 'swept' : d.state, seenAt: now };
+      if (obj.props?.buildingId) rec.buildingId = String(obj.props.buildingId);
+      if (d.lootable !== undefined) rec.lootable = d.lootable;
+      if (prev?.rep) rec.rep = { ...prev.rep };
+      if (prev?.swept !== undefined) rec.swept = prev.swept;
+      if (prev?.searched !== undefined) rec.searched = prev.searched;
+      if (Array.isArray(prev?.contents)) rec.contents = prev.contents.map((c) => ({ item: c.item, qty: c.qty }));
+      if (prev?.localKnowledge) rec.localKnowledge = true;
+      objects.set(obj.id, rec);
       seenIds.push(obj.id);
       seenCount += 1;
     }
@@ -332,9 +340,20 @@ export function createMemory(initial = null) {
     if (!existing) return false;
     if (patch.kind !== undefined) existing.kind = String(patch.kind);
     if (patch.state !== undefined) existing.state = String(patch.state);
+    if (patch.rep && typeof patch.rep === 'object') existing.rep = { ...patch.rep };
+    if (patch.swept !== undefined) existing.swept = Boolean(patch.swept);
+    if (patch.searched !== undefined) existing.searched = Boolean(patch.searched);
+    if (Array.isArray(patch.contents)) existing.contents = patch.contents.map((c) => ({ item: c.item, qty: c.qty }));
+    if (patch.buildingId !== undefined) existing.buildingId = patch.buildingId ? String(patch.buildingId) : undefined;
+    if (patch.lootable !== undefined) existing.lootable = Boolean(patch.lootable);
     if (Number.isFinite(patch.x)) existing.x = Number(patch.x);
     if (Number.isFinite(patch.z)) existing.z = Number(patch.z);
     if (Number.isFinite(gameTimeSec)) existing.seenAt = Number(gameTimeSec);
+    return true;
+  }
+  function seed(entry) {
+    if (!entry || !entry.id || objects.has(String(entry.id))) return false;
+    objects.set(String(entry.id), cloneEntry(entry));
     return true;
   }
 
@@ -364,34 +383,12 @@ export function createMemory(initial = null) {
     lastScanAt = Number.isFinite(data.lastScanAt) ? Number(data.lastScanAt) : null;
     lastOriginX = Number(data.lastOriginX ?? 0);
     lastOriginZ = Number(data.lastOriginZ ?? 0);
-    if (Array.isArray(data.objects)) {
-      for (const e of data.objects) {
-        if (e && e.id) objects.set(String(e.id), cloneEntry(e));
-      }
-    }
-    if (Array.isArray(data.noises)) {
-      for (const n of data.noises) {
-        if (n) noises.push(cloneNoise(n));
-      }
-    }
+    if (Array.isArray(data.objects)) for (const e of data.objects) if (e && e.id) objects.set(String(e.id), cloneEntry(e));
+    if (Array.isArray(data.noises)) for (const n of data.noises) if (n) noises.push(cloneNoise(n));
     return true;
   }
 
   if (initial) restore(initial);
 
-  return {
-    scan,
-    hear,
-    recall,
-    knows,
-    get,
-    update,
-    getNoises,
-    count,
-    clear,
-    serialize,
-    restore,
-    toJSON: serialize,
-    load: restore,
-  };
+  return { scan, hear, recall, knows, get, update, seed, getNoises, count, clear, serialize, restore, toJSON: serialize, load: restore };
 }

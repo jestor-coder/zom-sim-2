@@ -23,7 +23,7 @@ import { createOverlays } from './render/overlays.js';
 import { createDebugAgentOverlay } from './render/debugAgentOverlay.js';
 import { createScaleCheck } from './render/scaleCheck.js';
 import { buildL2Step1LiveProbe, computeSimDt } from './render/botAnimator.js';
-import { createBotRenderer } from './render/botRenderer.js';
+import { createBotRenderer, buildL3AnimLiveProbe } from './render/botRenderer.js';
 import { createZombieRenderer, buildL2Step4LiveProbe } from './render/zombieRenderer.js';
 import { createCameraRig } from './camera/cameraRig.js';
 import { createFollowCam } from './camera/followCam.js';
@@ -151,10 +151,11 @@ async function boot() {
   const l2Step1Probe = buildL2Step1LiveProbe(gltfCache, config);
   const l2Step4Probe = buildL2Step4LiveProbe(gltfCache);
   const l2Step5Probe = buildL2Step5LiveProbe(gltfCache, world, config);
+  const l3ValueAnimProbe = buildL3AnimLiveProbe(gltfCache, config);
 
   const worldCheckOptions = {
     version: V2_VERSION, seed: rng.getSeed(), config, rawMap, lootTables,
-    renderedBounds, scaleReport: scaleCheck.getReport(), l2Step1Probe, l2Step4Probe, l2Step5Probe, groundInfo: mapRenderer.getGroundInfo(), lampMoodProbe: lampMood.getProbe(), clutterProbe: clutterPass.getProbe(),
+    renderedBounds, scaleReport: scaleCheck.getReport(), l2Step1Probe, l2Step4Probe, l2Step5Probe, l3ValueAnimProbe, groundInfo: mapRenderer.getGroundInfo(), lampMoodProbe: lampMood.getProbe(), clutterProbe: clutterPass.getProbe(),
   };
   let worldCheckReport = runWorldCheck(world, { ...worldCheckOptions, skipHeavy: true });
 

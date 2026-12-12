@@ -9,11 +9,7 @@ import { TAGS } from '../world/worldIndex.js';
 import { ASSET_MANIFEST, SURVIVOR_MODEL_KEYS } from '../assets/manifest.js';
 import { createBotAnimator } from './botAnimator.js';
 import { configureHeldItems, setHeldItem, actionToWeaponNode, itemIdToWeaponNode } from './heldItem.js';
-
-const ONE_SHOT_LOOP_ACTIONS = new Set([
-  'chop', 'chopTree', 'breakWindow', 'breakDoor',
-  'barricade', 'barricadeDoor', 'barricadeWindow',
-]);
+import { createAnimTrackState, decideBotAnim } from '../bots/animState.js';
 
 export function computeVaultVisualY(vault, config) {
   if (!vault || !(vault.dur > 0)) return 0;
@@ -94,6 +90,7 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
   const fadeSec = Math.max(0, Number(animCfg.fade ?? 0.2));
   const vaultDuration = Math.max(0.1, Number(animCfg.vaultDuration ?? 0.9));
   const runSpeedThreshold = Math.max(0.1, Number(config?.bots?.runSpeedThreshold ?? 2.5));
+  const movingOneShotMaxSec = Math.max(0.1, Number(config?.values?.movingOneShotMaxSec ?? 0.5));
 
   const root = new THREE.Group();
   root.name = 'bots_group';
@@ -166,9 +163,8 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
     const latest = botLog ? (botLog.getLatestActionForBot ? botLog.getLatestActionForBot(bot.id) : botLog.getLatestForBot(bot.id)) : null;
     return {
       group, modelObj, badgeSprite: badge.sprite, bot, modelKey, modelName, animator, ownedDisposables,
-      heldItemName: null, activeVaultRef: null, playedDeath: false,
-      lastAttackSeq: bot.lastAttackSeq || 0, lastHp: bot.hp, prevX: bot.x, prevZ: bot.z,
-      lastLogSeq: latest ? latest.seq : 0,
+      heldItemName: null,
+      animTrack: createAnimTrackState(bot, latest ? latest.seq : 0),
     };
   }
 
@@ -225,85 +221,29 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
     if (rec.modelObj) rec.modelObj.position.y = visualY;
     if (rec.badgeSprite) rec.badgeSprite.position.y = 2.25 + visualY;
 
-    if (simDt <= 0) { rec.animator.update(0); syncHeldItem(rec, bot); return; }
-    if (bot.dead) {
-      if (!rec.playedDeath) {
-        rec.playedDeath = true;
-        rec.animator.play('death', { loop: false, fade: fadeSec, clampWhenFinished: true, returnToIdle: false });
-      }
-      rec.animator.update(simDt);
+    if (simDt <= 0) {
+      rec.animator.update(0);
       syncHeldItem(rec, bot);
+      if (botLog && botLog.setAnimState) botLog.setAnimState(bot.id, rec.animator.current, rec.animator.isPlayingOneShot());
       return;
     }
-
-    const dx = bot.x - rec.prevX;
-    const dz = bot.z - rec.prevZ;
-    rec.prevX = bot.x;
-    rec.prevZ = bot.z;
-    const dist = Math.hypot(dx, dz);
-    const moveSpeed = dist / simDt;
 
     const latest = botLog ? (botLog.getLatestActionForBot ? botLog.getLatestActionForBot(bot.id) : botLog.getLatestForBot(bot.id)) : null;
+    const decision = decideBotAnim(bot, rec.animTrack, simDt, {
+      current: rec.animator.current,
+      isPlayingOneShot: rec.animator.isPlayingOneShot(),
+    }, {
+      fadeSec, walkRefSpeed, runRefSpeed, vaultDuration, runSpeedThreshold, movingOneShotMaxSec,
+      latestLog: latest,
+      jumpClipDuration: rec.animator.getClipDuration('Jump'),
+    });
 
-    if (bot.vault) {
-      if (latest && latest.seq !== rec.lastLogSeq) rec.lastLogSeq = latest.seq;
-      if (rec.activeVaultRef !== bot.vault) {
-        rec.activeVaultRef = bot.vault;
-        const jumpDur = rec.animator.getClipDuration('Jump');
-        const dur = Math.max(0.05, Number(bot.vault.dur) || vaultDuration);
-        const timeScale = jumpDur > 0 ? (jumpDur / dur) : 1;
-        rec.animator.play('Jump', {
-          loop: false,
-          fade: Math.min(fadeSec, 0.08),
-          timeScale,
-          returnToIdle: false,
-        });
-      }
-      rec.animator.update(simDt);
-      syncHeldItem(rec, bot);
-      return;
-    }
-
-    rec.activeVaultRef = null;
-
-    if ((bot.lastAttackSeq || 0) !== rec.lastAttackSeq) {
-      rec.lastAttackSeq = bot.lastAttackSeq || 0;
-      const w = bot.lastAttackWeapon || bot.heldItem || 'fists';
-      const clipKey = (w === 'pistol' || w === 'shotgun' || w === 'rifle') ? 'attack_gun' : (w === 'fists' ? 'attack_fists' : 'attack_melee');
-      rec.animator.play(clipKey, { loop: false, fade: Math.min(fadeSec, 0.1), timeScale: 1 });
-    } else if (bot.hp < rec.lastHp) {
-      rec.animator.play('hit', { loop: false, fade: Math.min(fadeSec, 0.1), timeScale: 1 });
-    }
-    rec.lastHp = bot.hp;
-
-    if (latest && latest.seq !== rec.lastLogSeq) {
-      rec.lastLogSeq = latest.seq;
-      if (latest.action && latest.action !== 'moveTo' && latest.action !== 'vault') {
-        if (!(latest.action === 'climbWindow' && latest.ok)) {
-          const animName = latest.ok ? latest.action : 'fail';
-          const isOneShotScriptAction = !bot.currentAction && ONE_SHOT_LOOP_ACTIONS.has(animName);
-          rec.animator.play(animName, {
-            loop: isOneShotScriptAction ? false : undefined,
-            fade: fadeSec,
-            timeScale: 1,
-          });
-        }
-      }
-    }
-
-    if (moveSpeed > 0.05) {
-      const isRun = moveSpeed > runSpeedThreshold;
-      const refSpeed = isRun ? runRefSpeed : walkRefSpeed;
-      const timeScale = Math.min(3.5, Math.max(0.2, moveSpeed / refSpeed));
-      rec.animator.play(isRun ? 'run' : 'walk', { loop: true, fade: fadeSec, timeScale });
-    } else if (bot.currentAction && bot.currentAction.type && bot.currentAction.type !== 'moveTo') {
-      rec.animator.play(bot.currentAction.type, { fade: fadeSec, timeScale: 1 });
-    } else if (!rec.animator.isPlayingOneShot()) {
-      rec.animator.play('idle', { loop: true, fade: fadeSec, timeScale: 1 });
-    }
-
+    if (decision.cmd === 'play') rec.animator.play(decision.name, decision.opts);
     rec.animator.update(simDt);
     syncHeldItem(rec, bot);
+    if (botLog && botLog.setAnimState) {
+      botLog.setAnimState(bot.id, rec.animator.current, rec.animator.isPlayingOneShot());
+    }
   }
 
   function sync(bots, simDt = 0) {
@@ -358,6 +298,7 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
         modelKey: rec.modelKey,
         clips: rec.animator ? rec.animator.getClipCount() : 0,
         current: rec.animator ? rec.animator.current : 'idle',
+        oneShot: rec.animator ? rec.animator.isPlayingOneShot() : false,
       });
     }
     return out;
@@ -377,4 +318,47 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
   }
 
   return { root, sync, pickBotAt, rebuildOutdoorDrops, getAnimReport, dispose };
+}
+
+// === LIVE PROBE FOR WC-L3-32 (moving bot returns to walk/run after vault & attack one-shots) ===
+export function buildL3AnimLiveProbe(gltfCache, config = null) {
+  if (!gltfCache) return null;
+  const cloned = gltfCache.cloneInstance(SURVIVOR_MODEL_KEYS[0]);
+  if (!cloned || !cloned.object) return null;
+  const animCfg = config?.anim || {};
+  const fadeSec = Math.max(0, Number(animCfg.fade ?? 0.2));
+  const movingOneShotMaxSec = Math.max(0.1, Number(config?.values?.movingOneShotMaxSec ?? 0.5));
+  const animator = createBotAnimator(cloned.object, cloned.clips || [], { fade: fadeSec });
+  const fakeBot = { id: 'bot_probe', x: 0, z: 0, hp: 100, dead: false, running: false, heldItem: 'bat', lastAttackSeq: 0, lastAttackWeapon: null, vault: null, currentAction: null, path: [{ tx: 0, tz: 0 }, { tx: 5, tz: 0 }], pathIndex: 1 };
+  const track = createAnimTrackState(fakeBot, 0);
+  const step = (dt) => {
+    const d = decideBotAnim(fakeBot, track, dt, { current: animator.current, isPlayingOneShot: animator.isPlayingOneShot() }, {
+      fadeSec, walkRefSpeed: Number(animCfg.walkRefSpeed ?? 1.4), runRefSpeed: Number(animCfg.runRefSpeed ?? 3.5),
+      vaultDuration: Number(animCfg.vaultDuration ?? 0.9), runSpeedThreshold: Number(config?.bots?.runSpeedThreshold ?? 2.5),
+      movingOneShotMaxSec, jumpClipDuration: animator.getClipDuration('Jump'),
+    });
+    if (d.cmd === 'play') animator.play(d.name, d.opts);
+    animator.update(dt);
+  };
+
+  fakeBot.vault = { t: 0, dur: 0.4, startX: 0, startZ: 0, endX: 1, endZ: 0, windowId: 'w_test' };
+  for (let i = 0; i < 8; i += 1) { fakeBot.vault.t += 0.05; fakeBot.x += 0.12; step(0.05); }
+  fakeBot.vault = null;
+  let afterVaultWalk = false;
+  for (let i = 0; i < 20; i += 1) {
+    fakeBot.x += 0.12; step(0.05);
+    if ((animator.current === 'walk' || animator.current === 'run') && !animator.isPlayingOneShot()) { afterVaultWalk = true; break; }
+  }
+
+  fakeBot.lastAttackSeq = 1; fakeBot.lastAttackWeapon = 'bat';
+  step(0.05);
+  let afterAttackWalk = false;
+  for (let i = 0; i < 20; i += 1) {
+    fakeBot.x += 0.12; step(0.05);
+    if ((animator.current === 'walk' || animator.current === 'run') && !animator.isPlayingOneShot()) { afterAttackWalk = true; break; }
+  }
+  const endAnim = animator.current;
+  const endOneShot = animator.isPlayingOneShot();
+  animator.dispose();
+  return { live: true, pass: afterVaultWalk && afterAttackWalk, details: `live mixer: afterVault=${afterVaultWalk} afterAttack=${afterAttackWalk} end=${endAnim} oneShot=${endOneShot}` };
 }

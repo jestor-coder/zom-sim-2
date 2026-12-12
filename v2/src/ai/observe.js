@@ -5,6 +5,8 @@
 
 import { getNeeds } from '../bots/needs.js';
 import { findIndoorsBuilding } from '../bots/needsTargets.js';
+import { resolveValuesConfig } from '../bots/itemValue.js';
+import { getPlaceRep, buildValuesSummaryLine } from '../bots/placeRep.js';
 
 function pad2(n) {
   return String(Math.floor(n)).padStart(2, '0');
@@ -38,12 +40,47 @@ export function buildObservation(body, world, clock, config = null, opts = null)
 
   const origin = { x: Number(body.x) || 0, z: Number(body.z) || 0 };
   const recalledObjects = body.memory ? body.memory.recall(null, origin) : [];
-  const remembered = recalledObjects.slice(0, maxRemembered).map((e) => ({
+  const vc = resolveValuesConfig(config);
+  const isFoodCont = (e) => e && e.kind !== 'furniture' && e.kind !== 'building' && e.kind !== 'door' &&
+    e.kind !== 'window' && e.kind !== 'tree' && e.kind !== 'stump' && e.kind !== 'zombie' && e.kind !== 'water_source' &&
+    e.state !== 'empty' && e.state !== 'nofood' && e.state !== 'broken' && e.state !== 'locked' && !e.searched;
+  const foodRepOf = (e) => {
+    const bRep = e.buildingId ? getPlaceRep(e.buildingId, config) : {};
+    let r = e.kind === 'vehicle' ? 0.15 : Number(bRep.food ?? 0.25);
+    if (e.kind === 'fridge') r += 0.35;
+    else if (e.kind === 'cupboard' || e.kind === 'shelf') r += 0.15;
+    return r;
+  };
+  const topFoods = recalledObjects
+    .filter(isFoodCont)
+    .map((e) => ({ e, rank: (foodRepOf(e) * vc.foodRepWeight + 1) / (Math.hypot((Number(e.x) || 0) - origin.x, (Number(e.z) || 0) - origin.z) + 6) }))
+    .sort((a, b) => b.rank - a.rank)
+    .slice(0, vc.foodMenuTopK)
+    .map((x) => x.e);
+  const chosen = recalledObjects.slice(0, maxRemembered);
+  const chosenIds = new Set(chosen.map((e) => e.id));
+  for (const fe of topFoods) {
+    if (chosenIds.has(fe.id)) continue;
+    if (chosen.length >= maxRemembered) {
+      const dropIdx = [...chosen].reverse().findIndex((x) => !isFoodCont(x) && x.kind !== 'zombie' && x.kind !== 'tree');
+      if (dropIdx >= 0) {
+        const idx = chosen.length - 1 - dropIdx;
+        chosenIds.delete(chosen[idx].id);
+        chosen.splice(idx, 1);
+      } else break;
+    }
+    chosen.push(fe);
+    chosenIds.add(fe.id);
+  }
+  const remembered = chosen.map((e) => ({
     id: String(e.id),
     kind: String(e.kind || 'object'),
     state: String(e.state || 'unknown'),
     distM: round1(Math.hypot((Number(e.x) || 0) - origin.x, (Number(e.z) || 0) - origin.z)),
     seenAt: Math.round(Number(e.seenAt) || 0),
+    ...(e.buildingId ? { buildingId: String(e.buildingId) } : {}),
+    ...(e.lootable !== undefined ? { lootable: Boolean(e.lootable) } : {}),
+    ...(e.searched !== undefined ? { searched: Boolean(e.searched) } : {}),
   }));
 
   const recalledNoises = body.memory ? body.memory.recall('noise', origin) : [];
@@ -84,6 +121,7 @@ export function buildObservation(body, world, clock, config = null, opts = null)
       phase,
       isNight: Boolean(timeInfo?.isNight ?? phase === 'night'),
     },
+    valuesSummary: buildValuesSummaryLine(body, world, clock, config),
     remembered,
     noises,
   };

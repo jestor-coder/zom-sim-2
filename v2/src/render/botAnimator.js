@@ -82,6 +82,7 @@ export function createBotAnimator(object, clips = [], options = {}) {
   let activeLoop = true;
   let activeReturnToIdle = false;
   let playingOneShot = false;
+  let oneShotRemaining = 0;
 
   function logMissingOnce(name) {
     const key = String(name || '');
@@ -114,9 +115,8 @@ export function createBotAnimator(object, clips = [], options = {}) {
     if (!ev || ev.action !== activeAction) return;
     if (!activeLoop) {
       playingOneShot = false;
-      if (activeReturnToIdle) {
-        play('idle', { loop: true, fade: defaultFade, timeScale: 1 });
-      }
+      oneShotRemaining = 0;
+      if (activeReturnToIdle) play('idle', { loop: true, fade: defaultFade, timeScale: 1 });
     }
   }
   mixer.addEventListener('finished', onFinished);
@@ -148,31 +148,37 @@ export function createBotAnimator(object, clips = [], options = {}) {
     const clampWhenFinished = !wantLoop && (
       opts.clampWhenFinished !== undefined
         ? Boolean(opts.clampWhenFinished)
-        : Boolean(resolvedSpec?.clampWhenFinished ?? true)
+        : Boolean(resolvedSpec?.clampWhenFinished ?? false)
     );
 
     const nextAction = getAction(targetShort);
     currentName = resolvedName;
     currentShort = targetShort;
 
-    if (!nextAction) {
-      playingOneShot = false;
-      return false;
-    }
+    if (!nextAction) { playingOneShot = false; oneShotRemaining = 0; return false; }
 
-    if (activeAction === nextAction && wantLoop && activeLoop && nextAction.isRunning()) {
+    const effWeight = typeof nextAction.getEffectiveWeight === 'function' ? nextAction.getEffectiveWeight() : 1;
+    if (activeAction === nextAction && wantLoop && activeLoop && nextAction.isRunning() && !nextAction.paused && effWeight >= 0.99) {
       nextAction.timeScale = timeScale;
       return true;
     }
 
+    for (const act of actionsByShort.values()) {
+      if (act !== nextAction && act !== activeAction) act.stop();
+    }
+    if (typeof nextAction.stopFading === 'function') nextAction.stopFading();
+    if (typeof nextAction.stopWarping === 'function') nextAction.stopWarping();
     nextAction.enabled = true;
+    nextAction.paused = false;
     nextAction.timeScale = timeScale;
     nextAction.clampWhenFinished = clampWhenFinished;
     nextAction.setLoop(wantLoop ? THREE.LoopRepeat : THREE.LoopOnce, wantLoop ? Infinity : 1);
     nextAction.reset();
     nextAction.setEffectiveWeight(1);
 
-    if (activeAction && activeAction !== nextAction && fade > 0) {
+    const canCrossFade = Boolean(activeAction && activeAction !== nextAction && fade > 0 && activeAction.isRunning() && !activeAction.paused);
+    if (canCrossFade) {
+      if (typeof activeAction.stopFading === 'function') activeAction.stopFading();
       nextAction.crossFadeFrom(activeAction, fade, false);
     } else if (activeAction && activeAction !== nextAction) {
       activeAction.stop();
@@ -183,6 +189,8 @@ export function createBotAnimator(object, clips = [], options = {}) {
     activeLoop = wantLoop;
     activeReturnToIdle = returnToIdle;
     playingOneShot = !wantLoop;
+    const clipDur = nextAction.getClip ? (Number(nextAction.getClip()?.duration) || 0) : 0;
+    oneShotRemaining = !wantLoop ? ((clipDur > 0 ? clipDur / timeScale : 0.6) + 0.05) : 0;
     return true;
   }
 
@@ -190,6 +198,14 @@ export function createBotAnimator(object, clips = [], options = {}) {
     const safeDt = Number(dt) || 0;
     if (safeDt <= 0) return;
     mixer.update(safeDt);
+    if (playingOneShot && !activeLoop) {
+      oneShotRemaining -= safeDt;
+      if (oneShotRemaining <= 0 || !activeAction || !activeAction.isRunning() || activeAction.paused) {
+        playingOneShot = false;
+        oneShotRemaining = 0;
+        if (activeReturnToIdle) play('idle', { loop: true, fade: defaultFade, timeScale: 1 });
+      }
+    }
   }
 
   function dispose() {

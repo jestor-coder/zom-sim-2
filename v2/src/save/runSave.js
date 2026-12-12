@@ -32,7 +32,7 @@ export function buildRunSave({
   clock = null,
   seed = null,
   decisionLog = null,
-  version = 'v2.L3.7',
+  version = 'v2.L3.8',
   savedAt = null,
 } = {}) {
   if (!world || !botManager) return null;
@@ -48,7 +48,7 @@ export function buildRunSave({
     : null;
   const payload = {
     format: RUN_SAVE_FORMAT,
-    version: String(version || 'v2.L3.7'),
+    version: String(version || 'v2.L3.8'),
     savedAt: String(savedAt || new Date().toISOString()),
     seed: Number(seed ?? world.getSeed()),
     mapId: world.getMapInfo().id,

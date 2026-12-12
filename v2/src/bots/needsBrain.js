@@ -11,6 +11,7 @@ import { equipBest } from './equip.js';
 import { findNearestThreatZombie, pickExploreTile, scoreAndPickGoal } from './needsTargets.js';
 import { executeArrivalStep, executeFightStep, executeBuildingStep } from './needsSteps.js';
 import { resolveAiGoalCandidate } from './aiGoalResolve.js';
+import { executeLookAroundScan } from './lookAround.js';
 
 const SECONDS_PER_GAME_DAY = 24 * 60 * 60;
 
@@ -69,10 +70,11 @@ export function createNeedsBrain(botIndex = 0) {
     fleeHideSinceSec: null,
     aiGoal: null,
     gearSearched: {},
+    sweptBuildings: {},
+    sweep: null,
   };
   let aiEventHandler = null;
   let visitedSet = new Set();
-
   function markVisited(tx, tz) {
     const key = `${tx},${tz}`;
     if (visitedSet.has(key)) return;
@@ -80,15 +82,12 @@ export function createNeedsBrain(botIndex = 0) {
     state.visited.push(key);
     if (state.visited.length > 800) visitedSet.delete(state.visited.shift());
   }
-
   function pruneBlacklist() {
     for (const [id, exp] of Object.entries(state.blacklist)) {
       if (state.gameTimeSec >= exp) delete state.blacklist[id];
     }
   }
-
   const isBlacklisted = (id) => Boolean(id && state.blacklist[id] && state.gameTimeSec < state.blacklist[id]);
-
   function blacklistId(id, cfg) {
     if (!id) return;
     state.blacklist[id] = state.gameTimeSec + cfg.blacklistGameSec;
@@ -108,7 +107,6 @@ export function createNeedsBrain(botIndex = 0) {
       if (terminal || count >= cfg.maxRetries) blacklistId(targetId, cfg);
     }
   }
-
   function clearGoal(body) {
     state.goal = null;
     state.step = 'idle';
@@ -161,6 +159,11 @@ export function createNeedsBrain(botIndex = 0) {
       body.currentAction = { type: 'idle', hiding: true, targetId: picked.targetId };
       return;
     }
+    if (picked.plan === 'look_around_scan') {
+      executeLookAroundScan(state, body, world, config, picked.buildingId || picked.targetId);
+      clearGoal(body);
+      return;
+    }
     const destIp = picked.plan === 'explore'
       ? pickExploreTile(body, world, rng, cfg, visitedSet, isBlacklisted, Boolean(picked.preferBuildings))
       : picked.ip;
@@ -195,9 +198,7 @@ export function createNeedsBrain(botIndex = 0) {
     };
     return true;
   }
-
   function setAiEventHandler(fn) { aiEventHandler = typeof fn === 'function' ? fn : null; }
-
   function queueOverride(task) {
     state.overrideTask = task ? JSON.parse(JSON.stringify(task)) : null;
     state.overrideMoving = false;
@@ -367,9 +368,7 @@ export function createNeedsBrain(botIndex = 0) {
     if (!state.goal) return null;
     return { name: state.goal.name, score: Math.round(state.goal.score), targetId: state.goal.targetId || null, need: state.goal.need, needVal: state.goal.needVal };
   }
-
   const serialize = () => JSON.parse(JSON.stringify(state));
-
   function restore(data) {
     if (!data || typeof data !== 'object') return;
     state.botIndex = Number(data.botIndex ?? 0);
@@ -390,6 +389,8 @@ export function createNeedsBrain(botIndex = 0) {
     state.fleeHideSinceSec = Number.isFinite(data.fleeHideSinceSec) ? Number(data.fleeHideSinceSec) : null;
     state.aiGoal = data.aiGoal && typeof data.aiGoal === 'object' ? JSON.parse(JSON.stringify(data.aiGoal)) : null;
     state.gearSearched = data.gearSearched && typeof data.gearSearched === 'object' ? { ...data.gearSearched } : {};
+    state.sweptBuildings = data.sweptBuildings && typeof data.sweptBuildings === 'object' ? { ...data.sweptBuildings } : {};
+    state.sweep = data.sweep && typeof data.sweep === 'object' ? JSON.parse(JSON.stringify(data.sweep)) : null;
   }
 
   return { type: 'needs', tick, queueOverride, setAiGoal, setAiEventHandler, getStep: () => state.step, getGoal, serialize, restore };

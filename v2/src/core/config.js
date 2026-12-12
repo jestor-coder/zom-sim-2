@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.7',
+  version: 'v2.L3.8',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -251,6 +251,33 @@ export const DEFAULT_SETTINGS = Object.freeze({
     backoffMaxSec: 300,
     decisionLogMax: 200,
     logMax: 40,
+  },
+  values: {
+    base: { fists: 0, bat: 2, fire_axe: 3, pistol: 6, shotgun: 7, rifle: 9, grenade: 6, bandage: 3, antibiotics: 10, food: 3, water_bottle: 3, empty_bottle: 1.5, wood: 1, concrete: 1.5, steel: 2, flashlight: 2, flare: 1, backpack: 5, pistol_ammo: 1, shotgun_ammo: 1, rifle_ammo: 1, police_vest: 5, military_armour: 8 },
+    unknownBase: 1, ammoMatchBase: 4, ammoNoGunBase: 1, gunNoAmmoMult: 0.5,
+    needMaxMult: 2.0, medicalNeedMult: 2.0, injuryNeedThreshold: 20, ownMult: [1.0, 0.6, 0.3],
+    upgradeGapMin: 3, upgradeGoalBaseScore: 32, upgradeGoalPerGap: 2, upgradeDistPenaltyPerTile: 0.08,
+    foodRepWeight: 2.5, foodMenuTopK: 3, lookAroundSafeM: 8, lookAroundMaxContainers: 4, lookAroundMaxGameSec: 600, lookAroundGoalScore: 36,
+    nearbyTilesFromBase: 25, movingOneShotMaxSec: 0.5,
+    phases: {
+      settle: { maxDay: 2, barricadeWoodFenceMult: 1.5, nearbyLootMult: 1.3, longTripMult: 0.5, weaponMult: 1.0, foodWaterMult: 1.0, allowTownTrips: false, allowArmyTrips: false },
+      upgrade: { maxDay: 5, barricadeWoodFenceMult: 1.0, nearbyLootMult: 1.0, longTripMult: 1.0, weaponMult: 1.5, foodWaterMult: 1.0, allowTownTrips: true, allowArmyTrips: false },
+      expand: { maxDay: 9999, barricadeWoodFenceMult: 1.0, nearbyLootMult: 1.0, longTripMult: 1.0, weaponMult: 1.5, foodWaterMult: 1.5, allowTownTrips: true, allowArmyTrips: true },
+    },
+    placeRep: {
+      police_station: { weapons: 0.9, ammo: 0.9, armour: 0.6, bestWeapon: 'pistol', tier: 'town' },
+      army_armoury: { weapons: 1.0, ammo: 1.0, armour: 1.0, bestWeapon: 'rifle', tier: 'army' },
+      army_barracks: { weapons: 0.7, ammo: 0.8, armour: 0.7, bestWeapon: 'rifle', tier: 'army' },
+      army_watchtower: { weapons: 0.5, ammo: 0.6, armour: 0.5, bestWeapon: 'rifle', tier: 'army' },
+      st_jude_hospital: { medical: 0.9, water: 0.3, tier: 'town' }, pharmacy: { medical: 0.9, food: 0.2, water: 0.3, tier: 'town' },
+      hardware_store: { weapons: 0.6, tools: 0.8, bestWeapon: 'fire_axe', tier: 'town' }, auto_garage: { weapons: 0.4, tools: 0.6, bestWeapon: 'fire_axe', tier: 'town' },
+      warehouse: { weapons: 0.4, food: 0.4, tools: 0.6, bestWeapon: 'fire_axe', tier: 'town' }, grocery: { food: 0.9, water: 0.6, tier: 'town' },
+      diner: { food: 0.6, water: 0.3, tier: 'town' }, cafe: { food: 0.6, water: 0.3, tier: 'town' }, gas_station: { food: 0.4, water: 0.4, tools: 0.3, tier: 'town' },
+      pineview_motel: { food: 0.3, water: 0.2, weapons: 0.2, tier: 'town' }, town_hall: { food: 0.2, water: 0.3, tier: 'town' }, church: { food: 0.2, water: 0.3, tier: 'town' },
+      maple_house: { food: 0.4, water: 0.4, weapons: 0.2, tier: 'home' },
+      house_1: { food: 0.4, weapons: 0.2, tier: 'home' }, house_2: { food: 0.4, weapons: 0.2, tier: 'home' }, house_3: { food: 0.4, weapons: 0.2, tier: 'home' }, house_4: { food: 0.4, weapons: 0.2, tier: 'home' },
+      house_5: { food: 0.4, weapons: 0.2, tier: 'home' }, house_6: { food: 0.4, weapons: 0.2, tier: 'home' }, house_7: { food: 0.4, weapons: 0.2, tier: 'home' }, house_8: { food: 0.4, weapons: 0.2, tier: 'home' },
+    },
   },
   save: {
     storageKey: 'zombieSim_runSave_v1',

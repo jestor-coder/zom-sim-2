@@ -3,6 +3,9 @@
 // and validates LLM JSON goal replies without ever throwing.
 // Zero Three.js, zero DOM, zero window.
 
+import { resolveValuesConfig } from '../bots/itemValue.js';
+import { getPlaceRep } from '../bots/placeRep.js';
+
 export const VALID_GOAL_NAMES = Object.freeze([
   'drinkWater',
   'eatFood',
@@ -71,13 +74,23 @@ export function buildGoalMenu(observation, config = null) {
     }
   }
 
+  const isContainerEntry = (e) => CONTAINER_KINDS.has(e.kind) || (e.kind === 'furniture' && Boolean(e.lootable));
+  const vc = resolveValuesConfig(config);
   if (countInv(inv, 'food') >= 1) pushItem('eatFood', null);
+  const foodCands = [];
   for (const e of remembered) {
-    if (CONTAINER_KINDS.has(e.kind) &&
-        e.state !== 'empty' && e.state !== 'nofood' && e.state !== 'broken' && e.state !== 'locked') {
-      pushItem('eatFood', e.id);
-    }
+    if (!isContainerEntry(e)) continue;
+    if (e.state === 'empty' || e.state === 'nofood' || e.state === 'broken' || e.state === 'locked') continue;
+    if (e.searched) continue;
+    const bRep = e.buildingId ? getPlaceRep(e.buildingId, config) : {};
+    let rep = e.kind === 'vehicle' ? 0.15 : Number(bRep.food ?? 0.25);
+    if (e.kind === 'fridge') rep += 0.35;
+    else if (e.kind === 'cupboard' || e.kind === 'shelf') rep += 0.15;
+    const dist = Number.isFinite(e.distM) ? e.distM : 20;
+    foodCands.push({ id: e.id, rank: (rep * vc.foodRepWeight + 1) / (dist + 6) });
   }
+  foodCands.sort((a, b) => b.rank - a.rank);
+  for (const fc of foodCands.slice(0, vc.foodMenuTopK)) pushItem('eatFood', fc.id);
 
   for (const e of remembered) {
     if (e.kind === 'tree' && e.state === 'intact') pushItem('gatherWood', e.id);
@@ -85,7 +98,7 @@ export function buildGoalMenu(observation, config = null) {
 
   // Gear/loot finders keep treating 'nofood' containers as having loot
   for (const e of remembered) {
-    if (CONTAINER_KINDS.has(e.kind) && e.state !== 'empty' && e.state !== 'broken' && e.state !== 'locked') {
+    if (isContainerEntry(e) && e.state !== 'empty' && e.state !== 'broken' && e.state !== 'locked') {
       pushItem('gearUp', e.id);
     }
   }

@@ -8,6 +8,9 @@ import { TAGS, isClosedDoor } from '../world/worldIndex.js';
 import { hasUsableWeapon, hasGunWithAmmo } from './equip.js';
 import { findFenceBuildTarget, findSeenWindowToBarricade } from './buildFence.js';
 import { findEscapeOtherExit } from './escapeExit.js';
+import { resolveValuesConfig, getDayPhase } from './itemValue.js';
+import { getFoodRepForObject, findBestUpgradeTarget, findFoodPlaceTarget } from './placeRep.js';
+import { findLookAroundCandidate } from './lookAround.js';
 
 const GEAR_PRIORITY_HINTS = ['weapon_locker', 'weapon_rack', 'ammo_crate', 'police', 'army', 'armoury', 'barracks', 'hardware', 'garage', 'locker'];
 
@@ -35,16 +38,49 @@ export function findWaterTarget(body, world, curTile, isBlacklisted) {
   return null;
 }
 
-export function findFoodContainerTarget(body, world, curTile, isBlacklisted) {
-  for (const entry of (body.memory ? body.memory.recall(null, body) : [])) {
+export function findFoodContainerTarget(body, world, curTile, isBlacklisted, config = null, state = null) {
+  if (!body.memory) return null;
+  const vc = resolveValuesConfig(config);
+  const cands = [];
+  for (const entry of body.memory.recall(null, body)) {
     if (isBlacklisted(entry.id)) continue;
     if (entry.state === 'empty' || entry.state === 'nofood' || entry.state === 'broken' || entry.state === 'locked') continue; // nofood = searched, only non-food left
+    if (entry.searched && Array.isArray(entry.contents) && !entry.contents.some((c) => c.item === 'food' && c.qty > 0)) continue;
     const obj = world.getObject(entry.id);
     if (!obj || !obj.tags.includes(TAGS.LOOTABLE) || obj.props?.locked === true) continue;
     const ip = getTargetIp(world, entry.id, ['search']);
-    if (ip && isReachable(world, curTile, ip)) return { id: entry.id, ip };
+    if (!ip) continue;
+    const dist = Math.hypot(entry.x - body.x, entry.z - body.z);
+    const rep = getFoodRepForObject(obj, config);
+    const unsearchedBonus = entry.searched ? 0 : 1.0;
+    cands.push({ id: entry.id, ip, plan: 'search_eat', rank: (rep * vc.foodRepWeight + unsearchedBonus) / (dist + 6) });
   }
-  return null;
+  cands.sort((a, b) => b.rank - a.rank);
+  for (const c of cands.slice(0, 12)) {
+    if (isReachable(world, curTile, c.ip)) return { id: c.id, ip: c.ip, plan: c.plan };
+  }
+  return findFoodPlaceTarget(body, world, curTile, config, isBlacklisted, state, { isReachable });
+}
+
+function findWaterContainerTarget(body, world, curTile, isBlacklisted, config = null, state = null) {
+  if (!body.memory) return null;
+  const cands = [];
+  for (const entry of body.memory.recall(null, body)) {
+    if (isBlacklisted(entry.id) || entry.state === 'empty' || entry.state === 'broken' || entry.state === 'locked') continue;
+    if (entry.searched && Array.isArray(entry.contents) && !entry.contents.some((c) => (c.item === 'water_bottle' || c.item === 'empty_bottle') && c.qty > 0)) continue;
+    const obj = world.getObject(entry.id);
+    if (!obj || !obj.tags.includes(TAGS.LOOTABLE) || obj.props?.locked === true) continue;
+    const ip = getTargetIp(world, entry.id, ['search']);
+    if (!ip) continue;
+    const dist = Math.hypot(entry.x - body.x, entry.z - body.z);
+    const rep = getFoodRepForObject(obj, config);
+    cands.push({ id: entry.id, ip, rank: (rep + (entry.searched ? 0 : 1)) / (dist + 6) });
+  }
+  cands.sort((a, b) => b.rank - a.rank);
+  for (const c of cands.slice(0, 10)) {
+    if (isReachable(world, curTile, c.ip)) return { id: c.id, ip: c.ip, plan: 'search_drink' };
+  }
+  return findFoodPlaceTarget(body, world, curTile, config, isBlacklisted, state, { isReachable });
 }
 
 function isPriorityGearRef(id, obj) {
@@ -68,11 +104,11 @@ export function findGearContainerTarget(body, world, curTile, isBlacklisted, vis
   }
   containers.sort((a, b) => (a.prio !== b.prio ? a.prio - b.prio : a.dist - b.dist));
   if (containers.length && containers[0].prio === 0) return containers[0];
-  // Prefer entering a remembered police/army/hardware/garage building BEFORE mundane containers
-  for (const bEntry of body.memory.recall('building', body)) {
-    if (isBlacklisted(bEntry.id)) continue;
+  if (containers.length) return containers[0];
+  for (const bEntry of body.memory.recall('building', body).slice(0, 12)) {
+    if (isBlacklisted(bEntry.id) || bEntry.swept || bEntry.state === 'swept') continue;
     const bObj = world.getObject(bEntry.id);
-    if (!bObj || !isPriorityGearRef(bEntry.id, bObj)) continue;
+    if (!bObj || bObj.props?.locked === true || !isPriorityGearRef(bEntry.id, bObj)) continue;
     for (const d of (bObj.props?.doors || [])) {
       if (d.locked || !d.insideTile) continue;
       const key = `${d.insideTile.tx},${d.insideTile.tz}`;
@@ -81,7 +117,7 @@ export function findGearContainerTarget(body, world, curTile, isBlacklisted, vis
       if (isReachable(world, curTile, ip)) return { id: bEntry.id, ip, plan: 'gear_enter', prio: 0 };
     }
   }
-  return containers.length ? containers[0] : null;
+  return null;
 }
 
 export function findTreeTarget(body, world, curTile, isBlacklisted) {
@@ -154,9 +190,11 @@ export function findRestTarget(body, world, curTile, isBlacklisted) {
     const ip = getTargetIp(world, entry.id, ['exit']);
     if (ip && isReachable(world, curTile, ip)) return { id: entry.id, doorId: entry.id, ip, insideNow: false };
   }
-  for (const entry of body.memory.recall('building', body)) {
+  for (const entry of body.memory.recall('building', body).slice(0, 6)) {
     if (isBlacklisted(entry.id)) continue;
-    for (const d of (world.getObject(entry.id)?.props?.doors || [])) {
+    const bObj = world.getObject(entry.id);
+    if (!bObj || bObj.props?.locked === true) continue;
+    for (const d of (bObj.props?.doors || [])) {
       if (d.locked || !d.insideTile) continue;
       const doorObj = world.getObject(d.id);
       if (doorObj && (doorObj.props?.state === 'barricaded' || doorObj.props?.boarded)) continue;
@@ -201,8 +239,9 @@ export function findFleeShelterTarget(body, world, curTile, threat, isBlackliste
   };
 
   for (const entry of body.memory.recall('door', body)) considerDoor(entry.id, world.getObject(entry.id));
-  for (const entry of body.memory.recall('building', body)) {
-    for (const d of getBuildingDoors(world, world.getObject(entry.id))) considerDoor(entry.id, d);
+  for (const entry of body.memory.recall('building', body).slice(0, 6)) {
+    const bObj = world.getObject(entry.id);
+    if (bObj && bObj.props?.locked !== true) for (const d of getBuildingDoors(world, bObj)) considerDoor(entry.id, d);
   }
   if (!candidates.length) return null;
   candidates.sort((a, b) => (a.away !== b.away ? (a.away ? -1 : 1) : a.distSelf - b.distSelf));
@@ -361,6 +400,17 @@ export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, co
     }
   }
 
+  const vc = resolveValuesConfig(config);
+  const phase = getDayPhase(world.getTime?.()?.day ?? 1, config);
+  const pCfg = phase.cfg;
+  const homeMem = body.memory ? (body.memory.recall('building', body).find((e) => world.getObject(e.id)?.tags?.includes(TAGS.HOME_BASE)) || null) : null;
+  const tileSizeM = Math.max(1, Number(world.getMapInfo?.()?.tileSizeM ?? 2));
+  const tripMultFor = (ip) => {
+    if (!homeMem || !ip || phase.name !== 'settle') return 1.0;
+    return Math.hypot(ip.tx - homeMem.x / tileSizeM, ip.tz - homeMem.z / tileSizeM) <= vc.nearbyTilesFromBase
+      ? Number(pCfg.nearbyLootMult ?? 1.3) : Number(pCfg.longTripMult ?? 0.5);
+  };
+
   if (body.thirst < cfg.lowAt) {
     const score = (100 - body.thirst) + (body.thirst <= cfg.criticalAt ? cfg.criticalBonus : 0);
     const val = Math.round(body.thirst);
@@ -368,9 +418,12 @@ export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, co
       candidates.push({ name: 'drinkWater', score, need: 'thirst', needVal: val, targetId: null, ip: null, plan: 'drink' });
     } else {
       const ws = body.hasItem('empty_bottle', 1) ? findWaterTarget(body, world, curTile, isBlacklisted) : null;
+      const wCont = ws ? null : findWaterContainerTarget(body, world, curTile, isBlacklisted, config, state);
       candidates.push(ws
         ? { name: 'drinkWater', score, need: 'thirst', needVal: val, targetId: ws.id, ip: ws.ip, plan: 'fill_drink' }
-        : (breakOutGoal(world, indoors, 'thirst', val, score) || { name: 'explore', score, need: 'thirst', needVal: val, targetId: null, ip: null, plan: 'explore', preferBuildings: true }));
+        : (wCont
+          ? { name: 'drinkWater', score, need: 'thirst', needVal: val, targetId: wCont.id, ip: wCont.ip, plan: wCont.plan }
+          : (breakOutGoal(world, indoors, 'thirst', val, score) || { name: 'explore', score, need: 'thirst', needVal: val, targetId: null, ip: null, plan: 'explore', preferBuildings: true })));
     }
   }
 
@@ -380,9 +433,9 @@ export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, co
     if (body.hasItem('food', 1)) {
       candidates.push({ name: 'eatFood', score, need: 'hunger', needVal: val, targetId: null, ip: null, plan: 'eat' });
     } else {
-      const cont = findFoodContainerTarget(body, world, curTile, isBlacklisted);
+      const cont = findFoodContainerTarget(body, world, curTile, isBlacklisted, config, state);
       candidates.push(cont
-        ? { name: 'eatFood', score, need: 'hunger', needVal: val, targetId: cont.id, ip: cont.ip, plan: 'search_eat' }
+        ? { name: 'eatFood', score, need: 'hunger', needVal: val, targetId: cont.id, ip: cont.ip, plan: cont.plan }
         : (breakOutGoal(world, indoors, 'hunger', val, score) || { name: 'explore', score, need: 'hunger', needVal: val, targetId: null, ip: null, plan: 'explore', preferBuildings: true }));
     }
   }
@@ -398,27 +451,51 @@ export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, co
       : { name: 'explore', score, need: 'energy', needVal: val, targetId: null, ip: null, plan: 'explore', preferBuildings: false });
   }
 
+  // === LOOK_AROUND ===
+  if (indoors) {
+    const sweepCand = findLookAroundCandidate(body, world, curTile, indoors, cfg, state, isBlacklisted, config, { getTargetIp, isReachable });
+    if (sweepCand) candidates.push(sweepCand);
+  }
+
+  const urgentNeed = body.hunger < cfg.lowAt || body.thirst < cfg.lowAt || body.energy < cfg.lowAt;
+
   if (!armed) {
     const gear = findGearContainerTarget(body, world, curTile, isBlacklisted, visitedSet, isGearSearched);
     if (gear) {
-      const gScore = cfg.gearUpWish + (gear.prio === 0 ? (cfg.gearUpPriorityBonus ?? 10) : 0);
-      candidates.push({ name: 'gearUp', score: gScore, need: 'weapon', needVal: 0, targetId: gear.id, ip: gear.ip, plan: gear.plan });
+      const baseG = cfg.gearUpWish + (gear.prio === 0 ? (cfg.gearUpPriorityBonus ?? 10) : 0);
+      candidates.push({ name: 'gearUp', score: baseG * Math.max(1.0, tripMultFor(gear.ip)), need: 'weapon', needVal: 0, targetId: gear.id, ip: gear.ip, plan: gear.plan });
     } else if (!threat && body.fear <= cfg.lowAt) {
       candidates.push(
         breakOutGoal(world, indoors, 'weapon', 0, cfg.gearUpExploreWish ?? 29) ||
         { name: 'explore', score: cfg.gearUpExploreWish ?? 29, need: 'weapon', needVal: 0, targetId: null, ip: null, plan: 'explore', preferBuildings: true }
       );
     }
+  } else if (!threat && !urgentNeed && body.fear <= cfg.lowAt) {
+    // === UPGRADE_GEAR ===
+    const upg = findBestUpgradeTarget(body, world, curTile, config, isBlacklisted, state, { isReachable, getTargetIp });
+    if (upg) {
+      candidates.push({
+        name: 'upgradeGear', score: upg.score * tripMultFor(upg.ip), need: 'upgrade', needVal: Math.round(upg.rawGap),
+        targetId: upg.id, ip: upg.ip, plan: upg.plan,
+      });
+    }
+  }
+
+  if (!threat && !urgentNeed && phase.name === 'expand' && (body.countItem('food') < 2 || body.countItem('water_bottle') < 1)) {
+    const stock = findFoodContainerTarget(body, world, curTile, isBlacklisted, config, state);
+    if (stock) {
+      candidates.push({ name: 'eatFood', score: Math.min(55, cfg.woodWish * Number(pCfg.foodWaterMult ?? 1.5)), need: 'stock', needVal: body.countItem('food'), targetId: stock.id, ip: stock.ip, plan: stock.plan });
+    }
   }
 
   // === BUILD_FENCE_GOAL ===
   const woodQty = body.countItem('wood');
-  const urgentNeed = body.hunger < cfg.lowAt || body.thirst < cfg.lowAt || body.energy < cfg.lowAt;
+  const buildPhaseMult = armed ? Number(pCfg.barricadeWoodFenceMult ?? 1.0) : 1.0;
   if (!threat && !urgentNeed && woodQty >= cfg.fenceWood) {
     const fTarget = findFenceBuildTarget(body, world, curTile, isBlacklisted);
     if (fTarget) {
       candidates.push({
-        name: 'buildFence', score: cfg.buildFenceWish, need: 'wood', needVal: woodQty,
+        name: 'buildFence', score: cfg.buildFenceWish * buildPhaseMult, need: 'wood', needVal: woodQty,
         targetId: fTarget.baseId, fenceTile: fTarget.tile, fenceKey: fTarget.key,
         ip: fTarget.ip, plan: 'build_fence',
       });
@@ -427,7 +504,7 @@ export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, co
 
   if (woodQty < cfg.woodTarget) {
     const tree = findTreeTarget(body, world, curTile, isBlacklisted);
-    if (tree) candidates.push({ name: 'gatherWood', score: cfg.woodWish, need: 'wood', needVal: woodQty, targetId: tree.id, ip: tree.ip, plan: 'chop' });
+    if (tree) candidates.push({ name: 'gatherWood', score: cfg.woodWish * buildPhaseMult, need: 'wood', needVal: woodQty, targetId: tree.id, ip: tree.ip, plan: 'chop' });
   }
 
   const sealedExplore = (!threat && body.fear <= cfg.lowAt) ? breakOutGoal(world, indoors, 'explore', state.visited.length, cfg.exploreBase) : null;

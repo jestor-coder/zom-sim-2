@@ -26,6 +26,7 @@ export function buildPrompt(observation, menu) {
     `pos: tile(${obs.tile?.tx ?? 0},${obs.tile?.tz ?? 0}) | indoors: ${obs.indoors ? 'yes' : 'no'} | goal: ${goalStr}`,
     `hp: ${obs.hp ?? 100}/${obs.maxHp ?? 100} | hunger:${n.hunger ?? 0} thirst:${n.thirst ?? 0} energy:${n.energy ?? 0} fear:${n.fear ?? 0} injury:${n.injury ?? 0}`,
     `held: ${obs.heldItem || 'none'} | inv: ${invStr}`,
+    ...(obs.valuesSummary ? [String(obs.valuesSummary)] : []),
   ];
 
   const rem = Array.isArray(obs.remembered) ? obs.remembered : [];

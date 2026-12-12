@@ -53,12 +53,22 @@ export function createBotLog(maxEntries = 1000) {
   }
   resetCounts();
 
-  function setAnimInfo(botId, model, clipCount) {
-    animInfo.set(String(botId), {
-      botId: String(botId),
-      model: String(model || 'unknown'),
-      clips: Math.max(0, Math.floor(Number(clipCount) || 0)),
+  function setAnimInfo(botId, model, clipCount, anim = null, oneShot = null) {
+    const key = String(botId);
+    const prev = animInfo.get(key);
+    animInfo.set(key, {
+      botId: key,
+      model: String(model || prev?.model || 'unknown'),
+      clips: Math.max(0, Math.floor(Number(clipCount ?? prev?.clips) || 0)),
+      anim: anim !== null ? String(anim) : (prev?.anim || 'idle'),
+      oneShot: oneShot !== null ? Boolean(oneShot) : Boolean(prev?.oneShot),
     });
+  }
+
+  function setAnimState(botId, anim, oneShot = false) {
+    const key = String(botId);
+    const prev = animInfo.get(key) || { botId: key, model: 'unknown', clips: 0 };
+    animInfo.set(key, { ...prev, anim: String(anim || 'idle'), oneShot: Boolean(oneShot) });
   }
 
   function getAnimInfo() {
@@ -182,7 +192,7 @@ export function createBotLog(maxEntries = 1000) {
   }
 
   function formatDownloadLog(meta = {}) {
-    const version = meta.version || 'v2.L3.7';
+    const version = meta.version || 'v2.L3.8';
     const seed = meta.seed ?? '-';
     const mapId = meta.mapId || 'town';
     const date = meta.date || new Date().toISOString();
@@ -200,7 +210,7 @@ export function createBotLog(maxEntries = 1000) {
     if (animInfo.size > 0) {
       lines.push('', '--- Animations ---');
       for (const rec of animInfo.values()) {
-        lines.push(`anim ${rec.botId} ${rec.model} clips=${rec.clips}`);
+        lines.push(`anim ${rec.botId} ${rec.model} clips=${rec.clips} anim=${rec.anim || 'idle'} oneShot=${rec.oneShot ? 'yes' : 'no'}`);
       }
     }
     if (meta.zombieStats) {
@@ -258,6 +268,7 @@ export function createBotLog(maxEntries = 1000) {
   return {
     record,
     setAnimInfo,
+    setAnimState,
     getAnimInfo,
     getCounts,
     getEntries,

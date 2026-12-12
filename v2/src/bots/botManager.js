@@ -13,6 +13,7 @@ import { createBotLog } from './botLog.js';
 import { tickNeeds } from './needs.js';
 import { createCachedPerception } from './perceptionCache.js';
 import { equipBest } from './equip.js';
+import { seedLocalTownKnowledge } from './placeRep.js';
 
 const DEFAULT_COLORS = ['#ff7a8a', '#68e8b8', '#ffd966', '#7aa7ff'];
 const SECONDS_PER_GAME_DAY = 24 * 60 * 60;
@@ -119,6 +120,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
         x: pos.x, z: pos.z, facing: 0, config, startingItems, botLog,
       });
       equipBest(body, config, { botLog, world });
+      seedLocalTownKnowledge(body, world, config);
       bots.push({ body, brain: makeBrain(activeBrainType, i), brainType: activeBrainType, lastZombiesSeen: 0 });
     }
 

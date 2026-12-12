@@ -10,6 +10,7 @@ import { checkL2TwoDayCombatRun, checkL2FollowCamIndoors } from './worldCheckL2S
 import { checkL2ThirtyDayHeadless } from './worldCheckL2Step6.js';
 import { checkL3OneDayMockAiRun } from './worldCheckL3Step2Heavy.js';
 import { checkL3MultiDayWeaponsRun } from './worldCheckL3Step3Heavy.js';
+import { checkL3ValueMultiDayRun } from './worldCheckL3ValueHeavy.js';
 
 export const HEAVY_CHECK_IDS = Object.freeze([
   'WC-L2-16',
@@ -20,6 +21,7 @@ export const HEAVY_CHECK_IDS = Object.freeze([
   'WC-L2-41',
   'WC-L3-18',
   'WC-L3-25',
+  'WC-L3-33',
 ]);
 
 const HEAVY_CHECK_SET = new Set(HEAVY_CHECK_IDS);
@@ -51,6 +53,7 @@ function buildHeavySpecs(world, options) {
     { id: 'WC-L2-41', title: 'L2: 30-day headless run (no NaN, walkable, snap, summary)', fn: () => checkL2ThirtyDayHeadless(options) },
     { id: 'WC-L3-18', title: 'L3: 1d headless mock-AI run within caps & <= base+1 anomalies', fn: () => checkL3OneDayMockAiRun(options) },
     { id: 'WC-L3-25', title: 'L3: 2d headless run arms >=1 bot via looting w/ clean anomalies', fn: () => checkL3MultiDayWeaponsRun(options) },
+    { id: 'WC-L3-33', title: 'L3: 5d headless run (AI off) visits police_station, 0 unneeded starve deaths', fn: () => checkL3ValueMultiDayRun(options) },
   ];
 }
 
