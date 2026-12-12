@@ -18,10 +18,14 @@ export function tryCloseDoorSafe(body, world, doorId, botLog) {
 }
 
 const EXPENDABLE_FOR_WEAPON = Object.freeze(['flare', 'flashlight', 'concrete', 'steel', 'wood', 'empty_bottle', 'bandage']);
+const AMMO_FOR_GUN = Object.freeze({ pistol_ammo: 'pistol', shotgun_ammo: 'shotgun', rifle_ammo: 'rifle' });
 const COMBAT_LOOT_SET = new Set(COMBAT_LOOT_ITEMS);
 
 function makeRoomForWeaponIfFull(body, world, itemId, targetId, botLog, config) {
-  if (!WEAPON_ITEM_IDS.includes(itemId) || hasUsableWeapon(body, config) || body.canAddItem(itemId, 1)) return;
+  const isWeapon = WEAPON_ITEM_IDS.includes(itemId);
+  const matchingGun = AMMO_FOR_GUN[itemId] || null;
+  const needsAmmo = Boolean(matchingGun && body.hasItem(matchingGun, 1));
+  if ((!isWeapon && !needsAmmo) || (isWeapon && hasUsableWeapon(body, config)) || body.canAddItem(itemId, 1)) return;
   const src = world.getObject(targetId);
   if (!src?.props?.contents?.some((c) => c.item === itemId && c.qty > 0)) return;
   const victim = EXPENDABLE_FOR_WEAPON.find((id) => body.hasItem(id, 1));

@@ -1,4 +1,14 @@
-# Changelog — Zombie Sim v2 (`v2.L3.6`)
+# Changelog — Zombie Sim v2 (`v2.L3.7`)
+
+## v2.L3.7 — Layer 3 Fix Round 1: Weapons Priority (`WC-L3-19`), Escape Window Hold (`WC-L3-20`) & Explore Ping-Pong (`WC-L3-26`)
+- **Version bumped** to `v2.L3.7` (`src/version.js`, `data/settings.json`, `src/core/config.js`, and fallback strings in `src/debug/worldCheck.js`, `src/bots/botLog.js`, `src/debug/worldCheckL3Step2.js`, `src/debug/worldCheckL3Step3.js`, `src/save/decisionLog.js`, `src/save/runSave.js`, `CHANGELOG.md`).
+- **Weapons pickup & Day 1–2 arming fix (`data/settings.json`, `src/core/config.js`, `src/bots/needsBrain.js`, `needsTargets.js`, `needsSteps.js`, `src/debug/worldCheckL3Step3.js`):**
+  - *Root cause:* `brain.gearUpWish` (`20`) was lower than both `brain.woodWish` (`25`) and `brain.buildFenceWish` (`28`), so unarmed bots saw choppable trees through Maple House windows (both in `WC-L3-19` and in live runs) and stayed locked in a `gatherWood (25) <-> buildFence (28)` loop around base until Day 4 instead of looting nearby weapon containers or exploring into town.
+  - *Fix:* Raised `brain.gearUpWish` to `30` (with `+10` priority bonus for Police Station / Hardware Store / Auto Garage), added `brain.gearUpExploreWish` (`29`) so unarmed bots with no unsearched remembered container explore buildings instead of chopping wood indefinitely, freed an expendable slot for matching gun ammo too when the 8-slot pack is full, and aligned `WC-L3-19`'s scan timestamps and multi-bot axe supply.
+- **Indoor alternate-exit escape fix (`src/bots/needsBrain.js`):**
+  - *Root cause:* When an indoor bot started `flee_escape_window` (or `flee_escape_door`) at `< 3.5 m` from a zombie blocking the door, walking ~1 m toward the back window pushed `threat.dist > 3.5 m` before the bot reached the window, so the next rethink (~0.35 s later, after `fleeHideHoldSec` expired) switched the bot back to `hide_here` mid-room and aborted the escape.
+  - *Fix:* Held active `flee_escape_door` and `flee_escape_window` plans against switching to `hide` while moving to the exit so the bot reaches the window/door, breaks it if intact, and climbs outside (leaving the hide branch condition, flee angles, hysteresis, fight logic, L3.5 flee rules, and L3.3 breakout untouched).
+- **Explore ping-pong fix (`data/settings.json`, `src/core/config.js`, `src/bots/needsBrain.js`, `needsTargets.js`, `src/debug/worldCheckL3Step3.js`):** Added `brain.exploreMinTiles` (`4`) in `pickExploreTile` (replacing the 1–2 tile fallback that bounced `bot4` between neighbouring indoor tiles) and allowed calm, threat-free bots sealed behind their own barricaded door to break out; added light check `WC-L3-26`.
 
 ## v2.L3.6 — Layer 3 Step 3: Run Saves, `?replay=`, AI Debug Prompts/Needs, Weapons Fix & Alternate-Exit Escape
 - **Version bumped** to `v2.L3.6` (`src/version.js`, `data/settings.json`, `src/core/config.js`, fallback strings in `src/debug/worldCheck.js`, `src/bots/botLog.js`, `src/debug/worldCheckL3Step2.js`, `CHANGELOG.md`).

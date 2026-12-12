@@ -254,32 +254,38 @@ function pickFarthestTile(body, world, threat) {
 export function pickExploreTile(body, world, rng, cfg, visitedSet, isBlacklisted, preferBuildings) {
   const curTile = body.getTile(world);
   const { size, tileSizeM } = world.getMapInfo();
-  const rTiles = Math.max(3, Math.floor(cfg.exploreRadiusM / Math.max(1, tileSizeM)));
+  const rTiles = Math.max(4, Math.floor((cfg?.exploreRadiusM ?? 60) / Math.max(1, tileSizeM)));
+  const minTiles = Math.max(1, Math.min(rTiles, Math.floor(Number(cfg?.exploreMinTiles ?? 4))));
 
   if (body.memory && (preferBuildings || (rng && rng.next() < 0.35))) {
     for (const d of body.memory.recall('door', body)) {
       if (isBlacklisted(d.id) || d.state === 'locked' || d.state === 'barricaded') continue;
       const inside = getTargetIp(world, d.id, ['exit']);
       if (!inside || visitedSet.has(`${inside.tx},${inside.tz}`)) continue;
-      if (Math.hypot(inside.tx - curTile.tx, inside.tz - curTile.tz) <= rTiles && isReachable(world, curTile, inside)) return inside;
+      const dist = Math.hypot(inside.tx - curTile.tx, inside.tz - curTile.tz);
+      if (dist >= minTiles && dist <= rTiles && isReachable(world, curTile, inside)) return inside;
     }
   }
 
   const randInt = (lo, hi) => (rng ? rng.int(lo, hi) : lo + Math.floor((hi - lo) * 0.5));
   let fallback = null;
-  for (let i = 0; i < 28; i += 1) {
+  for (let i = 0; i < 32; i += 1) {
     const tx = Math.max(1, Math.min(size - 2, curTile.tx + randInt(-rTiles, rTiles)));
     const tz = Math.max(1, Math.min(size - 2, curTile.tz + randInt(-rTiles, rTiles)));
-    if ((tx === curTile.tx && tz === curTile.tz) || Math.hypot(tx - curTile.tx, tz - curTile.tz) > rTiles) continue;
+    const dist = Math.hypot(tx - curTile.tx, tz - curTile.tz);
+    if (dist < minTiles || dist > rTiles) continue;
     if (!world.isWalkable(tx, tz)) continue;
     const fresh = !visitedSet.has(`${tx},${tz}`);
-    if (!fresh && i < 20) continue;
+    if (!fresh && i < 22) continue;
     if (isReachable(world, curTile, { tx, tz })) { if (fresh) return { tx, tz }; fallback = { tx, tz }; }
   }
   if (fallback) return fallback;
-  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2]]) {
-    const cand = { tx: curTile.tx + dx, tz: curTile.tz + dz };
-    if (world.isWalkable(cand.tx, cand.tz) && isReachable(world, curTile, cand)) return cand;
+  for (const r of [minTiles, minTiles + 2, minTiles + 4]) {
+    for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [-r, r], [r, -r], [-r, -r]]) {
+      const cand = { tx: Math.max(1, Math.min(size - 2, curTile.tx + dx)), tz: Math.max(1, Math.min(size - 2, curTile.tz + dz)) };
+      if (Math.hypot(cand.tx - curTile.tx, cand.tz - curTile.tz) < minTiles) continue;
+      if (world.isWalkable(cand.tx, cand.tz) && isReachable(world, curTile, cand)) return cand;
+    }
   }
   return null;
 }
@@ -397,6 +403,11 @@ export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, co
     if (gear) {
       const gScore = cfg.gearUpWish + (gear.prio === 0 ? (cfg.gearUpPriorityBonus ?? 10) : 0);
       candidates.push({ name: 'gearUp', score: gScore, need: 'weapon', needVal: 0, targetId: gear.id, ip: gear.ip, plan: gear.plan });
+    } else if (!threat && body.fear <= cfg.lowAt) {
+      candidates.push(
+        breakOutGoal(world, indoors, 'weapon', 0, cfg.gearUpExploreWish ?? 29) ||
+        { name: 'explore', score: cfg.gearUpExploreWish ?? 29, need: 'weapon', needVal: 0, targetId: null, ip: null, plan: 'explore', preferBuildings: true }
+      );
     }
   }
 
@@ -419,7 +430,8 @@ export function scoreAndPickGoal(body, world, rng, cfg, state, isBlacklisted, co
     if (tree) candidates.push({ name: 'gatherWood', score: cfg.woodWish, need: 'wood', needVal: woodQty, targetId: tree.id, ip: tree.ip, plan: 'chop' });
   }
 
-  candidates.push({ name: 'explore', score: cfg.exploreBase, need: 'explore', needVal: state.visited.length, targetId: null, ip: null, plan: 'explore', preferBuildings: false });
+  const sealedExplore = (!threat && body.fear <= cfg.lowAt) ? breakOutGoal(world, indoors, 'explore', state.visited.length, cfg.exploreBase) : null;
+  candidates.push(sealedExplore || { name: 'explore', score: cfg.exploreBase, need: 'explore', needVal: state.visited.length, targetId: null, ip: null, plan: 'explore', preferBuildings: false });
 
   // === COMMIT: keep the running goal unless something clearly beats it (stops goal flip-flop) ===
   if (state.goal && state.step !== 'idle') {

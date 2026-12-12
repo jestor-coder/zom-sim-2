@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.6',
+  version: 'v2.L3.7',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -220,7 +220,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
     fleeHp: 35,
     maxZombiesToFight: 2,
     fightBonusArmed: 20,
-    gearUpWish: 20,
+    gearUpWish: 30,
+    gearUpExploreWish: 29,
+    exploreMinTiles: 4,
     buildFenceWish: 28,
     fleeHideHoldSec: 20,
     gearUpPriorityBonus: 10,

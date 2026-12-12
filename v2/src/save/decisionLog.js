@@ -7,7 +7,7 @@ import { redact } from '../ai/aiStats.js';
 export const REPLAY_FORMAT = 'zombieSim_replay_v1';
 
 export function createDecisionLog({
-  version = 'v2.L3.6',
+  version = 'v2.L3.7',
   seed = 1337,
   mapId = 'town',
   startDay = 1,
@@ -18,7 +18,7 @@ export function createDecisionLog({
   const cap = Math.max(10, Math.floor(Number(maxEntries) || 200));
   const meta = {
     format: REPLAY_FORMAT,
-    version: String(version || 'v2.L3.6'),
+    version: String(version || 'v2.L3.7'),
     seed: Number(seed) || 1337,
     mapId: String(mapId || 'town'),
     startDay: Math.max(1, Math.floor(Number(startDay) || 1)),
@@ -121,7 +121,7 @@ export function validateReplayLog(raw) {
     reason: 'ok',
     log: {
       format: REPLAY_FORMAT,
-      version: String(src.version || raw.version || 'v2.L3.6'),
+      version: String(src.version || raw.version || 'v2.L3.7'),
       seed,
       mapId: String(src.mapId || raw.mapId || 'town'),
       startDay: Math.max(1, Math.floor(Number(src.startDay ?? 1))),

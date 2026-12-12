@@ -35,7 +35,9 @@ function resolveBrainConfig(config) {
     fleeHp: Math.max(1, Number(b.fleeHp ?? 35)),
     maxZombiesToFight: Math.max(1, Math.floor(Number(b.maxZombiesToFight ?? 2))),
     fightBonusArmed: Number(b.fightBonusArmed ?? 20),
-    gearUpWish: Number(b.gearUpWish ?? 20),
+    gearUpWish: Number(b.gearUpWish ?? 30),
+    gearUpExploreWish: Number(b.gearUpExploreWish ?? 29),
+    exploreMinTiles: Math.max(1, Math.floor(Number(b.exploreMinTiles ?? 4))),
     buildFenceWish: Number(b.buildFenceWish ?? 28),
     fleeHideHoldSec: Math.max(0, Number(b.fleeHideHoldSec ?? 20)),
     gearUpPriorityBonus: Number(b.gearUpPriorityBonus ?? 10),
@@ -304,11 +306,16 @@ export function createNeedsBrain(botIndex = 0) {
       // === FLEE_HIDE_HYSTERESIS ===
       const curG = state.goal?.name;
       const flipFleeHide = (curG === 'flee' && picked.name === 'hide') || (curG === 'hide' && picked.name === 'flee');
+      const escapingExit = Boolean(
+        (state.goal?.plan === 'flee_escape_door' || state.goal?.plan === 'flee_escape_window') &&
+        state.step === 'moving' && body.path.length > 0
+      );
       const holdFleeHide = Boolean(
-        flipFleeHide && state.step !== 'idle' && state.fleeHideSinceSec !== null &&
+        (escapingExit && picked.name === 'hide') ||
+        (flipFleeHide && state.step !== 'idle' && state.fleeHideSinceSec !== null &&
         (state.gameTimeSec - state.fleeHideSinceSec) < cfg.fleeHideHoldSec &&
         findNearestThreatZombie(body, cfg.fleeDistM, state.gameTimeSec) &&
-        (state.step === 'hiding' || (state.step === 'moving' && body.path.length > 0))
+        (state.step === 'hiding' || (state.step === 'moving' && body.path.length > 0)))
       );
       if (!holdFleeHide && (!state.goal || state.step === 'idle' || picked.name !== state.goal.name || picked.plan !== state.goal.plan ||
           (picked.targetId && picked.targetId !== state.goal.targetId && picked.score > state.goal.score + 10))) {

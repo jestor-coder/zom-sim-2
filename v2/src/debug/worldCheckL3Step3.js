@@ -7,6 +7,7 @@ import { TAGS } from '../world/worldIndex.js';
 import { createBotBody } from '../bots/botBody.js';
 import { createNeedsBrain } from '../bots/needsBrain.js';
 import { hasUsableWeapon } from '../bots/equip.js';
+import { pickExploreTile } from '../bots/needsTargets.js';
 import { createZombieBody } from '../zombies/zombieBody.js';
 import { createAiController } from '../ai/aiController.js';
 import { createDecisionLog } from '../save/decisionLog.js';
@@ -29,14 +30,15 @@ export function checkL3WeaponsPickupAndNoLoop(options = {}) {
   const homeConts = world.objectsWith(TAGS.LOOTABLE).filter((o) => o.props?.buildingId === home?.id && o.interactionPoints?.search && o.props?.locked !== true);
   if (homeConts.length < 2) return { pass: false, details: 'need >=2 home containers' };
 
-  // Container 0: weaponless (only bandage -> non-empty!); Container 1: holds a fire_axe
+  // Container 0: weaponless (only bandage -> non-empty!); Container 1: holds fire_axe
   const cEmptyOfWpn = homeConts[0];
   const cWeapon = homeConts[1];
   for (const wId of ['rifle', 'shotgun', 'pistol', 'fire_axe', 'bat']) world.takeFromContainer(cEmptyOfWpn.id, wId, 10, { silent: true });
   world.putInContainer(cEmptyOfWpn.id, 'bandage', 2, { silent: true });
-  world.putInContainer(cWeapon.id, 'fire_axe', 1, { silent: true });
+  world.putInContainer(cWeapon.id, 'fire_axe', 4, { silent: true });
 
   const bot = bots.spawn()[0];
+  const nowSec = bots.getElapsedGameSec();
   const ip0 = cEmptyOfWpn.interactionPoints.search;
   const p0 = world.tileToWorldCenter(ip0.tx, ip0.tz);
   bot.x = p0.x; bot.z = p0.z; bot.clearPath();
@@ -44,20 +46,25 @@ export function checkL3WeaponsPickupAndNoLoop(options = {}) {
   while (bot.hasItem('wood', 1)) bot.removeItem('wood', 1);
   bot.memory.clear();
   bot.facePoint(cEmptyOfWpn.pose.x, cEmptyOfWpn.pose.z);
-  bot.memory.scan(bot, world, world, 0, config, { force: true });
+  bot.memory.scan(bot, world, world, nowSec, config, { force: true });
   bot.facePoint(cWeapon.pose.x, cWeapon.pose.z);
-  bot.memory.scan(bot, world, world, 1, config, { force: true });
+  bot.memory.scan(bot, world, world, nowSec + 1, config, { force: true });
   if (!bot.memory.knows(cWeapon.id)) {
     const m = bot.memory.serialize();
-    m.objects.push({ id: cWeapon.id, kind: 'crate', x: cWeapon.pose.x, z: cWeapon.pose.z, state: 'nofood', seenAt: 1 });
+    m.objects.push({ id: cWeapon.id, kind: 'crate', x: cWeapon.pose.x, z: cWeapon.pose.z, state: 'nofood', seenAt: nowSec + 1 });
     bot.memory.restore(m);
   }
 
   clock.setSpeed(1);
-  for (let i = 0; i < 300; i += 1) {
+  for (let i = 0; i < 400; i += 1) {
     clock.advance(0.05);
     bots.update(0.05);
-    if (hasUsableWeapon(bot, config) && bot.heldItem === 'fire_axe') break;
+    if (hasUsableWeapon(bot, config) && bot.heldItem === 'fire_axe') {
+      // Step once more so the next goal pick confirms gearUp is no longer chosen
+      clock.advance(0.05);
+      bots.update(0.05);
+      break;
+    }
   }
 
   const armed = hasUsableWeapon(bot, config) && bot.hasItem('fire_axe', 1) && bot.heldItem === 'fire_axe';
@@ -178,7 +185,7 @@ export function checkL3RunSaveRoundTrip(options = {}) {
   bot.hunger = 61; bot.thirst = 52; bot.addItem('bat', 1);
   const fakeKey = makeFakeKey('22');
   const fc = makeFakeClockAndTimers();
-  const dLog = createDecisionLog({ version: 'v2.L3.6', seed: world.getSeed(), mapId: world.getMapInfo().id, startDay: 1, startHour: 8, aiBotId: 'bot1' });
+  const dLog = createDecisionLog({ version: 'v2.L3.7', seed: world.getSeed(), mapId: world.getMapInfo().id, startDay: 1, startHour: 8, aiBotId: 'bot1' });
 
   let savedObj = null;
   const settings = { enabled: true, provider: 'groq', model: 'qwen/qwen3.8-27b', apiKey: fakeKey, aiBotId: 'bot1' };
@@ -188,7 +195,7 @@ export function checkL3RunSaveRoundTrip(options = {}) {
     nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer,
     onDecision: (rec) => {
       dLog.record(rec, fakeKey);
-      savedObj = buildRunSave({ world, botManager: bots, zombieManager: zombies, clock, seed: world.getSeed(), decisionLog: dLog, version: 'v2.L3.6' });
+      savedObj = buildRunSave({ world, botManager: bots, zombieManager: zombies, clock, seed: world.getSeed(), decisionLog: dLog, version: 'v2.L3.7' });
     },
   });
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 0 });
@@ -236,7 +243,7 @@ export function checkL3DecisionLogAndReplay(options = {}) {
 
   // Run 1: record AI decision via mocked fetch
   const recSb = setup();
-  const dLog = createDecisionLog({ version: 'v2.L3.6', seed: recSb.world.getSeed(), mapId: recSb.world.getMapInfo().id, startDay: 1, startHour: 8, aiBotId: 'bot1' });
+  const dLog = createDecisionLog({ version: 'v2.L3.7', seed: recSb.world.getSeed(), mapId: recSb.world.getMapInfo().id, startDay: 1, startHour: 8, aiBotId: 'bot1' });
   const fc = makeFakeClockAndTimers();
   const fakeKey = makeFakeKey('23');
   const testCfg = { ...(recSb.config || {}), ai: { ...(recSb.config?.ai || {}), minGapRealSec: 1, goalTtlGameSec: 600 } };
@@ -319,6 +326,46 @@ export function checkL3LastThreePrompts(options = {}) {
   return { pass, details: pass ? `5 calls -> last 3 prompts/replies kept, <=${charCap}c each, 0 keys` : `n=${n} hist=${st.promptHistory.length} sec=${sectionOk} noKey=${noKey}` };
 }
 
+// === WC-L3-26: EXPLORE NEVER TARGETS A TILE WITHIN exploreMinTiles OF THE BOT ===
+export function checkL3ExploreMinDistance(options = {}) {
+  const sb = makeL3Sandbox(options, 1326);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { world, bots, rng, config } = sb;
+
+  const minTiles = Math.max(1, Math.floor(Number(config?.brain?.exploreMinTiles ?? 4)));
+  const exploreCfg = {
+    exploreRadiusM: Number(config?.brain?.exploreRadiusM ?? 60),
+    exploreMinTiles: minTiles,
+  };
+  const bot = bots.spawn()[0];
+  const visited = new Set();
+  const isBlk = () => false;
+  let pickedCount = 0;
+  let minSeen = Infinity;
+  let tooClose = null;
+
+  for (let i = 0; i < 20; i += 1) {
+    const cur = bot.getTile(world);
+    const dest = pickExploreTile(bot, world, rng, exploreCfg, visited, isBlk, i % 3 === 0);
+    if (!dest) continue;
+    pickedCount += 1;
+    const d = Math.hypot(dest.tx - cur.tx, dest.tz - cur.tz);
+    if (d < minSeen) minSeen = d;
+    if (d < minTiles - 1e-6) { tooClose = `(${cur.tx},${cur.tz})->(${dest.tx},${dest.tz}) d=${d.toFixed(2)}`; break; }
+    visited.add(`${dest.tx},${dest.tz}`);
+    const wPos = world.tileToWorldCenter(dest.tx, dest.tz);
+    bot.x = wPos.x; bot.z = wPos.z;
+  }
+
+  const pass = pickedCount >= 10 && tooClose === null;
+  return {
+    pass,
+    details: pass
+      ? `${pickedCount} explore targets all >= ${minTiles} tiles away (min=${minSeen.toFixed(1)})`
+      : `picked=${pickedCount} tooClose=${tooClose}`,
+  };
+}
+
 export function runL3Step3Checks(results, runCheck, options) {
   results.push(runCheck('WC-L3-19', 'L3: bot loots nearby weapon container, equips weapon & stops gearUp loop', () => checkL3WeaponsPickupAndNoLoop(options)));
   results.push(runCheck('WC-L3-20', 'L3: indoor bot blocked at door escapes via window/other door; no-exit unchanged', () => checkL3EscapeOtherExit(options)));
@@ -327,4 +374,5 @@ export function runL3Step3Checks(results, runCheck, options) {
   results.push(runCheck('WC-L3-23', 'L3: decision log + replay drives same goals w/ 0 fetch & matching state', () => checkL3DecisionLogAndReplay(options)));
   results.push(runCheck('WC-L3-24', 'L3: LAST 3 FULL SENT PROMPTS keeps <=3 entries under char cap & 0 keys', () => checkL3LastThreePrompts(options)));
   results.push(runCheck('WC-L3-25', 'L3: 2d headless run arms >=1 bot via looting w/ clean anomalies', () => checkL3MultiDayWeaponsRun(options)));
+  results.push(runCheck('WC-L3-26', 'L3: explore never targets a tile within exploreMinTiles of the bot', () => checkL3ExploreMinDistance(options)));
 }

@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.6",
+  "version": "v2.L3.7",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -2491,12 +2491,14 @@
     "fleeHp": 35,
     "maxZombiesToFight": 2,
     "fightBonusArmed": 20,
-    "gearUpWish": 20,
+    "gearUpWish": 30,
     "buildFenceWish": 28,
     "fleeHideHoldSec": 20,
     "gearUpPriorityBonus": 10,
     "escapeDoorThreatM": 4.5,
-    "escapeMinAwayM": 2.0
+    "escapeMinAwayM": 2.0,
+    "gearUpExploreWish": 29,
+    "exploreMinTiles": 4
   },
   "world": {
     "doorsClosedAtStart": 0.5
