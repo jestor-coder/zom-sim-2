@@ -176,7 +176,7 @@ export function pickTier2Critical(ctx) {
 }
 
 export function pickTier3Safety(ctx) {
-  const { body, world, curTile, cfg, lc, state, isBlacklisted, indoors, inShelterWin, isNight, threat, beingBitten } = ctx;
+  const { body, world, curTile, cfg, lc, state, isBlacklisted, config, indoors, inShelterWin, isNight, threat, beingBitten } = ctx;
   if ((threat && threat.dist <= cfg.fleeDistM) || beingBitten) return null;
 
   if (inShelterWin && !indoors) {

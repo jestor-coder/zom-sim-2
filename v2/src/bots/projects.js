@@ -119,7 +119,7 @@ export function computeForecast(body, world, state, config = null) {
   const threatAgeSec = pc.threatMemoryHours * 3600;
   let recentThreats = 0;
   if (body?.memory) for (const z of body.memory.recall('zombie', body)) if (z.state !== 'DEAD' && (nowSec - z.seenAt) <= threatAgeSec) recentThreats += 1;
-  const waveRecent = Boolean(state?.projects?.recentWaveAtSec !== null && (nowSec - state.projects.recentWaveAtSec) <= 86400);
+  const waveRecent = Boolean(Number.isFinite(state?.projects?.recentWaveAtSec) && (nowSec - state.projects.recentWaveAtSec) <= 86400);
   return {
     foodHoursLeft: Math.round(sup.foodDays * 24), waterHoursLeft: Math.round(sup.waterDays * 24),
     foodDays: sup.foodDays, waterDays: sup.waterDays, baseSafetyPct: Math.round(homeSec.progress * 100),
