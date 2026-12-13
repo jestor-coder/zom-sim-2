@@ -4,7 +4,7 @@
 // pauses & resumes across T1-T4 interruptions, and accepts optional AI project plans.
 // Zero Three.js, zero DOM, zero window.
 
-import { TAGS, computePerimeterLayout, isPlotRipe, resolveGardenConfig } from '../world/worldIndex.js';
+import { TAGS, computePerimeterLayout, isClosedDoor, isPlotRipe, resolveGardenConfig } from '../world/worldIndex.js';
 import { hasUsableWeapon, hasGunWithAmmo } from './equip.js';
 import { findFenceBuildTarget, findSeenWindowToBarricade, resolveFenceConfig } from './buildFence.js';
 import { bestWeaponValue, resolveValuesConfig } from './itemValue.js';
@@ -12,7 +12,7 @@ import { findBestUpgradeTarget } from './placeRep.js';
 import {
   getTargetIp, isReachable, isTargetGuarded, findFoodContainerTarget, findWaterTarget,
   findWaterContainerTarget, findGardenTarget, findTendGardenTarget, findGearContainerTarget,
-  findTreeTarget, getBuildingDoors, breakOutGoal,
+  findTreeTarget, getBuildingDoors, canCloseDoor, breakOutGoal,
 } from './targetFinders.js';
 
 export const PROJECT_IDS = Object.freeze(['secureHome', 'weapon', 'foodStock', 'waterStock', 'gardenUpkeep', 'gearUpgrade', 'explore']);
@@ -150,7 +150,7 @@ function nextStepSecureHome(ctx, homeSec, pc, isBlk, isGuarded) {
     if (doors.length > 1) {
       const extraD = doors.slice(1).find((d) => {
         if (d.props?.boarded || d.props?.state === 'barricaded' || d.props?.locked || isBlk(d.id) || !body.memory.knows(d.id)) return false;
-        const t = world.getTime?.(); if (t && (body.doorCloseWaitUntil?.[d.id] ?? 0) > t.day * 24 + t.hourFloat) return false;
+        if (!isClosedDoor(d) && !canCloseDoor(body, world, d.id)) return false;
         const ip = getTargetIp(world, d.id, ['exit']); return Boolean(ip && !isGuarded(ip) && isReachable(world, curTile, ip));
       });
       if (extraD) return { tier: 5, name: 'barricadeHome', score: 58, need: 'base', needVal: Math.round(homeSec.progress * 100), targetId: extraD.id, doorId: extraD.id, ip: getTargetIp(world, extraD.id, ['exit']), plan: 'home_barricade_door', projectId: 'secureHome' };

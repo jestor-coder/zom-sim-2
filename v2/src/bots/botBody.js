@@ -255,7 +255,7 @@ export function createBotBody(opts = {}) {
       return { moving: true, arrived: false, blocked: false };
     }
 
-    if (res.hit && (moved < stepLen * 0.15 || (dist - nextDist) < stepLen * 0.15)) {
+    if (res.hit && (moved < stepLen * 0.15 || (dist - nextDist) <= stepLen * 0.05)) {
       body.stuckTimeSec += safeDt;
       if (body.stuckTimeSec >= 0.45) {
         const goal = body.path[body.path.length - 1];

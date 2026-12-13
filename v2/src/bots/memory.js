@@ -223,12 +223,15 @@ export function createMemory(initial = null) {
     let zombiesSeen = 0;
     const liveZombies = Array.isArray(options?.zombies) ? options.zombies : [];
     const aliveZombieIds = new Set();
+    const fleeTrackM = Math.min(maxRange, Number(config?.brain?.fleeDistM ?? 20));
     for (const z of liveZombies) {
       if (!z || z.dead || z.hp <= 0) continue;
       aliveZombieIds.add(z.id);
       if (perc.inViewCone(origin, facingVec, { x: z.x, z: z.z }, coneOpts)) {
         objects.set(z.id, { id: z.id, kind: 'zombie', x: Number(z.x), z: Number(z.z), state: String(z.state || 'WANDER'), seenAt: now });
         zombiesSeen += 1;
+      } else if (body.running && objects.has(z.id) && Math.hypot(z.x - origin.x, z.z - origin.z) <= fleeTrackM && perc.hasLineOfSight(origin, { x: z.x, z: z.z })) {
+        objects.set(z.id, { id: z.id, kind: 'zombie', x: Number(z.x), z: Number(z.z), state: String(z.state || 'WANDER'), seenAt: now });
       }
     }
 

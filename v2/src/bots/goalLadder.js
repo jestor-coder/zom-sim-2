@@ -15,7 +15,7 @@ import {
   getTargetIp, isReachable, findWaterTarget, findFoodContainerTarget,
   findWaterContainerTarget, findGardenTarget, findBandageContainerTarget,
   findIndoorsBuilding, getBuildingDoors,
-  getNearbyRememberedZombies, getRecentZombieDanger, isHideSafeToBreak, findRestTarget,
+  getNearbyRememberedZombies, getRecentZombieDanger, isHideSafeToBreak, canCloseDoor, findRestTarget,
   isFleeSpotOk, findFleeShelterTarget, pickFleeAwayTile, breakOutGoal,
 } from './targetFinders.js';
 
@@ -39,8 +39,8 @@ export function resolveLadderConfig(config = null) {
     guardedGraceSec: Math.max(10, Number(l.guardedGraceSec ?? 120)),
     fledTargetBlacklistSec: Math.max(30, Number(l.fledTargetBlacklistSec ?? 300)),
     failCooldownSec: Math.max(30, Number(l.failCooldownSec ?? 300)),
-    fleeMaxMoveSec: Math.max(30, Number(l.fleeMaxMoveSec ?? 120)),
-    fleeStuckSec: Math.max(20, Number(l.fleeStuckSec ?? 90)),
+    fleeMaxMoveRealSec: Math.max(1, Number(l.fleeMaxMoveRealSec ?? 8)),
+    fleeStuckRealSec: Math.max(0.5, Number(l.fleeStuckRealSec ?? 1.5)),
   };
 }
 
@@ -117,18 +117,25 @@ export function pickTier1Danger(ctx) {
     return { tier: 1, name: 'fight', score: 100 - threat.dist, need: beingBitten ? 'bitten' : 'zombie', needVal: Math.round(threat.dist), targetId: threat.id, ip: null, plan: 'fight' };
   }
 
+  if (indoors && threat && threat.dist <= cfg.escapeDoorThreatM) {
+    const keepEsc = (state.goal?.name === 'flee' && state.step === 'moving' && state.goal.ip &&
+      (state.goal.plan === 'flee_escape_door' || state.goal.plan === 'flee_escape_window') && isReachable(world, curTile, state.goal.ip)) ? state.goal : null;
+    const escExit = keepEsc || findEscapeOtherExit(body, world, curTile, indoors, threat, cfg, isBlacklisted, { getBuildingDoors, isReachable });
+    if (escExit && isReachable(world, curTile, escExit.ip)) return { ...escExit, tier: 1, name: 'flee', score: Math.max(body.fear, 15), need: 'fear', needVal: Math.round(body.fear) };
+  }
+
   if (indoors && (!threat || threat.dist > lc.gunCloseKeepFightM)) {
     const hideBreakAt = Number(cfg.hideBreakNeedAt ?? cfg.criticalAt ?? 10);
     const critNoCarry = (body.thirst <= hideBreakAt && !body.hasItem('water_bottle', 1)) || (body.hunger <= hideBreakAt && !body.hasItem('food', 1));
     if (critNoCarry && isHideSafeToBreak(body, world, cfg, state.gameTimeSec, config)) return null;
 
     const doors = getBuildingDoors(world, indoors.obj);
-    const pickDoor = (wantClosed) => doors.find((d) => {
-      if (Boolean(isClosedDoor(d)) !== wantClosed || d.props?.locked || d.props?.state !== 'intact') return false;
+    const openDoor = doors.find((d) => canCloseDoor(body, world, d.id) && (() => { const ip = getTargetIp(world, d.id, ['exit']); return Boolean(ip && isReachable(world, curTile, ip)); })());
+    const closedDoor = doors.find((d) => {
+      if (!isClosedDoor(d) || d.props?.locked || d.props?.state !== 'intact') return false;
       const ip = getTargetIp(world, d.id, ['exit']);
       return Boolean(ip && isReachable(world, curTile, ip));
     });
-    const openDoor = pickDoor(false); const closedDoor = pickDoor(true);
 
     if (lc.hideSafeSweep && !openDoor && !threat && indoors.obj?.id &&
         !isBuildingSwept(body, state, indoors.obj.id) &&
@@ -136,7 +143,8 @@ export function pickTier1Danger(ctx) {
         body.hunger >= cfg.lowAt && body.thirst >= cfg.lowAt && body.energy >= cfg.lowAt) return null;
 
     const activeDanger = Boolean(threat || dangerHeld);
-    const wantBarricade = Boolean(closedDoor && activeDanger && body.countItem('wood') >= cfg.barricadeWood);
+    // Never barricade a building's ONLY door (prevents locking teammates outside)
+    const wantBarricade = Boolean(doors.length > 1 && closedDoor && activeDanger && body.countItem('wood') >= cfg.barricadeWood);
     const seenWin = (!openDoor && !wantBarricade && activeDanger && body.countItem('wood') >= cfg.barricadeWood)
       ? findSeenWindowToBarricade(body, world, curTile, indoors.obj?.id, isBlacklisted) : null;
     const actDoor = openDoor || (wantBarricade ? closedDoor : null);
@@ -209,8 +217,7 @@ export function pickTier3Safety(ctx) {
 
   if (inShelterWin && lc.closeShelterDoorAtNight && indoors) {
     const openDoor = getBuildingDoors(world, indoors.obj).find((d) => {
-      if (isClosedDoor(d) || d.props?.locked || d.props?.state !== 'intact') return false;
-      const t = world.getTime?.(); if (t && (body.doorCloseWaitUntil?.[d.id] ?? 0) > t.day * 24 + t.hourFloat) return false; // door blocked by a body recently: wait
+      if (!canCloseDoor(body, world, d.id)) return false; // shared door-close check (skips doorCloseWaitUntil)
       const ip = getTargetIp(world, d.id, ['exit']);
       return Boolean(ip && isReachable(world, curTile, ip));
     });

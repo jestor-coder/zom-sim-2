@@ -1,4 +1,21 @@
-# Changelog — Zombie Sim v2 (`v2.L3.13.1`)
+# Changelog — Zombie Sim v2 (`v2.L3.13.2`)
+
+## v2.L3.13.2 — Clean-Up Step 1: Real-Second Flee Guard, Single Stale-T1 Owner, Melee Close-In, Shared Door-Close & Never-Idle T1 Invariant
+- **Version bumped** to `v2.L3.13.2` (`src/version.js`, `data/settings.json`, `src/core/config.js`, `src/bots/botLog.js`, `CHANGELOG.md`). Pure Step 1 only (weapon vs. `secureHome` priority intentionally deferred to Step 2). All 5 user kept fixes and good L3.13.1 changes preserved verbatim.
+- **One Pre-Ladder Flee Guard (REAL seconds) & Single Stale-T1 Owner (`data/settings.json`, `src/core/config.js`, `src/bots/needsBrain.js`, `needsSteps.js`, `goalLadder.js`):**
+  - Replaced game-second `fleeMaxMoveSec: 120` / `fleeStuckSec: 90` (`0.33 s` / `0.25 s` real — shorter than running 1 tile!) with real-second `fleeMaxMoveRealSec: 8` and `fleeStuckRealSec: 1.5` tracked in `needsBrain.js` BEFORE the ladder gate.
+  - Removed the duplicate post-ladder stale-T1 clear & flee abort from `needsSteps.js:executeMovingStep` and the duplicate stale-T1 exit from `executeHidingStep`, leaving `needsBrain.js` pre-ladder as the single stale-T1 release owner.
+  - Added over-the-shoulder awareness in `src/bots/memory.js:scan` while `body.running` (actively fleeing): refreshes `seenAt` for an already-known live zombie within `min(maxRange, fleeDistM)` with LOS so fleeing bots finish reaching shelter (`WC-L2-23`, `WC-L3-50`), and immediately stops refreshing once LOS breaks (closed door / corner / > 20 m).
+  - Enforced the hard T1 invariant at the end of `needsBrain.tick()`: if `!state.goal` while a zombie is fresh or biting (including after `post_action`, `st.blocked`, or failed `moveTo`), immediately re-picks T1 (falling back to in-place `hide_here`) so a bot never ends a tick `goal=idle` under threat.
+- **Clean Stuck Tracking (`src/bots/needsBrain.js`, `botBody.js`):**
+  - `sameTileGameSec` now increments ONLY while `state.step === 'moving'` and resets in `clearGoal()` / goal change / tile change (eliminating `stuck_30m` firing while idle).
+  - Tightened `botBody.js` corner-snag check from `< 0.15 * stepLen` to `<= 0.05 * stepLen` so valid diagonal doorframe slides never false-block while true wall-grinds still trigger repath + `unpin`.
+- **Melee Close-In (`src/bots/needsSteps.js:executeFightStep`):**
+  - Melee pursuit now paths to exact `zTile` first (falling back to `{ adjacent: true }` only if unwalkable) and directly `sweepMove`s inward when on the same/adjacent tile (`2.0 m` center-to-center) until inside `meleeRangeM (1.4 m)`, eliminating the `0.6 m` zero-swing dead zone.
+- **Door Safety & Unified `canCloseDoor` (`src/bots/targetFinders.js`, `needsTargets.js`, `goalLadder.js`, `projects.js`):**
+  - T1 `hide_barricade` now requires `doors.length > 1` (never barricading a building's only door, matching T5 and preventing teammate lockouts).
+  - Unified `canCloseDoor(body, world, doorId)` (respecting `body.doorCloseWaitUntil`) across T1 `hide_close`, T3 `enter_rest` (`findRestTarget`), T3 `close_shelter_door`, and T5 `home_barricade_door`.
+  - Ordered indoor `findEscapeOtherExit` before `hide` when `threat.dist <= escapeDoorThreatM` (`4.5 m`) so blocked-door window/alt-door escape (`WC-L3-20`) works cleanly across the full threat band.
 
 ## v2.L3.13.1 — Layer 3.13 Fix Round 1: Door Lockout, Night T3↔T4 Ping-Pong, Stale Flee, Corner Snag, Fence Target & Police Upgrade
 - **Version bumped** to `v2.L3.13.1` (`src/version.js`, `data/settings.json`, `src/core/config.js`, `src/bots/botLog.js`, `CHANGELOG.md`) and preserved both user hotfixes (`config` destructure in `goalLadder.js` `pickTier3Safety` and `Number.isFinite(state?.projects?.recentWaveAtSec)` in `projects.js`).

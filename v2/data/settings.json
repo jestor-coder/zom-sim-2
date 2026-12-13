@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.13.1",
+  "version": "v2.L3.13.2",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -2529,8 +2529,8 @@
       "guardedGraceSec": 120,
       "fledTargetBlacklistSec": 300,
       "failCooldownSec": 300,
-      "fleeMaxMoveSec": 120,
-      "fleeStuckSec": 90
+      "fleeMaxMoveRealSec": 8,
+      "fleeStuckRealSec": 1.5
     }
   },
   "world": {

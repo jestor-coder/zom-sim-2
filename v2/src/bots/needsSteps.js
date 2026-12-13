@@ -294,17 +294,29 @@ export function executeFightStep(state, body, world, dt, ctx, cfg, helpers) {
   if (res.reason === 'no_ammo' || res.reason === 'no_weapon') { equipBest(body, config, { botLog, world }); state.rethinkTimer = 0; return; }
   if (res.reason === 'cooldown') return;
 
+  const meleeCloseM = Math.max(0.8, Number(config?.combat?.meleeRangeM ?? 1.4) - 0.15);
   if (!body.path.length) {
     const cur = body.getTile(world); const zTile = world.worldToTile(liveZ.x, liveZ.z);
-    if (!world.findPath(cur, zTile, { adjacent: true })) { clearGoal(body); return; }
-    const mv = moveTo(body, world, zTile, { adjacent: true, targetId });
-    if (!mv.ok) {
+    let mv = moveTo(body, world, zTile, { targetId });
+    if (!mv.ok) mv = moveTo(body, world, zTile, { adjacent: true, targetId });
+    if (!mv.ok && distToZ > 2.6) {
       if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', targetId, { ...mv, targetId, fromTile: cur, toTile: zTile, goal: 'fight', tier: 1, step: 'fighting' });
       recordFailure(body, world, targetId, mv.reason, cfg, config, false, 1); clearGoal(body); return;
     }
   }
   body.running = false;
-  if (body.stepMovement(world, dt, { botLog }).blocked) body.clearPath();
+  if (body.path.length > 1 || (body.path.length === 1 && (body.path[0].tx !== body.getTile(world).tx || body.path[0].tz !== body.getTile(world).tz))) {
+    if (body.stepMovement(world, dt, { botLog }).blocked) body.clearPath();
+  } else if (distToZ > meleeCloseM) {
+    // Already on zTile or adjacent tile (2.0m center > 1.4m meleeRangeM): close directly via sweepMove
+    const safeDt = Math.max(0, Math.min(Number(dt) || 0, 0.1));
+    const step = Math.min(distToZ - meleeCloseM * 0.8, body.walkSpeedMps * safeDt);
+    if (step > 0.005) {
+      const r = world.sweepMove({ x: body.x, z: body.z }, { x: body.x + ((liveZ.x - body.x) / distToZ) * step, z: body.z + ((liveZ.z - body.z) / distToZ) * step }, body.radiusM);
+      if (Number.isFinite(r.x) && Number.isFinite(r.z)) { body.x = r.x; body.z = r.z; }
+    }
+    body.clearPath();
+  }
 }
 
 export function executeBuildingStep(state, body, world, stepGameSec, ctx, cfg, helpers) {
@@ -323,39 +335,17 @@ export function executeBuildingStep(state, body, world, stepGameSec, ctx, cfg, h
 export function executeHidingStep(state, body, world, cur, botLog, config, cfg) {
   body.running = false; body.currentAction = { type: 'idle', hiding: true, targetId: state.goal?.targetId || null };
   const lc = cfg.ladder;
-  const danger = getRecentZombieDanger(body, lc.dangerClearM, state.gameTimeSec, lc.threatFreshSec);
-  if (danger.detected) {
-    const ts = Number.isFinite(danger.latestAt) ? danger.latestAt : state.gameTimeSec;
-    if (!Number.isFinite(state.lastDangerSeenSec) || ts > state.lastDangerSeenSec) state.lastDangerSeenSec = ts;
-  }
-  const dangerHeld = Number.isFinite(state.lastDangerSeenSec) && (state.gameTimeSec - state.lastDangerSeenSec) < lc.dangerClearSec;
-  if (!danger.detected && !dangerHeld) { state.rethinkTimer = 0; return; }
   if ((body.thirst <= cfg.hideBreakNeedAt || body.hunger <= cfg.hideBreakNeedAt) && isHideSafeToBreak(body, world, cfg, state.gameTimeSec, config)) {
     state.rethinkTimer = 0;
   } else if (lc.hideSafeSweep) {
     const vc = resolveValuesConfig(config); const ind = findIndoorsBuilding(body, world, cur);
+    const danger = getRecentZombieDanger(body, lc.dangerClearM, state.gameTimeSec, lc.threatFreshSec);
     if (ind?.obj?.id && !isBuildingSwept(body, state, ind.obj.id) && !danger.detected && !hasZombieWithinSafeM(body, vc.lookAroundSafeM, state.gameTimeSec, lc.dangerClearSec)) state.rethinkTimer = 0;
   }
 }
 
 export function executeMovingStep(state, body, world, dt, stepGameSec, botLog, config, cfg, helpers) {
   const { clearGoal, recordFailure, blacklistId, noteTileGoalFail, markUpgradeDone, recordUpgradeFail } = helpers;
-  if (state.goal?.tier === 1) {
-    const lc = cfg.ladder;
-    const danger = getRecentZombieDanger(body, lc.dangerClearM, state.gameTimeSec, lc.threatFreshSec);
-    const dangerHeld = Number.isFinite(state.lastDangerSeenSec) && (state.gameTimeSec - state.lastDangerSeenSec) < lc.dangerClearSec;
-    if (!danger.detected && !dangerHeld) { clearGoal(body); return; }
-    if (state.goal.name === 'flee') {
-      const elapsedFlee = Number.isFinite(state.fleeStartedSec) ? (state.gameTimeSec - state.fleeStartedSec) : 0;
-      if (elapsedFlee >= lc.fleeMaxMoveSec || state.sameTileGameSec >= lc.fleeStuckSec) {
-        if (state.goal.plan === 'flee_shelter') {
-          if (state.goal.doorId) blacklistId(state.goal.doorId, cfg, lc.fledTargetBlacklistSec);
-          if (state.goal.targetId) blacklistId(state.goal.targetId, cfg, lc.fledTargetBlacklistSec);
-        }
-        clearGoal(body); return;
-      }
-    }
-  }
   if (state.goal?.name === 'upgradeGear' && state.goal.targetId) {
     const vc = resolveValuesConfig(config); const tid = state.goal.targetId;
     state.upgradeWalkSec[tid] = (state.upgradeWalkSec[tid] || 0) + stepGameSec;

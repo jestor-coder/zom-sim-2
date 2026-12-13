@@ -256,12 +256,19 @@ export const findNearestThreatZombie = (body, fleeDistM, gameTimeSec, maxAgeSec 
 
 export const isSecuredSafeRoom = (world, bObj) => Boolean(world && bObj && [...(bObj.props?.windowIds || []), ...(bObj.props?.doorIds || [])].some((id) => { const o = world.getObject(id); return o && (o.props?.boarded || o.props?.state === 'barricaded'); }));
 
+// === CAN_CLOSE_DOOR (single door-close eligibility check shared by T1/T3/T5) ===
+export function canCloseDoor(body, world, doorId) {
+  const d = (body && world && doorId) ? world.getObject(doorId) : null;
+  if (!d || d.kind !== 'door' || isClosedDoor(d) || d.props?.locked || d.props?.state !== 'intact') return false;
+  const t = world.getTime?.(); return !(t && (body.doorCloseWaitUntil?.[doorId] ?? 0) > t.day * 24 + t.hourFloat);
+}
+
 export function findRestTarget(body, world, curTile, isBlacklisted, state = null, config = null) {
   if (!body.memory) return null;
   const inside = findIndoorsBuilding(body, world, curTile);
   if (inside) {
     const doors = getBuildingDoors(world, inside.obj);
-    const openDoor = doors.find((d) => !isClosedDoor(d) && !d.props?.locked && d.props?.state === 'intact');
+    const openDoor = doors.find((d) => canCloseDoor(body, world, d.id));
     const openIp = openDoor ? getTargetIp(world, openDoor.id, ['exit']) : null;
     const canClose = Boolean(openIp && isReachable(world, curTile, openIp));
     return { id: inside.id, doorId: canClose ? openDoor.id : (doors[0]?.id || null), ip: canClose ? openIp : null, insideNow: !canClose };
