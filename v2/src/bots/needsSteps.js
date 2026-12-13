@@ -13,6 +13,7 @@ import { attack } from './combat.js';
 
 export function tryCloseDoorSafe(body, world, doorId, botLog) {
   if (!doorId) return false;
+  { const t = world.getTime(); if ((body.doorCloseWaitUntil?.[doorId] ?? 0) > t.day * 24 + t.hourFloat) return false; } // still waiting after a blocked close
   const dObj = world.getObject(doorId);
   if (!dObj || dObj.kind !== 'door' || isClosedDoor(dObj) || dObj.props?.state !== 'intact') return false;
   const res = closeDoor(body, world, doorId);
