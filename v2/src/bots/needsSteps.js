@@ -17,6 +17,7 @@ export function tryCloseDoorSafe(body, world, doorId, botLog) {
   if (!dObj || dObj.kind !== 'door' || isClosedDoor(dObj) || dObj.props?.state !== 'intact') return false;
   const res = closeDoor(body, world, doorId);
   if (botLog) botLog.record(world.getTime(), body.id, 'closeDoor', doorId, res);
+  if (!res.ok && res.reason === 'body_in_door') { const t = world.getTime(); (body.doorCloseWaitUntil ||= {})[doorId] = t.day * 24 + t.hourFloat + 0.5; } // blocked by a body: wait 30 game min before retrying
   return res.ok;
 }
 

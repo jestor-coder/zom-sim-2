@@ -203,6 +203,7 @@ export function pickTier3Safety(ctx) {
   if (inShelterWin && lc.closeShelterDoorAtNight && indoors) {
     const openDoor = getBuildingDoors(world, indoors.obj).find((d) => {
       if (isClosedDoor(d) || d.props?.locked || d.props?.state !== 'intact') return false;
+      const t = world.getTime?.(); if (t && (body.doorCloseWaitUntil?.[d.id] ?? 0) > t.day * 24 + t.hourFloat) return false; // door blocked by a body recently: wait
       const ip = getTargetIp(world, d.id, ['exit']);
       return Boolean(ip && isReachable(world, curTile, ip));
     });
