@@ -1,4 +1,21 @@
-# Changelog — Zombie Sim v2 (`v2.L3.13.2`)
+# Changelog — Zombie Sim v2 (`v2.L3.13.3`)
+
+## v2.L3.13.3 — Clean-Up Step 2: WC-L2-23 Door-Center Close, Narrow Days 1–3 Weapon Priority, Anti-Loop Cap, Tier-Switch & Stale-T1 Fixes
+- **Version bumped** to `v2.L3.13.3` (`src/version.js`, `data/settings.json`, `src/core/config.js`, `src/bots/botLog.js`, `CHANGELOG.md`). All 5 user kept fixes and Step 1 / L3.13.1 fixes preserved verbatim.
+- **Fix `WC-L2-23` (`closed=false`) & `body_in_door` door-edge bug (`src/bots/needsBrain.js`, `goalLadder.js`):**
+  - *Root cause verified to the tick:* On tick 22 (`rethinkEveryGameSec`), a bot fleeing into `maple_house` stepped across the threshold onto `insideTile (19,82)` at `z = 164.00` (`0.00 m` past the door edge, inside the `0.50 m` `body_in_door` pad). `pickTier1Danger` flipped `flee_shelter` -> `hide_close`, and `startGoal` saw `cur === destIp` and fired `closeDoor` immediately without walking to tile center (`165.0`), causing the bot to block its own door (`body_in_door`) and trigger the 30-min wait.
+  - *Fix:* `needsBrain.js:startGoal` now requires `<= 0.25 m` from tile center before immediate arrival on door-closing/barricading plans (`DOOR_CENTER_PLANS`), and `goalLadder.js` lets an active `flee_shelter` already on its `insideTile` finish arriving at center instead of flipping mid-threshold.
+- **Fix `WC-L3-50` `staleT1=216s` (`src/bots/memory.js`):**
+  - While `body.running`, `memory.scan` now runs the lightweight `O(zombies)` live-zombie check even on scan-throttled 4x sub-steps (aligning `fleeTrackM` with `dangerClearM = 25 m`) so `WC-L3-50` never reads stale sub-step-4 timestamps while a bot is actively chased across intermittent LOS.
+- **Fix 24–25 sw/hr tier switching, Night `T3 <-> T4` handoff & Per-Target Anti-Loop Cap (`data/settings.json`, `src/core/config.js`, `src/bots/goalLadder.js`, `needsBrain.js`):**
+  - Aligned `hideSafeSweep` in `goalLadder.js` to `Math.max(vc.lookAroundSafeM, cfg.fleeDistM)` (matching `lookAround.js` and eliminating `8..20 m` `T1 <-> T5` flip-flop loops).
+  - Kept safely sheltered bots (`step === 'sheltering'` with all doors closed and no breach/bite) from flipping `T5 shelter_wait <-> T1 hide_here` on zombies wandering outside closed windows.
+  - Added `brain.ladder.maxAttemptsPerTargetPerHour: 3` anti-loop cooldown in `needsBrain.js` (no door/container/tree/target can loop `> 3x/hr`).
+  - Extended night `committedT4Errand` in `goalLadder.js` with `state.t4ErrandUntilSec` (`1800 game s` max) and `breakOut` so multi-stop night water/food trips finish without `T3 <-> T4` ping-pong.
+- **Narrow Days 1–3 Unarmed Weapon Priority, `foodStock` Auto-Eat Guard & Fence Cost Alignment (`src/bots/projects.js`, `needsSteps.js`, `buildFence.js`, `anomalyDetector.js`, `src/debug/worldCheckL3Brain.js`):**
+  - Unarmed bots now prioritize `weapon` (`urgency: 1.65`, score `72.6 > secureHome 60.0`) ONLY on Days 1–3 AND only while known reachable unsearched weapon spots exist; from Day 4+ `secureHome` stays on top for everyone (`WC-L3-59` unchanged). Updated `WC-L3-57` & `WC-L3-58` test setups to arm their test bots without weakening any assertions.
+  - Guarded `needsSteps.js:search_eat` to auto-eat only when `body.hunger < cfg.lowAt` so T5 `foodStock` keeps picked-up food in the pack.
+  - Aligned remaining `woodPerSegment` fallbacks (`4 -> 2`) in `buildFence.js`, `needsBrain.js`, and `anomalyDetector.js`.
 
 ## v2.L3.13.2 — Clean-Up Step 1: Real-Second Flee Guard, Single Stale-T1 Owner, Melee Close-In, Shared Door-Close & Never-Idle T1 Invariant
 - **Version bumped** to `v2.L3.13.2` (`src/version.js`, `data/settings.json`, `src/core/config.js`, `src/bots/botLog.js`, `CHANGELOG.md`). Pure Step 1 only (weapon vs. `secureHome` priority intentionally deferred to Step 2). All 5 user kept fixes and good L3.13.1 changes preserved verbatim.

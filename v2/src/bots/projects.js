@@ -188,6 +188,8 @@ export function evaluateProjects(body, world, state, config = null, opts = {}) {
   const isGuarded = (ip) => isTargetGuarded(body, world, ip, nowSec, lc);
   const armed = hasUsableWeapon(body, config); const gunArmed = hasGunWithAmmo(body, config);
   const weaponProg = gunArmed ? 1.0 : (armed ? 0.65 : 0);
+  const dayNow = Math.max(1, Math.floor(Number(world.getTime?.()?.day ?? 1)));
+  const hasWeaponSpot = !armed && dayNow <= 3 && Boolean(findGearContainerTarget(body, world, curTile, isBlk, null, (id) => Boolean(state?.gearSearched?.[id]), state, null, config));
 
   const knownPlots = body?.memory ? body.memory.recall('garden_plot', body) : [];
   let plotsGood = 0;
@@ -219,7 +221,7 @@ export function evaluateProjects(body, world, state, config = null, opts = {}) {
       id: 'weapon', progress: () => weaponProg, done: armed,
       needs: () => (gunArmed ? 'armed(gun)' : (armed ? 'armed(melee)' : 'find weapon')),
       label: () => (weaponProg > 0 ? `weapon(${Math.round(weaponProg * 100)}%)` : 'weapon'),
-      urgency: () => (armed ? 0 : 1.0),
+      urgency: () => (armed ? 0 : (hasWeaponSpot ? 1.65 : 1.0)),
       nextStep: (ctx) => {
         if (armed || ctx.inFleeCalm || ctx.blockNewLootAtNight) return null;
         const gear = findGearContainerTarget(body, world, curTile, isBlk, ctx.visitedSet, ctx.isGearSearched, state, ctx.indoorsBldgId, config);

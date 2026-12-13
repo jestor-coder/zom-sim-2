@@ -77,6 +77,7 @@ export function checkL3ProjectPauseAndResume(options = {}) {
   if (!home || !pos || !tree) return { pass: false, details: 'missing home or tree' };
 
   const bot = createBotBody({ id: 'b_p57', x: pos.x, z: pos.z, hp: 100, hunger: 95, thirst: 95, energy: 95, fear: 0, config });
+  bot.addItem('fire_axe', 1); equipBest(bot, config);
   seedLocalTownKnowledge(bot, world, config);
   bot.memory.seed({ id: tree.id, kind: 'tree', x: tree.pose.x, z: tree.pose.z, state: 'intact', seenAt: 0 });
   const br = createNeedsBrain(0);
@@ -126,6 +127,7 @@ export function checkL3ProjectWoodBatching(options = {}) {
 
   // 1. Carrying wood > woodTarget (7) but < batchTarget (10) -> still picks gatherWood
   const b1 = createBotBody({ id: 'b_w58a', x: pos.x, z: pos.z, hp: 100, hunger: 95, thirst: 95, energy: 95, fear: 0, config });
+  b1.addItem('fire_axe', 1); equipBest(b1, config);
   seedLocalTownKnowledge(b1, world, config);
   b1.memory.seed({ id: tree.id, kind: 'tree', x: tree.pose.x, z: tree.pose.z, state: 'intact', seenAt: 0 });
   b1.addItem('wood', woodTarget + 1);
@@ -136,6 +138,7 @@ export function checkL3ProjectWoodBatching(options = {}) {
 
   // 2. Carrying wood >= batchTarget (10) -> stops chopping and picks buildFence
   const b2 = createBotBody({ id: 'b_w58b', x: pos.x, z: pos.z, hp: 100, hunger: 95, thirst: 95, energy: 95, fear: 0, config });
+  b2.addItem('fire_axe', 1); equipBest(b2, config);
   seedLocalTownKnowledge(b2, world, config);
   b2.memory.seed({ id: tree.id, kind: 'tree', x: tree.pose.x, z: tree.pose.z, state: 'intact', seenAt: 0 });
   b2.addItem('wood', batchTarget);

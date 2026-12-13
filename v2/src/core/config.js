@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.13.2',
+  version: 'v2.L3.13.3',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -222,7 +222,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
       hideSafeSweep: true, gunCloseKeepFightM: 3.5, closeShelterDoorAtNight: true,
       dangerClearM: 25, dangerClearSec: 60, threatFreshSec: 30, memoryRouteSec: 600,
       hpCriticalAt: 25, hpLowAt: 60, shelterHour: 19, shelterLeadHours: 1, maxTierSwitchesPerHour: 6,
-      guardedTargetM: 12, guardedMemorySec: 600, guardedGraceSec: 120, fledTargetBlacklistSec: 300, failCooldownSec: 300, fleeMaxMoveRealSec: 8, fleeStuckRealSec: 1.5,
+      guardedTargetM: 12, guardedMemorySec: 600, guardedGraceSec: 120, fledTargetBlacklistSec: 300, failCooldownSec: 300, fleeMaxMoveRealSec: 8, fleeStuckRealSec: 1.5, maxAttemptsPerTargetPerHour: 3,
     },
   },
   ai: {

@@ -41,6 +41,7 @@ export function resolveLadderConfig(config = null) {
     failCooldownSec: Math.max(30, Number(l.failCooldownSec ?? 300)),
     fleeMaxMoveRealSec: Math.max(1, Number(l.fleeMaxMoveRealSec ?? 8)),
     fleeStuckRealSec: Math.max(0.5, Number(l.fleeStuckRealSec ?? 1.5)),
+    maxAttemptsPerTargetPerHour: Math.max(1, Math.floor(Number(l.maxAttemptsPerTargetPerHour ?? 3))),
   };
 }
 
@@ -124,6 +125,10 @@ export function pickTier1Danger(ctx) {
     if (escExit && isReachable(world, curTile, escExit.ip)) return { ...escExit, tier: 1, name: 'flee', score: Math.max(body.fear, 15), need: 'fear', needVal: Math.round(body.fear) };
   }
 
+  if (indoors && state.goal?.plan === 'flee_shelter' && state.step === 'moving' && body.path.length > 0 && state.goal.ip && curTile.tx === state.goal.ip.tx && curTile.tz === state.goal.ip.tz) {
+    return { ...state.goal, tier: 1, score: Math.max(body.fear, 15), needVal: Math.round(body.fear) };
+  }
+
   if (indoors && (!threat || threat.dist > lc.gunCloseKeepFightM)) {
     const hideBreakAt = Number(cfg.hideBreakNeedAt ?? cfg.criticalAt ?? 10);
     const critNoCarry = (body.thirst <= hideBreakAt && !body.hasItem('water_bottle', 1)) || (body.hunger <= hideBreakAt && !body.hasItem('food', 1));
@@ -137,9 +142,10 @@ export function pickTier1Danger(ctx) {
       return Boolean(ip && isReachable(world, curTile, ip));
     });
 
+    if (state.step === 'sheltering' && !openDoor && !beingBitten) return null;
     if (lc.hideSafeSweep && !openDoor && !threat && indoors.obj?.id &&
         !isBuildingSwept(body, state, indoors.obj.id) &&
-        !hasZombieWithinSafeM(body, ctx.vc.lookAroundSafeM, state.gameTimeSec, lc.dangerClearSec) &&
+        !hasZombieWithinSafeM(body, Math.max(ctx.vc.lookAroundSafeM, cfg.fleeDistM), state.gameTimeSec, lc.dangerClearSec) &&
         body.hunger >= cfg.lowAt && body.thirst >= cfg.lowAt && body.energy >= cfg.lowAt) return null;
 
     const activeDanger = Boolean(threat || dangerHeld);
@@ -192,7 +198,9 @@ export function pickTier2Critical(ctx) {
 export function pickTier3Safety(ctx) {
   const { body, world, curTile, cfg, lc, state, isBlacklisted, config, indoors, inShelterWin, isNight, threat, beingBitten } = ctx;
   if ((threat && threat.dist <= cfg.fleeDistM) || beingBitten) return null;
-  const committedT4Errand = Boolean(state.goal && state.goal.tier === 4 && state.step !== 'idle' && (state.goal.name === 'drinkWater' || state.goal.name === 'eatFood' || state.goal.name === 'heal'));
+  const t4NeedOpen = body.thirst < cfg.lowAt || body.hunger < cfg.lowAt || body.hp < lc.hpLowAt;
+  const t4WindowActive = Boolean(t4NeedOpen && body.energy > cfg.criticalAt && Number.isFinite(state.t4ErrandUntilSec) && state.gameTimeSec < state.t4ErrandUntilSec);
+  const committedT4Errand = Boolean(t4WindowActive || (state.goal && state.goal.tier === 4 && state.step !== 'idle' && (state.goal.name === 'drinkWater' || state.goal.name === 'eatFood' || state.goal.name === 'heal' || state.goal.name === 'breakOut')));
 
   if (inShelterWin && !indoors && !committedT4Errand) {
     const sh = findRestTarget(body, world, curTile, isBlacklisted, state, config);
@@ -203,7 +211,7 @@ export function pickTier3Safety(ctx) {
 
   const activeRest = state.goal?.name === 'rest' && state.step === 'resting' && body.energy < cfg.restUntil;
   const proactiveThresh = (isNight || inShelterWin) ? cfg.restProactiveAtNight : cfg.restProactiveAt;
-  if (body.energy < cfg.lowAt || activeRest || (!committedT4Errand && body.energy < proactiveThresh)) {
+  if ((body.energy < cfg.lowAt && (!committedT4Errand || body.energy <= cfg.criticalAt)) || activeRest || (!committedT4Errand && body.energy < proactiveThresh)) {
     const val = Math.round(body.energy);
     const sh = findRestTarget(body, world, curTile, isBlacklisted, state, config);
     if (sh && (!sh.ip || isReachable(world, curTile, sh.ip))) {

@@ -188,10 +188,11 @@ export function createMemory(initial = null) {
     const now = Number(gameTimeSec) || 0;
     const force = Boolean(options?.force);
 
-    if (!force && lastScanAt !== null && (now - lastScanAt) < memCfg.scanEveryGameSec) {
+    const throttled = !force && lastScanAt !== null && (now - lastScanAt) < memCfg.scanEveryGameSec;
+    if (throttled && !(body.running && Array.isArray(options?.zombies) && options.zombies.length)) {
       return { scanned: false, seen: 0 };
     }
-    lastScanAt = now;
+    if (!throttled) lastScanAt = now;
 
     const origin = { x: Number(body.x) || 0, z: Number(body.z) || 0 };
     lastOriginX = origin.x;
@@ -223,7 +224,7 @@ export function createMemory(initial = null) {
     let zombiesSeen = 0;
     const liveZombies = Array.isArray(options?.zombies) ? options.zombies : [];
     const aliveZombieIds = new Set();
-    const fleeTrackM = Math.min(maxRange, Number(config?.brain?.fleeDistM ?? 20));
+    const fleeTrackM = Math.min(maxRange, Number(config?.brain?.ladder?.dangerClearM ?? 25));
     for (const z of liveZombies) {
       if (!z || z.dead || z.hp <= 0) continue;
       aliveZombieIds.add(z.id);
@@ -234,6 +235,7 @@ export function createMemory(initial = null) {
         objects.set(z.id, { id: z.id, kind: 'zombie', x: Number(z.x), z: Number(z.z), state: String(z.state || 'WANDER'), seenAt: now });
       }
     }
+    if (throttled) return { scanned: false, seen: zombiesSeen, zombiesSeen };
 
     if (!force && worldVersion !== undefined && worldVersion === lastWorldVersion &&
         sightKey === lastSightKey && lastFacing !== null &&

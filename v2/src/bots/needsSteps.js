@@ -255,7 +255,8 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     delete state.failStreaks[g.targetId];
     stockUpContainer(body, world, g.targetId, ['food', 'water_bottle', 'empty_bottle', ...COMBAT_LOOT_ITEMS], botLog, config, state.gameTimeSec);
     if (markGearSearched && !(world.getObject(g.targetId)?.props?.contents || []).some((c) => COMBAT_LOOT_SET.has(c.item) && c.qty > 0)) markGearSearched(g.targetId);
-    state.step = 'post_action'; state.nextVerb = 'eat';
+    if (body.hunger < cfg.lowAt) { state.step = 'post_action'; state.nextVerb = 'eat'; return; }
+    clearGoal(body);
   }
 }
 

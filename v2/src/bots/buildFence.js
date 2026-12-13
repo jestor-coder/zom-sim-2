@@ -16,7 +16,7 @@ export function resolveFenceConfig(config) {
   const b = config?.build || {};
   const order = Array.isArray(f.order) && f.order.length ? f.order : (Array.isArray(b.path) && b.path.length ? b.path : DEFAULT_ORDER);
   return {
-    woodPerSegment: Math.max(1, Math.floor(Number(f.woodPerSegment ?? 4))),
+    woodPerSegment: Math.max(1, Math.floor(Number(f.woodPerSegment ?? 2))),
     upgradeCost: Math.max(1, Math.floor(Number(f.upgradeCost ?? 2))),
     hostileDistM: Math.max(1.5, Number(f.hostileDistM ?? 3.2)),
     order,
