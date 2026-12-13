@@ -4,17 +4,17 @@
 // A higher tier ALWAYS preempts a lower tier; scores only rank siblings within the same tier.
 // Zero Three.js, zero DOM, zero window.
 
-import { TAGS, isClosedDoor, resolveGardenConfig } from '../world/worldIndex.js';
+import { isClosedDoor } from '../world/worldIndex.js';
 import { hasGunWithAmmo, getBestWeaponId, getWeaponsTable } from './equip.js';
-import { findFenceBuildTarget, findSeenWindowToBarricade } from './buildFence.js';
+import { findSeenWindowToBarricade } from './buildFence.js';
 import { findEscapeOtherExit } from './escapeExit.js';
-import { resolveValuesConfig, getDayPhase } from './itemValue.js';
-import { findBestUpgradeTarget } from './placeRep.js';
+import { resolveValuesConfig } from './itemValue.js';
 import { findLookAroundCandidate, isBuildingSwept, hasZombieWithinSafeM } from './lookAround.js';
+import { pickProjectGoal } from './projects.js';
 import {
-  getTargetIp, isReachable, isTargetGuarded, findWaterTarget, findFoodContainerTarget,
-  findWaterContainerTarget, findGardenTarget, findTendGardenTarget, findBandageContainerTarget,
-  findGearContainerTarget, findTreeTarget, findIndoorsBuilding, getBuildingDoors,
+  getTargetIp, isReachable, findWaterTarget, findFoodContainerTarget,
+  findWaterContainerTarget, findGardenTarget, findBandageContainerTarget,
+  findIndoorsBuilding, getBuildingDoors,
   getNearbyRememberedZombies, getRecentZombieDanger, isHideSafeToBreak, findRestTarget,
   isFleeSpotOk, findFleeShelterTarget, pickFleeAwayTile, breakOutGoal,
 } from './targetFinders.js';
@@ -69,7 +69,7 @@ function buildEatGoal(ctx, tier, score) {
   const val = Math.round(body.hunger); const isCritical = tier === 2;
   if (body.hasItem('food', 1)) return { tier, name: 'eatFood', score, need: 'hunger', needVal: val, targetId: null, ip: null, plan: 'eat' };
   const cont = findFoodContainerTarget(body, world, curTile, isBlacklisted, config, state, indoorsBldgId, { isCritical });
-  const nowSec = typeof world.getGameTimeSec === 'function' ? world.getGameTimeSec() : state.gameTimeSec;
+  const nowSec = Math.max(typeof world.getGameTimeSec === 'function' ? world.getGameTimeSec() : 0, Number(state?.gameTimeSec ?? 0));
   const garden = findGardenTarget(body, world, curTile, isBlacklisted, nowSec, config, { isCritical });
   if (garden && (!cont || cont.plan === 'food_enter' || cont.searched || (Number.isFinite(garden.dist) && Number.isFinite(cont.dist) && garden.dist <= cont.dist))) {
     return { tier, name: 'eatFood', score, need: 'hunger', needVal: val, targetId: garden.id, ip: garden.ip, plan: 'harvest_garden' };
@@ -180,7 +180,7 @@ export function pickTier3Safety(ctx) {
   if ((threat && threat.dist <= cfg.fleeDistM) || beingBitten) return null;
 
   if (inShelterWin && !indoors) {
-    const sh = findRestTarget(body, world, curTile, isBlacklisted);
+    const sh = findRestTarget(body, world, curTile, isBlacklisted, state, config);
     if (sh && sh.ip && isReachable(world, curTile, sh.ip)) {
       return { tier: 3, name: 'shelter', score: 90, need: 'night', needVal: Math.round(Number(world.getTime?.()?.hourFloat ?? lc.shelterHour)), targetId: sh.id, doorId: sh.doorId, ip: sh.ip, plan: 'enter_shelter' };
     }
@@ -190,7 +190,7 @@ export function pickTier3Safety(ctx) {
   const proactiveThresh = (isNight || inShelterWin) ? cfg.restProactiveAtNight : cfg.restProactiveAt;
   if (body.energy < cfg.lowAt || activeRest || body.energy < proactiveThresh) {
     const val = Math.round(body.energy);
-    const sh = findRestTarget(body, world, curTile, isBlacklisted);
+    const sh = findRestTarget(body, world, curTile, isBlacklisted, state, config);
     if (sh && (!sh.ip || isReachable(world, curTile, sh.ip))) {
       return { tier: 3, name: 'rest', score: 100 - body.energy, need: 'energy', needVal: val, targetId: sh.id, doorId: sh.doorId, ip: sh.ip, plan: sh.insideNow ? 'rest_here' : 'enter_rest' };
     }
@@ -229,80 +229,25 @@ export function pickTier4Needs(ctx) {
 }
 
 export function pickTier5Progress(ctx) {
-  const { body, world, rng, curTile, cfg, lc, state, isBlacklisted, config, visitedSet, isGearSearched, indoors, indoorsBldgId, vc, armed, inShelterWin, isNight, aiHook } = ctx;
+  const { body, world, curTile, cfg, lc, state, isBlacklisted, config, indoors, vc, inShelterWin, isNight, aiHook } = ctx;
   if (typeof aiHook === 'function') { const aiGoal = aiHook(); if (aiGoal) return { ...aiGoal, tier: 5 }; }
-
-  const cands = [];
-  const phase = getDayPhase(world.getTime?.()?.day ?? 1, config);
-  const pCfg = phase.cfg;
-  const homeMem = body.memory ? (body.memory.recall('building', body).find((e) => world.getObject(e.id)?.tags?.includes(TAGS.HOME_BASE)) || null) : null;
-  const tileSizeM = Math.max(1, Number(world.getMapInfo?.()?.tileSizeM ?? 2));
-  const tripMultFor = (ip) => {
-    if (!homeMem || !ip || phase.name !== 'settle') return 1.0;
-    return Math.hypot(ip.tx - homeMem.x / tileSizeM, ip.tz - homeMem.z / tileSizeM) <= vc.nearbyTilesFromBase ? Number(pCfg.nearbyLootMult ?? 1.3) : Number(pCfg.longTripMult ?? 0.5);
-  };
-
   if (indoors) {
     const sweepCand = findLookAroundCandidate(body, world, curTile, indoors, cfg, state, isBlacklisted, config, { getTargetIp, isReachable });
-    if (sweepCand) cands.push({ ...sweepCand, tier: 5 });
+    if (sweepCand) return { ...sweepCand, tier: 5 };
   }
   if (inShelterWin && indoors) {
-    return cands.length ? cands[0] : { tier: 5, name: 'shelter', score: 1, need: 'night', needVal: Math.round(Number(world.getTime?.()?.hourFloat ?? lc.shelterHour)), targetId: indoors.id, ip: null, plan: 'shelter_wait' };
+    return { tier: 5, name: 'shelter', score: 1, need: 'night', needVal: Math.round(Number(world.getTime?.()?.hourFloat ?? lc.shelterHour)), targetId: indoors.id, ip: null, plan: 'shelter_wait' };
   }
-
   const lastCalmRef = Math.max(Number.isFinite(state.lastFleeGameSec) ? state.lastFleeGameSec : -Infinity, Number.isFinite(state.lastThreatSeenSec) ? state.lastThreatSeenSec : -Infinity);
   const inFleeCalm = Number.isFinite(state.lastFleeGameSec) && (state.gameTimeSec - lastCalmRef) < cfg.fleeCalmSec;
   const blockNewLootAtNight = Boolean((isNight || inShelterWin) && vc.nightNoNewLoot);
-  const isGuarded = (ip) => isTargetGuarded(body, world, ip, state.gameTimeSec, lc);
-  const clockNow = typeof world.getGameTimeSec === 'function' ? world.getGameTimeSec() : state.gameTimeSec;
-
-  if (!armed && !inFleeCalm) {
-    const gear = findGearContainerTarget(body, world, curTile, isBlacklisted, visitedSet, isGearSearched, state, indoorsBldgId, config);
-    if (gear && !(blockNewLootAtNight && gear.plan === 'gear_enter')) {
-      const baseG = cfg.gearUpWish + (gear.prio === 0 ? (cfg.gearUpPriorityBonus ?? 10) : 0);
-      cands.push({ tier: 5, name: 'gearUp', score: baseG * Math.max(1.0, tripMultFor(gear.ip)), need: 'weapon', needVal: 0, targetId: gear.id, ip: gear.ip, plan: gear.plan });
-    } else if (!blockNewLootAtNight) {
-      cands.push(breakOutGoal(world, curTile, indoors, 'weapon', 0, cfg.gearUpExploreWish ?? 29, 5) || { tier: 5, name: 'explore', score: cfg.gearUpExploreWish ?? 29, need: 'weapon', needVal: 0, targetId: null, ip: null, plan: 'explore', preferBuildings: true });
-    }
-  } else if (armed && !inFleeCalm && !blockNewLootAtNight) {
-    const upg = findBestUpgradeTarget(body, world, curTile, config, isBlacklisted, state, { isReachable, getTargetIp, indoorsBuildingId: indoorsBldgId, isGuarded });
-    if (upg) cands.push({ tier: 5, name: 'upgradeGear', score: upg.score * tripMultFor(upg.ip), need: 'upgrade', needVal: Math.round(upg.rawGap), targetId: upg.id, ip: upg.ip, plan: upg.plan });
+  const zOutsideRecent = Boolean(indoors && inFleeCalm && hasZombieWithinSafeM(body, cfg.fleeDistM, state.gameTimeSec, cfg.fleeCalmSec));
+  const projectGoal = pickProjectGoal({ ...ctx, inFleeCalm, blockNewLootAtNight });
+  if (zOutsideRecent && projectGoal && projectGoal.plan !== 'home_barricade_window' && projectGoal.plan !== 'home_barricade_door' && projectGoal.plan !== 'look_around_scan') {
+    return { tier: 5, name: 'shelter', score: 1, need: 'calm', needVal: Math.round(body.fear), targetId: indoors.id, ip: null, plan: 'shelter_wait' };
   }
-
-  if (!inFleeCalm && !blockNewLootAtNight && (phase.name === 'expand' || body.countItem('food') < 1) && (body.countItem('food') < 2 || body.countItem('water_bottle') < 1)) {
-    const ripeG = findGardenTarget(body, world, curTile, isBlacklisted, clockNow, config, { isCritical: false });
-    const stock = ripeG || findFoodContainerTarget(body, world, curTile, isBlacklisted, config, state, indoorsBldgId, { isCritical: false });
-    if (stock) cands.push({ tier: 5, name: 'eatFood', score: cfg.woodWish * Number(pCfg.foodWaterMult ?? 1.5), need: 'stock', needVal: body.countItem('food'), targetId: stock.id, ip: stock.ip, plan: stock.plan });
-  }
-
-  if (!inFleeCalm && !inShelterWin && !isNight) {
-    const gCfg = resolveGardenConfig(config);
-    const tend = findTendGardenTarget(body, world, curTile, isBlacklisted, clockNow, config);
-    if (tend) cands.push({ tier: 5, name: 'tendGarden', score: gCfg.tendWish, need: 'garden', needVal: 0, targetId: tend.id, ip: tend.ip, plan: 'tend_garden' });
-  }
-
-  const woodQty = body.countItem('wood');
-  const buildPhaseMult = armed ? Number(pCfg.barricadeWoodFenceMult ?? 1.0) : 1.0;
-  if (!inFleeCalm && woodQty >= cfg.fenceWood) {
-    const fTarget = findFenceBuildTarget(body, world, curTile, isBlacklisted);
-    if (fTarget && !isGuarded(fTarget.ip)) cands.push({ tier: 5, name: 'buildFence', score: cfg.buildFenceWish * buildPhaseMult, need: 'wood', needVal: woodQty, targetId: fTarget.baseId, fenceTile: fTarget.tile, fenceKey: fTarget.key, ip: fTarget.ip, plan: 'build_fence' });
-  }
-  if (!inFleeCalm && woodQty < cfg.woodTarget) {
-    const tree = findTreeTarget(body, world, curTile, isBlacklisted, config, state);
-    if (tree) cands.push({ tier: 5, name: 'gatherWood', score: cfg.woodWish * buildPhaseMult, need: 'wood', needVal: woodQty, targetId: tree.id, ip: tree.ip, plan: 'chop' });
-  }
-
-  cands.push(breakOutGoal(world, curTile, indoors, 'explore', state.visited.length, cfg.exploreBase, 5) || { tier: 5, name: 'explore', score: cfg.exploreBase, need: 'explore', needVal: state.visited.length, targetId: null, ip: null, plan: 'explore', preferBuildings: false });
-
-  if (state.goal && state.goal.tier === 5 && state.step !== 'idle') {
-    for (const c of cands) if (c.name === state.goal.name) c.score += cfg.commitBonus;
-  }
-  let bestScore = -Infinity;
-  for (const c of cands) if (c.score > bestScore) bestScore = c.score;
-  const tied = cands.filter((c) => Math.abs(c.score - bestScore) < 1e-6);
-  return tied.length > 1 && rng ? rng.pick(tied) : tied[0];
+  return projectGoal;
 }
-
 const TIERS = [pickTier1Danger, pickTier2Critical, pickTier3Safety, pickTier4Needs, pickTier5Progress];
 
 export function pickGoalFromLadder(body, world, rng, cfg, state, isBlacklisted, config = null, visitedSet = null, isGearSearched = null, aiHook = null) {

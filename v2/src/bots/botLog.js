@@ -56,6 +56,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
   const moveFailStats = { byReason: {}, byTarget: {} };
   const actionFailStats = {};
   const failEvents = [];
+  const planHistory = [];
   const combatStats = { killsByBot: {}, shotsFired: 0, shotsHit: 0, ammoUsed: 0, deaths: 0 };
 
   function resetCounts() {
@@ -120,6 +121,12 @@ export function createBotLog(maxEntries = 1000, config = null) {
       line = `[${stamp}] stuck ${botId} ${targetStr} (${reason})`;
     } else if (action === 'pinDiag') {
       line = `[${stamp}] pinDiag ${botId} ${result?.detail || targetStr}`;
+    } else if (action === 'plan') {
+      line = `[plan] ${botId} ${targetStr}`;
+    } else if (action === 'review') {
+      line = `[review] ${botId} ${targetStr}`;
+    } else if (action === 'wave') {
+      line = `[wave] ${targetStr}`;
     } else if (action === 'moveTo' && !ok) {
       const tId = String(result?.targetId || targetStr);
       const fromStr = result?.fromTile ? `(${result.fromTile.tx},${result.fromTile.tz})` : '';
@@ -144,7 +151,8 @@ export function createBotLog(maxEntries = 1000, config = null) {
       combatStats.deaths += 1;
     }
 
-    if (action !== 'need' && action !== 'goal' && action !== 'zombie' && action !== 'bite' &&
+    if (action === 'plan' || action === 'review') { planHistory.push(line); if (planHistory.length > 24) planHistory.shift(); }
+    if (action !== 'need' && action !== 'goal' && action !== 'zombie' && action !== 'bite' && action !== 'plan' && action !== 'review' && action !== 'wave' &&
         action !== 'death' && action !== 'noise' && action !== 'kill' && action !== 'equip' && action !== 'cam' && action !== 'stuck' && action !== 'pinDiag') {
       if (!counts[action]) counts[action] = { pass: 0, fail: 0 };
       if (ok) counts[action].pass += 1;
@@ -152,7 +160,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
     }
 
     const moveTargetKey = (action === 'moveTo' && !ok) ? String(result?.targetId || targetStr) : null;
-    if (!ok && action !== 'need' && action !== 'goal' && action !== 'zombie' && action !== 'noise' && action !== 'stuck' && action !== 'pinDiag') {
+    if (!ok && action !== 'need' && action !== 'goal' && action !== 'zombie' && action !== 'noise' && action !== 'stuck' && action !== 'pinDiag' && action !== 'plan' && action !== 'review' && action !== 'wave') {
       if (!actionFailStats[action]) actionFailStats[action] = { byReason: {}, byTarget: {} };
       const tKey = String(result?.targetId || targetStr);
       actionFailStats[action].byReason[reason] = (actionFailStats[action].byReason[reason] || 0) + 1;
@@ -183,7 +191,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
     else if (action !== 'need' && action !== 'goal' && action !== 'noise') lastFailKeyByBot.delete(entry.botId);
     if (!skipDupLine) { if (action === 'moveTo' && !ok) moveFailLogged += 1; entries.push(entry); }
     latestByBot.set(entry.botId, entry);
-    if (entry.action !== 'moveTo' && entry.action !== 'vault' && entry.action !== 'need' && entry.action !== 'goal' && entry.action !== 'rest' && entry.action !== 'zombie' && entry.action !== 'bite' && entry.action !== 'death' && entry.action !== 'noise' && entry.action !== 'kill' && entry.action !== 'equip' && entry.action !== 'cam' && entry.action !== 'attack') {
+    if (entry.action !== 'moveTo' && entry.action !== 'vault' && entry.action !== 'need' && entry.action !== 'goal' && entry.action !== 'rest' && entry.action !== 'zombie' && entry.action !== 'bite' && entry.action !== 'death' && entry.action !== 'noise' && entry.action !== 'kill' && entry.action !== 'equip' && entry.action !== 'cam' && entry.action !== 'attack' && entry.action !== 'plan' && entry.action !== 'review' && entry.action !== 'wave') {
       latestActionByBot.set(entry.botId, entry);
     }
     if (entries.length > maxEntries) entries.shift();
@@ -228,7 +236,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
   }
 
   function formatDownloadLog(meta = {}) {
-    const version = meta.version || 'v2.L3.12';
+    const version = meta.version || 'v2.L3.13';
     const seed = meta.seed ?? '-';
     const mapId = meta.mapId || 'town';
     const date = meta.date || new Date().toISOString();
@@ -252,7 +260,14 @@ export function createBotLog(maxEntries = 1000, config = null) {
     if (meta.zombieStats) {
       const zs = meta.zombieStats;
       lines.push('', '--- Zombies ---');
-      lines.push(`alive: ${zs.alive} / ${zs.total}`);
+      lines.push(`alive: ${zs.alive} / ${zs.total} | waves: ${Number(zs.wavesSpawned || 0)}`);
+      const ft = zs.firstThreat;
+      lines.push(`firstThreat: ${ft ? `${ft.time} ${ft.botId} saw ${ft.zombieId}${Number.isFinite(ft.distM) ? ` (${ft.distM}m)` : ''}` : 'none'}`);
+      lines.push(`lastZombieDead: ${zs.lastZombieDead || 'none yet'}`);
+      for (const zd of (zs.details || [])) {
+        const endStr = zd.dead ? `killed ${zd.killedStamp || '?'} by ${zd.killedBy || 'unknown'}` : `alive (${zd.state || 'WANDER'})`;
+        lines.push(`  ${zd.id} (wave ${zd.wave ?? 0}) spawned ${zd.spawnedStamp || 'D1 08:00'} | ${endStr}`);
+      }
       const stParts = Object.entries(zs.stateTimeSec || {}).map(([k, v]) => `${k}=${Number(v).toFixed(1)}s`);
       if (stParts.length) lines.push(`stateTime: ${stParts.join(' ')}`);
     }
@@ -269,6 +284,11 @@ export function createBotLog(maxEntries = 1000, config = null) {
     }
     const gardenLines = formatGardensSection(meta.gardenStats);
     if (gardenLines.length) lines.push('', ...gardenLines);
+    if ((Array.isArray(meta.projectsLines) && meta.projectsLines.length) || planHistory.length) {
+      lines.push('', '--- Projects ---');
+      if (Array.isArray(meta.projectsLines)) lines.push(...meta.projectsLines);
+      if (planHistory.length) { lines.push('recent plan/review:'); for (const pl of planHistory.slice(-20)) lines.push(`  ${pl}`); }
+    }
     const actFailLines = formatActionFailsSection(actionFailStats, counts);
     if (actFailLines.length) lines.push('', ...actFailLines);
     const failTraceLines = formatFailTracesFromReport(meta.worldCheckReport, meta.config);
@@ -301,6 +321,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
     moveFailStats.byTarget = {};
     for (const k of Object.keys(actionFailStats)) delete actionFailStats[k];
     failEvents.length = 0;
+    planHistory.length = 0;
     combatStats.killsByBot = {};
     combatStats.shotsFired = 0;
     combatStats.shotsHit = 0;
@@ -319,6 +340,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
     getCounts,
     getEntries,
     getFailureEntries: () => failEvents.map((e) => ({ ...e })),
+    getPlanHistory: () => [...planHistory],
     getBotEntries,
     getLatestForBot,
     getLatestActionForBot,

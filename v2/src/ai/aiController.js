@@ -6,8 +6,9 @@
 import { formatClockStamp } from '../bots/botLog.js';
 import { findNearestThreatZombie } from '../bots/needsTargets.js';
 import { buildObservation } from './observe.js';
-import { buildGoalMenu, validateGoalReply } from './goals.js';
-import { buildPrompt } from './prompt.js';
+import { buildGoalMenu, validateGoalReply, validateProjectPlanReply } from './goals.js';
+import { buildPrompt, buildProjectPlanPrompt } from './prompt.js';
+import { PROJECT_IDS } from '../bots/projects.js';
 import { callProvider, testConnection } from './providers.js';
 import { createAiStats, redact, summarizeObservationNeeds } from './aiStats.js';
 
@@ -37,6 +38,8 @@ export function createAiController({
   const backoffBaseSec = Math.max(1, Number(aiCfg.backoffBaseSec ?? 30));
   const backoffMaxSec = Math.max(backoffBaseSec, Number(aiCfg.backoffMaxSec ?? 300));
   const decisionLogMax = Math.max(10, Math.floor(Number(aiCfg.decisionLogMax ?? 200)));
+  const maxPlanCallsPerDay = Math.max(1, Math.floor(Number(config?.projects?.aiPlanCallsPerDay ?? 3)));
+  const planSize = Math.max(1, Math.min(5, Math.floor(Number(config?.projects?.planSize ?? 3))));
 
   const stats = createAiStats(config);
   const decisions = [];
@@ -57,6 +60,10 @@ export function createAiController({
   let lastSkipKey = '';
   let lastStamp = 'D1 08:00';
   let boundBrain = null;
+  let lastDawnPlanDay = 0;
+  let planCallsDay = 0;
+  let planCallsToday = 0;
+  let pendingBigEvent = null;
 
   function emitChange() {
     const snap = stats.getSnapshot();
@@ -111,8 +118,10 @@ export function createAiController({
     });
   }
 
+  function notifyBigEvent(kind) { if (kind) pendingBigEvent = String(kind); }
+
   // === UPDATE ===
-  function update({ bots = [], botManager = null, world = null, clock = null, gameTimeSec = null } = {}) {
+  function update({ bots = [], botManager = null, world = null, clock = null, gameTimeSec = null, forceProjectPlan = false } = {}) {
     const settings = readSettings();
     syncSettingsSignature(settings);
 
@@ -168,8 +177,16 @@ export function createAiController({
     if (inFlight) { prevGoalKey = goalKey; stats.setStatus('waiting'); return { asked: false, reason: 'in_flight' }; }
     stats.setStatus('idle');
 
+    const tNow = clock?.getTime?.() || world.getTime?.() || { day: 1, hour: 8 };
+    const curDay = Math.max(1, Math.floor(Number(tNow.day ?? 1)));
+    const curHour = Number.isFinite(tNow.hourFloat) ? tNow.hourFloat : Number(tNow.hour ?? 8);
+    if (planCallsDay !== curDay) { planCallsDay = curDay; planCallsToday = 0; }
+    const dawnH = Number(config?.time?.dawn ?? 6); const dayStartH = Number(config?.time?.dayStart ?? 8);
+    const isDawnPlanDue = curHour >= dawnH && curHour < dayStartH && lastDawnPlanDay !== curDay;
+    const wantPlan = Boolean((forceProjectPlan || isDawnPlanDue || pendingBigEvent) && planCallsToday < maxPlanCallsPerDay && typeof brain?.setAiProjectPlan === 'function');
     let trigger = null;
-    if (prevGoalKey === null || !curGoal || brainStep === 'idle') trigger = 'idle';
+    if (wantPlan) trigger = forceProjectPlan ? 'dawn_plan' : (pendingBigEvent || 'dawn_plan');
+    else if (prevGoalKey === null || !curGoal || brainStep === 'idle') trigger = 'idle';
     else if (newThreatSeen) trigger = 'new_threat';
     else if (lastAttemptGameSec !== null && (curGameSec - lastAttemptGameSec) >= maxSilenceSec) trigger = 'silence_timer';
     prevGoalKey = goalKey;
@@ -189,8 +206,11 @@ export function createAiController({
       return { asked: false, reason: 'hourly_cap' };
     }
 
-    const obs = buildObservation(body, world, clock, config, { currentGoal: curGoal });
-    const prompt = buildPrompt(obs, buildGoalMenu(obs, config));
+    const projSum = typeof botManager?.getBotProjects === 'function' ? botManager.getBotProjects(body.id)?.aiLine : null;
+    const obs = buildObservation(body, world, clock, config, { currentGoal: curGoal, projectsSummary: projSum });
+    const isPlanReq = wantPlan;
+    const prompt = isPlanReq ? buildProjectPlanPrompt(obs, PROJECT_IDS) : buildPrompt(obs, buildGoalMenu(obs, config));
+    if (isPlanReq) { planCallsToday += 1; if (trigger === 'dawn_plan') lastDawnPlanDay = curDay; pendingBigEvent = null; }
     const needsCtx = summarizeObservationNeeds(obs);
 
     inFlight = true;
@@ -239,22 +259,33 @@ export function createAiController({
       consecutive429 = 0;
       backoffUntilRealMs = 0;
 
-      // Rebuild valid-goal menu at reply time to reject stale/forgotten targets
       stats.recordPromptReply(promptRec, res.text || '', req.apiKey);
       const freshObs = buildObservation(body, world, clock, config, { currentGoal: goalNow });
       const replyNeedsCtx = summarizeObservationNeeds(freshObs) || needsCtx;
-      const check = validateGoalReply(stripJsonFence(res.text), buildGoalMenu(freshObs, config));
+      const cleaned = stripJsonFence(res.text);
+      const targetBrain = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(body.id) : brain;
+      if (isPlanReq) {
+        const pChk = validateProjectPlanReply(cleaned, planSize);
+        if (!pChk.ok) {
+          stats.recordFallback(replyStamp, body.id, pChk.reason || 'bad_json', res, req.apiKey, replyNeedsCtx);
+          pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: 'projectPlan', targetId: null, source: 'fallback', reason: pChk.reason || 'bad_json' }, req.apiKey);
+          stats.setStatus('idle'); emitChange(); return;
+        }
+        const planStr = pChk.plan.join('>');
+        stats.recordOk(replyStamp, body.id, 'projectPlan', planStr, res, req.apiKey, replyNeedsCtx);
+        stats.setStatus('idle');
+        if (targetBrain && typeof targetBrain.setAiProjectPlan === 'function') targetBrain.setAiProjectPlan(pChk.plan, curDay);
+        pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: 'projectPlan', targetId: planStr, source: 'ai', reason: 'ok' }, req.apiKey);
+        emitChange(); return;
+      }
+      const check = validateGoalReply(cleaned, buildGoalMenu(freshObs, config));
       if (!check.ok) {
         stats.recordFallback(replyStamp, body.id, check.reason || 'bad_json', res, req.apiKey, replyNeedsCtx);
         pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: goalNow?.name || null, targetId: goalNow?.targetId || null, source: 'fallback', reason: check.reason || 'bad_json' }, req.apiKey);
-        stats.setStatus('idle');
-        emitChange();
-        return;
+        stats.setStatus('idle'); emitChange(); return;
       }
-
       stats.recordOk(replyStamp, body.id, check.goal, check.targetId, res, req.apiKey, replyNeedsCtx);
       stats.setStatus('idle');
-      const targetBrain = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(body.id) : brain;
       if (targetBrain && typeof targetBrain.setAiGoal === 'function') {
         bindBrainEvents(targetBrain, body.id, req.apiKey);
         targetBrain.setAiGoal({ goal: check.goal, targetId: check.targetId, queuedGameSec: replyGameSec, expiresGameSec: replyGameSec + goalTtlSec });
@@ -311,7 +342,7 @@ export function createAiController({
   }
 
   return {
-    update, runTestConnection, notifySettingsChanged, resetAfterLoad,
+    update, notifyBigEvent, runTestConnection, notifySettingsChanged, resetAfterLoad,
     getStats: () => stats.getSnapshot(),
     getChangeSeq: () => stats.getChangeSeq(),
     getDecisionLog: () => decisions.map((d) => ({ ...d })),

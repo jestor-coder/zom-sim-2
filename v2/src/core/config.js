@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.12',
+  version: 'v2.L3.13',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -27,19 +27,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     vaultClearance: 0.15,
   },
   heldItems: {
-    weaponNodes: [
-      'Axe',
-      'Guitar',
-      'Knife',
-      'Pistol',
-      'Rifle',
-      'Shotgun',
-      'SMG',
-      'Spear',
-      'WoodenBat_Barbed',
-      'WoodenBat_Saw',
-      'Shoulder',
-    ],
+    weaponNodes: ['Axe', 'Guitar', 'Knife', 'Pistol', 'Rifle', 'Shotgun', 'SMG', 'Spear', 'WoodenBat_Barbed', 'WoodenBat_Saw', 'Shoulder'],
     itemToNode: {
       fire_axe: 'Axe',
       bat: 'WoodenBat_Barbed',
@@ -303,6 +291,14 @@ export const DEFAULT_SETTINGS = Object.freeze({
     aiPromptMaxChars: 3000, aiPromptHistoryMax: 3, moveFailLogMax: 80, failTraceMaxLinesPerCheck: 120, pinDiagMax: 20,
   },
   garden: { plotCount: 4, regrowDays: 3, yield: 3, firstRipeDays: 2, tendBoostPct: 20, tendCooldownSec: 3600, tendWish: 24 },
+  projects: {
+    forecastEveryGameHour: 1, planSize: 3, commitBonus: 18, nearCompleteBonus: 22, nearCompleteStart: 0.5,
+    woodBatchTarget: 10, stockDaysTarget: 3.0, waterDaysTarget: 1.5, secureHomeDonePct: 0.8, checkFenceMinPct: 80,
+    threatMemoryHours: 6, aiPlanCallsPerDay: 3, secureHomeWeights: { home: 0.1, barricade: 0.3, fence: 0.6 },
+    importance: { secureHome: 48, weapon: 44, foodStock: 40, waterStock: 38, gardenUpkeep: 32, gearUpgrade: 30, explore: 12 },
+    urgency: { nightWindowHours: 6, nightSafetyBoost: 0.45, threatSafetyBoost: 0.35, foodCriticalDays: 0.5, waterCriticalDays: 0.4 },
+  },
+  waves: { enabled: true, firstNight: 3, maxAliveToSpawn: 2, sizeByWeek: [3, 4, 5, 6], maxAlive: 12, edgeMarginTiles: 6 },
   fence: {
     woodPerSegment: 4,
     upgradeCost: 2,

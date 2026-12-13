@@ -36,8 +36,9 @@ function hasUnsearchedReachableNearby(world, bot, maxTiles = 30) {
 
 // === WC-L3-33 (HEAVY): 5-DAY VALUE RUN (AI OFF) ===
 export function checkL3ValueMultiDayRun(options = {}) {
-  const { rawMap, config, lootTables } = options;
+  const { rawMap, config: rawConfig, lootTables } = options;
   if (!rawMap) return { pass: false, details: 'rawMap missing' };
+  const config = rawConfig ? { ...rawConfig, waves: { ...(rawConfig.waves || {}), enabled: false } } : { waves: { enabled: false } };
 
   const seed = (Number(options.seed) || 1337) + 1333;
   const events = createEventBus();
@@ -112,7 +113,7 @@ export function checkL3ValueMultiDayRun(options = {}) {
     details,
     failTrace: trace.buildTrace({
       wcId: 'WC-L3-33', details, world, bots: allBots, zombies: zombies.getZombies(),
-      getBotGoal: (id) => bots.getBotGoal(id), botLog: bots.botLog,
+      getBotGoal: (id) => bots.getBotGoal(id), getBotProjects: (id) => bots.getBotProjects(id), botLog: bots.botLog,
       focusBotIds,
       extraLines: badDeaths.length ? [`unneededStarveDeaths: ${badDeaths.join(', ')}`] : [],
     }),

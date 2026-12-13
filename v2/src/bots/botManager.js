@@ -52,7 +52,7 @@ function findHomeSpawnTiles(world, count) {
 
 const normalizeBrainType = (raw) => (String(raw || '').toLowerCase() === 'test' ? 'test' : 'needs');
 
-export function createBotManager(world, { config = null, clock = null, rng = null, events = null, log = null, brain = null } = {}) {
+export function createBotManager(world, { config = null, clock = null, rng = null, events = null, log = null, brain = null, onFirstThreat = null } = {}) {
   const botCfg = config?.bots || {};
   const botCount = Math.max(1, Math.floor(Number(botCfg.count ?? 4)));
   const colors = Array.isArray(botCfg.colors) && botCfg.colors.length ? botCfg.colors : DEFAULT_COLORS;
@@ -107,9 +107,15 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
 
   let unsubNoise = null;
   let unsubWorld = null;
+  let unsubWave = null;
+  let firstThreatHandler = typeof onFirstThreat === 'function' ? onFirstThreat : null;
+  let firstThreatReported = false;
   if (events && typeof events.on === 'function') {
     unsubNoise = events.on('noise', handleNoise);
     unsubWorld = events.on('world:changed', () => { if (cachedPerc) cachedPerc.refresh(); });
+    unsubWave = events.on('wave:spawned', (ev) => {
+      for (const e of bots) if (e.brain && typeof e.brain.notifyWave === 'function') e.brain.notifyWave(ev);
+    });
   }
 
   function spawn() {
@@ -162,7 +168,18 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
         if (typeof entry.body.tickCooldown === 'function') entry.body.tickCooldown(clampedDt);
         if (entry.body.memory) {
           const sr = entry.body.memory.scan(entry.body, world, perc, elapsedGameSec, config, scanOpts);
-          if (sr.scanned) entry.lastZombiesSeen = sr.zombiesSeen || 0;
+          if (sr.scanned) {
+            entry.lastZombiesSeen = sr.zombiesSeen || 0;
+            if (!firstThreatReported && sr.zombiesSeen > 0 && Array.isArray(zombies) && zombies.length) {
+              const fleeM = Number(config?.brain?.fleeDistM ?? 20);
+              const nearZ = zombies.find((z) => z && !z.dead && entry.body.memory.knows(z.id) && Math.hypot(z.x - entry.body.x, z.z - entry.body.z) <= fleeM);
+              if (nearZ) {
+                firstThreatReported = true;
+                if (firstThreatHandler) firstThreatHandler(entry.body.id, nearZ.id, stamp, Math.hypot(nearZ.x - entry.body.x, nearZ.z - entry.body.z));
+                if (events && typeof events.emit === 'function') events.emit('threat:first', { botId: entry.body.id, zombieId: nearZ.id, time: stamp, distM: Math.hypot(nearZ.x - entry.body.x, nearZ.z - entry.body.z) });
+              }
+            }
+          }
         }
         tickNeeds(entry.body, subGameSec, config, botLog, stamp, { zombiesSeen: entry.lastZombiesSeen });
         if (entry.body.dead) continue;
@@ -229,6 +246,19 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
     const found = bots.find((e) => e.body.id === id);
     return (found && typeof found.brain.getLastPick === 'function') ? found.brain.getLastPick() : null;
   }
+  function getBotProjects(id) {
+    const found = bots.find((e) => e.body.id === id);
+    return (found && typeof found.brain.getProjectsSummary === 'function') ? found.brain.getProjectsSummary(found.body, world, config) : null;
+  }
+  function getProjectsLogLines() {
+    const out = [];
+    for (const e of bots) {
+      const s = typeof e.brain.getProjectsSummary === 'function' ? e.brain.getProjectsSummary(e.body, world, config) : null;
+      if (s && Array.isArray(s.logLines)) out.push(...s.logLines);
+    }
+    return out;
+  }
+  function setFirstThreatHandler(fn) { firstThreatHandler = typeof fn === 'function' ? fn : null; }
 
   function getSnapshot(zombieManager = null) {
     const snap = {
@@ -309,12 +339,13 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
   function dispose() {
     if (unsubNoise) unsubNoise();
     if (unsubWorld) unsubWorld();
+    if (unsubWave) unsubWave();
     despawn();
   }
 
   return {
     spawn, despawn, toggle, isSpawned: () => spawned, getBrainType: () => activeBrainType,
-    getBotGoal, getBotBrain, getBotTierSwitches, getBotSwitchJournal, getBotLastPick, getElapsedGameSec: () => elapsedGameSec, update, handleNoise, sendNearestBotToIp, getBots, getBot, botLog,
+    getBotGoal, getBotBrain, getBotTierSwitches, getBotSwitchJournal, getBotLastPick, getBotProjects, getProjectsLogLines, setFirstThreatHandler, getElapsedGameSec: () => elapsedGameSec, update, handleNoise, sendNearestBotToIp, getBots, getBot, botLog,
     getSnapshot, loadSnapshot, serialize, restore, dispose,
   };
 }

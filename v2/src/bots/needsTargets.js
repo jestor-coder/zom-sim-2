@@ -8,7 +8,7 @@ export {
   findGardenTarget, findTendGardenTarget, findBandageContainerTarget,
   findGearContainerTarget, findTreeTarget, findIndoorsBuilding,
   getBuildingDoors, getNearbyRememberedZombies, getRecentZombieDanger, isHideSafeToBreak,
-  findNearestThreatZombie, findRestTarget, isFleeSpotOk, findFleeShelterTarget,
+  findNearestThreatZombie, isSecuredSafeRoom, findRestTarget, isFleeSpotOk, findFleeShelterTarget,
   pickFleeAwayTile, pickFarthestTile, pickExploreTile, breakOutGoal,
 } from './targetFinders.js';
 

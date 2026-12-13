@@ -60,8 +60,10 @@ export function makeMockResp({
 }
 
 export function makeL3Sandbox(options, seedOffset = 0, withZombies = false) {
-  const { rawMap, config, lootTables } = options;
+  const { rawMap, config: rawConfig, lootTables } = options;
   if (!rawMap) return null;
+  const wavesOn = options.wavesEnabled === true;
+  const config = rawConfig ? { ...rawConfig, waves: { ...(rawConfig.waves || {}), enabled: wavesOn } } : { waves: { enabled: wavesOn } };
   const seed = (Number(options.seed) || 1337) + seedOffset;
   const events = createEventBus();
   const clock = createGameClock(config?.time || {}, { events });
@@ -69,6 +71,7 @@ export function makeL3Sandbox(options, seedOffset = 0, withZombies = false) {
   const world = createWorld(parseMap(rawMap), { config, lootTables, clock, rng, events });
   const bots = createBotManager(world, { config, clock, rng, events, brain: 'needs' });
   const zombies = withZombies ? createZombieManager(world, { config, clock, rng, events, botLog: bots.botLog, enabled: true }) : null;
+  if (zombies) bots.setFirstThreatHandler((bId, zId, st, d) => zombies.recordFirstThreat(bId, zId, st, d));
   return { world, bots, zombies, rng, clock, events, config };
 }
 

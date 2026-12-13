@@ -123,14 +123,22 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     }
     state.step = 'hiding'; state.goal.plan = 'hide_here'; state.rethinkTimer = 0; body.clearPath(); body.currentAction = { type: 'idle', hiding: true, targetId: g.targetId }; return;
   }
-  if (g.plan === 'hide_barricade_window') {
-    if (g.windowId && body.countItem('wood') >= cfg.barricadeWood) {
+  if (g.plan === 'hide_barricade_window' || g.plan === 'home_barricade_window') {
+    const minW = g.plan === 'home_barricade_window' ? 1 : cfg.barricadeWood;
+    if (g.windowId && body.countItem('wood') >= minW) {
       const wRes = barricadeWindow(body, world, g.windowId); if (botLog) botLog.record(world.getTime(), body.id, 'barricadeWindow', g.windowId, wRes);
       if (wRes.ok && body.memory) body.memory.update(g.windowId, { state: 'barricaded' }, state.gameTimeSec);
-      else if (!wRes.ok) recordFailure(body, world, g.windowId, wRes.reason, cfg, config, false, 1);
+      else if (!wRes.ok) recordFailure(body, world, g.windowId, wRes.reason, cfg, config, false, g.tier);
     }
+    if (g.plan === 'home_barricade_window') { clearGoal(body); return; }
     state.step = 'hiding'; state.goal.plan = 'hide_here'; state.rethinkTimer = 0; body.clearPath(); body.currentAction = { type: 'idle', hiding: true, targetId: g.targetId }; return;
   }
+  if (g.plan === 'home_barricade_door') {
+    if (g.doorId && body.hasItem('wood', 1)) { tryCloseDoorSafe(body, world, g.doorId, botLog); if (isClosedDoor(world.getObject(g.doorId))) { const bRes = barricadeDoor(body, world, g.doorId); if (botLog) botLog.record(world.getTime(), body.id, 'barricadeDoor', g.doorId, bRes); if (bRes.ok && body.memory) body.memory.update(g.doorId, { state: 'barricaded' }, state.gameTimeSec); } }
+    clearGoal(body); return;
+  }
+  if (g.plan === 'home_scan_windows') { executeLookAroundScan(state, body, world, config, g.targetId); clearGoal(body); return; }
+  if (g.plan === 'fill_stock') { ensureWaterSlot(body, world, botLog, config); fillAllBottles(body, world, g.targetId, Math.max(1, resolveValuesConfig(config).waterCarryMax), botLog); clearGoal(body); return; }
   if (g.plan === 'build_fence') {
     state.step = 'building'; state.buildTimerSec = resolveFenceConfig(config).buildSec.wood; body.clearPath();
     if (g.fenceTile) { const c = world.tileToWorldCenter(g.fenceTile.tx, g.fenceTile.tz); body.facePoint(c.x, c.z); }
@@ -215,7 +223,7 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     blacklistId(g.targetId, cfg); clearGoal(body); return;
   }
   if (g.plan === 'harvest_garden') {
-    const nowSec = typeof world.getGameTimeSec === 'function' ? world.getGameTimeSec() : state.gameTimeSec;
+    const nowSec = Math.max(typeof world.getGameTimeSec === 'function' ? world.getGameTimeSec() : 0, Number(state.gameTimeSec ?? 0));
     const day = Number(world.getTime?.()?.day ?? 1);
     const res = harvestGarden(body, world, g.targetId, config, { nowGameSec: nowSec, makeRoom: () => makeRoomFor(body, world, 'food', config, { day }, botLog) });
     if (res.reason === 'not_ripe') { if (body.memory) body.memory.update(g.targetId, { state: 'growing', readyAtGameSec: res.readyAtGameSec }, state.gameTimeSec); clearGoal(body); return; }
@@ -227,7 +235,7 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     clearGoal(body); return;
   }
   if (g.plan === 'tend_garden') {
-    const nowSec = typeof world.getGameTimeSec === 'function' ? world.getGameTimeSec() : state.gameTimeSec;
+    const nowSec = Math.max(typeof world.getGameTimeSec === 'function' ? world.getGameTimeSec() : 0, Number(state.gameTimeSec ?? 0));
     const res = tendGarden(body, world, g.targetId, config, { nowGameSec: nowSec });
     if (res.ok) {
       if (botLog) botLog.record(world.getTime(), body.id, 'tendGarden', g.targetId, res);
@@ -340,7 +348,7 @@ export function executeMovingStep(state, body, world, dt, stepGameSec, botLog, c
     const lc = cfg.ladder;
     const danger = getRecentZombieDanger(body, lc.dangerClearM, state.gameTimeSec, lc.threatFreshSec);
     const dangerHeld = Number.isFinite(state.lastDangerSeenSec) && (state.gameTimeSec - state.lastDangerSeenSec) < lc.dangerClearSec;
-    if (!danger.detected && !dangerHeld) { state.rethinkTimer = 0; return; }
+    if (!danger.detected && !dangerHeld) { clearGoal(body); return; }
   }
   if (state.goal?.name === 'upgradeGear' && state.goal.targetId) {
     const vc = resolveValuesConfig(config); const tid = state.goal.targetId;

@@ -63,7 +63,7 @@ export function createFailTraceCollector(config = null) {
 
   function buildTrace({
     wcId, details = '', world = null, bots = [], zombies = [], getBotGoal = null,
-    getBotSwitchJournal = null, botLog = null, focusBotIds = null, focusZombieIds = null, extraLines = [],
+    getBotSwitchJournal = null, getBotProjects = null, botLog = null, focusBotIds = null, focusZombieIds = null, extraLines = [],
   } = {}) {
     const pickBots = Array.isArray(focusBotIds) && focusBotIds.length
       ? bots.filter((b) => b && focusBotIds.includes(b.id))
@@ -81,6 +81,7 @@ export function createFailTraceCollector(config = null) {
       const rawLogs = botLog ? botLog.getBotEntries(b.id, lastLogsLimit) : [];
       const deadInfo = b.dead ? (botDeadSince.get(b.id) || { time: 'unknown', cause: b.deathCause || 'unknown' }) : null;
       const swJournal = typeof getBotSwitchJournal === 'function' ? (getBotSwitchJournal(b.id) || []).slice(-30) : [];
+      const projSum = typeof getBotProjects === 'function' ? getBotProjects(b.id) : null;
       return {
         id: b.id, tile: `${t.tx},${t.tz}`, hp: Math.round(Number(b.hp ?? 0)), maxHp: Math.round(Number(b.maxHp ?? 100)),
         dead: Boolean(b.dead), deadSince: deadInfo,
@@ -88,6 +89,7 @@ export function createFailTraceCollector(config = null) {
         goal: g?.name || 'idle', tier: Number.isFinite(g?.tier) ? Number(g.tier) : null, targetId: g?.targetId || '-', step,
         samples: (botSamples.get(b.id) || []).map((s) => ({ ...s })),
         switchJournal: swJournal.map((j) => ({ ...j })),
+        projectsLine: projSum?.logLines?.[0] || null,
         logs: rawLogs.map((e) => ({ time: e.time, action: e.action, target: e.target, ok: e.ok, reason: e.reason })),
       };
     });
@@ -148,6 +150,7 @@ export function formatFailTrace(wcResult, config = null, perCheckCap = null) {
         `  needs: H=${n.hunger ?? 0} T=${n.thirst ?? 0} E=${n.energy ?? 0} F=${n.fear ?? 0} Inj=${n.injury ?? 0} | inv: ${fmtInv(b.inventory)}`
       );
       if (b.deadSince) lines.push(`  dead since ${b.deadSince.time} (${b.deadSince.cause})`);
+      if (b.projectsLine) lines.push(`  projects: ${b.projectsLine.trim()}`);
       if (b.switchJournal?.length) {
         lines.push(`  tier-switch journal (${b.switchJournal.length}):`);
         for (const j of b.switchJournal) lines.push(`    ${j.time} T${j.from}->T${j.to} ${j.name}/${j.plan} ${j.why}`);

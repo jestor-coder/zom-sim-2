@@ -2,7 +2,7 @@
 // Pure Layer 3 Fix Round 2 light startup checks (WC-L3-34..37).
 // Zero network calls, zero Three.js, zero DOM, zero window.
 
-import { TAGS } from '../world/worldIndex.js';
+import { TAGS, computePerimeterLayout } from '../world/worldIndex.js';
 import { createBotBody } from '../bots/botBody.js';
 import { createNeedsBrain } from '../bots/needsBrain.js';
 import { equipBest } from '../bots/equip.js';
@@ -21,11 +21,17 @@ export function checkL3PoliceSearchOnArrival(options = {}) {
   const door = pol?.props?.doorIds?.[0] ? world.getObject(pol.props.doorIds[0]) : null;
   if (!pol || !door?.props?.outsideTile || !door?.props?.insideTile) return { pass: false, details: 'missing police_station door' };
 
+  const home = world.objectsWith(TAGS.HOME_BASE)[0];
+  if (home) {
+    for (const wid of (home.props?.windowIds || [])) world.barricade(wid, { silent: true });
+    const lay = computePerimeterLayout(world, home.id);
+    for (const pt of [...lay.fences, ...lay.gates]) if (world.isWalkable(pt.tx, pt.tz)) world.addFenceSegment({ tx: pt.tx, tz: pt.tz, facing: pt.facing, material: 'wood', hp: 60, buildingId: home.id, isGate: Boolean(pt.isGate) }, { silent: true });
+  }
   clock.setTime({ day: 3, hour: 10, minute: 0 });
   const outW = world.tileToWorldCenter(door.props.outsideTile.tx, door.props.outsideTile.tz);
   const bot = createBotBody({ id: 'b_pol', x: outW.x, z: outW.z, hp: 100, hunger: 95, thirst: 95, energy: 95, fear: 0, config, botLog: bots.botLog });
   seedLocalTownKnowledge(bot, world, config);
-  bot.addItem('fire_axe', 1); equipBest(bot, config);
+  bot.addItem('fire_axe', 1); bot.addItem('food', 5); bot.addItem('water_bottle', 4); equipBest(bot, config);
 
   const brain = createNeedsBrain(0);
   const doorKey = `${door.props.insideTile.tx},${door.props.insideTile.tz}`;

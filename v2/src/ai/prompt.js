@@ -27,6 +27,7 @@ export function buildPrompt(observation, menu) {
     `hp: ${obs.hp ?? 100}/${obs.maxHp ?? 100} | hunger:${n.hunger ?? 0} thirst:${n.thirst ?? 0} energy:${n.energy ?? 0} fear:${n.fear ?? 0} injury:${n.injury ?? 0}`,
     `held: ${obs.heldItem || 'none'} | inv: ${invStr}`,
     ...(obs.valuesSummary ? [String(obs.valuesSummary)] : []),
+    ...(obs.projectsSummary ? [String(obs.projectsSummary)] : []),
   ];
 
   const rem = Array.isArray(obs.remembered) ? obs.remembered : [];
@@ -52,5 +53,30 @@ export function buildPrompt(observation, menu) {
     lines.push(`  ${JSON.stringify({ goal: m.goal, targetId: m.targetId ?? null })}`);
   }
 
+  return lines.join('\n');
+}
+
+// === BUILD_PROJECT_PLAN_PROMPT ===
+export function buildProjectPlanPrompt(observation, validProjectIds = null) {
+  const obs = observation || {};
+  const clk = obs.clock || { day: 1, time: '06:00', phase: 'dawn' };
+  const n = obs.needs || {};
+  const ids = Array.isArray(validProjectIds) && validProjectIds.length
+    ? validProjectIds
+    : ['secureHome', 'weapon', 'foodStock', 'waterStock', 'gardenUpkeep', 'gearUpgrade', 'explore'];
+  const lines = [
+    'RULES:',
+    '- Pick an ordered daily plan of 2-3 projects from PROJECTS.',
+    '- Reply with JSON only: {"plan":["<id1>","<id2>","<id3>"]}',
+    '- Use only project IDs from PROJECTS.',
+    '',
+    'SUMMARY:',
+    `survivor: ${obs.name || obs.botId || 'bot1'} (${obs.botId || 'bot1'}) | Day ${clk.day} ${clk.time} (${clk.phase}) | hp:${obs.hp ?? 100}`,
+    `needs: hunger:${n.hunger ?? 0} thirst:${n.thirst ?? 0} energy:${n.energy ?? 0} fear:${n.fear ?? 0}`,
+    ...(obs.valuesSummary ? [String(obs.valuesSummary)] : []),
+    ...(obs.projectsSummary ? [String(obs.projectsSummary)] : []),
+    '',
+    `PROJECTS: ${JSON.stringify(ids)}`,
+  ];
   return lines.join('\n');
 }

@@ -4,6 +4,7 @@
 // Every call returns { ok, reason, ... }. Zero Three.js, zero DOM, zero window.
 
 import { getWeaponsTable } from './equip.js';
+import { formatClockStamp } from './botLog.js';
 
 const zombieLookupByWorld = new WeakMap();
 
@@ -116,6 +117,10 @@ export function attack(body, world, zombieId, config = null, options = {}) {
       zombie.dead = true;
       zombie.deathCause = body.id;
       zombie.state = 'DEAD';
+      const kStamp = world?.getTime?.();
+      zombie.killedAtSec = typeof world?.getGameTimeSec === 'function' ? world.getGameTimeSec() : null;
+      zombie.killedStamp = formatClockStamp(kStamp);
+      zombie.killedBy = `${body.id} (${spec.id})`;
       if (typeof zombie.clearPath === 'function') zombie.clearPath();
       killed = true;
     }

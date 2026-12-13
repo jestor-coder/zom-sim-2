@@ -111,6 +111,7 @@ export function checkL3LadderThreeDaySwitches(options = {}) {
       zombies: zombies.getZombies(),
       getBotGoal: (id) => bots.getBotGoal(id),
       getBotSwitchJournal: (id) => bots.getBotSwitchJournal(id),
+      getBotProjects: (id) => bots.getBotProjects(id),
       botLog: bots.botLog,
       focusBotIds,
       extraLines: [

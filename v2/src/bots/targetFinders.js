@@ -254,7 +254,9 @@ export function isHideSafeToBreak(body, world, cfg, gameTimeSec, config = null) 
 
 export const findNearestThreatZombie = (body, fleeDistM, gameTimeSec, maxAgeSec = 30) => getNearbyRememberedZombies(body, fleeDistM, gameTimeSec, maxAgeSec)[0] || null;
 
-export function findRestTarget(body, world, curTile, isBlacklisted) {
+export const isSecuredSafeRoom = (world, bObj) => Boolean(world && bObj && [...(bObj.props?.windowIds || []), ...(bObj.props?.doorIds || [])].some((id) => { const o = world.getObject(id); return o && (o.props?.boarded || o.props?.state === 'barricaded'); }));
+
+export function findRestTarget(body, world, curTile, isBlacklisted, state = null, config = null) {
   if (!body.memory) return null;
   const inside = findIndoorsBuilding(body, world, curTile);
   if (inside) {
@@ -264,23 +266,23 @@ export function findRestTarget(body, world, curTile, isBlacklisted) {
     const canClose = Boolean(openIp && isReachable(world, curTile, openIp));
     return { id: inside.id, doorId: canClose ? openDoor.id : (doors[0]?.id || null), ip: canClose ? openIp : null, insideNow: !canClose };
   }
-  for (const entry of body.memory.recall('door', body)) {
-    if (isBlacklisted(entry.id) || entry.state === 'locked' || entry.state === 'barricaded') continue;
-    const ip = getTargetIp(world, entry.id, ['exit']);
-    if (ip && isReachable(world, curTile, ip)) return { id: entry.id, doorId: entry.id, ip, insideNow: false };
-  }
-  for (const entry of body.memory.recall('building', body).slice(0, 6)) {
-    if (isBlacklisted(entry.id)) continue;
-    const bObj = world.getObject(entry.id);
+  const lc = config?.brain?.ladder || {}; const nowSec = state?.gameTimeSec; const cands = []; const seen = new Set();
+  const addC = (id, doorId, bObj, ip) => {
+    if (!ip || seen.has(doorId || id) || (Number.isFinite(nowSec) && isTargetGuarded(body, world, ip, nowSec, lc))) return;
+    seen.add(doorId || id); const wPos = world.tileToWorldCenter(ip.tx, ip.tz);
+    cands.push({ id, doorId, ip, secured: isSecuredSafeRoom(world, bObj), dist: Math.hypot(wPos.x - body.x, wPos.z - body.z) });
+  };
+  for (const e of body.memory.recall('building', body).slice(0, 10)) {
+    const bObj = isBlacklisted(e.id) ? null : world.getObject(e.id);
     if (!bObj || bObj.props?.locked === true) continue;
-    for (const d of (bObj.props?.doors || [])) {
-      if (d.locked || !d.insideTile) continue;
-      const doorObj = world.getObject(d.id);
-      if (doorObj && (doorObj.props?.state === 'barricaded' || doorObj.props?.boarded)) continue;
-      const ip = { tx: d.insideTile.tx, tz: d.insideTile.tz };
-      if (isReachable(world, curTile, ip)) return { id: entry.id, doorId: d.id, ip, insideNow: false };
-    }
+    for (const d of (bObj.props?.doors || [])) { const dO = d.id ? world.getObject(d.id) : null; if (!d.locked && d.insideTile && !(dO && (dO.props?.state === 'barricaded' || dO.props?.boarded))) addC(e.id, d.id, bObj, { tx: d.insideTile.tx, tz: d.insideTile.tz }); }
   }
+  for (const e of body.memory.recall('door', body)) {
+    if (isBlacklisted(e.id) || e.state === 'locked' || e.state === 'barricaded') continue;
+    const dO = world.getObject(e.id); addC(e.id, e.id, dO?.props?.buildingId ? world.getObject(dO.props.buildingId) : null, getTargetIp(world, e.id, ['exit']));
+  }
+  cands.sort((a, b) => (a.secured !== b.secured ? (a.secured ? -1 : 1) : a.dist - b.dist));
+  for (const c of cands) if (isReachable(world, curTile, c.ip)) return { id: c.id, doorId: c.doorId, ip: c.ip, insideNow: false };
   return null;
 }
 
@@ -308,29 +310,22 @@ export function findFleeShelterTarget(body, world, curTile, threat, isBlackliste
     const inW = world.tileToWorldCenter(ip.tx, ip.tz);
     const distThreat = threat ? Math.hypot(inW.x - threat.x, inW.z - threat.z) : 50;
     const selfDistThreat = threat ? Math.hypot(body.x - threat.x, body.z - threat.z) : 0;
-    candidates.push({ id: memId, doorId: doorObj.id, ip, distSelf: Math.hypot(inW.x - body.x, inW.z - body.z), away: distThreat >= selfDistThreat - 1.5 });
+    const bObj = doorObj.props?.buildingId ? world.getObject(doorObj.props.buildingId) : null;
+    candidates.push({ id: memId, doorId: doorObj.id, ip, secured: isSecuredSafeRoom(world, bObj), distSelf: Math.hypot(inW.x - body.x, inW.z - body.z), away: distThreat >= selfDistThreat - 1.5 });
   };
   for (const entry of body.memory.recall('door', body)) considerDoor(entry.id, world.getObject(entry.id));
-  for (const entry of body.memory.recall('building', body).slice(0, 6)) {
-    const bObj = world.getObject(entry.id);
-    if (bObj && bObj.props?.locked !== true) for (const d of getBuildingDoors(world, bObj)) considerDoor(entry.id, d);
-  }
+  for (const entry of body.memory.recall('building', body).slice(0, 8)) { const bObj = world.getObject(entry.id); if (bObj && bObj.props?.locked !== true) for (const d of getBuildingDoors(world, bObj)) considerDoor(entry.id, d); }
   if (!candidates.length) return null;
-  candidates.sort((a, b) => (a.away !== b.away ? (a.away ? -1 : 1) : a.distSelf - b.distSelf));
+  candidates.sort((a, b) => (a.away !== b.away ? (a.away ? -1 : 1) : (a.distSelf - (a.secured ? 10 : 0)) - (b.distSelf - (b.secured ? 10 : 0))));
   return candidates[0];
 }
 
 // === FARTHEST_TILE ===
 export function pickFarthestTile(body, world, threat) {
   const cur = body.getTile(world); const spots = [];
-  for (let dz = -10; dz <= 10; dz += 1) {
-    for (let dx = -10; dx <= 10; dx += 1) {
-      const tile = { tx: cur.tx + dx, tz: cur.tz + dz };
-      if ((dx || dz) && world.isWalkable(tile.tx, tile.tz) && isFleeSpotOk(body, world, threat, tile)) {
-        const w = world.tileToWorldCenter(tile.tx, tile.tz);
-        spots.push({ tile, d: threat ? Math.hypot(w.x - threat.x, w.z - threat.z) : 0 });
-      }
-    }
+  for (let dz = -10; dz <= 10; dz += 1) for (let dx = -10; dx <= 10; dx += 1) {
+    const tile = { tx: cur.tx + dx, tz: cur.tz + dz };
+    if ((dx || dz) && world.isWalkable(tile.tx, tile.tz) && isFleeSpotOk(body, world, threat, tile)) { const w = world.tileToWorldCenter(tile.tx, tile.tz); spots.push({ tile, d: threat ? Math.hypot(w.x - threat.x, w.z - threat.z) : 0 }); }
   }
   spots.sort((a, b) => b.d - a.d);
   for (const sp of spots.slice(0, 12)) if (isReachable(world, cur, sp.tile)) return sp.tile;

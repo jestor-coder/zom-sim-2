@@ -103,10 +103,12 @@ export function isPlaceAllowedInPhase(rep, phase) {
 }
 
 // === FIND_BEST_UPGRADE_TARGET ===
-export function findBestUpgradeTarget(body, world, curTile, config, isBlacklisted, state, { isReachable, getTargetIp, indoorsBuildingId = null, isGuarded = null }) {
+export function findBestUpgradeTarget(body, world, curTile, config, isBlacklisted, state, { isReachable, getTargetIp, indoorsBuildingId = null, isGuarded = null, progressPhase = null }) {
   if (!body?.memory || !world) return null;
   const vc = resolveValuesConfig(config);
-  const phase = getDayPhase(world.getTime?.()?.day ?? 1, config);
+  const phase = progressPhase
+    ? { name: progressPhase, cfg: progressPhase === 'expand' ? vc.phases.expand : (progressPhase === 'upgrade' || progressPhase === 'stock' ? vc.phases.upgrade : vc.phases.settle) }
+    : getDayPhase(world.getTime?.()?.day ?? 1, config);
   const tileSizeM = Math.max(1, Number(world.getMapInfo?.()?.tileSizeM ?? 2));
   const isUpgradeDropped = (id) => Boolean(
     !id || state?.upgradeDone?.[id] ||

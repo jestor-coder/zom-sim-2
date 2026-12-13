@@ -175,11 +175,14 @@ async function boot() {
   const zombieManager = createZombieManager(world, {
     config, clock, rng, events, botLog: botManager.botLog, log, enabled: urlParams.zombies,
   });
+  botManager.setFirstThreatHandler((bId, zId, st, d) => zombieManager.recordFirstThreat(bId, zId, st, d));
   const zombieRenderer = createZombieRenderer(worldRenderer.scene, gltfCache, { config, log });
   let followCam = null;
   const decisionLog = createDecisionLog({ version: V2_VERSION, seed: rng.getSeed(), mapId: mapInfo.id, startDay: startDay ?? config.time.startDay, startHour: startHour ?? config.time.startHour, aiBotId: getAiSettings(config).aiBotId, maxEntries: config.ai?.decisionLogMax });
   let saveCtrl = null;
   const aiController = createAiController({ config, getSettings: () => getAiSettings(config), fetchImpl: replayDriver ? null : (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null), onDecision: (rec) => { decisionLog.record(rec, getAiSettings(config).apiKey); if (!replayDriver && saveCtrl) saveCtrl.triggerAutoSave(); } });
+  events.on('wave:spawned', () => aiController.notifyBigEvent('wave_arrived'));
+  events.on('world:changed', (ev) => { if (ev?.type === 'breakObject' || (ev?.type === 'setBoarded' && ev?.boarded === false)) aiController.notifyBigEvent('barricade_broken'); });
   saveCtrl = createSaveController({ version: V2_VERSION, seed: rng.getSeed(), config, world, botManager, zombieManager, clock, decisionLog, runSaveStore, aiController, onStateRestored: () => { if (hud) hud.setResumeAvailable(false); syncDebugUi(); syncAiHud(); } });
   const botPanel = createBotPanel(hudRoot, {
     botManager, zombieManager, world, version: V2_VERSION, seed: rng.getSeed(), clutterStats: clutterPass.stats, config,

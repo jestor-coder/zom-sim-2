@@ -11,8 +11,9 @@ import { createZombieManager } from '../zombies/zombieManager.js';
 import { createFailTraceCollector } from './failTrace.js';
 
 export function runHeadlessDays(options = {}) {
-  const { rawMap, config, lootTables } = options;
+  const { rawMap, config: rawConfig, lootTables } = options;
   if (!rawMap) return { ok: false, reason: 'rawMap missing' };
+  const config = rawConfig ? { ...rawConfig, waves: { ...(rawConfig.waves || {}), enabled: Boolean(options.wavesEnabled) } } : { waves: { enabled: Boolean(options.wavesEnabled) } };
 
   const days = Math.max(1, Math.floor(Number(options.days ?? 30)));
   const seed = Number(options.seed ?? 1337);

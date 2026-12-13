@@ -21,8 +21,9 @@ import { isPointInsideVolume } from '../camera/cameraClamp.js';
 import { createFailTraceCollector } from './failTrace.js';
 
 function makeSandbox(options, seedOffset = 0) {
-  const { rawMap, config, lootTables } = options;
+  const { rawMap, config: rawConfig, lootTables } = options;
   if (!rawMap) return null;
+  const config = rawConfig ? { ...rawConfig, waves: { ...(rawConfig.waves || {}), enabled: false } } : { waves: { enabled: false } };
   const seed = (Number(options.seed) || 1337) + seedOffset;
   const events = createEventBus();
   const clock = createGameClock(config?.time || {}, { events });

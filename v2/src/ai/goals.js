@@ -5,6 +5,7 @@
 
 import { resolveValuesConfig } from '../bots/itemValue.js';
 import { getPlaceRep } from '../bots/placeRep.js';
+import { PROJECT_IDS } from '../bots/projects.js';
 
 export const VALID_GOAL_NAMES = Object.freeze([
   'drinkWater',
@@ -201,5 +202,37 @@ export function validateGoalReply(reply, menu) {
     return { ok: false, goal: null, targetId: null, reason: `target_not_in_menu:${targetId}` };
   } catch {
     return { ok: false, goal: null, targetId: null, reason: 'validation_error' };
+  }
+}
+
+const PROJECT_ID_SET = new Set(PROJECT_IDS);
+
+// === VALIDATE_PROJECT_PLAN_REPLY ===
+export function validateProjectPlanReply(reply, maxLen = 3) {
+  try {
+    let parsed = null;
+    if (typeof reply === 'string') {
+      const trimmed = reply.trim();
+      if (!trimmed) return { ok: false, plan: null, reason: 'invalid_json' };
+      try { parsed = JSON.parse(trimmed); } catch { return { ok: false, plan: null, reason: 'invalid_json' }; }
+    } else if (reply && typeof reply === 'object' && !Array.isArray(reply)) {
+      parsed = reply;
+    } else {
+      return { ok: false, plan: null, reason: 'invalid_json' };
+    }
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.plan) || !parsed.plan.length) {
+      return { ok: false, plan: null, reason: 'missing_plan' };
+    }
+    const clean = [];
+    for (const raw of parsed.plan) {
+      if (typeof raw !== 'string') return { ok: false, plan: null, reason: 'invalid_project_id' };
+      const id = raw.trim();
+      if (!PROJECT_ID_SET.has(id)) return { ok: false, plan: null, reason: `unknown_project:${id}` };
+      if (!clean.includes(id)) clean.push(id);
+    }
+    if (!clean.length) return { ok: false, plan: null, reason: 'missing_plan' };
+    return { ok: true, plan: clean.slice(0, Math.max(1, Math.floor(Number(maxLen) || 3))), reason: 'ok' };
+  } catch {
+    return { ok: false, plan: null, reason: 'validation_error' };
   }
 }

@@ -7,6 +7,7 @@ import { getNeeds } from '../bots/needs.js';
 import { findIndoorsBuilding } from '../bots/needsTargets.js';
 import { resolveValuesConfig } from '../bots/itemValue.js';
 import { getPlaceRep, buildValuesSummaryLine } from '../bots/placeRep.js';
+import { buildProjectsSummary } from '../bots/projects.js';
 
 function pad2(n) {
   return String(Math.floor(n)).padStart(2, '0');
@@ -122,6 +123,7 @@ export function buildObservation(body, world, clock, config = null, opts = null)
       isNight: Boolean(timeInfo?.isNight ?? phase === 'night'),
     },
     valuesSummary: buildValuesSummaryLine(body, world, clock, config),
+    projectsSummary: opts?.projectsSummary || (world ? buildProjectsSummary(body, world, opts?.brainState || null, config).aiLine : ''),
     remembered,
     noises,
   };

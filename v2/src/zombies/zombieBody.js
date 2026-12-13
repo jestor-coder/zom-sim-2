@@ -29,6 +29,12 @@ export function createZombieBody(opts = {}) {
     maxHp,
     dead: Boolean(opts.dead),
     deathCause: opts.deathCause || null,
+    wave: Math.max(0, Math.floor(Number(opts.wave ?? 0))),
+    spawnedAtSec: Number.isFinite(opts.spawnedAtSec) ? Number(opts.spawnedAtSec) : 0,
+    spawnedStamp: String(opts.spawnedStamp || 'D1 08:00'),
+    killedAtSec: Number.isFinite(opts.killedAtSec) ? Number(opts.killedAtSec) : null,
+    killedStamp: opts.killedStamp ? String(opts.killedStamp) : null,
+    killedBy: opts.killedBy ? String(opts.killedBy) : null,
     lastHitSeq: 0,
     walkSpeedMps,
     chaseSpeedMps,
@@ -133,6 +139,8 @@ export function createZombieBody(opts = {}) {
     return {
       id: body.id, modelKey: body.modelKey, x: body.x, z: body.z, facing: body.facing,
       hp: body.hp, maxHp: body.maxHp, dead: body.dead, deathCause: body.deathCause,
+      wave: body.wave, spawnedAtSec: body.spawnedAtSec, spawnedStamp: body.spawnedStamp,
+      killedAtSec: body.killedAtSec, killedStamp: body.killedStamp, killedBy: body.killedBy,
       state: body.state, subMode: body.subMode, targetId: body.targetId, targetLabel: body.targetLabel,
       currentAction: body.currentAction ? JSON.parse(JSON.stringify(body.currentAction)) : null,
       path: body.path.map((p) => ({ tx: p.tx, tz: p.tz })),
@@ -151,6 +159,12 @@ export function createZombieBody(opts = {}) {
     body.maxHp = Number(data.maxHp ?? body.maxHp);
     body.dead = Boolean(data.dead);
     body.deathCause = data.deathCause || null;
+    body.wave = Math.max(0, Math.floor(Number(data.wave ?? 0)));
+    body.spawnedAtSec = Number.isFinite(data.spawnedAtSec) ? Number(data.spawnedAtSec) : 0;
+    body.spawnedStamp = String(data.spawnedStamp || 'D1 08:00');
+    body.killedAtSec = Number.isFinite(data.killedAtSec) ? Number(data.killedAtSec) : null;
+    body.killedStamp = data.killedStamp ? String(data.killedStamp) : null;
+    body.killedBy = data.killedBy ? String(data.killedBy) : null;
     body.state = String(data.state || 'WANDER');
     body.subMode = data.subMode || null;
     body.targetId = data.targetId || null;

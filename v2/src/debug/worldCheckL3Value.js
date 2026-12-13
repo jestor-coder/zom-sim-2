@@ -2,7 +2,7 @@
 // Pure Layer 3 Value Step light startup checks (WC-L3-27..32) + registers HEAVY WC-L3-33.
 // Zero network calls, zero Three.js, zero DOM, zero window.
 
-import { TAGS } from '../world/worldIndex.js';
+import { TAGS, computePerimeterLayout } from '../world/worldIndex.js';
 import { createBotBody } from '../bots/botBody.js';
 import { createNeedsBrain } from '../bots/needsBrain.js';
 import { createBotLog } from '../bots/botLog.js';
@@ -98,21 +98,29 @@ export function checkL3UpgradeByPhase(options = {}) {
     return b;
   };
 
-  // 1. Axe-armed bot in phase "upgrade" (Day 3) -> targets police_station
-  clock.setTime({ day: 3, hour: 10, minute: 0 });
-  const bUpg = makeFedBot('b_upg', true);
-  const brUpg = createNeedsBrain(0);
-  brUpg.tick(bUpg, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 18, gameSec: 18 });
-  const gUpg = brUpg.getGoal();
-  const upgOk = Boolean(gUpg && (gUpg.name === 'upgradeGear' || gUpg.name === 'gearUp') && gUpg.targetId === 'police_station');
-
-  // 2. Same bot in phase "settle" (Day 1) -> does NOT target police_station
+  // 2. Bot in "settle" phase (unsecured home) -> does NOT target police_station
   clock.setTime({ day: 1, hour: 10, minute: 0 });
   const bSettle = makeFedBot('b_settle', true);
   const brSettle = createNeedsBrain(1);
   brSettle.tick(bSettle, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 18, gameSec: 18 });
   const gSettle = brSettle.getGoal();
   const settleOk = !gSettle || (gSettle.name !== 'upgradeGear' && gSettle.targetId !== 'police_station');
+
+  // Secure home for progress-phase "upgrade" & unarmed cases (progress phase replaces calendar phase in T5)
+  for (const wid of (home.props?.windowIds || [])) world.barricade(wid, { silent: true });
+  const lay = computePerimeterLayout(world, home.id);
+  for (const pt of [...lay.fences, ...lay.gates]) {
+    if (world.isWalkable(pt.tx, pt.tz)) world.addFenceSegment({ tx: pt.tx, tz: pt.tz, facing: pt.facing, material: 'wood', hp: 60, buildingId: home.id, isGate: Boolean(pt.isGate) }, { silent: true });
+  }
+
+  // 1. Axe-armed bot in phase "upgrade" (home secured + stocked) -> targets police_station
+  clock.setTime({ day: 3, hour: 10, minute: 0 });
+  const bUpg = makeFedBot('b_upg', true);
+  bUpg.addItem('food', 5); bUpg.addItem('water_bottle', 4);
+  const brUpg = createNeedsBrain(0);
+  brUpg.tick(bUpg, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 18, gameSec: 18 });
+  const gUpg = brUpg.getGoal();
+  const upgOk = Boolean(gUpg && (gUpg.name === 'upgradeGear' || gUpg.name === 'gearUp') && gUpg.targetId === 'police_station');
 
   // 3. Unarmed bot still uses gearUp
   const bUnarmed = makeFedBot('b_unarmed', false);
@@ -275,7 +283,7 @@ export function checkL3AnimRecoveryAndLog(options = {}) {
   const bLog = createBotLog();
   bLog.setAnimInfo('bot1', 'Characters_Matt', 12);
   bLog.setAnimState('bot1', curAnim, inOneShot);
-  const logTxt = bLog.formatDownloadLog({ version: 'v2.L3.12', seed: 1332 });
+  const logTxt = bLog.formatDownloadLog({ version: 'v2.L3.13', seed: 1332 });
   const logHasAnim = logTxt.includes('--- Animations ---') && logTxt.includes(`anim=${curAnim}`) && logTxt.includes('oneShot=no');
 
   const liveProbe = options.l3ValueAnimProbe?.live ? options.l3ValueAnimProbe : null;

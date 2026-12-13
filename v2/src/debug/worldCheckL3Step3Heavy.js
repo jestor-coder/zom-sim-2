@@ -14,8 +14,9 @@ import { createFailTraceCollector } from './failTrace.js';
 
 // === WC-L3-25 (HEAVY): MULTI-DAY RUN ARMS AT LEAST ONE BOT VIA LOOTING ===
 export function checkL3MultiDayWeaponsRun(options = {}) {
-  const { rawMap, config, lootTables } = options;
+  const { rawMap, config: rawConfig, lootTables } = options;
   if (!rawMap) return { pass: false, details: 'rawMap missing' };
+  const config = rawConfig ? { ...rawConfig, waves: { ...(rawConfig.waves || {}), enabled: false } } : { waves: { enabled: false } };
 
   const seed = (Number(options.seed) || 1337) + 1325;
   const events = createEventBus();
@@ -72,7 +73,7 @@ export function checkL3MultiDayWeaponsRun(options = {}) {
     details,
     failTrace: trace.buildTrace({
       wcId: 'WC-L3-25', details, world, bots: bots.getBots(), zombies: zombies.getZombies(),
-      getBotGoal: (id) => bots.getBotGoal(id), botLog: bots.botLog,
+      getBotGoal: (id) => bots.getBotGoal(id), getBotProjects: (id) => bots.getBotProjects(id), botLog: bots.botLog,
       focusBotIds,
     }),
   };

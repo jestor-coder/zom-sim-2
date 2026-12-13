@@ -89,7 +89,7 @@ export function checkL3GardenTwentyDaySurvival(options = {}) {
   const gStats = getGardenStats(world);
   const totalHarvests = gStats.reduce((t, g) => t + g.harvests, 0);
   const counts = bots.botLog.getCounts();
-  const foodEaten = Number(counts.eat?.ok || 0);
+  const foodEaten = Number(counts.eat?.pass || 0);
   const foodLeftKnown = countKnownContainerFood(world, allBots);
 
   const pass = starveDeathIds.length === 0 && worstZeroSec <= maxZeroHungerSec;
@@ -104,7 +104,7 @@ export function checkL3GardenTwentyDaySurvival(options = {}) {
     details,
     failTrace: trace.buildTrace({
       wcId: 'WC-L3-55', details, world, bots: allBots, zombies: zombies.getZombies(),
-      getBotGoal: (id) => bots.getBotGoal(id), getBotSwitchJournal: (id) => bots.getBotSwitchJournal(id),
+      getBotGoal: (id) => bots.getBotGoal(id), getBotSwitchJournal: (id) => bots.getBotSwitchJournal(id), getBotProjects: (id) => bots.getBotProjects(id),
       botLog: bots.botLog, focusBotIds,
       extraLines: [
         `foodAudit: start=${foodStart} eaten=${foodEaten} harvests=${totalHarvests} foodLeftKnown=${foodLeftKnown}`,
