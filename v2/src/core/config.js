@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.11',
+  version: 'v2.L3.12',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -182,7 +182,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     doorsClosedAtStart: 0.5,
   },
   bots: {
-    runSpeedMps: 3.0, runSpeedThreshold: 2.5, bandageHealHp: 30,
+    runSpeedMps: 3.0, runSpeedThreshold: 2.5, bandageHealHp: 30, doorClearMarginM: 0.15,
   },
   needs: {
     hungerPerGameHour: 2,
@@ -234,6 +234,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
       hideSafeSweep: true, gunCloseKeepFightM: 3.5, closeShelterDoorAtNight: true,
       dangerClearM: 25, dangerClearSec: 60, threatFreshSec: 30, memoryRouteSec: 600,
       hpCriticalAt: 25, hpLowAt: 60, shelterHour: 19, shelterLeadHours: 1, maxTierSwitchesPerHour: 6,
+      guardedTargetM: 12, guardedMemorySec: 600, guardedGraceSec: 120, fledTargetBlacklistSec: 300, failCooldownSec: 300,
     },
   },
   ai: {
@@ -299,8 +300,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
     failTraceSampleEveryGameSec: 3600,
     failTraceLastLogs: 30,
     aiDebugMaxLines: 80,
-    aiPromptMaxChars: 3000, aiPromptHistoryMax: 3, moveFailLogMax: 80,
+    aiPromptMaxChars: 3000, aiPromptHistoryMax: 3, moveFailLogMax: 80, failTraceMaxLinesPerCheck: 120, pinDiagMax: 20,
   },
+  garden: { plotCount: 4, regrowDays: 3, yield: 3, firstRipeDays: 2, tendBoostPct: 20, tendCooldownSec: 3600, tendWish: 24 },
   fence: {
     woodPerSegment: 4,
     upgradeCost: 2,

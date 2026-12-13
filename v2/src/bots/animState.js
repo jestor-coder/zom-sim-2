@@ -84,7 +84,7 @@ export function decideBotAnim(bot, track, simDt, animStatus, opts = {}) {
 
   if (latest && latest.seq !== track.lastLogSeq) {
     track.lastLogSeq = latest.seq;
-    if (!triggeredOneShot && latest.action && latest.action !== 'moveTo' && latest.action !== 'vault') {
+    if (!triggeredOneShot && latest.action && latest.action !== 'moveTo' && latest.action !== 'vault' && latest.action !== 'unpin' && latest.action !== 'pinDiag') {
       if (!(latest.action === 'climbWindow' && latest.ok)) {
         const animName = latest.ok ? latest.action : 'fail';
         const isOneShotScriptAction = !bot.currentAction && ONE_SHOT_LOOP_ACTIONS.has(animName);

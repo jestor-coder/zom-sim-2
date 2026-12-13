@@ -6,6 +6,7 @@ import { TAGS } from './tags.js';
 import { isBreakableObject, getFurnitureBreakDrop } from './breakables.js';
 import { makeFenceSegmentObject } from './fencePerimeter.js';
 import { makeWreckVehicleObject } from './clutterPlacement.js';
+import { makeGardenPlotObject } from './gardens.js';
 
 function addItemToList(list, item, qty) {
   const n = Math.max(1, Math.floor(Number(qty) || 1));
@@ -169,23 +170,12 @@ export function createWorldMutators(state, { navGrid, collision }) {
     const droppedItems = [];
 
     if (obj.kind === 'window') {
-      obj.props.state = 'broken';
-      obj.props.hp = 0;
-      obj.props.glass = 'broken';
-      obj.props.boarded = false;
-      obj.props.barricadeHp = 0;
-      obj.props.climbDelaySec = Number(breakCfg.window?.brokenClimbDelaySec) || 0;
+      Object.assign(obj.props, { state: 'broken', hp: 0, glass: 'broken', boarded: false, barricadeHp: 0, climbDelaySec: Number(breakCfg.window?.brokenClimbDelaySec) || 0 });
     } else if (obj.kind === 'door') {
-      obj.props.state = 'broken';
-      obj.props.hp = 0;
-      obj.props.locked = false;
-      obj.props.boarded = false;
-      obj.props.barricadeHp = 0;
+      Object.assign(obj.props, { state: 'broken', hp: 0, locked: false, boarded: false, barricadeHp: 0 });
       syncDoorBuildingLock(obj, false);
     } else if (obj.kind === 'fence_segment') {
-      obj.props.state = 'broken';
-      obj.props.hp = 0;
-      obj.props.broken = true;
+      Object.assign(obj.props, { state: 'broken', hp: 0, broken: true });
     } else if (obj.kind === 'furniture') {
       if (obj.props.state === 'broken') return true;
       obj.props.state = 'broken';
@@ -374,21 +364,28 @@ export function createWorldMutators(state, { navGrid, collision }) {
   function addWreckVehicle(spec, options = {}) {
     if (!spec?.id || state.objectsById.has(spec.id) || !spec.searchIp) return null;
     const obj = makeWreckVehicleObject(spec, tileSizeM, state.config);
-    addDynamicObject(obj);
-    commitChange('addWreckVehicle', obj.id, { kind: 'vehicle', isWreck: true }, options);
-    return obj.id;
+    addDynamicObject(obj); commitChange('addWreckVehicle', obj.id, { kind: 'vehicle', isWreck: true }, options); return obj.id;
   }
-
   function removeWreckVehicle(id, options = {}) {
-    const obj = getMutable(id);
-    if (!obj || !obj.props?.isWreck) return false;
-    removeDynamicObject(id);
-    commitChange('removeWreckVehicle', id, { kind: 'vehicle', isWreck: true }, options);
-    return true;
+    const obj = getMutable(id); if (!obj || !obj.props?.isWreck) return false;
+    removeDynamicObject(id); commitChange('removeWreckVehicle', id, { kind: 'vehicle', isWreck: true }, options); return true;
   }
-
+  function addGardenPlot(spec, options = {}) {
+    if (!spec?.id || state.objectsById.has(spec.id) || !spec.searchIp) return null;
+    const obj = makeGardenPlotObject(spec, tileSizeM);
+    addDynamicObject(obj); commitChange('addGardenPlot', obj.id, { kind: 'garden_plot', buildingId: obj.props.buildingId }, { ...options, skipRebuild: true }); return obj.id;
+  }
+  function updateGardenPlot(id, patch, options = {}) {
+    const obj = getMutable(id); if (!obj || obj.kind !== 'garden_plot' || !patch) return false;
+    if (patch.state !== undefined) obj.props.state = String(patch.state);
+    if (Number.isFinite(patch.readyAtGameSec)) obj.props.readyAtGameSec = Number(patch.readyAtGameSec);
+    if (patch.lastTendedAtGameSec !== undefined) obj.props.lastTendedAtGameSec = patch.lastTendedAtGameSec;
+    if (Number.isFinite(patch.harvests)) obj.props.harvests = Math.max(0, Math.floor(patch.harvests));
+    if (Array.isArray(patch.contents)) obj.props.contents = patch.contents.map((c) => ({ item: c.item, qty: c.qty }));
+    commitChange('updateGardenPlot', id, { kind: 'garden_plot', state: obj.props.state }, { ...options, skipRebuild: true }); return true;
+  }
   return {
-    setTag, setLocked, setGlass, setBoarded, setTreeAlive, setSegmentState,
-    breakObject, barricade, resetBreakable, damageBreakable, addFenceSegment, upgradeFenceSegmentObj, addWreckVehicle, removeWreckVehicle, syncMeshBounds, putInContainer, takeFromContainer,
+    setTag, setLocked, setGlass, setBoarded, setTreeAlive, setSegmentState, breakObject, barricade, resetBreakable, damageBreakable,
+    addFenceSegment, upgradeFenceSegmentObj, addWreckVehicle, removeWreckVehicle, addGardenPlot, updateGardenPlot, syncMeshBounds, putInContainer, takeFromContainer,
   };
 }

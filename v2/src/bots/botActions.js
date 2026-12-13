@@ -4,6 +4,10 @@
 // Zero Three.js, zero DOM, zero window.
 
 import { TAGS, APPROVED_ITEM_SET } from '../world/worldIndex.js';
+import { harvestGardenPlot, tendGardenPlot } from '../world/gardens.js';
+import { getZombiesForWorld } from './combat.js';
+const bodyLookupByWorld = new WeakMap();
+export function registerDoorBodyLookup(world, fn, marginM = 0.15) { if (world && typeof fn === 'function') bodyLookupByWorld.set(world, { fn, marginM: Math.max(0, Number(marginM ?? 0.15)) }); }
 
 function distToFootprintTiles(tx, tz, obj) {
   const fp = obj.footprint || { tx: obj.tx, tz: obj.tz, w: 1, d: 1 };
@@ -75,25 +79,13 @@ function removeEmptyFloorDropViaSnapshot(world, dropId) {
 export function moveTo(body, world, ip, options = {}) {
   if (!body || !world || !ip) return { ok: false, reason: 'invalid_target' };
   if (body.vault) return { ok: false, reason: 'vaulting' };
-  let targetTile = null;
-  if (Number.isFinite(ip.tx) && Number.isFinite(ip.tz)) {
-    targetTile = { tx: Math.floor(ip.tx), tz: Math.floor(ip.tz) };
-  } else if (Number.isFinite(ip.x) && Number.isFinite(ip.z)) {
-    targetTile = world.worldToTile(ip.x, ip.z);
-  }
-  if (!targetTile || !world.inBounds(targetTile.tx, targetTile.tz)) {
-    return { ok: false, reason: 'out_of_bounds' };
-  }
-  const curTile = body.getTile(world);
-  const path = world.findPath(curTile, targetTile, { adjacent: Boolean(options.adjacent) });
-  if (!path || path.length === 0) {
-    return { ok: false, reason: 'unreachable' };
-  }
-  body.setPath(path, {
-    type: 'moveTo',
-    targetIp: targetTile,
-    targetId: options.targetId || null,
-  });
+  const targetTile = (Number.isFinite(ip.tx) && Number.isFinite(ip.tz))
+    ? { tx: Math.floor(ip.tx), tz: Math.floor(ip.tz) }
+    : ((Number.isFinite(ip.x) && Number.isFinite(ip.z)) ? world.worldToTile(ip.x, ip.z) : null);
+  if (!targetTile || !world.inBounds(targetTile.tx, targetTile.tz)) return { ok: false, reason: 'out_of_bounds' };
+  const path = world.findPath(body.getTile(world), targetTile, { adjacent: Boolean(options.adjacent) });
+  if (!path || path.length === 0) return { ok: false, reason: 'unreachable' };
+  body.setPath(path, { type: 'moveTo', targetIp: targetTile, targetId: options.targetId || null });
   return { ok: true, reason: 'moving', steps: path.length };
 }
 
@@ -113,7 +105,7 @@ export function openDoor(body, world, targetId) {
 }
 
 // === 3. CLOSE_DOOR ===
-export function closeDoor(body, world, targetId) {
+export function closeDoor(body, world, targetId, opts = null) {
   const obj = world.getObject(targetId);
   if (!obj || obj.kind !== 'door') return { ok: false, reason: 'not_a_door' };
   if (!isNearObjectOrIp(body, world, obj, 1)) return { ok: false, reason: 'too_far' };
@@ -121,6 +113,15 @@ export function closeDoor(body, world, targetId) {
   if (obj.props?.state === 'barricaded' || obj.props?.boarded) return { ok: false, reason: 'door_barricaded' };
   const bt = body.getTile(world);
   if (bt.tx === obj.tx && bt.tz === obj.tz) return { ok: false, reason: 'standing_in_doorway' };
+  const ts = world.getMapInfo().tileSizeM; const reg = bodyLookupByWorld.get(world);
+  const margin = Number(opts?.doorClearMarginM ?? reg?.marginM ?? 0.15);
+  const others = Array.isArray(opts?.others) ? opts.others : [...(reg ? (reg.fn() || []) : [body]), ...getZombiesForWorld(world)];
+  const minX = obj.tx * ts; const maxX = (obj.tx + 1) * ts; const minZ = obj.tz * ts; const maxZ = (obj.tz + 1) * ts;
+  for (const other of others) {
+    if (!other || other.dead || other.hp <= 0) continue;
+    const pad = Math.max(0.15, Number(other.radiusM ?? 0.35)) + margin;
+    if (other.x >= minX - pad && other.x <= maxX + pad && other.z >= minZ - pad && other.z <= maxZ + pad) return { ok: false, reason: 'body_in_door' };
+  }
 
   body.facePoint(obj.pose.x, obj.pose.z);
   world.setTag(targetId, 'door_open', false);
@@ -155,10 +156,7 @@ export function barricadeDoor(body, world, targetId) {
   body.facePoint(obj.pose.x, obj.pose.z);
   body.removeItem('wood', 1);
   const ok = world.barricade(targetId);
-  if (!ok) {
-    body.addItem('wood', 1);
-    return { ok: false, reason: 'barricade_rejected' };
-  }
+  if (!ok) { body.addItem('wood', 1); return { ok: false, reason: 'barricade_rejected' }; }
   return { ok: true, reason: 'door_barricaded' };
 }
 
@@ -188,10 +186,7 @@ export function barricadeWindow(body, world, targetId) {
   body.facePoint(obj.pose.x, obj.pose.z);
   body.removeItem('wood', 1);
   const ok = world.barricade(targetId);
-  if (!ok) {
-    body.addItem('wood', 1);
-    return { ok: false, reason: 'barricade_rejected' };
-  }
+  if (!ok) { body.addItem('wood', 1); return { ok: false, reason: 'barricade_rejected' }; }
   return { ok: true, reason: 'window_barricaded' };
 }
 
@@ -254,10 +249,7 @@ export function fillWater(body, world, targetId) {
   body.facePoint(obj.pose.x, obj.pose.z);
   body.removeItem('empty_bottle', 1);
   const added = body.addItem('water_bottle', 1);
-  if (!added.ok) {
-    body.addItem('empty_bottle', 1);
-    return { ok: false, reason: added.reason };
-  }
+  if (!added.ok) { body.addItem('empty_bottle', 1); return { ok: false, reason: added.reason }; }
   return { ok: true, reason: 'water_filled' };
 }
 
@@ -389,6 +381,9 @@ export function useBandage(body, world, config = null) {
   body.hp = Math.min(body.maxHp, body.hp + heal);
   return { ok: true, reason: 'bandaged', hp: body.hp };
 }
+
+export const harvestGarden = harvestGardenPlot;
+export const tendGarden = tendGardenPlot;
 
 export const BOT_ACTION_NAMES = Object.freeze([
   'moveTo', 'openDoor', 'closeDoor', 'breakDoor', 'barricadeDoor',

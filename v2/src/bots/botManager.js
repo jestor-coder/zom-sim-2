@@ -7,6 +7,7 @@
 import { createRng } from '../core/rng.js';
 import { TAGS } from '../world/worldIndex.js';
 import { createBotBody } from './botBody.js';
+import { registerDoorBodyLookup } from './botActions.js';
 import { createTestScript, inferActionForIp } from './testScript.js';
 import { createNeedsBrain } from './needsBrain.js';
 import { createBotLog } from './botLog.js';
@@ -205,6 +206,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
   }
 
   const getBots = () => bots.map((e) => e.body);
+  registerDoorBodyLookup(world, getBots, Number(botCfg.doorClearMarginM ?? 0.15));
   const getBot = (id) => (bots.find((e) => e.body.id === id)?.body || null);
   const getBotBrain = (id) => (bots.find((e) => e.body.id === id)?.brain || null);
 
@@ -218,6 +220,14 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
   function getBotTierSwitches(id) {
     const found = bots.find((e) => e.body.id === id);
     return (found && typeof found.brain.getTierSwitches === 'function') ? found.brain.getTierSwitches() : {};
+  }
+  function getBotSwitchJournal(id) {
+    const found = bots.find((e) => e.body.id === id);
+    return (found && typeof found.brain.getSwitchJournal === 'function') ? found.brain.getSwitchJournal() : [];
+  }
+  function getBotLastPick(id) {
+    const found = bots.find((e) => e.body.id === id);
+    return (found && typeof found.brain.getLastPick === 'function') ? found.brain.getLastPick() : null;
   }
 
   function getSnapshot(zombieManager = null) {
@@ -304,7 +314,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
 
   return {
     spawn, despawn, toggle, isSpawned: () => spawned, getBrainType: () => activeBrainType,
-    getBotGoal, getBotBrain, getBotTierSwitches, getElapsedGameSec: () => elapsedGameSec, update, handleNoise, sendNearestBotToIp, getBots, getBot, botLog,
+    getBotGoal, getBotBrain, getBotTierSwitches, getBotSwitchJournal, getBotLastPick, getElapsedGameSec: () => elapsedGameSec, update, handleNoise, sendNearestBotToIp, getBots, getBot, botLog,
     getSnapshot, loadSnapshot, serialize, restore, dispose,
   };
 }

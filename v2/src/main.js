@@ -17,6 +17,7 @@ import { createWorldRenderer } from './render/worldRenderer.js';
 import { createMapRenderer } from './render/mapRenderer.js';
 import { createBeautyPass } from './render/beautyPass.js';
 import { createClutterPass } from './render/clutterPass.js';
+import { createGardenPass } from './render/gardenPass.js';
 import { createLampMood } from './render/lampMood.js';
 import { createLighting } from './render/lighting.js';
 import { createOverlays } from './render/overlays.js';
@@ -142,6 +143,7 @@ async function boot() {
   createBeautyPass(worldRenderer.scene, world, gltfCache, rng);
   const lampMood = createLampMood(worldRenderer.scene, world, config, rng, gltfCache);
   const clutterPass = createClutterPass(worldRenderer.scene, world, config, gltfCache, { seed: rng.getSeed(), density: clutterDensity, mapRenderer });
+  createGardenPass(worldRenderer.scene, world, config, events);
 
   const renderedBounds = mapRenderer.getRenderedBounds();
   const initialDebugOn = urlParams.debug || urlParams.scale;

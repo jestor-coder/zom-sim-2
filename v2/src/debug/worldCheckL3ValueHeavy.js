@@ -94,10 +94,19 @@ export function checkL3ValueMultiDayRun(options = {}) {
   const details = `5d value run (seed ${seed}): police=${policeVisitedBy || 'none'} badDeaths=${badDeaths.length} STUCK=${a.STUCK} PATH_FAIL=${a.PATH_FAIL}`;
   if (pass) return { pass, details };
   const allBots = bots.getBots();
-  const worstNeedBot = [...allBots].sort((x, y) => (x.hp + x.hunger + x.thirst) - (y.hp + y.hunger + y.thirst))[0];
+  const failCounts = new Map();
+  const failSrc = typeof bots.botLog.getFailureEntries === 'function' ? bots.botLog.getFailureEntries() : [];
+  for (const e of failSrc) {
+    if (e?.botId && (e.action === 'stuck' || e.action === 'pinDiag' || (e.action === 'moveTo' && !e.ok))) {
+      failCounts.set(e.botId, (failCounts.get(e.botId) || 0) + 1);
+    }
+  }
+  const rankedFail = [...failCounts.entries()].sort((x, y) => y[1] - x[1]).map((x) => x[0]).slice(0, 2);
+  const livingBots = allBots.filter((b) => !b.dead);
+  const worstAlive = [...(livingBots.length ? livingBots : allBots)].sort((x, y) => (x.hp + x.hunger + x.thirst) - (y.hp + y.hunger + y.thirst))[0];
   const focusBotIds = badDeathBotIds.length
     ? [...new Set(badDeathBotIds)]
-    : (deadOrder.length ? [deadOrder[0]] : (worstNeedBot ? [worstNeedBot.id] : []));
+    : (rankedFail.length ? rankedFail : (worstAlive ? [worstAlive.id] : (deadOrder.length ? [deadOrder[0]] : [])));
   return {
     pass,
     details,

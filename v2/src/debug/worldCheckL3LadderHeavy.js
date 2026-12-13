@@ -31,6 +31,7 @@ export function checkL3LadderThreeDaySwitches(options = {}) {
 
   const staleT1SecByBot = new Map(sList.map((b) => [b.id, 0]));
   const maxStaleT1ByBot = new Map(sList.map((b) => [b.id, 0]));
+  const maxStaleMetaByBot = new Map();
   const deaths = [];
   const checkedDead = new Set();
 
@@ -58,7 +59,12 @@ export function checkL3LadderThreeDaySwitches(options = {}) {
       if (g && g.tier === 1 && !fresh) {
         const next = (staleT1SecByBot.get(b.id) || 0) + gameSecPerCall;
         staleT1SecByBot.set(b.id, next);
-        if (next > (maxStaleT1ByBot.get(b.id) || 0)) maxStaleT1ByBot.set(b.id, next);
+        if (next > (maxStaleT1ByBot.get(b.id) || 0)) {
+          maxStaleT1ByBot.set(b.id, next);
+          const br = bots.getBotBrain(b.id);
+          const step = br && typeof br.getStep === 'function' ? br.getStep() : '-';
+          maxStaleMetaByBot.set(b.id, `${g.name}/${g.plan || '-'} step=${step}`);
+        }
       } else {
         staleT1SecByBot.set(b.id, 0);
       }
@@ -88,7 +94,9 @@ export function checkL3LadderThreeDaySwitches(options = {}) {
 
   const aliveCount = allBots.filter((b) => !b.dead).length;
   const pass = worstSwitches <= maxSwPerHour && worstStaleSec <= staleT1Limit;
-  const details = `3d seed 1337: worst=${worstBotId}@h${worstHour} (${worstSwitches}/${maxSwPerHour} sw/hr) staleT1=${Math.round(worstStaleSec)}s/${staleT1Limit}s alive=${aliveCount}/${allBots.length} deaths=[${deaths.join(',') || 'none'}]`;
+  const staleMeta = worstStaleBot ? (maxStaleMetaByBot.get(worstStaleBot) || '-') : '-';
+  const staleDesc = worstStaleBot ? `${worstStaleBot}:${staleMeta}` : 'none';
+  const details = `3d seed 1337: worst=${worstBotId}@h${worstHour} (${worstSwitches}/${maxSwPerHour} sw/hr) staleT1=${Math.round(worstStaleSec)}s/${staleT1Limit}s(${staleDesc}) alive=${aliveCount}/${allBots.length} deaths=[${deaths.join(',') || 'none'}]`;
   if (pass) return { pass, details };
 
   const focusBotIds = badBots.size ? [...badBots].slice(0, 2) : [worstBotId];
@@ -102,11 +110,12 @@ export function checkL3LadderThreeDaySwitches(options = {}) {
       bots: allBots,
       zombies: zombies.getZombies(),
       getBotGoal: (id) => bots.getBotGoal(id),
+      getBotSwitchJournal: (id) => bots.getBotSwitchJournal(id),
       botLog: bots.botLog,
       focusBotIds,
       extraLines: [
         `worstSwitches: ${worstBotId} hour=${worstHour} count=${worstSwitches} (limit=${maxSwPerHour})`,
-        `worstStaleT1: ${worstStaleBot || '-'} ${Math.round(worstStaleSec)}s (limit=${staleT1Limit}s)`,
+        `worstStaleT1: ${worstStaleBot || '-'} ${Math.round(worstStaleSec)}s (${staleMeta}) (limit=${staleT1Limit}s)`,
       ],
     }),
   };

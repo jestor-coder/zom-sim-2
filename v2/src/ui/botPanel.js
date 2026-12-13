@@ -4,6 +4,7 @@
 // Injects its own minimal <style> so index.html remains untouched.
 
 import { TRACKED_ACTIONS } from '../bots/botLog.js';
+import { getGardenStats } from '../world/worldIndex.js';
 import { getNeeds } from '../bots/needs.js';
 
 const NEED_BAR_DEFS = Object.freeze([
@@ -128,6 +129,7 @@ export function createBotPanel(rootElement, { botManager, zombieManager = null, 
       mapId: world.getMapInfo().id,
       zombieStats: zombieManager ? zombieManager.getStats() : null,
       clutterStats,
+      gardenStats: getGardenStats(world),
       worldCheckReport: typeof getWorldCheckReport === 'function' ? getWorldCheckReport() : null,
       aiDebugText: typeof getAiDebugText === 'function' ? getAiDebugText() : null,
       config,

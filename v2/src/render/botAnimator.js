@@ -26,6 +26,8 @@ export const SURVIVOR_CLIP_MAP = Object.freeze({
   pickUp: { clip: 'Duck', loop: false, returnToIdle: true },
   drop: { clip: 'Duck', loop: false, returnToIdle: true },
   fillWater: { clip: 'Duck', loop: false, returnToIdle: true },
+  harvestGarden: { clip: 'Duck', loop: false, returnToIdle: true },
+  tendGarden: { clip: 'Duck', loop: false, returnToIdle: true },
   openDoor: { clip: 'Duck', loop: false, returnToIdle: true },
   closeDoor: { clip: 'Duck', loop: false, returnToIdle: true },
   jump: { clip: 'Jump', loop: false, returnToIdle: true },

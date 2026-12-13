@@ -87,6 +87,10 @@ export function seedLocalTownKnowledge(body, world, config = null) {
     });
     if (ok) seeded += 1;
   }
+  for (const g of world.objectsWith(TAGS.GARDEN)) {
+    if (!g || !g.id || !g.pose) continue;
+    if (body.memory.seed({ id: g.id, kind: 'garden_plot', x: Number(g.pose.x) || 0, z: Number(g.pose.z) || 0, state: 'unknown', seenAt: 0, buildingId: g.props?.buildingId || undefined, localKnowledge: true })) seeded += 1;
+  }
   return seeded;
 }
 
@@ -99,7 +103,7 @@ export function isPlaceAllowedInPhase(rep, phase) {
 }
 
 // === FIND_BEST_UPGRADE_TARGET ===
-export function findBestUpgradeTarget(body, world, curTile, config, isBlacklisted, state, { isReachable, getTargetIp, indoorsBuildingId = null }) {
+export function findBestUpgradeTarget(body, world, curTile, config, isBlacklisted, state, { isReachable, getTargetIp, indoorsBuildingId = null, isGuarded = null }) {
   if (!body?.memory || !world) return null;
   const vc = resolveValuesConfig(config);
   const phase = getDayPhase(world.getTime?.()?.day ?? 1, config);
@@ -118,7 +122,7 @@ export function findBestUpgradeTarget(body, world, curTile, config, isBlackliste
     const obj = world.getObject(entry.id);
     if (!obj || !obj.tags.includes(TAGS.LOOTABLE) || obj.props?.locked === true) continue;
     const ip = getTargetIp(world, entry.id, ['search']);
-    if (!ip || !isReachable(world, curTile, ip)) continue;
+    if (!ip || (isGuarded && isGuarded(ip)) || !isReachable(world, curTile, ip)) continue;
 
     for (const itemRec of entry.contents) {
       if (!itemRec || !itemRec.item || itemRec.qty <= 0) continue;
@@ -153,7 +157,7 @@ export function findBestUpgradeTarget(body, world, curTile, config, isBlackliste
       const dObj = d.id ? world.getObject(d.id) : null;
       if (dObj && (dObj.props?.locked || dObj.props?.state === 'barricaded' || dObj.props?.boarded)) continue;
       const candIp = { tx: d.insideTile.tx, tz: d.insideTile.tz };
-      if (isReachable(world, curTile, candIp)) { entryIp = candIp; break; }
+      if ((!isGuarded || !isGuarded(candIp)) && isReachable(world, curTile, candIp)) { entryIp = candIp; break; }
     }
     if (!entryIp) continue;
 
@@ -170,7 +174,7 @@ export function findBestUpgradeTarget(body, world, curTile, config, isBlackliste
 }
 
 // === FIND_FOOD_PLACE_TARGET ===
-export function findFoodPlaceTarget(body, world, curTile, config, isBlacklisted, state, { isReachable, indoorsBuildingId = null }) {
+export function findFoodPlaceTarget(body, world, curTile, config, isBlacklisted, state, { isReachable, indoorsBuildingId = null, isGuarded = null }) {
   if (!body?.memory || !world) return null;
   const tileSizeM = Math.max(1, Number(world.getMapInfo?.()?.tileSizeM ?? 2));
   const cands = [];
@@ -193,7 +197,7 @@ export function findFoodPlaceTarget(body, world, curTile, config, isBlacklisted,
       const dObj = d.id ? world.getObject(d.id) : null;
       if (dObj && (dObj.props?.locked || dObj.props?.state === 'barricaded' || dObj.props?.boarded)) continue;
       const ip = { tx: d.insideTile.tx, tz: d.insideTile.tz };
-      if (isReachable(world, curTile, ip)) return { id: c.bEntry.id, ip, plan: 'food_enter' };
+      if ((!isGuarded || !isGuarded(ip)) && isReachable(world, curTile, ip)) return { id: c.bEntry.id, ip, plan: 'food_enter' };
     }
   }
   return null;

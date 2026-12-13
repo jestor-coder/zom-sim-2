@@ -36,13 +36,14 @@ import { runL3ValueChecks } from './worldCheckL3Value.js';
 import { runL3Fix2Checks } from './worldCheckL3Fix2.js';
 import { runL3Fix3Checks } from './worldCheckL3Fix3.js';
 import { runL3LadderChecks } from './worldCheckL3Ladder.js';
+import { runL3GardenChecks } from './worldCheckL3Garden.js';
 import { formatFailTracesFromReport } from './failTrace.js';
 import { HEAVY_CHECK_IDS, isHeavyCheck, makeSkippedHeavyResult, runHeavyWorldChecks } from './heavyChecks.js';
 export { HEAVY_CHECK_IDS, runHeavyWorldChecks };
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
-  const version = options.version || 'v2.L3.11';
+  const version = options.version || 'v2.L3.12';
   const skipHeavy = Boolean(options.skipHeavy);
   const runCheck = (id, title, fn) => {
     if (skipHeavy && isHeavyCheck(id)) return makeSkippedHeavyResult(id, title);
@@ -141,13 +142,9 @@ export function runWorldCheck(world, options = {}) {
     return { pass: fails.length === 0, details: fails.length ? fails.slice(0, 4).join('; ') : `${trees.length} choppable trees reachable` };
   }));
 
-  results.push(runSafe('WC-06', 'Loot containers have search IPs, tables/contents & 7 antibiotics', () =>
-    checkLootAndAntibiotics(world)
-  ));
+  results.push(runSafe('WC-06', 'Loot containers have search IPs, tables/contents & 7 antibiotics', () => checkLootAndAntibiotics(world)));
 
-  results.push(runSafe('WC-06B', 'All loot tables, drops & containers use ONLY the 22 v2 item IDs', () =>
-    checkItemChartAllowlist(world, options.config, options.lootTables)
-  ));
+  results.push(runSafe('WC-06B', 'All loot tables, drops & containers use ONLY the 22 v2 item IDs', () => checkItemChartAllowlist(world, options.config, options.lootTables)));
 
   results.push(runSafe('WC-07', 'Water sources have reachable access IPs (pond, well, filter)', () => {
     const start = findHomeStartTile(world);
@@ -282,17 +279,11 @@ export function runWorldCheck(world, options = {}) {
     return { pass: vols.length > 0 && roofs.length > 0 && fails.length === 0, details: fails.length ? fails.slice(0, 4).join('; ') : `${vols.length} vols (${roofs.length} roofs), wall, 1-tile & 36 radial sweeps OK` };
   }));
 
-  results.push(runSafe('WC-12B', 'Blocker collision boxes equal rendered mesh bounds (±5%)', () =>
-    checkBlockerBounds(world, options.config, renderedBounds)
-  ));
+  results.push(runSafe('WC-12B', 'Blocker collision boxes equal rendered mesh bounds (±5%)', () => checkBlockerBounds(world, options.config, renderedBounds)));
 
-  results.push(runSafe('WC-12C', 'Walls, windows & doors aligned on outer wall line (<=0.2m)', () =>
-    checkWallAndWindowAlignment(world, options.config, renderedBounds)
-  ));
+  results.push(runSafe('WC-12C', 'Walls, windows & doors aligned on outer wall line (<=0.2m)', () => checkWallAndWindowAlignment(world, options.config, renderedBounds)));
 
-  results.push(runSafe('WC-12D', 'Building rendered model bounds match footprint (<=0.3m)', () =>
-    checkBuildingFootprints(world, options.config, renderedBounds)
-  ));
+  results.push(runSafe('WC-12D', 'Building rendered model bounds match footprint (<=0.3m)', () => checkBuildingFootprints(world, options.config, renderedBounds)));
 
   results.push(runSafe('WC-13', 'Clock: 240s@1x = 1 day, phases, clamp & ?day/?hour', () =>
     checkClock(options.config)
@@ -379,9 +370,11 @@ export function runWorldCheck(world, options = {}) {
   runL3Fix2Checks(results, runCheck, options);
   runL3Fix3Checks(results, runCheck, options);
   runL3LadderChecks(results, runCheck, options);
+  runL3GardenChecks(results, runCheck, options);
   const allPass = results.every((r) => r.pass);
   const failTraceMaxLines = Number(options.config?.debug?.failTraceMaxLines ?? 400);
-  return { version, mapId: mapInfo.id, seed, date: options.date || new Date().toISOString(), allPass, summary: allPass ? 'ALL PASS' : 'FAIL', failTraceMaxLines, results };
+  const failTraceMaxLinesPerCheck = Number(options.config?.debug?.failTraceMaxLinesPerCheck ?? 120);
+  return { version, mapId: mapInfo.id, seed, date: options.date || new Date().toISOString(), allPass, summary: allPass ? 'ALL PASS' : 'FAIL', failTraceMaxLines, failTraceMaxLinesPerCheck, results };
 }
 
 export function formatWorldCheckReport(report) {

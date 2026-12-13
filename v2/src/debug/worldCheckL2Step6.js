@@ -275,7 +275,9 @@ export function checkL2HideBarricadeSeenWindow(options = {}) {
 
   const brain = createNeedsBrain(0);
   for (let i = 0; i < 40; i += 1) {
-    brain.tick(bot, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: (i + 1) * 18, gameSec: 18, zombies: [z] });
+    const tSec = (i + 1) * 18;
+    bot.memory.update(z.id, { x: z.x, z: z.z, state: 'CHASE' }, tSec);
+    brain.tick(bot, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: tSec, gameSec: 18, zombies: [z] });
     if (world.getObject(win.id)?.props?.boarded) break;
   }
 

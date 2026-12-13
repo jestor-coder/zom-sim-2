@@ -13,6 +13,7 @@ import { checkL3MultiDayWeaponsRun } from './worldCheckL3Step3Heavy.js';
 import { checkL3ValueMultiDayRun } from './worldCheckL3ValueHeavy.js';
 import { checkL3Fix3FiveDayRun } from './worldCheckL3Fix3Heavy.js';
 import { checkL3LadderThreeDaySwitches } from './worldCheckL3LadderHeavy.js';
+import { checkL3GardenTwentyDaySurvival } from './worldCheckL3GardenHeavy.js';
 
 export const HEAVY_CHECK_IDS = Object.freeze([
   'WC-L2-16',
@@ -26,6 +27,7 @@ export const HEAVY_CHECK_IDS = Object.freeze([
   'WC-L3-33',
   'WC-L3-42',
   'WC-L3-50',
+  'WC-L3-55',
 ]);
 
 const HEAVY_CHECK_SET = new Set(HEAVY_CHECK_IDS);
@@ -60,6 +62,7 @@ function buildHeavySpecs(world, options) {
     { id: 'WC-L3-33', title: 'L3: 5d headless run (AI off) visits police_station, 0 unneeded starve deaths', fn: () => checkL3ValueMultiDayRun(options) },
     { id: 'WC-L3-42', title: 'L3: 5d headless run (4 bots, seed 1337, AI off): >=1 alive, 0 rest-under-attack deaths', fn: () => checkL3Fix3FiveDayRun(options) },
     { id: 'WC-L3-50', title: 'L3: 3d headless run (seed 1337, AI off): <=6 tier switches/hr & 0 stale T1 holds', fn: () => checkL3LadderThreeDaySwitches(options) },
+    { id: 'WC-L3-55', title: 'L3: 20d headless run (seed 1337, 4 bots, AI off): 0 starve/thirst deaths & <=6h hunger=0', fn: () => checkL3GardenTwentyDaySurvival(options) },
   ];
 }
 

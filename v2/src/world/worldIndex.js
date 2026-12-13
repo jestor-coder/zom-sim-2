@@ -27,6 +27,7 @@ import {
 import { createWorldMutators } from './mutators.js';
 import { createWorldQueries } from './query.js';
 import { computePerimeter, computePerimeterGates, computePerimeterLayout } from './fencePerimeter.js';
+import { planGardenPlots, syncGardenPlotsRipeness, isPlotRipe, resolveGardenConfig, getGardenStats, formatGardensSection } from './gardens.js';
 
 export {
   loadMap,
@@ -47,9 +48,8 @@ export {
   getFurnitureBreakDrop,
   APPROVED_ITEM_IDS,
   APPROVED_ITEM_SET,
-  computePerimeter,
-  computePerimeterGates,
-  computePerimeterLayout,
+  computePerimeter, computePerimeterGates, computePerimeterLayout,
+  planGardenPlots, syncGardenPlotsRipeness, isPlotRipe, resolveGardenConfig, getGardenStats, formatGardensSection,
 };
 
 function populateIndexes(objects, objectsById, tileIndex) {
@@ -132,15 +132,19 @@ export function createWorld(
     );
   }
 
-  return {
-    ...queries,
-    ...mutators,
-    ...los,
-    ...perception,
-    getSnapshot: snapshot.getSnapshot,
-    loadSnapshot: snapshot.loadSnapshot,
-    resetWorld: snapshot.resetWorld,
-    getTime: () => (clock ? clock.getTime() : null),
-    getSeed: () => (rng ? rng.getSeed() : mapData.seedDefault),
+  const getGameTimeSec = () => (clock ? Number(clock.getState().totalGameSeconds || 0) : 28800);
+  const worldApi = {
+    ...queries, ...mutators, ...los, ...perception,
+    getSnapshot: snapshot.getSnapshot, loadSnapshot: snapshot.loadSnapshot, resetWorld: snapshot.resetWorld,
+    getTime: () => (clock ? clock.getTime() : null), getGameTimeSec, getSeed: () => (rng ? rng.getSeed() : mapData.seedDefault),
   };
+
+  // === VEGETABLE_GARDENS_INIT (deterministic per world seed, persisted in snapshots) ===
+  const plannedGardens = planGardenPlots(worldApi, config, rng ? rng.getSeed() : mapData.seedDefault);
+  for (const spec of plannedGardens) mutators.addGardenPlot(spec, { silent: true });
+  if (plannedGardens.length > 0) snapshot.captureBaseline();
+  if (events && typeof events.on === 'function') {
+    events.on('clock:hour', () => syncGardenPlotsRipeness(state.objects, getGameTimeSec(), config, events));
+  }
+  return worldApi;
 }

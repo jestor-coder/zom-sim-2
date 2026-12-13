@@ -66,10 +66,8 @@ function deriveObjectKindAndState(obj) {
     const c = obj.props.contents; // match furniture 'nofood' so scans never reset searched cars to 'has_loot'
     return { kind: firstTag, state: c.length === 0 ? 'empty' : (c.some((it) => it?.item === 'food') ? 'has_loot' : 'nofood'), lootable: true };
   }
-  if (obj.kind === 'floor_drop') {
-    const hasLoot = Array.isArray(obj.props?.contents) && obj.props.contents.length > 0;
-    return { kind: firstTag, state: hasLoot ? 'has_loot' : 'empty' };
-  }
+  if (obj.kind === 'garden_plot') return { kind: 'garden_plot', state: obj.props?.state === 'ripe' ? 'ripe' : 'growing', readyAtGameSec: Number.isFinite(obj.props?.readyAtGameSec) ? Number(obj.props.readyAtGameSec) : null };
+  if (obj.kind === 'floor_drop') return { kind: firstTag, state: (Array.isArray(obj.props?.contents) && obj.props.contents.length > 0) ? 'has_loot' : 'empty' };
   const st = obj.props?.state ||
     (obj.props?.broken ? 'broken' : (obj.props?.open ? 'open' : (obj.props?.locked ? 'locked' : 'intact')));
   return { kind: firstTag, state: String(st) };
@@ -143,6 +141,7 @@ function cloneEntry(e) {
   if (e.buildingId) o.buildingId = String(e.buildingId);
   if (e.lootable !== undefined) o.lootable = Boolean(e.lootable);
   if (e.localKnowledge) o.localKnowledge = true;
+  if (Number.isFinite(e.readyAtGameSec)) o.readyAtGameSec = Number(e.readyAtGameSec);
   return o;
 }
 
@@ -264,6 +263,7 @@ export function createMemory(initial = null) {
       const rec = { id: obj.id, kind: d.kind, x: Number(obj.pose.x), z: Number(obj.pose.z), state: (prev?.swept && obj.kind === 'building') ? 'swept' : d.state, seenAt: now };
       if (obj.props?.buildingId) rec.buildingId = String(obj.props.buildingId);
       if (d.lootable !== undefined) rec.lootable = d.lootable;
+      if (obj.kind === 'garden_plot' && Number.isFinite(d.readyAtGameSec)) { rec.readyAtGameSec = d.readyAtGameSec; rec.state = now >= d.readyAtGameSec ? 'ripe' : 'growing'; }
       if (prev?.rep) rec.rep = { ...prev.rep };
       if (prev?.swept !== undefined) rec.swept = prev.swept;
       if (prev?.searched !== undefined) rec.searched = prev.searched;
@@ -346,6 +346,7 @@ export function createMemory(initial = null) {
     if (Array.isArray(patch.contents)) existing.contents = patch.contents.map((c) => ({ item: c.item, qty: c.qty }));
     if (patch.buildingId !== undefined) existing.buildingId = patch.buildingId ? String(patch.buildingId) : undefined;
     if (patch.lootable !== undefined) existing.lootable = Boolean(patch.lootable);
+    if (patch.readyAtGameSec !== undefined) existing.readyAtGameSec = Number.isFinite(patch.readyAtGameSec) ? Number(patch.readyAtGameSec) : undefined;
     if (Number.isFinite(patch.x)) existing.x = Number(patch.x);
     if (Number.isFinite(patch.z)) existing.z = Number(patch.z);
     if (Number.isFinite(gameTimeSec)) existing.seenAt = Number(gameTimeSec);
@@ -357,15 +358,7 @@ export function createMemory(initial = null) {
     return true;
   }
 
-  function clear() {
-    objects.clear();
-    noises.length = 0;
-    lastScanAt = null;
-    lastFacing = null;
-    lastWorldVersion = null;
-    lastSightKey = '';
-    lastSeenIds = [];
-  }
+  function clear() { objects.clear(); noises.length = 0; lastScanAt = null; lastFacing = null; lastWorldVersion = null; lastSightKey = ''; lastSeenIds = []; }
 
   function serialize() {
     return {

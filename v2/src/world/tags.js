@@ -32,6 +32,7 @@ export const TAGS = Object.freeze({
   BUILDABLE: 'buildable',
   ROOF: 'roof',
   RUG: 'rug',
+  GARDEN: 'garden',
 });
 
 export const BLOCKED_TERRAIN_TYPES = Object.freeze(new Set(['jungle', 'water']));
@@ -50,6 +51,7 @@ export const REQUIRED_TAGS_BY_KIND = Object.freeze({
   furniture: [TAGS.FURNITURE],
   floor_drop: [TAGS.FLOOR_DROP, TAGS.LOOTABLE],
   fence_segment: [TAGS.FENCE, TAGS.BUILDABLE, TAGS.BREAKABLE],
+  garden_plot: [TAGS.GARDEN],
 });
 
 export function hasTag(obj, tag) {
@@ -82,7 +84,7 @@ export function isWindowPassable(obj) {
 
 export function isObjectBlockingMove(obj, mode = 'survivor') {
   if (!obj) return false;
-  if (hasTag(obj, TAGS.RUG) || obj.kind === 'floor_drop') return false;
+  if (hasTag(obj, TAGS.RUG) || obj.kind === 'floor_drop' || obj.kind === 'garden_plot') return false;
   if (obj.kind === 'tree' && obj.props?.alive === false) return false;
   if (obj.kind === 'furniture' && (obj.props?.state === 'broken' || obj.props?.broken === true)) return false;
   if (hasTag(obj, TAGS.CLIMBABLE)) return !isWindowPassable(obj);

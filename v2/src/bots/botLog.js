@@ -4,6 +4,7 @@
 
 import { analyzeBotLog, formatAnomalySection, formatActionFailsSection } from './anomalyDetector.js';
 import { formatFailTracesFromReport } from '../debug/failTrace.js';
+import { formatGardensSection } from '../world/gardens.js';
 
 export const TRACKED_ACTIONS = Object.freeze([
   'moveTo',
@@ -26,6 +27,9 @@ export const TRACKED_ACTIONS = Object.freeze([
   'attack',
   'buildFence',
   'upgradeFence',
+  'harvestGarden',
+  'tendGarden',
+  'unpin',
 ]);
 
 function pad2(n) {
@@ -47,6 +51,8 @@ export function createBotLog(maxEntries = 1000, config = null) {
   let seqCounter = 0;
   let moveFailLogged = 0;
   const moveFailLogMax = Math.max(10, Math.floor(Number(config?.debug?.moveFailLogMax ?? 80)));
+  const pinDiagMax = Math.max(1, Math.floor(Number(config?.debug?.pinDiagMax ?? 20)));
+  let pinDiagCount = 0;
   const moveFailStats = { byReason: {}, byTarget: {} };
   const actionFailStats = {};
   const failEvents = [];
@@ -112,6 +118,8 @@ export function createBotLog(maxEntries = 1000, config = null) {
       line = `[${stamp}] cam ${targetStr}`;
     } else if (action === 'stuck') {
       line = `[${stamp}] stuck ${botId} ${targetStr} (${reason})`;
+    } else if (action === 'pinDiag') {
+      line = `[${stamp}] pinDiag ${botId} ${result?.detail || targetStr}`;
     } else if (action === 'moveTo' && !ok) {
       const tId = String(result?.targetId || targetStr);
       const fromStr = result?.fromTile ? `(${result.fromTile.tx},${result.fromTile.tz})` : '';
@@ -137,14 +145,14 @@ export function createBotLog(maxEntries = 1000, config = null) {
     }
 
     if (action !== 'need' && action !== 'goal' && action !== 'zombie' && action !== 'bite' &&
-        action !== 'death' && action !== 'noise' && action !== 'kill' && action !== 'equip' && action !== 'cam' && action !== 'stuck') {
+        action !== 'death' && action !== 'noise' && action !== 'kill' && action !== 'equip' && action !== 'cam' && action !== 'stuck' && action !== 'pinDiag') {
       if (!counts[action]) counts[action] = { pass: 0, fail: 0 };
       if (ok) counts[action].pass += 1;
       else counts[action].fail += 1;
     }
 
     const moveTargetKey = (action === 'moveTo' && !ok) ? String(result?.targetId || targetStr) : null;
-    if (!ok && action !== 'need' && action !== 'goal' && action !== 'zombie' && action !== 'noise' && action !== 'stuck') {
+    if (!ok && action !== 'need' && action !== 'goal' && action !== 'zombie' && action !== 'noise' && action !== 'stuck' && action !== 'pinDiag') {
       if (!actionFailStats[action]) actionFailStats[action] = { byReason: {}, byTarget: {} };
       const tKey = String(result?.targetId || targetStr);
       actionFailStats[action].byReason[reason] = (actionFailStats[action].byReason[reason] || 0) + 1;
@@ -154,13 +162,14 @@ export function createBotLog(maxEntries = 1000, config = null) {
       moveFailStats.byReason[reason] = (moveFailStats.byReason[reason] || 0) + 1;
       moveFailStats.byTarget[moveTargetKey] = (moveFailStats.byTarget[moveTargetKey] || 0) + 1;
     }
-    if (action === 'stuck' || (action === 'moveTo' && !ok)) {
+    if (action === 'stuck' || (action === 'moveTo' && !ok) || (action === 'pinDiag' && pinDiagCount < pinDiagMax)) {
+      if (action === 'pinDiag') pinDiagCount += 1;
       failEvents.push({
         time: stamp, botId: String(botId), action: String(action), target: targetStr,
         targetId: String(result?.targetId || targetStr), fromTile: result?.fromTile || null, toTile: result?.toTile || null,
         reason, goal: result?.goal || null, tier: Number.isFinite(result?.tier) ? Number(result.tier) : null, step: result?.step || null, line,
       });
-      if (failEvents.length > 120) failEvents.shift();
+      if (failEvents.length > 140) failEvents.shift();
     }
     seqCounter += 1;
     const entry = {
@@ -168,7 +177,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
       target: targetStr, ...(moveTargetKey ? { targetId: moveTargetKey } : {}), ok, reason, line,
     };
     const failSig = !ok ? `${action}|${moveTargetKey || targetStr}|${reason}` : '';
-    const overMoveCap = action === 'moveTo' && !ok && moveFailLogged >= moveFailLogMax;
+    const overMoveCap = (action === 'moveTo' && !ok && moveFailLogged >= moveFailLogMax) || (action === 'pinDiag' && pinDiagCount > pinDiagMax);
     const skipDupLine = overMoveCap || (!ok && lastFailKeyByBot.get(entry.botId) === failSig && action !== 'stuck' && action !== 'moveTo');
     if (!ok) lastFailKeyByBot.set(entry.botId, failSig);
     else if (action !== 'need' && action !== 'goal' && action !== 'noise') lastFailKeyByBot.delete(entry.botId);
@@ -219,7 +228,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
   }
 
   function formatDownloadLog(meta = {}) {
-    const version = meta.version || 'v2.L3.11';
+    const version = meta.version || 'v2.L3.12';
     const seed = meta.seed ?? '-';
     const mapId = meta.mapId || 'town';
     const date = meta.date || new Date().toISOString();
@@ -258,6 +267,8 @@ export function createBotLog(maxEntries = 1000, config = null) {
     for (const [act, c] of Object.entries(counts)) {
       lines.push(`${act.padEnd(16, ' ')}  ok:${String(c.pass).padStart(4, ' ')}  FAIL:${String(c.fail).padStart(4, ' ')}`);
     }
+    const gardenLines = formatGardensSection(meta.gardenStats);
+    if (gardenLines.length) lines.push('', ...gardenLines);
     const actFailLines = formatActionFailsSection(actionFailStats, counts);
     if (actFailLines.length) lines.push('', ...actFailLines);
     const failTraceLines = formatFailTracesFromReport(meta.worldCheckReport, meta.config);
@@ -285,6 +296,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
     entries.length = 0;
     lastFailKeyByBot.clear();
     moveFailLogged = 0;
+    pinDiagCount = 0;
     moveFailStats.byReason = {};
     moveFailStats.byTarget = {};
     for (const k of Object.keys(actionFailStats)) delete actionFailStats[k];

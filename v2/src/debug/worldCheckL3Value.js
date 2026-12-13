@@ -71,7 +71,7 @@ export function checkL3PlaceRepAtSpawn(options = {}) {
   const pol = bot.memory.get('police_station');
   const hasPolice = Boolean(pol && pol.kind === 'building' && Number.isFinite(pol.x) && Number.isFinite(pol.z) && Number(pol.rep?.weapons) >= 0.8);
   const allMem = bot.memory.recall(null, bot);
-  const noContainersKnown = allMem.every((e) => e.kind === 'building' && !Array.isArray(e.contents));
+  const noContainersKnown = allMem.every((e) => (e.kind === 'building' || (e.kind === 'garden_plot' && e.state !== 'ripe')) && !Array.isArray(e.contents));
   const pass = hasPolice && noContainersKnown && allMem.length >= 10;
   return {
     pass,
@@ -275,7 +275,7 @@ export function checkL3AnimRecoveryAndLog(options = {}) {
   const bLog = createBotLog();
   bLog.setAnimInfo('bot1', 'Characters_Matt', 12);
   bLog.setAnimState('bot1', curAnim, inOneShot);
-  const logTxt = bLog.formatDownloadLog({ version: 'v2.L3.11', seed: 1332 });
+  const logTxt = bLog.formatDownloadLog({ version: 'v2.L3.12', seed: 1332 });
   const logHasAnim = logTxt.includes('--- Animations ---') && logTxt.includes(`anim=${curAnim}`) && logTxt.includes('oneShot=no');
 
   const liveProbe = options.l3ValueAnimProbe?.live ? options.l3ValueAnimProbe : null;

@@ -3,8 +3,10 @@
 // from goalLadder.js so every existing import path stays intact. Zero Three.js/DOM/window.
 
 export {
-  getTargetIp, isReachable, findWaterTarget, findFoodContainerTarget, findWaterContainerTarget,
-  findBandageContainerTarget, findGearContainerTarget, findTreeTarget, findIndoorsBuilding,
+  getTargetIp, isReachable, getTargetGuardInfo, isTargetGuarded,
+  findWaterTarget, findFoodContainerTarget, findWaterContainerTarget,
+  findGardenTarget, findTendGardenTarget, findBandageContainerTarget,
+  findGearContainerTarget, findTreeTarget, findIndoorsBuilding,
   getBuildingDoors, getNearbyRememberedZombies, getRecentZombieDanger, isHideSafeToBreak,
   findNearestThreatZombie, findRestTarget, isFleeSpotOk, findFleeShelterTarget,
   pickFleeAwayTile, pickFarthestTile, pickExploreTile, breakOutGoal,

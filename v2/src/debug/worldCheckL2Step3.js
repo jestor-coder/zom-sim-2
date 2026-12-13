@@ -233,7 +233,7 @@ export function checkL2ThreeDaySurvival(options = {}) {
 
       const t = b.getTile(world);
       const key = `${t.tx},${t.tz}`;
-      const isResting = Boolean(b.currentAction?.resting === true);
+      const isResting = Boolean(b.currentAction?.resting === true || b.currentAction?.hiding === true || b.currentAction?.sheltering === true);
       if (key === tr.lastKey && !isResting) {
         tr.sameTileSec += gameSecPerStep;
         if (tr.sameTileSec > tr.maxSameTileSec) tr.maxSameTileSec = tr.sameTileSec;

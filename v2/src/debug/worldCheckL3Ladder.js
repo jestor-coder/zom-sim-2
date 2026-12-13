@@ -12,14 +12,14 @@ import { checkL3LadderThreeDaySwitches } from './worldCheckL3LadderHeavy.js';
 
 export { checkL3LadderThreeDaySwitches };
 
-function findOpenTile(world) {
-  const { size } = world.getMapInfo();
-  for (let tz = 12; tz < size - 12; tz += 2) {
-    for (let tx = 12; tx < size - 12; tx += 2) {
-      if (world.isWalkable(tx, tz) && world.isWalkable(tx + 2, tz)) return world.tileToWorldCenter(tx, tz);
-    }
+function findReachableOutdoorTile(world) {
+  const home = world.objectsWith(TAGS.HOME_BASE)[0] || world.objectsWith(TAGS.BUILDING)[0];
+  const door = home?.props?.doorIds?.[0] ? world.getObject(home.props.doorIds[0]) : null;
+  if (door?.props?.outsideTile && world.isWalkable(door.props.outsideTile.tx, door.props.outsideTile.tz)) {
+    return world.tileToWorldCenter(door.props.outsideTile.tx, door.props.outsideTile.tz);
   }
-  return null;
+  const ent = home ? world.getEntranceTile(home) : null;
+  return ent ? world.tileToWorldCenter(ent.tx, ent.tz) : null;
 }
 
 // === WC-L3-43: T5 GOAL WITH SCORE 999 (INJECTED AI GOAL) NEVER BEATS T1-T4 ===
@@ -68,24 +68,27 @@ export function checkL3LadderRestPreemptToT1(options = {}) {
   const { world, bots, rng, config } = sb;
 
   const home = world.objectsWith(TAGS.HOME_BASE)[0] || world.objectsWith(TAGS.BUILDING)[0];
-  const open = findOpenTile(world);
-  if (!home || !open) return { pass: false, details: 'missing home or open tile' };
+  const startW = findReachableOutdoorTile(world);
+  if (!home || !startW) return { pass: false, details: 'missing home or reachable outdoor tile' };
 
-  const bot = createBotBody({ id: 'b_rest44', x: open.x, z: open.z, hp: 90, hunger: 90, thirst: 90, energy: 25, fear: 0, config });
+  const bot = createBotBody({ id: 'b_rest44', x: startW.x, z: startW.z, hp: 90, hunger: 90, thirst: 90, energy: 25, fear: 0, config });
   bot.memory.seed({ id: home.id, kind: 'building', x: home.pose.x, z: home.pose.z, state: 'swept', swept: true, seenAt: 0 });
   const br = createNeedsBrain(0);
   br.restore({ ...br.serialize(), goal: { tier: 3, name: 'rest', score: 75, targetId: home.id, plan: 'rest_here' }, step: 'resting', rethinkTimer: 120 });
 
-  const z = createZombieBody({ id: 'z_44', x: open.x + 5, z: open.z, config });
+  const z = createZombieBody({ id: 'z_44', x: startW.x + 5, z: startW.z, config });
   bot.memory.seed({ id: z.id, kind: 'zombie', x: z.x, z: z.z, state: 'CHASE', seenAt: 10 });
   br.tick(bot, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 12, gameSec: 2, zombies: [z] });
 
   const g = br.getGoal();
-  const interrupted = bots.botLog.getBotEntries(bot.id, 10).some((e) => e.action === 'rest' && e.reason === 'interrupted');
-  const pass = Boolean(g && g.tier === 1 && br.getStep() !== 'resting' && interrupted);
+  const lp = br.getLastPick();
+  const logs = bots.botLog.getBotEntries(bot.id, 10);
+  const interrupted = logs.some((e) => e.action === 'rest' && e.reason === 'interrupted');
+  const loggedT1 = logs.some((e) => e.action === 'goal' && String(e.target || '').includes('[T1]'));
+  const pass = Boolean(lp?.tier === 1 && g?.tier === 1 && loggedT1 && br.getStep() !== 'resting' && interrupted);
   return {
     pass,
-    details: pass ? `rest->interrupted & switched to T${g.tier} (${g.name}) within 2s` : `tier=${g?.tier} name=${g?.name} step=${br.getStep()} int=${interrupted}`,
+    details: pass ? `rest->interrupted & switched to T${g.tier} (${g.name}) within 2s` : `pick=${lp?.tier}/${lp?.name} goal=${g?.tier}/${g?.name} logT1=${loggedT1} step=${br.getStep()} int=${interrupted}`,
   };
 }
 
@@ -173,25 +176,28 @@ export function checkL3LadderThreatFreshness(options = {}) {
   const sb = makeL3Sandbox(options, 1347);
   if (!sb) return { pass: false, details: 'rawMap missing' };
   const { world, bots, rng, config } = sb;
-  const open = findOpenTile(world);
-  if (!open) return { pass: false, details: 'no open tile' };
+  const startW = findReachableOutdoorTile(world);
+  if (!startW) return { pass: false, details: 'no reachable outdoor tile' };
 
-  const bStale = createBotBody({ id: 'b_st47', x: open.x, z: open.z, hp: 100, hunger: 90, thirst: 90, energy: 90, fear: 0, config });
-  bStale.memory.seed({ id: 'z_st47', kind: 'zombie', x: open.x + 6, z: open.z, state: 'CHASE', seenAt: 100 });
+  const bStale = createBotBody({ id: 'b_st47', x: startW.x, z: startW.z, hp: 100, hunger: 90, thirst: 90, energy: 90, fear: 0, config });
+  bStale.memory.seed({ id: 'z_st47', kind: 'zombie', x: startW.x + 6, z: startW.z, state: 'CHASE', seenAt: 100 });
   const brStale = createNeedsBrain(0);
   brStale.tick(bStale, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 145, gameSec: 10 });
   const gStale = brStale.getGoal();
+  const lpStale = brStale.getLastPick();
 
-  const bFresh = createBotBody({ id: 'b_fr47', x: open.x, z: open.z, hp: 100, hunger: 90, thirst: 90, energy: 90, fear: 0, config });
-  bFresh.memory.seed({ id: 'z_fr47', kind: 'zombie', x: open.x + 6, z: open.z, state: 'CHASE', seenAt: 140 });
+  const bFresh = createBotBody({ id: 'b_fr47', x: startW.x, z: startW.z, hp: 100, hunger: 90, thirst: 90, energy: 90, fear: 0, config });
+  bFresh.memory.seed({ id: 'z_fr47', kind: 'zombie', x: startW.x + 6, z: startW.z, state: 'CHASE', seenAt: 140 });
   const brFresh = createNeedsBrain(1);
   brFresh.tick(bFresh, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 145, gameSec: 10 });
   const gFresh = brFresh.getGoal();
+  const lpFresh = brFresh.getLastPick();
+  const freshLogT1 = bots.botLog.getBotEntries(bFresh.id, 10).some((e) => e.action === 'goal' && String(e.target || '').includes('[T1]'));
 
-  const pass = Boolean(gStale && gStale.tier > 1 && gFresh && gFresh.tier === 1);
+  const pass = Boolean(lpStale && lpStale.tier > 1 && gStale && gStale.tier > 1 && lpFresh?.tier === 1 && gFresh?.tier === 1 && freshLogT1);
   return {
     pass,
-    details: pass ? `45s zombie->T${gStale.tier}(${gStale.name}); 5s zombie->T${gFresh.tier}(${gFresh.name})` : `stale=${gStale?.tier}/${gStale?.name} fresh=${gFresh?.tier}/${gFresh?.name}`,
+    details: pass ? `45s zombie->T${gStale.tier}(${gStale.name}); 5s zombie->T${gFresh.tier}(${gFresh.name})` : `stale=${lpStale?.tier}/${gStale?.tier}(${gStale?.name}) fresh=${lpFresh?.tier}/${gFresh?.tier}(${gFresh?.name}) logT1=${freshLogT1}`,
   };
 }
 
@@ -241,7 +247,7 @@ export function checkL3LadderHealthBandage(options = {}) {
   const sb = makeL3Sandbox(options, 1349);
   if (!sb) return { pass: false, details: 'rawMap missing' };
   const { world, bots, rng, config } = sb;
-  const open = findOpenTile(world);
+  const open = findReachableOutdoorTile(world);
   if (!open) return { pass: false, details: 'no open tile' };
 
   const b1 = createBotBody({ id: 'b_hp20', x: open.x, z: open.z, hp: 20, hunger: 5, thirst: 5, energy: 90, fear: 0, config });

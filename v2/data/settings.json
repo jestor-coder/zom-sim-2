@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.11",
+  "version": "v2.L3.12",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -2455,7 +2455,8 @@
       }
     ],
     "runSpeedMps": 3.0,
-    "bandageHealHp": 30
+    "bandageHealHp": 30,
+    "doorClearMarginM": 0.15
   },
   "needs": {
     "hungerPerGameHour": 2,
@@ -2522,7 +2523,12 @@
       "hpLowAt": 60,
       "shelterHour": 19,
       "shelterLeadHours": 1,
-      "maxTierSwitchesPerHour": 6
+      "maxTierSwitchesPerHour": 6,
+      "guardedTargetM": 12,
+      "guardedMemorySec": 600,
+      "guardedGraceSec": 120,
+      "fledTargetBlacklistSec": 300,
+      "failCooldownSec": 300
     }
   },
   "world": {
@@ -2760,7 +2766,9 @@
     "aiDebugMaxLines": 80,
     "aiPromptMaxChars": 3000,
     "aiPromptHistoryMax": 3,
-    "moveFailLogMax": 80
+    "moveFailLogMax": 80,
+    "failTraceMaxLinesPerCheck": 120,
+    "pinDiagMax": 20
   },
   "save": {
     "storageKey": "zombieSim_runSave_v1",
@@ -3003,5 +3011,14 @@
     "nightNoNewLoot": true,
     "drinkDirectFromSource": true,
     "drinkDirectThirst": 40
+  },
+  "garden": {
+    "plotCount": 4,
+    "regrowDays": 3,
+    "yield": 3,
+    "firstRipeDays": 2,
+    "tendBoostPct": 20,
+    "tendCooldownSec": 3600,
+    "tendWish": 24
   }
 }
