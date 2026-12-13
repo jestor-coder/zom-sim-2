@@ -150,10 +150,6 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
   }
   if (g.plan === 'enter_shelter' || g.plan === 'close_shelter_door') {
     tryCloseDoorSafe(body, world, g.doorId, botLog);
-    const dObj = g.doorId ? world.getObject(g.doorId) : null;
-    if (dObj && isClosedDoor(dObj) && dObj.props?.state === 'intact' && body.countItem('wood') >= cfg.barricadeWood) {
-      const bRes = barricadeDoor(body, world, g.doorId); if (botLog) botLog.record(world.getTime(), body.id, 'barricadeDoor', g.doorId, bRes);
-    }
     clearGoal(body); return;
   }
   if (g.plan === 'break_out') {
@@ -349,6 +345,16 @@ export function executeMovingStep(state, body, world, dt, stepGameSec, botLog, c
     const danger = getRecentZombieDanger(body, lc.dangerClearM, state.gameTimeSec, lc.threatFreshSec);
     const dangerHeld = Number.isFinite(state.lastDangerSeenSec) && (state.gameTimeSec - state.lastDangerSeenSec) < lc.dangerClearSec;
     if (!danger.detected && !dangerHeld) { clearGoal(body); return; }
+    if (state.goal.name === 'flee') {
+      const elapsedFlee = Number.isFinite(state.fleeStartedSec) ? (state.gameTimeSec - state.fleeStartedSec) : 0;
+      if (elapsedFlee >= lc.fleeMaxMoveSec || state.sameTileGameSec >= lc.fleeStuckSec) {
+        if (state.goal.plan === 'flee_shelter') {
+          if (state.goal.doorId) blacklistId(state.goal.doorId, cfg, lc.fledTargetBlacklistSec);
+          if (state.goal.targetId) blacklistId(state.goal.targetId, cfg, lc.fledTargetBlacklistSec);
+        }
+        clearGoal(body); return;
+      }
+    }
   }
   if (state.goal?.name === 'upgradeGear' && state.goal.targetId) {
     const vc = resolveValuesConfig(config); const tid = state.goal.targetId;

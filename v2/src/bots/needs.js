@@ -111,7 +111,11 @@ export function tickNeeds(body, gameSec, config = null, botLog = null, stamp = n
       body.running = false;
       if (typeof body.clearPath === 'function') body.clearPath();
       body.currentAction = { type: 'death' };
-      if (botLog) botLog.record(stamp, body.id, 'death', body.deathCause, { ok: true, reason: body.deathCause });
+      const dc = typeof body.getDeathContext === 'function' ? body.getDeathContext() : null;
+      const stTxt = stamp ? `D${stamp.day ?? 1} ${String(Math.floor(stamp.hour ?? 8)).padStart(2, '0')}:${String(Math.floor(stamp.minute ?? 0)).padStart(2, '0')}` : 'D1 08:00';
+      const dLine = `[death] ${body.id} ${stTxt} by ${body.deathCause} at (${Math.round(body.x ?? 0)},${Math.round(body.z ?? 0)}) goal=${dc?.goal || 'idle'} tier=${dc?.tier ?? '-'} project=${dc?.project || '-'} lastSeenZombieSecAgo=${dc?.lastSeenZombieSecAgo ?? 'none'}`;
+      body.deathDiagLine = dLine;
+      if (botLog) botLog.record(stamp, body.id, 'death', body.deathCause, { ok: true, reason: body.deathCause, deathDiag: dLine });
     }
   }
 

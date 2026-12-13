@@ -5,6 +5,7 @@
 import { TAGS } from '../world/worldIndex.js';
 import { breakDoor, breakWindow } from '../bots/botActions.js';
 import { getArmourReduction } from '../bots/equip.js';
+import { formatClockStamp } from '../bots/botLog.js';
 
 export function resolveZombieCfg(config) {
   const z = config?.zombies || {};
@@ -90,7 +91,10 @@ export function biteSurvivor(body, target, world, config = null, botLog = null) 
     target.running = false;
     target.clearPath();
     target.currentAction = { type: 'death' };
-    if (botLog) botLog.record(world.getTime(), target.id, 'death', body.id, { ok: true, reason: 'killed_by_zombie' });
+    const dc = typeof target.getDeathContext === 'function' ? target.getDeathContext() : null;
+    const dLine = `[death] ${target.id} ${formatClockStamp(world.getTime())} by ${body.id} at (${Math.round(target.x)},${Math.round(target.z)}) goal=${dc?.goal || 'idle'} tier=${dc?.tier ?? '-'} project=${dc?.project || '-'} lastSeenZombieSecAgo=${dc?.lastSeenZombieSecAgo ?? 'none'}`;
+    target.deathDiagLine = dLine;
+    if (botLog) botLog.record(world.getTime(), target.id, 'death', body.id, { ok: true, reason: 'killed_by_zombie', deathDiag: dLine });
   }
   return { ok: true, reason: 'bitten', hp: target.hp, damage: dmg };
 }

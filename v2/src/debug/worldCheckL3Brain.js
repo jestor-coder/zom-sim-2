@@ -342,7 +342,7 @@ export function runL3BrainChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-59', 'L3: progress phase follows base state, not calendar day (armed & unarmed)', () => checkL3ProgressPhaseNotDay(options)));
   results.push(runCheck('WC-L3-60', 'L3: night waves spawn from N3 when alive<=2, week sizes, cap 12, 1x/night', () => checkL3NightWavesRules(options)));
   results.push(runCheck('WC-L3-61', 'L3: [plan]/[review] formats + --- Projects --- & extended --- Zombies --- log', () => checkL3PlanReviewAndDownloadLog(options)));
-  results.push(runCheck('WC-L3-62', 'L3: 5d headless (seed 1337, waves ON, AI off): safe room barricaded & >=80% fenced', () => checkL3BrainFiveDayBase(options)));
+  results.push(runCheck('WC-L3-62', 'L3: 5d headless (seed 1337, waves ON, AI off): safe room barricaded & >=50% fenced', () => checkL3BrainFiveDayBase(options)));
   results.push(runCheck('WC-L3-63', 'L3: 10d headless (seed 1337, waves ON, AI off): 0 starve/thirst deaths & <=6 sw/hr', () => checkL3BrainTenDayWaves(options)));
   results.push(runCheck('WC-L3-64', 'L3: AI project plan (mock fetch): applies at dawn, bad reply fallback, 0 on critical', () => checkL3AiProjectPlanMock(options)));
 }

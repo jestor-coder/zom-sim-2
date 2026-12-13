@@ -84,7 +84,7 @@ export function createFailTraceCollector(config = null) {
       const projSum = typeof getBotProjects === 'function' ? getBotProjects(b.id) : null;
       return {
         id: b.id, tile: `${t.tx},${t.tz}`, hp: Math.round(Number(b.hp ?? 0)), maxHp: Math.round(Number(b.maxHp ?? 100)),
-        dead: Boolean(b.dead), deadSince: deadInfo,
+        dead: Boolean(b.dead), deadSince: deadInfo, deathDiagLine: b.deathDiagLine || null,
         needs: getNeeds(b), inventory: typeof b.getInventory === 'function' ? b.getInventory() : [],
         goal: g?.name || 'idle', tier: Number.isFinite(g?.tier) ? Number(g.tier) : null, targetId: g?.targetId || '-', step,
         samples: (botSamples.get(b.id) || []).map((s) => ({ ...s })),
@@ -111,7 +111,7 @@ export function createFailTraceCollector(config = null) {
         : botLog.getEntries().filter((e) => e && (e.action === 'stuck' || e.action === 'pinDiag' || (e.action === 'moveTo' && !e.ok))))
       : [];
     const failureLines = rawFailEvents.slice(-lastLogsLimit).map((e) => {
-      if (e.action === 'pinDiag' && e.line) return e.line;
+      if ((e.action === 'pinDiag' || e.action === 'death') && e.line) return e.line;
       const fromS = e.fromTile ? `(${e.fromTile.tx},${e.fromTile.tz})` : '';
       const toS = e.toTile ? `(${e.toTile.tx},${e.toTile.tz})` : '';
       const pathS = fromS && toS ? ` ${fromS}->${toS}` : (e.target ? ` ${e.target}` : '');
@@ -149,7 +149,8 @@ export function formatFailTrace(wcResult, config = null, perCheckCap = null) {
         `bot ${b.id} tile=(${b.tile}) hp=${b.hp}/${b.maxHp}${b.dead ? ' DEAD' : ''} goal=${b.goal}${bTier}(${b.targetId}) step=${b.step}`,
         `  needs: H=${n.hunger ?? 0} T=${n.thirst ?? 0} E=${n.energy ?? 0} F=${n.fear ?? 0} Inj=${n.injury ?? 0} | inv: ${fmtInv(b.inventory)}`
       );
-      if (b.deadSince) lines.push(`  dead since ${b.deadSince.time} (${b.deadSince.cause})`);
+      if (b.deathDiagLine) lines.push(`  ${b.deathDiagLine}`);
+      else if (b.deadSince) lines.push(`  dead since ${b.deadSince.time} (${b.deadSince.cause})`);
       if (b.projectsLine) lines.push(`  projects: ${b.projectsLine.trim()}`);
       if (b.switchJournal?.length) {
         lines.push(`  tier-switch journal (${b.switchJournal.length}):`);

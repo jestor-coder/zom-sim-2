@@ -39,6 +39,8 @@ export function resolveLadderConfig(config = null) {
     guardedGraceSec: Math.max(10, Number(l.guardedGraceSec ?? 120)),
     fledTargetBlacklistSec: Math.max(30, Number(l.fledTargetBlacklistSec ?? 300)),
     failCooldownSec: Math.max(30, Number(l.failCooldownSec ?? 300)),
+    fleeMaxMoveSec: Math.max(30, Number(l.fleeMaxMoveSec ?? 120)),
+    fleeStuckSec: Math.max(20, Number(l.fleeStuckSec ?? 90)),
   };
 }
 
@@ -60,8 +62,10 @@ function buildDrinkGoal(ctx, tier, score) {
   if (ws) return { tier, name: 'drinkWater', score, need: 'thirst', needVal: val, targetId: ws.id, ip: ws.ip, plan: hasBottle ? 'fill_drink' : 'drink_source' };
   const wCont = findWaterContainerTarget(body, world, curTile, isBlacklisted, config, state, indoorsBldgId, { isCritical });
   if (wCont) return { tier, name: 'drinkWater', score, need: 'thirst', needVal: val, targetId: wCont.id, ip: wCont.ip, plan: wCont.plan };
-  return breakOutGoal(world, curTile, indoors, 'thirst', val, score, tier) ||
-    { tier, name: 'explore', score, need: 'thirst', needVal: val, targetId: null, ip: null, plan: 'explore', preferBuildings: true };
+  const bo = breakOutGoal(world, curTile, indoors, 'thirst', val, score, tier);
+  if (bo) return bo;
+  if (tier === 4 && ctx.inShelterWin && indoors) return null;
+  return { tier, name: 'explore', score, need: 'thirst', needVal: val, targetId: null, ip: null, plan: 'explore', preferBuildings: true };
 }
 
 function buildEatGoal(ctx, tier, score) {
@@ -75,8 +79,10 @@ function buildEatGoal(ctx, tier, score) {
     return { tier, name: 'eatFood', score, need: 'hunger', needVal: val, targetId: garden.id, ip: garden.ip, plan: 'harvest_garden' };
   }
   if (cont) return { tier, name: 'eatFood', score, need: 'hunger', needVal: val, targetId: cont.id, ip: cont.ip, plan: cont.plan };
-  return breakOutGoal(world, curTile, indoors, 'hunger', val, score, tier) ||
-    { tier, name: 'explore', score, need: 'hunger', needVal: val, targetId: null, ip: null, plan: 'explore', preferBuildings: true };
+  const bo = breakOutGoal(world, curTile, indoors, 'hunger', val, score, tier);
+  if (bo) return bo;
+  if (tier === 4 && ctx.inShelterWin && indoors) return null;
+  return { tier, name: 'explore', score, need: 'hunger', needVal: val, targetId: null, ip: null, plan: 'explore', preferBuildings: true };
 }
 
 function buildHealGoal(ctx, tier, score) {
@@ -153,7 +159,7 @@ export function pickTier1Danger(ctx) {
       isFleeSpotOk(body, world, threat, state.goal.ip) && isReachable(world, curTile, state.goal.ip)) ? state.goal : null;
     if (keep) return { ...keep, tier: 1, score: Math.max(body.fear, 15), needVal: Math.round(body.fear) };
 
-    const shelter = findFleeShelterTarget(body, world, curTile, threat, isBlacklisted);
+    const shelter = findFleeShelterTarget(body, world, curTile, threat, isBlacklisted, state, config);
     if (shelter) return { tier: 1, name: 'flee', score: Math.max(body.fear, 15), need: 'fear', needVal: Math.round(body.fear), targetId: shelter.id, doorId: shelter.doorId, ip: shelter.ip, plan: 'flee_shelter' };
     const awayTile = pickFleeAwayTile(body, world, threat);
     if (awayTile) return { tier: 1, name: 'flee', score: Math.max(body.fear, 15), need: 'fear', needVal: Math.round(body.fear), targetId: null, doorId: null, ip: awayTile, plan: 'flee_away' };
@@ -178,8 +184,9 @@ export function pickTier2Critical(ctx) {
 export function pickTier3Safety(ctx) {
   const { body, world, curTile, cfg, lc, state, isBlacklisted, config, indoors, inShelterWin, isNight, threat, beingBitten } = ctx;
   if ((threat && threat.dist <= cfg.fleeDistM) || beingBitten) return null;
+  const committedT4Errand = Boolean(state.goal && state.goal.tier === 4 && state.step !== 'idle' && (state.goal.name === 'drinkWater' || state.goal.name === 'eatFood' || state.goal.name === 'heal'));
 
-  if (inShelterWin && !indoors) {
+  if (inShelterWin && !indoors && !committedT4Errand) {
     const sh = findRestTarget(body, world, curTile, isBlacklisted, state, config);
     if (sh && sh.ip && isReachable(world, curTile, sh.ip)) {
       return { tier: 3, name: 'shelter', score: 90, need: 'night', needVal: Math.round(Number(world.getTime?.()?.hourFloat ?? lc.shelterHour)), targetId: sh.id, doorId: sh.doorId, ip: sh.ip, plan: 'enter_shelter' };
@@ -188,7 +195,7 @@ export function pickTier3Safety(ctx) {
 
   const activeRest = state.goal?.name === 'rest' && state.step === 'resting' && body.energy < cfg.restUntil;
   const proactiveThresh = (isNight || inShelterWin) ? cfg.restProactiveAtNight : cfg.restProactiveAt;
-  if (body.energy < cfg.lowAt || activeRest || body.energy < proactiveThresh) {
+  if (body.energy < cfg.lowAt || activeRest || (!committedT4Errand && body.energy < proactiveThresh)) {
     const val = Math.round(body.energy);
     const sh = findRestTarget(body, world, curTile, isBlacklisted, state, config);
     if (sh && (!sh.ip || isReachable(world, curTile, sh.ip))) {
@@ -217,8 +224,8 @@ export function pickTier3Safety(ctx) {
 export function pickTier4Needs(ctx) {
   const { body, cfg, lc, state } = ctx;
   const cands = [];
-  if (body.thirst < cfg.lowAt) cands.push(buildDrinkGoal(ctx, 4, 100 - body.thirst + 0.01));
-  if (body.hunger < cfg.lowAt) cands.push(buildEatGoal(ctx, 4, 100 - body.hunger));
+  if (body.thirst < cfg.lowAt) { const g = buildDrinkGoal(ctx, 4, 100 - body.thirst + 0.01); if (g) cands.push(g); }
+  if (body.hunger < cfg.lowAt) { const g = buildEatGoal(ctx, 4, 100 - body.hunger); if (g) cands.push(g); }
   if (body.hp < lc.hpLowAt) { const heal = buildHealGoal(ctx, 4, 100 - body.hp); if (heal) cands.push(heal); }
   if (!cands.length) return null;
   if (state.goal && state.goal.tier === 4 && state.step !== 'idle') {

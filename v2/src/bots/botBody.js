@@ -248,13 +248,14 @@ export function createBotBody(opts = {}) {
       }
     }
 
-    if (Math.hypot(target.x - body.x, target.z - body.z) <= 0.2) {
+    const nextDist = Math.hypot(target.x - body.x, target.z - body.z);
+    if (nextDist <= 0.2) {
       body.pathIndex += 1; body.stuckTimeSec = 0; body.consecBlocksOnTile = 0;
       if (body.pathIndex >= body.path.length) { clearPath(); return { moving: false, arrived: true, blocked: false }; }
       return { moving: true, arrived: false, blocked: false };
     }
 
-    if (res.hit && moved < stepLen * 0.15) {
+    if (res.hit && (moved < stepLen * 0.15 || (dist - nextDist) < stepLen * 0.15)) {
       body.stuckTimeSec += safeDt;
       if (body.stuckTimeSec >= 0.45) {
         const goal = body.path[body.path.length - 1];

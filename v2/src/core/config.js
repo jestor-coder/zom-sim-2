@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.13',
+  version: 'v2.L3.13.1',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -222,7 +222,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
       hideSafeSweep: true, gunCloseKeepFightM: 3.5, closeShelterDoorAtNight: true,
       dangerClearM: 25, dangerClearSec: 60, threatFreshSec: 30, memoryRouteSec: 600,
       hpCriticalAt: 25, hpLowAt: 60, shelterHour: 19, shelterLeadHours: 1, maxTierSwitchesPerHour: 6,
-      guardedTargetM: 12, guardedMemorySec: 600, guardedGraceSec: 120, fledTargetBlacklistSec: 300, failCooldownSec: 300,
+      guardedTargetM: 12, guardedMemorySec: 600, guardedGraceSec: 120, fledTargetBlacklistSec: 300, failCooldownSec: 300, fleeMaxMoveSec: 120, fleeStuckSec: 90,
     },
   },
   ai: {
@@ -293,14 +293,14 @@ export const DEFAULT_SETTINGS = Object.freeze({
   garden: { plotCount: 4, regrowDays: 3, yield: 3, firstRipeDays: 2, tendBoostPct: 20, tendCooldownSec: 3600, tendWish: 24 },
   projects: {
     forecastEveryGameHour: 1, planSize: 3, commitBonus: 18, nearCompleteBonus: 22, nearCompleteStart: 0.5,
-    woodBatchTarget: 10, stockDaysTarget: 3.0, waterDaysTarget: 1.5, secureHomeDonePct: 0.8, checkFenceMinPct: 80,
+    woodBatchTarget: 10, stockDaysTarget: 3.0, waterDaysTarget: 1.5, secureHomeDonePct: 0.65, checkFenceMinPct: 50,
     threatMemoryHours: 6, aiPlanCallsPerDay: 3, secureHomeWeights: { home: 0.1, barricade: 0.3, fence: 0.6 },
-    importance: { secureHome: 48, weapon: 44, foodStock: 40, waterStock: 38, gardenUpkeep: 32, gearUpgrade: 30, explore: 12 },
+    importance: { secureHome: 48, weapon: 44, foodStock: 40, waterStock: 38, gardenUpkeep: 32, gearUpgrade: 42, explore: 12 },
     urgency: { nightWindowHours: 6, nightSafetyBoost: 0.45, threatSafetyBoost: 0.35, foodCriticalDays: 0.5, waterCriticalDays: 0.4 },
   },
   waves: { enabled: true, firstNight: 3, maxAliveToSpawn: 2, sizeByWeek: [3, 4, 5, 6], maxAlive: 12, edgeMarginTiles: 6 },
   fence: {
-    woodPerSegment: 4,
+    woodPerSegment: 2,
     upgradeCost: 2,
     hostileDistM: 3.2,
     order: ['wood', 'concrete', 'steel'],

@@ -62,7 +62,7 @@ export function createNeedsBrain(botIndex = 0) {
     goal: null, step: 'idle', nextVerb: null, rethinkTimer: 0, buildTimerSec: 0, gameTimeSec: 0,
     overrideTask: null, overrideMoving: false, visited: [], blacklist: {}, failStreaks: {},
     tileGoalFails: {}, failCooldowns: {}, lastPick: null, switchJournal: [],
-    lastTileKey: '', sameTileGameSec: 0, fleeHideSinceSec: null, aiGoal: null, gearSearched: {},
+    lastTileKey: '', sameTileGameSec: 0, fleeHideSinceSec: null, fleeStartedSec: null, aiGoal: null, gearSearched: {},
     sweptBuildings: {}, sweep: null, upgradeDone: {}, upgradeFails: {}, upgradeWalkSec: {},
     lastHp: null, lastBittenGameSec: null, lastFleeGameSec: null, lastThreatSeenSec: null,
     lastDangerSeenSec: null, lastActiveTier: null, tierSwitches: {}, projects: createProjectState(),
@@ -108,7 +108,7 @@ export function createNeedsBrain(botIndex = 0) {
     }
   }
   function clearGoal(body) {
-    state.goal = null; state.step = 'idle'; state.nextVerb = null; state.rethinkTimer = 0; state.fleeHideSinceSec = null;
+    state.goal = null; state.step = 'idle'; state.nextVerb = null; state.rethinkTimer = 0; state.fleeHideSinceSec = null; state.fleeStartedSec = null;
     if (body) { body.running = false; body.clearPath(); body.currentAction = null; }
   }
   const isGearSearched = (id) => Boolean(id && state.gearSearched[id]);
@@ -158,7 +158,7 @@ export function createNeedsBrain(botIndex = 0) {
     }
 
     state.goal = { ...picked, tier, ip: destIp };
-    if (picked.name === 'flee') state.lastFleeGameSec = state.gameTimeSec;
+    if (picked.name === 'flee') { state.lastFleeGameSec = state.gameTimeSec; state.fleeStartedSec = state.gameTimeSec; }
     state.fleeHideSinceSec = (picked.name === 'flee' || picked.name === 'hide') ? (prevName === picked.name && prevSince !== null ? prevSince : state.gameTimeSec) : null;
     state.rethinkTimer = cfg.rethinkEveryGameSec;
 
@@ -269,8 +269,12 @@ export function createNeedsBrain(botIndex = 0) {
     const dangerHeld = Number.isFinite(state.lastDangerSeenSec) && (state.gameTimeSec - state.lastDangerSeenSec) < lc.dangerClearSec;
     const hpDropped = state.lastHp !== null && body.hp < state.lastHp - 0.01; state.lastHp = body.hp;
     const biteReach = Math.max(1.6, Number(config?.zombies?.attackRangeM ?? 1.1) * 1.6);
-    const justBitten = Boolean(hpDropped && (threatNear || (Array.isArray(ctx.zombies) && ctx.zombies.some((z) => z && !z.dead && Math.hypot(z.x - body.x, z.z - body.z) <= lc.gunCloseKeepFightM))));
-    if (justBitten) { state.lastBittenGameSec = state.gameTimeSec; state.lastDangerSeenSec = state.gameTimeSec; }
+    const bitingZ = hpDropped && Array.isArray(ctx.zombies) ? ctx.zombies.find((z) => z && !z.dead && Math.hypot(z.x - body.x, z.z - body.z) <= lc.gunCloseKeepFightM) : null;
+    const justBitten = Boolean(hpDropped && (threatNear || bitingZ));
+    if (justBitten) {
+      state.lastBittenGameSec = state.gameTimeSec; state.lastDangerSeenSec = state.gameTimeSec;
+      if (bitingZ && body.memory) { if (!body.memory.update(bitingZ.id, { x: bitingZ.x, z: bitingZ.z, state: 'ATTACK' }, state.gameTimeSec)) body.memory.seed({ id: bitingZ.id, kind: 'zombie', x: bitingZ.x, z: bitingZ.z, state: 'ATTACK', seenAt: state.gameTimeSec }); }
+    }
     state._justBittenThisTick = justBitten;
 
     if (state.step === 'hiding') {
@@ -283,7 +287,7 @@ export function createNeedsBrain(botIndex = 0) {
       if (botLog) botLog.record(world.getTime(), body.id, 'rest', state.goal?.targetId || 'shelter', { ok: true, reason: 'interrupted' });
       clearGoal(body);
     } else if (curTier === 1 && !dangerProbe.detected && !dangerHeld && !justBitten) {
-      state.rethinkTimer = 0;
+      clearGoal(body);
     } else if (state.goal?.name === 'flee' && hasUsableWeapon(body, config)) {
       const gun = hasGunWithAmmo(body, config);
       const rngM = gun ? Number(getWeaponsTable(config)[getBestWeaponId(body, config)]?.rangeM ?? cfg.fightDistM) : cfg.fightDistM;
@@ -369,6 +373,7 @@ export function createNeedsBrain(botIndex = 0) {
     state.switchJournal = Array.isArray(data.switchJournal) ? data.switchJournal.map((j) => ({ ...j })) : [];
     state.lastTileKey = String(data.lastTileKey || ''); state.sameTileGameSec = Number(data.sameTileGameSec ?? 0);
     state.fleeHideSinceSec = Number.isFinite(data.fleeHideSinceSec) ? Number(data.fleeHideSinceSec) : null;
+    state.fleeStartedSec = Number.isFinite(data.fleeStartedSec) ? Number(data.fleeStartedSec) : null;
     state.aiGoal = data.aiGoal && typeof data.aiGoal === 'object' ? JSON.parse(JSON.stringify(data.aiGoal)) : null;
     state.sweep = data.sweep && typeof data.sweep === 'object' ? JSON.parse(JSON.stringify(data.sweep)) : null;
     for (const k of ['lastHp', 'lastBittenGameSec', 'lastFleeGameSec', 'lastThreatSeenSec', 'lastDangerSeenSec']) state[k] = Number.isFinite(data[k]) ? Number(data[k]) : null;

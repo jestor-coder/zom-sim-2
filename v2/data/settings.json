@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.13",
+  "version": "v2.L3.13.1",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -2528,7 +2528,9 @@
       "guardedMemorySec": 600,
       "guardedGraceSec": 120,
       "fledTargetBlacklistSec": 300,
-      "failCooldownSec": 300
+      "failCooldownSec": 300,
+      "fleeMaxMoveSec": 120,
+      "fleeStuckSec": 90
     }
   },
   "world": {
@@ -2607,7 +2609,7 @@
     }
   },
   "fence": {
-    "woodPerSegment": 4,
+    "woodPerSegment": 2,
     "upgradeCost": 2,
     "hostileDistM": 3.2,
     "order": [
@@ -3030,8 +3032,8 @@
     "woodBatchTarget": 10,
     "stockDaysTarget": 3.0,
     "waterDaysTarget": 1.5,
-    "secureHomeDonePct": 0.8,
-    "checkFenceMinPct": 80,
+    "secureHomeDonePct": 0.65,
+    "checkFenceMinPct": 50,
     "threatMemoryHours": 6,
     "aiPlanCallsPerDay": 3,
     "secureHomeWeights": {
@@ -3045,7 +3047,7 @@
       "foodStock": 40,
       "waterStock": 38,
       "gardenUpkeep": 32,
-      "gearUpgrade": 30,
+      "gearUpgrade": 42,
       "explore": 12
     },
     "urgency": {

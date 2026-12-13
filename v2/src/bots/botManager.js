@@ -75,6 +75,14 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
   const noiseLogMinute = new Map();
 
   const makeBrain = (type, index) => (type === 'test' ? createTestScript(index * 3) : createNeedsBrain(index));
+  function attachDeathCtx(body, botBrain) {
+    body.getDeathContext = () => {
+      const g = typeof botBrain.getGoal === 'function' ? botBrain.getGoal() : null;
+      const ps = typeof botBrain.getProjectsState === 'function' ? botBrain.getProjectsState() : null;
+      const lz = typeof botBrain.getLastDangerSeenSec === 'function' ? botBrain.getLastDangerSeenSec() : null;
+      return { goal: g?.name || 'idle', tier: g?.tier ?? '-', project: ps?.activeId || ps?.pausedId || '-', lastSeenZombieSecAgo: Number.isFinite(lz) ? Math.max(0, Math.round(elapsedGameSec - lz)) : 'none' };
+    };
+  }
 
   function handleNoise(event) {
     if (!event) return [];
@@ -136,7 +144,8 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
       });
       equipBest(body, config, { botLog, world });
       seedLocalTownKnowledge(body, world, config);
-      bots.push({ body, brain: makeBrain(activeBrainType, i), brainType: activeBrainType, lastZombiesSeen: 0 });
+      const br = makeBrain(activeBrainType, i); attachDeathCtx(body, br);
+      bots.push({ body, brain: br, brainType: activeBrainType, lastZombiesSeen: 0 });
     }
 
     spawned = true;
@@ -294,7 +303,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
         });
         body.restore(rec.body);
         const botBrain = makeBrain(bType, idx);
-        botBrain.restore(rec.brain);
+        botBrain.restore(rec.brain); attachDeathCtx(body, botBrain);
         bots.push({ body, brain: botBrain, brainType: bType, lastZombiesSeen: 0 });
       });
     }
@@ -329,7 +338,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
         });
         body.restore(rec.body);
         const botBrain = makeBrain(bType, idx);
-        botBrain.restore(rec.brain);
+        botBrain.restore(rec.brain); attachDeathCtx(body, botBrain);
         bots.push({ body, brain: botBrain, brainType: bType, lastZombiesSeen: 0 });
       });
     }

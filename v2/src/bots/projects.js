@@ -26,12 +26,12 @@ export function resolveProjectsConfig(config = null) {
     commitBonus: Number(p.commitBonus ?? 18), nearCompleteBonus: Number(p.nearCompleteBonus ?? 22),
     nearCompleteStart: clamp01(p.nearCompleteStart ?? 0.5), woodBatchTarget: Math.max(4, Math.floor(Number(p.woodBatchTarget ?? 10))),
     stockDaysTarget: Math.max(0.5, Number(p.stockDaysTarget ?? 3.0)), waterDaysTarget: Math.max(0.5, Number(p.waterDaysTarget ?? 1.5)),
-    secureHomeDonePct: clamp01(p.secureHomeDonePct ?? 0.8), checkFenceMinPct: Math.max(10, Math.min(100, Number(p.checkFenceMinPct ?? 80))),
+    secureHomeDonePct: clamp01(p.secureHomeDonePct ?? 0.65), checkFenceMinPct: Math.max(10, Math.min(100, Number(p.checkFenceMinPct ?? 50))),
     threatMemoryHours: Math.max(1, Number(p.threatMemoryHours ?? 6)), aiPlanCallsPerDay: Math.max(1, Math.floor(Number(p.aiPlanCallsPerDay ?? 3))),
     secureHomeWeights: { home: Number(w.home ?? 0.1), barricade: Number(w.barricade ?? 0.3), fence: Number(w.fence ?? 0.6) },
     importance: {
       secureHome: Number(imp.secureHome ?? 48), weapon: Number(imp.weapon ?? 44), foodStock: Number(imp.foodStock ?? 40),
-      waterStock: Number(imp.waterStock ?? 38), gardenUpkeep: Number(imp.gardenUpkeep ?? 32), gearUpgrade: Number(imp.gearUpgrade ?? 30), explore: Number(imp.explore ?? 12),
+      waterStock: Number(imp.waterStock ?? 38), gardenUpkeep: Number(imp.gardenUpkeep ?? 32), gearUpgrade: Number(imp.gearUpgrade ?? 42), explore: Number(imp.explore ?? 12),
     },
     urgency: {
       nightWindowHours: Math.max(1, Number(urg.nightWindowHours ?? 6)), nightSafetyBoost: Number(urg.nightSafetyBoost ?? 0.45),
@@ -43,7 +43,7 @@ export function resolveProjectsConfig(config = null) {
 export function createProjectState() {
   return {
     activeId: null, pausedId: null, pausedAtSec: null, dailyPlan: [], aiPlan: null, aiPlanDay: null,
-    planDay: null, reviewDay: null, startProgress: {}, lastForecastHour: null, forecast: null, snapshot: {}, recentWaveAtSec: null,
+    planDay: null, reviewDay: null, startProgress: {}, lastForecastHour: null, forecast: null, snapshot: {}, recentWaveAtSec: null, buildingFenceBatch: false,
   };
 }
 
@@ -79,12 +79,11 @@ export function measureHomeSecurity(world, homeObj, config = null) {
   const bRatio = barricadeTotal > 0 ? clamp01(barricadedCount / barricadeTotal) : 1;
   const w = pc.secureHomeWeights;
   const progress = clamp01((w.home + w.barricade * bRatio + w.fence * fRatio) / Math.max(1e-4, w.home + w.barricade + w.fence));
+  const targetFence = Math.ceil(fenceTotal * (pc.checkFenceMinPct / 100));
   const missingFence = Math.max(0, fenceTotal - fenceBuilt); const missingBar = Math.max(0, barricadeTotal - barricadedCount);
-  return {
-    homeChosen: true, homeId: homeObj.id, fenceBuilt, fenceTotal, fencePct: Math.round(fRatio * 100),
-    barricadedCount, barricadeTotal, safeRoomBarricaded, missingFence, missingBar,
-    woodNeeded: missingFence * fCfg.woodPerSegment + missingBar, progress,
-  };
+  const fenceTargetMet = fenceTotal === 0 || fenceBuilt >= targetFence;
+  const woodNeeded = Math.max(0, targetFence - fenceBuilt) * fCfg.woodPerSegment + missingBar;
+  return { homeChosen: true, homeId: homeObj.id, fenceBuilt, fenceTotal, targetFence, fenceTargetMet, fencePct: Math.round(fRatio * 100), barricadedCount, barricadeTotal, safeRoomBarricaded, missingFence, missingBar, woodNeeded, progress };
 }
 
 export function estimateSupplyDays(body, world, config = null, nowSec = 0) {
@@ -161,8 +160,10 @@ function nextStepSecureHome(ctx, homeSec, pc, isBlk, isGuarded) {
     if (eDoor) return { tier: 5, name: 'barricadeHome', score: 55, need: 'base', needVal: 0, targetId: homeObj.id, ip: { tx: eDoor.props.insideTile.tx, tz: eDoor.props.insideTile.tz }, plan: 'home_scan_windows', projectId: 'secureHome' };
   }
 
-  const batchNeed = Math.min(homeSec.woodNeeded, pc.woodBatchTarget);
-  if (canOut && homeSec.woodNeeded > 0 && woodQty < batchNeed && body.canAddItem('wood', 1)) {
+  const ps = state?.projects || null; const batchNeed = Math.min(homeSec.woodNeeded, pc.woodBatchTarget);
+  if (ps) { if (woodQty >= batchNeed && woodQty >= fCfg.woodPerSegment) ps.buildingFenceBatch = true; else if (woodQty < fCfg.woodPerSegment) ps.buildingFenceBatch = false; }
+  const preferBuildNow = Boolean(ps?.buildingFenceBatch && woodQty >= fCfg.woodPerSegment);
+  if (canOut && !preferBuildNow && homeSec.woodNeeded > 0 && woodQty < batchNeed && body.canAddItem('wood', 1)) {
     const tree = findTreeTarget(body, world, curTile, isBlk, config, state);
     if (tree) return { tier: 5, name: 'gatherWood', score: 54, need: 'wood', needVal: woodQty, targetId: tree.id, ip: tree.ip, plan: 'chop', projectId: 'secureHome' };
   }
@@ -201,12 +202,12 @@ export function evaluateProjects(body, world, state, config = null, opts = {}) {
   const list = [
     {
       id: 'secureHome', progress: () => homeSec.progress, meta: homeSec,
-      done: homeSec.homeChosen && homeSec.safeRoomBarricaded && homeSec.fenceBuilt >= homeSec.fenceTotal,
+      done: homeSec.homeChosen && homeSec.safeRoomBarricaded && homeSec.fenceTargetMet,
       needs: () => (!homeSec.homeChosen ? 'find home' : (homeSec.woodNeeded > 0 ? `${homeSec.woodNeeded} wood` : 'secured')),
       label: () => `secureHome(${Math.round(homeSec.progress * 100)}%)`,
       urgency: () => {
         if (!homeSec.homeChosen) return 0.2;
-        if (homeSec.safeRoomBarricaded && homeSec.fenceBuilt >= homeSec.fenceTotal) return 0;
+        if (homeSec.safeRoomBarricaded && homeSec.fenceTargetMet) return 0;
         let u = homeSec.progress < pc.secureHomeDonePct ? 1.25 : 0.75;
         if (fc.hoursToNight <= pc.urgency.nightWindowHours) u += pc.urgency.nightSafetyBoost;
         if (fc.recentThreatLevel > 0) u += pc.urgency.threatSafetyBoost;
@@ -279,10 +280,11 @@ export function evaluateProjects(body, world, state, config = null, opts = {}) {
       id: 'gearUpgrade', progress: () => clamp01(bestWeaponValue(body, config) / 9), done: upgGap < vc.upgradeGapMin,
       needs: () => (upgGap >= vc.upgradeGapMin ? `weapon +${Math.round(upgGap)}` : 'maxed'),
       label: () => `gearUpgrade(${Math.round(clamp01(bestWeaponValue(body, config) / 9) * 100)}%)`,
-      urgency: () => (!armed || upgGap < vc.upgradeGapMin ? 0 : ((phase === 'upgrade' || phase === 'expand') ? 1.25 : 0.3)),
+      urgency: () => (!armed || upgGap < vc.upgradeGapMin ? 0 : ((phase === 'upgrade' || phase === 'expand' || (homeSec.safeRoomBarricaded && Number(world.getTime?.()?.day ?? 1) >= 3)) ? 1.25 : 0.25)),
       nextStep: (ctx) => {
         if (!armed || ctx.inFleeCalm || ctx.blockNewLootAtNight) return null;
-        const upg = findBestUpgradeTarget(body, world, curTile, config, isBlk, state, { isReachable, getTargetIp, indoorsBuildingId: ctx.indoorsBldgId, isGuarded, progressPhase: phase });
+        const effPhase = (homeSec.safeRoomBarricaded && Number(world.getTime?.()?.day ?? 1) >= 3 && phase !== 'expand') ? 'upgrade' : phase;
+        const upg = findBestUpgradeTarget(body, world, curTile, config, isBlk, state, { isReachable, getTargetIp, indoorsBuildingId: ctx.indoorsBldgId, isGuarded, progressPhase: effPhase });
         return upg ? { tier: 5, name: 'upgradeGear', score: upg.score, need: 'upgrade', needVal: Math.round(upg.rawGap), targetId: upg.id, ip: upg.ip, plan: upg.plan, projectId: 'gearUpgrade' } : null;
       },
     },

@@ -170,12 +170,12 @@ export function createBotLog(maxEntries = 1000, config = null) {
       moveFailStats.byReason[reason] = (moveFailStats.byReason[reason] || 0) + 1;
       moveFailStats.byTarget[moveTargetKey] = (moveFailStats.byTarget[moveTargetKey] || 0) + 1;
     }
-    if (action === 'stuck' || (action === 'moveTo' && !ok) || (action === 'pinDiag' && pinDiagCount < pinDiagMax)) {
+    if (action === 'stuck' || (action === 'moveTo' && !ok) || (action === 'death' && result?.deathDiag) || (action === 'pinDiag' && pinDiagCount < pinDiagMax)) {
       if (action === 'pinDiag') pinDiagCount += 1;
       failEvents.push({
         time: stamp, botId: String(botId), action: String(action), target: targetStr,
         targetId: String(result?.targetId || targetStr), fromTile: result?.fromTile || null, toTile: result?.toTile || null,
-        reason, goal: result?.goal || null, tier: Number.isFinite(result?.tier) ? Number(result.tier) : null, step: result?.step || null, line,
+        reason, goal: result?.goal || null, tier: Number.isFinite(result?.tier) ? Number(result.tier) : null, step: result?.step || null, line: result?.deathDiag || line,
       });
       if (failEvents.length > 140) failEvents.shift();
     }
@@ -236,7 +236,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
   }
 
   function formatDownloadLog(meta = {}) {
-    const version = meta.version || 'v2.L3.13';
+    const version = meta.version || 'v2.L3.13.1';
     const seed = meta.seed ?? '-';
     const mapId = meta.mapId || 'town';
     const date = meta.date || new Date().toISOString();

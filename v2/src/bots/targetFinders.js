@@ -281,7 +281,7 @@ export function findRestTarget(body, world, curTile, isBlacklisted, state = null
     if (isBlacklisted(e.id) || e.state === 'locked' || e.state === 'barricaded') continue;
     const dO = world.getObject(e.id); addC(e.id, e.id, dO?.props?.buildingId ? world.getObject(dO.props.buildingId) : null, getTargetIp(world, e.id, ['exit']));
   }
-  cands.sort((a, b) => (a.secured !== b.secured ? (a.secured ? -1 : 1) : a.dist - b.dist));
+  cands.sort((a, b) => (a.dist - (a.secured ? 16 : 0)) - (b.dist - (b.secured ? 16 : 0)));
   for (const c of cands) if (isReachable(world, curTile, c.ip)) return { id: c.id, doorId: c.doorId, ip: c.ip, insideNow: false };
   return null;
 }
@@ -298,7 +298,7 @@ export function isFleeSpotOk(body, world, threat, ip) {
   return Math.hypot(body.x + vx * t - threat.x, body.z + vz * t - threat.z) >= 1.5;
 }
 
-export function findFleeShelterTarget(body, world, curTile, threat, isBlacklisted) {
+export function findFleeShelterTarget(body, world, curTile, threat, isBlacklisted, state = null, config = null) {
   if (!body.memory) return null;
   const candidates = []; const seenDoorIds = new Set();
   const considerDoor = (memId, doorObj) => {
@@ -311,12 +311,13 @@ export function findFleeShelterTarget(body, world, curTile, threat, isBlackliste
     const distThreat = threat ? Math.hypot(inW.x - threat.x, inW.z - threat.z) : 50;
     const selfDistThreat = threat ? Math.hypot(body.x - threat.x, body.z - threat.z) : 0;
     const bObj = doorObj.props?.buildingId ? world.getObject(doorObj.props.buildingId) : null;
-    candidates.push({ id: memId, doorId: doorObj.id, ip, secured: isSecuredSafeRoom(world, bObj), distSelf: Math.hypot(inW.x - body.x, inW.z - body.z), away: distThreat >= selfDistThreat - 1.5 });
+    const guarded = Number.isFinite(state?.gameTimeSec) ? isTargetGuarded(body, world, ip, state.gameTimeSec, config?.brain?.ladder) : false;
+    candidates.push({ id: memId, doorId: doorObj.id, ip, guarded, secured: isSecuredSafeRoom(world, bObj), distSelf: Math.hypot(inW.x - body.x, inW.z - body.z), away: distThreat >= selfDistThreat - 1.5 });
   };
   for (const entry of body.memory.recall('door', body)) considerDoor(entry.id, world.getObject(entry.id));
   for (const entry of body.memory.recall('building', body).slice(0, 8)) { const bObj = world.getObject(entry.id); if (bObj && bObj.props?.locked !== true) for (const d of getBuildingDoors(world, bObj)) considerDoor(entry.id, d); }
   if (!candidates.length) return null;
-  candidates.sort((a, b) => (a.away !== b.away ? (a.away ? -1 : 1) : (a.distSelf - (a.secured ? 10 : 0)) - (b.distSelf - (b.secured ? 10 : 0))));
+  candidates.sort((a, b) => (a.guarded !== b.guarded ? (a.guarded ? 1 : -1) : (a.away !== b.away ? (a.away ? -1 : 1) : (a.distSelf - (a.secured ? 4 : 0)) - (b.distSelf - (b.secured ? 4 : 0)))));
   return candidates[0];
 }
 

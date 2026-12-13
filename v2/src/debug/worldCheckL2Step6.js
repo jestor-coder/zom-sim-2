@@ -121,15 +121,16 @@ export function checkL2BuildFenceSegment(options = {}) {
   const t2 = free[1];
   const bot = createBotBody({ id: 'b1', x: (t1.tx + 0.5) * 2, z: (t1.tz + 1.5) * 2, config });
 
-  // 1. 3 wood -> "not enough wood"
-  bot.addItem('wood', 3);
+  const needW = Math.max(1, Math.floor(Number(config?.fence?.woodPerSegment ?? 2)));
+  // 1. needW - 1 wood -> "not enough wood"
+  if (needW > 1) bot.addItem('wood', needW - 1);
   const rWood = buildFenceSegment(bot, world, t1, config);
-  // 2. 4 wood -> builds & blocks movement
+  // 2. needW wood -> builds & blocks movement
   bot.addItem('wood', 1);
   const rBuilt = buildFenceSegment(bot, world, t1, config);
   const nowBlocked = !world.isWalkable(t1.tx, t1.tz);
   // 3. Occupied tile -> "blocked"
-  bot.addItem('wood', 4);
+  bot.addItem('wood', needW);
   const rOcc = buildFenceSegment(bot, world, t1, config);
   // 4. Zombie adjacent -> "hostile nearby"
   const zPos = world.tileToWorldCenter(t2.tx, t2.tz);
@@ -143,7 +144,7 @@ export function checkL2BuildFenceSegment(options = {}) {
   return {
     pass,
     details: pass
-      ? '4w built+blocks; 3w=not enough wood; occ=blocked; z=hostile nearby'
+      ? `${needW}w built+blocks; ${needW - 1}w=not enough wood; occ=blocked; z=hostile nearby`
       : `3w=${rWood.reason} built=${rBuilt.ok}/${nowBlocked} occ=${rOcc.reason} z=${rHostile.reason}`,
   };
 }
