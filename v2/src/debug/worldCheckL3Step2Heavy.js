@@ -105,17 +105,13 @@ export function checkL3OneDayMockAiRun(options = {}) {
     const trace = createFailTraceCollector(config);
     let ctrl = null;
     if (withAi) {
-      const settings = { enabled: true, provider: 'groq', model: 'llama-3.3-70b-versatile', apiKey: makeFakeKey('18'), aiBotId: 'bot1' };
-      const mockFetch = (_url, init) => {
+      const settings = { enabled: true, provider: 'groq', model: 'qwen/qwen3.8-27b', apiKey: makeFakeKey('18'), aiBotId: 'bot1' };
+      const mockFetch = () => {
         const roll = rng.next();
         if (roll < 0.12) return makeMockResp({ ok: false, status: 429, headers: { 'Retry-After': '30' } });
         if (roll < 0.22) return makeMockResp({ content: '{broken json' });
         if (roll < 0.30) return createSyncDeferred();
-        let promptTxt = '';
-        try { promptTxt = JSON.parse(String(init?.body || '{}'))?.messages?.[1]?.content || ''; } catch { promptTxt = ''; }
-        const matches = [...promptTxt.matchAll(/\{"goal":"([^"]+)","targetId":(null|"[^"]+")\}/g)];
-        const picked = matches.length ? matches[Math.floor(rng.next() * matches.length)][0] : '{"goal":"explore","targetId":null}';
-        return makeMockResp({ content: picked, promptTokens: 90, completionTokens: 16 });
+        return makeMockResp({ content: '{"plan":["localWeapon","secureHome","foodStock"],"note":"arm and fortify"}', promptTokens: 90, completionTokens: 16 });
       };
       ctrl = createAiController({ config, getSettings: () => settings, fetchImpl: mockFetch, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
     }
@@ -126,7 +122,7 @@ export function checkL3OneDayMockAiRun(options = {}) {
       zombies.update(0.05, bots.getBots());
       if (ctrl) {
         fc.advance(500);
-        ctrl.update({ bots: bots.getBots(), botManager: bots, world, clock, gameTimeSec: (i + 1) * gameSecPerCall });
+        ctrl.update({ bots: bots.getBots(), botManager: bots, world, clock, gameTimeSec: (i + 1) * gameSecPerCall, forceProjectPlan: i === 0 });
       }
       trace.sampleIfDue((i + 1) * gameSecPerCall, { world, clock, bots: bots.getBots(), zombies: zombies.getZombies(), getBotGoal: (id) => bots.getBotGoal(id) });
     }
@@ -137,7 +133,7 @@ export function checkL3OneDayMockAiRun(options = {}) {
   const aiRun = runDay(true);
   if (!baseRun || !aiRun) return { pass: false, details: 'rawMap missing' };
 
-  const maxPerDay = 24 * Math.max(1, Math.floor(Number(options.config?.ai?.maxCallsPerGameHour ?? 6)));
+  const maxPerDay = Math.max(1, Math.floor(Number(options.config?.projects?.aiPlanCallsPerDay ?? 3)));
   const st = aiRun.stats;
   const aBase = baseRun.analysis.anomalies;
   const aAi = aiRun.analysis.anomalies;

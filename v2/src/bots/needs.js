@@ -1,3 +1,5 @@
+import { classifyDeathCause } from '../debug/deathTag.js';
+
 // === SURVIVOR_NEEDS ===
 // Pure survivor needs simulation scaled by game seconds (0..100 scale).
 // hunger/thirst/energy: 100 = fine, 0 = depleted. fear: 0 = calm, 100 = panicked.
@@ -113,7 +115,8 @@ export function tickNeeds(body, gameSec, config = null, botLog = null, stamp = n
       body.currentAction = { type: 'death' };
       const dc = typeof body.getDeathContext === 'function' ? body.getDeathContext() : null;
       const stTxt = stamp ? `D${stamp.day ?? 1} ${String(Math.floor(stamp.hour ?? 8)).padStart(2, '0')}:${String(Math.floor(stamp.minute ?? 0)).padStart(2, '0')}` : 'D1 08:00';
-      const dLine = `[death] ${body.id} ${stTxt} by ${body.deathCause} at (${Math.round(body.x ?? 0)},${Math.round(body.z ?? 0)}) goal=${dc?.goal || 'idle'} tier=${dc?.tier ?? '-'} project=${dc?.project || '-'} lastSeenZombieSecAgo=${dc?.lastSeenZombieSecAgo ?? 'none'}`;
+      const causeTag = classifyDeathCause(dc, config);
+      const dLine = `[death] ${body.id} ${stTxt} by ${body.deathCause} at (${Math.round(body.x ?? 0)},${Math.round(body.z ?? 0)}) goal=${dc?.goal || 'idle'} tier=${dc?.tier ?? '-'} project=${dc?.project || '-'} lastSeenZombieSecAgo=${dc?.lastSeenZombieSecAgo ?? 'none'} cause=${causeTag}`;
       body.deathDiagLine = dLine;
       if (botLog) botLog.record(stamp, body.id, 'death', body.deathCause, { ok: true, reason: body.deathCause, deathDiag: dLine });
     }

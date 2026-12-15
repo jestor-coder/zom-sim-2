@@ -7,7 +7,7 @@ import { redact } from '../ai/aiStats.js';
 export const REPLAY_FORMAT = 'zombieSim_replay_v1';
 
 export function createDecisionLog({
-  version = 'v2.L3.13',
+  version = 'v2.L3.14.0',
   seed = 1337,
   mapId = 'town',
   startDay = 1,
@@ -18,7 +18,7 @@ export function createDecisionLog({
   const cap = Math.max(10, Math.floor(Number(maxEntries) || 200));
   const meta = {
     format: REPLAY_FORMAT,
-    version: String(version || 'v2.L3.13'),
+    version: String(version || 'v2.L3.14.0'),
     seed: Number(seed) || 1337,
     mapId: String(mapId || 'town'),
     startDay: Math.max(1, Math.floor(Number(startDay) || 1)),
@@ -38,6 +38,7 @@ export function createDecisionLog({
       botId: String(rec.botId || meta.aiBotId),
       goal: rec.goal ? String(rec.goal) : null,
       targetId: rec.targetId ? String(rec.targetId) : null,
+      ...(rec.note ? { note: redact(String(rec.note), apiKey) } : {}),
       source: rec.source === 'ai' ? 'ai' : 'fallback',
       reason: redact(String(rec.reason || 'ok'), apiKey),
     };
@@ -112,6 +113,7 @@ export function validateReplayLog(raw) {
       botId: String(e.botId || src.aiBotId || 'bot1'),
       goal: e.goal ? String(e.goal) : null,
       targetId: e.targetId ? String(e.targetId) : null,
+      ...(e.note ? { note: redact(String(e.note)) } : {}),
       source: e.source === 'ai' ? 'ai' : 'fallback',
       reason: redact(String(e.reason || 'ok')),
     });
@@ -121,7 +123,7 @@ export function validateReplayLog(raw) {
     reason: 'ok',
     log: {
       format: REPLAY_FORMAT,
-      version: String(src.version || raw.version || 'v2.L3.13'),
+      version: String(src.version || raw.version || 'v2.L3.14.0'),
       seed,
       mapId: String(src.mapId || raw.mapId || 'town'),
       startDay: Math.max(1, Math.floor(Number(src.startDay ?? 1))),

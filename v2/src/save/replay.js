@@ -42,12 +42,15 @@ export function createReplayDriver(rawLog, { config = null } = {}) {
       const body = list.find((b) => b && b.id === entry.botId) || list[0];
       if (!body || body.dead) continue;
       const brain = typeof botManager.getBotBrain === 'function' ? botManager.getBotBrain(body.id) : null;
-      if (brain && typeof brain.setAiGoal === 'function') {
-        brain.setAiGoal({
-          goal: entry.goal,
-          targetId: entry.targetId,
-          expiresGameSec: nowSec + goalTtlSec,
-        });
+      if (entry.goal === 'projectPlan' && entry.targetId && brain && typeof brain.setAiProjectPlan === 'function') {
+        const ids = String(entry.targetId).split('>').map((s) => s.trim()).filter(Boolean);
+        if (ids.length) {
+          brain.setAiProjectPlan(ids, null, entry.note || null);
+          appliedCount += 1;
+          appliedNow += 1;
+        }
+      } else if (brain && typeof brain.setAiGoal === 'function') {
+        brain.setAiGoal({ goal: entry.goal, targetId: entry.targetId, expiresGameSec: nowSec + goalTtlSec });
         appliedCount += 1;
         appliedNow += 1;
       }

@@ -13,7 +13,7 @@ import { createAiController } from '../ai/aiController.js';
 import { createDecisionLog } from '../save/decisionLog.js';
 import { buildRunSave, applyRunSave, sanitizeRunSave } from '../save/runSave.js';
 import { createReplayDriver } from '../save/replay.js';
-import { makeFakeKey, makeFakeClockAndTimers, makeMockResp, makeL3Sandbox, findTreeWithStandAway } from './worldCheckL3Step2Heavy.js';
+import { makeFakeKey, makeFakeClockAndTimers, makeMockResp, makeL3Sandbox } from './worldCheckL3Step2Heavy.js';
 import { checkL3MultiDayWeaponsRun } from './worldCheckL3Step3Heavy.js';
 
 export { checkL3MultiDayWeaponsRun };
@@ -163,10 +163,10 @@ export function checkL3AiDebugShowsNeeds(options = {}) {
   const settings = { enabled: true, provider: 'groq', model: 'qwen/qwen3.8-27b', apiKey: fakeKey, aiBotId: 'bot1' };
   const ctrl = createAiController({
     config, getSettings: () => settings,
-    fetchImpl: () => makeMockResp({ content: '{"goal":"explore","targetId":null}', promptTokens: 50, completionTokens: 10 }),
+    fetchImpl: () => makeMockResp({ content: '{"plan":["secureHome"],"note":"fortify"}', promptTokens: 50, completionTokens: 10 }),
     nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer,
   });
-  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 0 });
+  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 0, forceProjectPlan: true });
   const dbg = ctrl.formatDebugText();
   const hasNeeds = dbg.includes('needs=[') && dbg.includes('thirst 18') && dbg.includes('hunger 42') && dbg.includes('hp=') && dbg.includes('indoors=');
   const noKey = !dbg.includes(fakeKey) && !KEY_LEAK_RE.test(dbg);
@@ -185,20 +185,20 @@ export function checkL3RunSaveRoundTrip(options = {}) {
   bot.hunger = 61; bot.thirst = 52; bot.addItem('bat', 1);
   const fakeKey = makeFakeKey('22');
   const fc = makeFakeClockAndTimers();
-  const dLog = createDecisionLog({ version: 'v2.L3.13', seed: world.getSeed(), mapId: world.getMapInfo().id, startDay: 1, startHour: 8, aiBotId: 'bot1' });
+  const dLog = createDecisionLog({ version: 'v2.L3.14.0', seed: world.getSeed(), mapId: world.getMapInfo().id, startDay: 1, startHour: 8, aiBotId: 'bot1' });
 
   let savedObj = null;
   const settings = { enabled: true, provider: 'groq', model: 'qwen/qwen3.8-27b', apiKey: fakeKey, aiBotId: 'bot1' };
   const ctrl = createAiController({
     config, getSettings: () => settings,
-    fetchImpl: () => makeMockResp({ content: '{"goal":"explore","targetId":null}' }),
+    fetchImpl: () => makeMockResp({ content: '{"plan":["secureHome","foodStock"],"note":"fortify base"}' }),
     nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer,
     onDecision: (rec) => {
       dLog.record(rec, fakeKey);
-      savedObj = buildRunSave({ world, botManager: bots, zombieManager: zombies, clock, seed: world.getSeed(), decisionLog: dLog, version: 'v2.L3.13' });
+      savedObj = buildRunSave({ world, botManager: bots, zombieManager: zombies, clock, seed: world.getSeed(), decisionLog: dLog, version: 'v2.L3.14.0' });
     },
   });
-  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 0 });
+  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 0, forceProjectPlan: true });
   bots.getBotBrain('bot1').tick(bot, world, 0.05, { rng: sb.rng, botLog: bots.botLog, config, gameTimeSec: 10, gameSec: 10 });
 
   if (!savedObj) return { pass: false, details: 'no save created after decision' };
@@ -222,41 +222,32 @@ export function checkL3RunSaveRoundTrip(options = {}) {
   return { pass, details: pass ? `save (${saveJson.length}B) restored exact bots/zombies/world; 0 keys` : `ok=${loadRes.ok} noKeys=${noKeys} eq=${afterDigest === beforeDigest}` };
 }
 
-// === WC-L3-23: DECISION LOG + REPLAY DRIVES SAME GOALS WITH 0 FETCH CALLS ===
+// === WC-L3-23: DECISION LOG + REPLAY DRIVES SAME PROJECT PLAN WITH 0 FETCH CALLS ===
 export function checkL3DecisionLogAndReplay(options = {}) {
-  const pickSb = makeL3Sandbox(options, 1323);
-  if (!pickSb) return { pass: false, details: 'rawMap missing' };
-  const pick = findTreeWithStandAway(pickSb.world, TAGS.CHOPPABLE);
-  if (!pick) return { pass: false, details: 'no tree w/ stand tile' };
-
   const setup = () => {
     const sb = makeL3Sandbox(options, 1323);
+    if (!sb) return null;
     const list = sb.bots.spawn();
     const b0 = list[0];
-    b0.x = pick.standPos.x; b0.z = pick.standPos.z; b0.clearPath();
     b0.hunger = 90; b0.thirst = 90; b0.energy = 90; b0.fear = 0;
-    b0.facePoint(pick.tree.pose.x, pick.tree.pose.z);
-    b0.memory.clear();
-    b0.memory.scan(b0, sb.world, sb.world, 0, sb.config, { force: true });
     return sb;
   };
-
-  // Run 1: record AI decision via mocked fetch
   const recSb = setup();
-  const dLog = createDecisionLog({ version: 'v2.L3.13', seed: recSb.world.getSeed(), mapId: recSb.world.getMapInfo().id, startDay: 1, startHour: 8, aiBotId: 'bot1' });
+  if (!recSb) return { pass: false, details: 'rawMap missing' };
+  const dLog = createDecisionLog({ version: 'v2.L3.14.0', seed: recSb.world.getSeed(), mapId: recSb.world.getMapInfo().id, startDay: 1, startHour: 8, aiBotId: 'bot1' });
   const fc = makeFakeClockAndTimers();
   const fakeKey = makeFakeKey('23');
-  const testCfg = { ...(recSb.config || {}), ai: { ...(recSb.config?.ai || {}), minGapRealSec: 1, goalTtlGameSec: 600 } };
+  const testCfg = { ...(recSb.config || {}), ai: { ...(recSb.config?.ai || {}), minGapRealSec: 1 } };
   const settings = { enabled: true, provider: 'groq', model: 'qwen/qwen3.8-27b', apiKey: fakeKey, aiBotId: 'bot1' };
   const ctrl = createAiController({
     config: testCfg, getSettings: () => settings,
-    fetchImpl: () => makeMockResp({ content: JSON.stringify({ goal: 'gatherWood', targetId: pick.tree.id }) }),
+    fetchImpl: () => makeMockResp({ content: JSON.stringify({ plan: ['explore', 'secureHome'], note: 'scout first' }) }),
     nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer,
     onDecision: (r) => dLog.record(r, fakeKey),
   });
   recSb.clock.setSpeed(1);
   for (let i = 0; i < 40; i += 1) {
-    if (i === 0) ctrl.update({ bots: recSb.bots.getBots(), botManager: recSb.bots, world: recSb.world, clock: recSb.clock, gameTimeSec: recSb.bots.getElapsedGameSec() });
+    if (i === 0) ctrl.update({ bots: recSb.bots.getBots(), botManager: recSb.bots, world: recSb.world, clock: recSb.clock, gameTimeSec: recSb.bots.getElapsedGameSec(), forceProjectPlan: true });
     recSb.clock.advance(0.05);
     recSb.bots.update(0.05);
   }
@@ -265,10 +256,10 @@ export function checkL3DecisionLogAndReplay(options = {}) {
     x: Math.round(recSb.bots.getBot('bot1').x * 100) / 100,
     z: Math.round(recSb.bots.getBot('bot1').z * 100) / 100,
     inv: recSb.bots.getBot('bot1').getInventory(),
-    goal: recSb.bots.getBotGoal('bot1')?.name || null,
+    plan: recSb.bots.getBotBrain('bot1').getProjectsState().aiPlan,
+    note: recSb.bots.getBotBrain('bot1').getProjectsState().aiNote,
   });
 
-  // Run 2: replay log on fresh sandbox with ZERO fetch calls
   const repSb = setup();
   const driver = createReplayDriver(exported, { config: testCfg });
   if (!driver) return { pass: false, details: 'replay driver rejected exported log' };
@@ -282,14 +273,15 @@ export function checkL3DecisionLogAndReplay(options = {}) {
     x: Math.round(repSb.bots.getBot('bot1').x * 100) / 100,
     z: Math.round(repSb.bots.getBot('bot1').z * 100) / 100,
     inv: repSb.bots.getBot('bot1').getInventory(),
-    goal: repSb.bots.getBotGoal('bot1')?.name || null,
+    plan: repSb.bots.getBotBrain('bot1').getProjectsState().aiPlan,
+    note: repSb.bots.getBotBrain('bot1').getProjectsState().aiNote,
   });
   const logNoKey = !JSON.stringify(exported).includes(fakeKey) && !KEY_LEAK_RE.test(JSON.stringify(exported));
-  const pass = exported.entries.some((e) => e.source === 'ai' && e.goal === 'gatherWood') &&
+  const pass = exported.entries.some((e) => e.source === 'ai' && e.goal === 'projectPlan') &&
     driver.getStatus().applied >= 1 && recState === repState && logNoKey;
   return {
     pass,
-    details: pass ? `replay applied ${driver.getStatus().applied} goal(s), 0 fetch, identical final state` : `app=${driver.getStatus().applied} eq=${recState === repState} noKey=${logNoKey}`,
+    details: pass ? `replay applied ${driver.getStatus().applied} plan(s), 0 fetch, identical final state` : `app=${driver.getStatus().applied} eq=${recState === repState} noKey=${logNoKey}`,
   };
 }
 
@@ -302,19 +294,19 @@ export function checkL3LastThreePrompts(options = {}) {
   const fakeKey = makeFakeKey('24');
   const fc = makeFakeClockAndTimers();
   const charCap = 300;
-  const testCfg = { ...(config || {}), debug: { ...(config?.debug || {}), aiPromptMaxChars: charCap, aiPromptHistoryMax: 3 } };
+  const testCfg = { ...(config || {}), debug: { ...(config?.debug || {}), aiPromptMaxChars: charCap, aiPromptHistoryMax: 3 }, projects: { ...(config?.projects || {}), aiPlanCallsPerDay: 10 } };
   const settings = { enabled: true, provider: 'groq', model: 'qwen/qwen3.8-27b', apiKey: fakeKey, aiBotId: 'bot1' };
   let n = 0;
   const ctrl = createAiController({
     config: testCfg, getSettings: () => settings,
-    fetchImpl: () => { n += 1; return makeMockResp({ content: `{"goal":"explore","targetId":null}` }); },
+    fetchImpl: () => { n += 1; return makeMockResp({ content: `{"plan":["secureHome"],"note":"ok"}` }); },
     nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer,
   });
 
   // Trigger 5 calls -> history must retain ONLY the last 3
   for (let i = 0; i < 5; i += 1) {
     fc.advance(30000);
-    ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: i * 4000 });
+    ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: i * 4000, forceProjectPlan: true });
   }
   const st = ctrl.getStats();
   const dbg = ctrl.formatDebugText();

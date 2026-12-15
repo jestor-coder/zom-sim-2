@@ -1,12 +1,14 @@
 // === AI_MODAL ===
-// 🔑 AI settings modal + localStorage persistence (zombieSim_aiSettings_v1).
-// Only this module reads or writes localStorage for AI settings.
-// Saved keys are never shown back in full; Test connection & prompt preview run on demand.
+// 🔑 Per-bot AI settings modal + localStorage persistence (zombieSim_aiSettings_v1).
+// Shape: { bots: { bot1: { enabled, provider, model, apiKey }, ... bot4 } }.
+// Old single-object saves migrate cleanly onto the old aiBotId bot.
+// Only this module reads or writes localStorage for AI settings. Saved keys are never shown back.
 
 import { testConnection } from '../ai/providers.js';
 import { redact } from '../ai/aiStats.js';
 
 export const AI_SETTINGS_STORAGE_KEY = 'zombieSim_aiSettings_v1';
+const BOT_IDS = Object.freeze(['bot1', 'bot2', 'bot3', 'bot4']);
 
 const DEFAULT_PROVIDERS = Object.freeze({
   deepseek: { label: 'DeepSeek', defaultModel: 'deepseek-chat', endpoint: 'https://api.deepseek.com/chat/completions' },
@@ -34,22 +36,55 @@ function getStorageSafe() {
 }
 
 export function hasAiStorage() { return getStorageSafe() !== null; }
-
 export function hasSavedAiSettings(config = null) {
   const store = getStorageSafe();
   if (!store) return false;
   try { return store.getItem(resolveAiCfg(config).storageKey) !== null; } catch { return false; }
 }
 
-function normalizeSettings(raw, config = null) {
-  const cfg = resolveAiCfg(config);
+function normalizeBotEntry(raw, cfg) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const provider = cfg.providers[src.provider] ? String(src.provider) : cfg.defaultProvider;
   const fallbackModel = String(cfg.providers[provider]?.defaultModel || '');
   const model = typeof src.model === 'string' && src.model.trim() ? src.model.trim() : fallbackModel;
   const apiKey = typeof src.apiKey === 'string' ? src.apiKey.trim() : '';
-  const aiBotId = typeof src.aiBotId === 'string' && src.aiBotId.trim() ? src.aiBotId.trim() : cfg.defaultBotId;
-  return { enabled: Boolean(src.enabled), provider, model, apiKey, aiBotId };
+  return { enabled: Boolean(src.enabled), provider, model, apiKey };
+}
+
+function normalizeSettings(raw, config = null) {
+  const cfg = resolveAiCfg(config);
+  const bots = {};
+  for (const id of BOT_IDS) bots[id] = normalizeBotEntry(null, cfg);
+  if (raw && typeof raw === 'object') {
+    if (raw.bots && typeof raw.bots === 'object') {
+      for (const [id, entry] of Object.entries(raw.bots)) {
+        if (entry && typeof entry === 'object') bots[id] = normalizeBotEntry(entry, cfg);
+      }
+    } else {
+      const legacyId = typeof raw.aiBotId === 'string' && raw.aiBotId.trim() ? raw.aiBotId.trim() : cfg.defaultBotId;
+      bots[legacyId] = normalizeBotEntry(raw, cfg);
+    }
+  }
+  const enabled = Object.values(bots).some((b) => b.enabled);
+  return { bots, enabled };
+}
+
+export function getBotAiSettings(settings, botId = 'bot1', config = null) {
+  const norm = normalizeSettings(settings, config);
+  const cfg = resolveAiCfg(config);
+  return norm.bots[botId] ? { ...norm.bots[botId] } : normalizeBotEntry(null, cfg);
+}
+
+export function collectAllApiKeys(settings) {
+  const keys = [];
+  if (!settings || typeof settings !== 'object') return keys;
+  if (typeof settings.apiKey === 'string' && settings.apiKey.trim()) keys.push(settings.apiKey.trim());
+  if (settings.bots && typeof settings.bots === 'object') {
+    for (const b of Object.values(settings.bots)) {
+      if (typeof b?.apiKey === 'string' && b.apiKey.trim()) keys.push(b.apiKey.trim());
+    }
+  }
+  return keys;
 }
 
 export function getAiSettings(config = null) {
@@ -69,13 +104,18 @@ export function saveAiSettings(next, config = null) {
   const clean = normalizeSettings(next, config);
   const store = getStorageSafe();
   if (store) {
-    try { store.setItem(cfg.storageKey, JSON.stringify(clean)); } catch { /* ignore */ }
+    try { store.setItem(cfg.storageKey, JSON.stringify({ bots: clean.bots })); } catch { /* ignore */ }
   }
   return clean;
 }
 
-export function clearAiApiKey(config = null) {
-  return saveAiSettings({ ...getAiSettings(config), apiKey: '' }, config);
+export function clearAiApiKey(config = null, botId = null) {
+  const cur = getAiSettings(config);
+  const bots = {};
+  for (const [id, entry] of Object.entries(cur.bots)) {
+    bots[id] = (!botId || id === botId) ? { ...entry, apiKey: '' } : { ...entry };
+  }
+  return saveAiSettings({ bots }, config);
 }
 
 export function clearAiSettings(config = null) {
@@ -121,85 +161,59 @@ export function createAiModal(rootElement, {
 } = {}) {
   ensureAiModalStyles();
   const cfg = resolveAiCfg(config);
-
   const backdrop = document.createElement('div');
   backdrop.className = 'ai-modal';
   backdrop.hidden = true;
-
   const card = document.createElement('div');
   card.className = 'ai-card';
   card.addEventListener('pointerdown', (e) => e.stopPropagation());
-
   const mk = (tag, cls, text) => { const el = document.createElement(tag); if (cls) el.className = cls; if (text) el.textContent = text; return el; };
   const head = mk('div', 'ai-head');
-  const title = mk('span', 'ai-title', '🔑 AI Settings');
+  const title = mk('span', 'ai-title', '🔑 Per-Bot AI Settings');
   const closeBtn = mk('button', 'break-popup-close', '×');
   closeBtn.type = 'button'; closeBtn.title = 'Close';
   head.append(title, closeBtn);
-
+  const botField = mk('div', 'ai-field');
+  const botSel = mk('select', 'ai-select');
+  botField.append(mk('label', 'ai-label', 'Survivor Bot (each bot has its own AI config)'), botSel);
   const enableRow = document.createElement('label');
   enableRow.className = 'ai-row';
   const enableChk = document.createElement('input');
   enableChk.type = 'checkbox';
   const enableText = document.createElement('span');
-  enableText.textContent = 'Enable AI survivor (asks LLM at decision points)';
+  enableText.textContent = 'Enable AI daily planning for this bot';
   enableRow.append(enableChk, enableText);
-
   const provField = mk('div', 'ai-field');
   const provSel = mk('select', 'ai-select');
   for (const [key, info] of Object.entries(cfg.providers)) {
     const opt = mk('option', '', info?.label || key); opt.value = key; provSel.appendChild(opt);
   }
   provField.append(mk('label', 'ai-label', 'Provider'), provSel);
-
   const modelField = mk('div', 'ai-field');
   const modelInput = mk('input', 'ai-input');
   modelInput.type = 'text'; modelInput.autocomplete = 'off'; modelInput.spellcheck = false;
   modelField.append(mk('label', 'ai-label', 'Model'), modelInput);
-
-  const botField = mk('div', 'ai-field');
-  const botSel = mk('select', 'ai-select');
-  botField.append(mk('label', 'ai-label', 'AI Survivor (1 bot)'), botSel);
-
-  const keyField = document.createElement('div');
-  keyField.className = 'ai-field';
-  const keyLabel = document.createElement('label');
-  keyLabel.className = 'ai-label';
-  keyLabel.textContent = 'API Key';
-  const keyInput = document.createElement('input');
-  keyInput.type = 'password';
-  keyInput.className = 'ai-input';
-  keyInput.placeholder = 'Enter new API key (leave blank to keep saved)';
-  keyInput.autocomplete = 'off';
-  keyInput.spellcheck = false;
-  const keyStatus = document.createElement('div');
-  keyStatus.className = 'ai-note';
-  const keyPrivacy = document.createElement('div');
-  keyPrivacy.className = 'ai-note';
-  keyPrivacy.textContent = "Key stays in this browser only and is sent only to the chosen provider's official endpoint.";
+  const keyField = mk('div', 'ai-field');
+  const keyLabel = mk('label', 'ai-label', 'API Key (for this bot)');
+  const keyInput = mk('input', 'ai-input');
+  keyInput.type = 'password'; keyInput.placeholder = 'Enter new API key (leave blank to keep saved)';
+  keyInput.autocomplete = 'off'; keyInput.spellcheck = false;
+  const keyStatus = mk('div', 'ai-note');
+  const keyPrivacy = mk('div', 'ai-note', "Keys stay in this browser only and are sent only to the chosen provider's official endpoint.");
   keyField.append(keyLabel, keyInput, keyStatus, keyPrivacy);
-
   const mkBtn = (label, cls = 'hud-btn') => { const b = mk('button', cls, label); b.type = 'button'; return b; };
   const actions = mk('div', 'ai-row');
-  const saveBtn = mkBtn('Save', 'hud-btn is-active');
+  const saveBtn = mkBtn('Save bot', 'hud-btn is-active');
   const testBtn = mkBtn('Test connection');
   const clearKeyBtn = mkBtn('Clear key');
-  const showPromptBtn = mkBtn('Show AI prompt');
+  const showPromptBtn = mkBtn('Show dawn prompt');
   actions.append(saveBtn, testBtn, clearKeyBtn, showPromptBtn);
-
-  const msgEl = document.createElement('div');
-  msgEl.className = 'ai-note';
-
-  const saveRow = document.createElement('div');
-  saveRow.className = 'ai-row';
-  const dlSaveBtn = document.createElement('button');
-  dlSaveBtn.type = 'button'; dlSaveBtn.className = 'hud-btn'; dlSaveBtn.textContent = 'Download save';
-  const loadSaveBtn = document.createElement('button');
-  loadSaveBtn.type = 'button'; loadSaveBtn.className = 'hud-btn'; loadSaveBtn.textContent = 'Load save';
-  const resumeBtn = document.createElement('button');
-  resumeBtn.type = 'button'; resumeBtn.className = 'hud-btn'; resumeBtn.textContent = 'Resume last save';
-  const dlReplayBtn = document.createElement('button');
-  dlReplayBtn.type = 'button'; dlReplayBtn.className = 'hud-btn'; dlReplayBtn.textContent = 'Download replay log';
+  const msgEl = mk('div', 'ai-note');
+  const saveRow = mk('div', 'ai-row');
+  const dlSaveBtn = mkBtn('Download save');
+  const loadSaveBtn = mkBtn('Load save');
+  const resumeBtn = mkBtn('Resume last save');
+  const dlReplayBtn = mkBtn('Download replay log');
   const fileInput = document.createElement('input');
   fileInput.type = 'file'; fileInput.accept = '.json,application/json'; fileInput.hidden = true;
   if (onDownloadSave) saveRow.appendChild(dlSaveBtn);
@@ -207,92 +221,90 @@ export function createAiModal(rootElement, {
   if (onResumeLastSave) saveRow.appendChild(resumeBtn);
   if (onDownloadReplay) saveRow.appendChild(dlReplayBtn);
   saveRow.appendChild(fileInput);
-
-  const statsBox = document.createElement('div');
-  statsBox.className = 'ai-stats';
-
-  const promptBox = document.createElement('pre');
-  promptBox.className = 'ai-prompt-box';
+  const statsBox = mk('div', 'ai-stats');
+  const promptBox = mk('pre', 'ai-prompt-box');
   promptBox.hidden = true;
-
-  card.append(head, enableRow, provField, modelField, botField, keyField, actions, saveRow, msgEl, statsBox, promptBox);
+  card.append(head, botField, enableRow, provField, modelField, keyField, actions, saveRow, msgEl, statsBox, promptBox);
   backdrop.appendChild(card);
   rootElement.appendChild(backdrop);
-
+  let selectedBotId = cfg.defaultBotId;
   function renderStats() {
     const st = typeof getStats === 'function' ? getStats() : null;
     if (!st) { statsBox.hidden = true; return; }
     statsBox.hidden = false;
-    const savedKey = getAiSettings(config).apiKey;
+    const keys = collectAllApiKeys(getAiSettings(config));
     const line1 = `status:${st.status} | calls:${st.calls} ok:${st.ok} fb:${st.fallbacks} err:${st.errorTotal} test:${st.testCalls}`;
     const line2 = `tokens:${st.promptTokens}+${st.completionTokens} (${st.totalTokens}) | last:${st.lastLatencyMs}ms (${st.lastReason || '-'})`;
-    statsBox.textContent = redact(`${line1}\n${line2}`, savedKey);
+    statsBox.textContent = redact(`${line1}\n${line2}`, keys);
   }
-
-  function populateBots(selectedId) {
+  function populateBots(pickId) {
+    const cur = getAiSettings(config);
     botSel.innerHTML = '';
     const live = typeof getBots === 'function' ? (getBots() || []) : [];
     const list = live.length
-      ? live.map((b) => ({ id: b.id, label: `${b.name} (${b.id})` }))
-      : [1, 2, 3, 4].map((n) => ({ id: `bot${n}`, label: `Bot ${n} (bot${n})` }));
+      ? live.map((b) => ({ id: b.id, name: b.name || b.id }))
+      : BOT_IDS.map((id, i) => ({ id, name: `Bot ${i + 1}` }));
     for (const item of list) {
+      const bCfg = cur.bots[item.id];
+      const tag = bCfg?.enabled ? (bCfg.apiKey ? 'ON' : 'ON/no key') : 'fallback';
       const opt = document.createElement('option');
       opt.value = item.id;
-      opt.textContent = item.label;
+      opt.textContent = `${item.name} (${item.id}) — ${tag}`;
       botSel.appendChild(opt);
     }
-    botSel.value = list.some((i) => i.id === selectedId) ? selectedId : list[0].id;
+    selectedBotId = list.some((i) => i.id === pickId) ? pickId : list[0].id;
+    botSel.value = selectedBotId;
   }
-
-  function syncFromStorage() {
-    const cur = getAiSettings(config);
-    enableChk.checked = cur.enabled;
-    provSel.value = cur.provider;
-    modelInput.value = cur.model;
-    populateBots(cur.aiBotId);
+  function loadSelectedBotFields() {
+    const bCfg = getBotAiSettings(getAiSettings(config), selectedBotId, config);
+    enableChk.checked = bCfg.enabled;
+    provSel.value = bCfg.provider;
+    modelInput.value = bCfg.model;
     keyInput.value = '';
-    keyStatus.textContent = maskKeyStatus(cur.apiKey);
+    keyStatus.textContent = maskKeyStatus(bCfg.apiKey);
     renderStats();
   }
-
+  botSel.addEventListener('change', () => {
+    selectedBotId = botSel.value;
+    loadSelectedBotFields();
+    msgEl.textContent = '';
+  });
   provSel.addEventListener('change', () => {
     const defModel = cfg.providers[provSel.value]?.defaultModel || '';
     if (defModel) modelInput.value = defModel;
   });
-
   saveBtn.addEventListener('click', () => {
-    const prev = getAiSettings(config);
+    const cur = getAiSettings(config);
+    const prevBot = getBotAiSettings(cur, selectedBotId, config);
     const typedKey = keyInput.value.trim();
-    const saved = saveAiSettings({
-      enabled: enableChk.checked,
-      provider: provSel.value,
-      model: modelInput.value.trim(),
-      apiKey: typedKey || prev.apiKey,
-      aiBotId: botSel.value,
-    }, config);
+    const nextBots = {
+      ...cur.bots,
+      [selectedBotId]: {
+        enabled: enableChk.checked,
+        provider: provSel.value,
+        model: modelInput.value.trim(),
+        apiKey: typedKey || prevBot.apiKey,
+      },
+    };
+    const saved = saveAiSettings({ bots: nextBots }, config);
+    const savedBot = saved.bots[selectedBotId];
     keyInput.value = '';
-    keyStatus.textContent = maskKeyStatus(saved.apiKey);
+    populateBots(selectedBotId);
+    keyStatus.textContent = maskKeyStatus(savedBot.apiKey);
     if (typeof onSettingsChanged === 'function') onSettingsChanged(saved);
-    msgEl.textContent = saved.enabled
-      ? (saved.apiKey ? 'Saved locally. AI enabled for selected survivor.' : 'Saved locally. Add an API key to activate AI.')
-      : 'Saved locally. AI is OFF (rule brain only).';
+    msgEl.textContent = savedBot.enabled
+      ? (savedBot.apiKey ? `Saved ${selectedBotId}: AI enabled.` : `Saved ${selectedBotId}: add API key to activate.`)
+      : `Saved ${selectedBotId}: fallback plan.`;
     renderStats();
   });
-
   testBtn.addEventListener('click', async () => {
-    const saved = getAiSettings(config);
-    const typedKey = keyInput.value.trim();
-    const useKey = typedKey || saved.apiKey;
+    const savedBot = getBotAiSettings(getAiSettings(config), selectedBotId, config);
+    const useKey = keyInput.value.trim() || savedBot.apiKey;
     if (!useKey) { msgEl.textContent = 'Enter or save an API key first.'; return; }
-    testBtn.disabled = true;
-    testBtn.textContent = 'Testing…';
-    msgEl.textContent = '';
+    testBtn.disabled = true; testBtn.textContent = 'Testing…'; msgEl.textContent = '';
     const testSettings = {
-      enabled: enableChk.checked,
-      provider: provSel.value,
-      model: modelInput.value.trim() || saved.model,
-      apiKey: useKey,
-      aiBotId: botSel.value || saved.aiBotId,
+      botId: selectedBotId, enabled: enableChk.checked,
+      provider: provSel.value, model: modelInput.value.trim() || savedBot.model, apiKey: useKey,
     };
     try {
       const res = typeof onTestConnection === 'function'
@@ -302,87 +314,65 @@ export function createAiModal(rootElement, {
     } catch {
       msgEl.textContent = 'Connection test failed.';
     } finally {
-      testBtn.disabled = false;
-      testBtn.textContent = 'Test connection';
-      renderStats();
+      testBtn.disabled = false; testBtn.textContent = 'Test connection'; renderStats();
     }
   });
-
   clearKeyBtn.addEventListener('click', () => {
-    const saved = clearAiApiKey(config);
+    const saved = clearAiApiKey(config, selectedBotId);
     keyInput.value = '';
+    populateBots(selectedBotId);
     keyStatus.textContent = maskKeyStatus('');
     if (typeof onSettingsChanged === 'function') onSettingsChanged(saved);
-    msgEl.textContent = 'API key cleared.';
+    msgEl.textContent = `Cleared API key for ${selectedBotId}.`;
     renderStats();
   });
-
   showPromptBtn.addEventListener('click', () => {
     const cur = getAiSettings(config);
-    const activeChoice = { ...cur, aiBotId: botSel.value || cur.aiBotId };
-    const text = typeof onShowPrompt === 'function' ? onShowPrompt(activeChoice) : 'Prompt preview unavailable.';
-    promptBox.textContent = redact(String(text || ''), cur.apiKey);
+    const text = typeof onShowPrompt === 'function' ? onShowPrompt({ botId: selectedBotId, aiBotId: selectedBotId, settings: cur }) : 'Prompt preview unavailable.';
+    promptBox.textContent = redact(String(text || ''), collectAllApiKeys(cur));
     promptBox.hidden = false;
   });
-
   const unsubStats = typeof onStatsSubscribe === 'function'
     ? onStatsSubscribe(() => { if (!backdrop.hidden) renderStats(); })
     : null;
-
   dlSaveBtn.addEventListener('click', () => {
     const res = typeof onDownloadSave === 'function' ? onDownloadSave() : null;
     msgEl.textContent = res?.message || 'Save downloaded.';
   });
-
   loadSaveBtn.addEventListener('click', () => { fileInput.value = ''; fileInput.click(); });
   fileInput.addEventListener('change', async () => {
     const f = fileInput.files?.[0];
     if (!f || typeof onLoadSaveFile !== 'function') return;
     try {
-      const parsed = JSON.parse(await f.text());
-      const res = await onLoadSaveFile(parsed);
+      const res = await onLoadSaveFile(JSON.parse(await f.text()));
       msgEl.textContent = res?.ok ? 'Save loaded.' : `Load failed (${res?.reason || 'invalid'}).`;
       renderStats();
-    } catch {
-      msgEl.textContent = 'Invalid save JSON file.';
-    }
+    } catch { msgEl.textContent = 'Invalid save JSON file.'; }
   });
-
   resumeBtn.addEventListener('click', async () => {
     if (typeof onResumeLastSave !== 'function') return;
     const res = await onResumeLastSave();
     msgEl.textContent = res?.ok ? 'Resumed last saved run.' : (res?.reason === 'no_save' ? 'No saved run found.' : `Resume failed (${res?.reason || 'error'}).`);
     renderStats();
   });
-
   dlReplayBtn.addEventListener('click', () => {
     const res = typeof onDownloadReplay === 'function' ? onDownloadReplay() : null;
     msgEl.textContent = res?.message || 'Replay log downloaded.';
   });
-
   async function refreshSaveBtn() {
     if (!onResumeLastSave || typeof checkHasSave !== 'function') return;
     try { resumeBtn.disabled = !(await checkHasSave()); } catch { resumeBtn.disabled = true; }
   }
-
   function open() {
-    syncFromStorage();
+    populateBots(selectedBotId);
+    loadSelectedBotFields();
     refreshSaveBtn();
     msgEl.textContent = '';
     promptBox.hidden = true;
     backdrop.hidden = false;
   }
-
-  function close() {
-    backdrop.hidden = true;
-    keyInput.value = '';
-  }
-
+  function close() { backdrop.hidden = true; keyInput.value = ''; }
   closeBtn.addEventListener('click', close);
   backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
-
-  return {
-    open, close, isOpen: () => !backdrop.hidden,
-    dispose: () => { if (unsubStats) unsubStats(); backdrop.remove(); },
-  };
+  return { open, close, isOpen: () => !backdrop.hidden, dispose: () => { if (unsubStats) unsubStats(); backdrop.remove(); } };
 }

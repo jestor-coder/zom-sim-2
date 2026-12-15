@@ -255,7 +255,8 @@ export function checkL3FleeHideHysteresis(options = {}) {
   world.setTag(door.id, 'door_open', false, { silent: true });
   world.setTag(door.id, TAGS.BLOCKS_MOVE, true, { silent: true });
 
-  const zThreat = createZombieBody({ id: 'z_hyst', x: startW.x + 5.0, z: startW.z, config });
+  const dirX = home.pose.x >= startW.x ? 1 : -1;
+  const zThreat = createZombieBody({ id: 'z_hyst', x: startW.x + dirX * 5.0, z: startW.z, config });
   bot.memory.restore({
     lastScanAt: 0,
     lastOriginX: startW.x,
@@ -263,7 +264,7 @@ export function checkL3FleeHideHysteresis(options = {}) {
     objects: [
       { id: home.id, kind: 'building', x: home.pose.x, z: home.pose.z, state: 'intact', seenAt: 0 },
       { id: door.id, kind: 'door', x: door.pose.x, z: door.pose.z, state: 'closed', seenAt: 0 },
-      { id: zThreat.id, kind: 'zombie', x: startW.x + 5.0, z: startW.z, state: 'CHASE', seenAt: 0 },
+      { id: zThreat.id, kind: 'zombie', x: startW.x + dirX * 5.0, z: startW.z, state: 'CHASE', seenAt: 0 },
     ],
     noises: [],
   });
@@ -281,7 +282,7 @@ export function checkL3FleeHideHysteresis(options = {}) {
     bot.fear = 100;
     const wantFlee = prevGoal === 'hide';
     const zDist = step === 0 ? 5.0 : (wantFlee ? 2.5 : 5.0);
-    bot.memory.update(zThreat.id, { x: bot.x + zDist, z: bot.z }, tSec);
+    bot.memory.update(zThreat.id, { x: bot.x + dirX * zDist, z: bot.z }, tSec);
     brain.tick(bot, world, 0.05, { rng, botLog: bots.botLog, config: fastCfg, gameTimeSec: tSec, gameSec: 4, zombies: [zThreat] });
     const g = brain.getGoal()?.name || null;
     if ((prevGoal === 'flee' && g === 'hide') || (prevGoal === 'hide' && g === 'flee')) {

@@ -223,7 +223,7 @@ export function executeBuildingEnterArrival(state, body, world, botLog, config, 
 
 // === EXECUTE_LOOK_AROUND_ARRIVAL ===
 export function executeLookAroundArrival(state, body, world, botLog, config, cfg, helpers) {
-  const { clearGoal, recordFailure, markUpgradeDone } = helpers;
+  const { clearGoal, recordFailure, recordSuccess, markUpgradeDone } = helpers;
   const g = state.goal;
   if (!g || !g.targetId) { clearGoal(body); return; }
   const bldgId = g.buildingId || world.getObject(g.targetId)?.props?.buildingId || null;
@@ -252,6 +252,7 @@ export function executeLookAroundArrival(state, body, world, botLog, config, cfg
     return;
   }
 
+  if (recordSuccess) recordSuccess(g.targetId);
   const day = Number(world.getTime?.()?.day ?? 1);
   const found = Array.isArray(sRes.items) ? sRes.items.filter((c) => c && c.item && c.qty > 0) : [];
   const ranked = [...found].sort(

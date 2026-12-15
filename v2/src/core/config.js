@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.13.3',
+  version: 'v2.L3.14.0',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -222,7 +222,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
       hideSafeSweep: true, gunCloseKeepFightM: 3.5, closeShelterDoorAtNight: true,
       dangerClearM: 25, dangerClearSec: 60, threatFreshSec: 30, memoryRouteSec: 600,
       hpCriticalAt: 25, hpLowAt: 60, shelterHour: 19, shelterLeadHours: 1, maxTierSwitchesPerHour: 6,
-      guardedTargetM: 12, guardedMemorySec: 600, guardedGraceSec: 120, fledTargetBlacklistSec: 300, failCooldownSec: 300, fleeMaxMoveRealSec: 8, fleeStuckRealSec: 1.5, maxAttemptsPerTargetPerHour: 3,
+      guardedTargetM: 12, guardedMemorySec: 600, guardedGraceSec: 120, fledTargetBlacklistSec: 300, failCooldownSec: 300, fleeMaxMoveRealSec: 8, fleeStuckRealSec: 1.5, staleT1Sec: 90,
     },
   },
   ai: {
@@ -237,7 +237,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     maxNoises: 5,
     timeoutMs: 15000,
     temperature: 0.2,
-    maxTokens: 80,
+    maxTokens: 120,
     jsonMode: true,
     minGapRealSec: 20,
     maxCallsPerGameHour: 6,
@@ -259,9 +259,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
     upgradeMaxFails: 2, upgradeTargetMaxGameSec: 18000,
     nearbyTilesFromBase: 25, movingOneShotMaxSec: 0.5,
     phases: {
-      settle: { maxDay: 2, barricadeWoodFenceMult: 1.5, nearbyLootMult: 1.3, longTripMult: 0.5, weaponMult: 1.0, foodWaterMult: 1.0, allowTownTrips: false, allowArmyTrips: false },
-      upgrade: { maxDay: 5, barricadeWoodFenceMult: 1.0, nearbyLootMult: 1.0, longTripMult: 1.0, weaponMult: 1.5, foodWaterMult: 1.0, allowTownTrips: true, allowArmyTrips: false },
-      expand: { maxDay: 9999, barricadeWoodFenceMult: 1.0, nearbyLootMult: 1.0, longTripMult: 1.0, weaponMult: 1.5, foodWaterMult: 1.5, allowTownTrips: true, allowArmyTrips: true },
+      settle: { maxDay: 2, barricadeWoodFenceMult: 1.5, nearbyLootMult: 1.3, longTripMult: 0.5, weaponMult: 1.0, foodWaterMult: 1.0 },
+      upgrade: { maxDay: 5, barricadeWoodFenceMult: 1.0, nearbyLootMult: 1.0, longTripMult: 1.0, weaponMult: 1.5, foodWaterMult: 1.0 },
+      expand: { maxDay: 9999, barricadeWoodFenceMult: 1.0, nearbyLootMult: 1.0, longTripMult: 1.0, weaponMult: 1.5, foodWaterMult: 1.5 },
     },
     placeRep: {
       police_station: { weapons: 0.9, ammo: 0.9, armour: 0.6, bestWeapon: 'pistol', tier: 'town' },

@@ -94,11 +94,7 @@ export function seedLocalTownKnowledge(body, world, config = null) {
   return seeded;
 }
 
-export function isPlaceAllowedInPhase(rep, phase) {
-  const tier = String(rep?.tier || 'town');
-  const pCfg = phase?.cfg || {};
-  if (tier === 'army') return Boolean(pCfg.allowArmyTrips);
-  if (tier === 'town') return Boolean(pCfg.allowTownTrips);
+export function isPlaceAllowedInPhase() {
   return true;
 }
 
@@ -106,9 +102,7 @@ export function isPlaceAllowedInPhase(rep, phase) {
 export function findBestUpgradeTarget(body, world, curTile, config, isBlacklisted, state, { isReachable, getTargetIp, indoorsBuildingId = null, isGuarded = null, progressPhase = null }) {
   if (!body?.memory || !world) return null;
   const vc = resolveValuesConfig(config);
-  const phase = progressPhase
-    ? { name: progressPhase, cfg: progressPhase === 'expand' ? vc.phases.expand : (progressPhase === 'upgrade' || progressPhase === 'stock' ? vc.phases.upgrade : vc.phases.settle) }
-    : getDayPhase(world.getTime?.()?.day ?? 1, config);
+
   const tileSizeM = Math.max(1, Number(world.getMapInfo?.()?.tileSizeM ?? 2));
   const isUpgradeDropped = (id) => Boolean(
     !id || state?.upgradeDone?.[id] ||
@@ -131,9 +125,9 @@ export function findBestUpgradeTarget(body, world, curTile, config, isBlackliste
       const rawGap = upgradeGap(body, itemRec.item, config, { containerContents: entry.contents });
       if (rawGap < vc.upgradeGapMin) continue;
       const distTiles = Math.hypot(entry.x - body.x, entry.z - body.z) / tileSizeM;
-      const weightedGap = rawGap * Number(phase.cfg.weaponMult ?? 1.0);
+      const weightedGap = rawGap;
       const rank = weightedGap - distTiles * vc.upgradeDistPenaltyPerTile;
-      const score = Math.min(48, (vc.upgradeGoalBaseScore + rawGap * vc.upgradeGoalPerGap) * Number(phase.cfg.weaponMult ?? 1.0));
+      const score = Math.min(48, vc.upgradeGoalBaseScore + rawGap * vc.upgradeGoalPerGap);
       candidates.push({ id: entry.id, ip, plan: 'gear_search', weaponId: itemRec.item, rawGap, weightedGap, rank, score });
     }
   }
@@ -146,12 +140,9 @@ export function findBestUpgradeTarget(body, world, curTile, config, isBlackliste
     if (!bObj || bObj.props?.locked === true) continue;
     const rep = bEntry.rep || getPlaceRep(bEntry.id, config, bObj);
     if (!rep || !rep.bestWeapon || !(Number(rep.weapons) > 0)) continue;
-    if (!isPlaceAllowedInPhase(rep, phase)) continue;
-
     const rawGap = upgradeGap(body, rep.bestWeapon, config, { assumeAmmo: true });
-    if (rawGap <= 0) continue;
-    const weightedGap = rawGap * Number(rep.weapons) * Number(phase.cfg.weaponMult ?? 1.0);
-    if (weightedGap < vc.upgradeGapMin) continue;
+    if (rawGap < vc.upgradeGapMin) continue;
+    const weightedGap = rawGap * Number(rep.weapons);
 
     let entryIp = null;
     for (const d of (bObj.props?.doors || [])) {
@@ -166,7 +157,7 @@ export function findBestUpgradeTarget(body, world, curTile, config, isBlackliste
     const distTiles = Math.hypot(bEntry.x - body.x, bEntry.z - body.z) / tileSizeM;
     const tierPenalty = rep.tier === 'army' ? 1.5 : 0;
     const rank = weightedGap - distTiles * vc.upgradeDistPenaltyPerTile - tierPenalty;
-    const score = Math.min(48, (vc.upgradeGoalBaseScore + rawGap * vc.upgradeGoalPerGap) * Number(phase.cfg.weaponMult ?? 1.0));
+    const score = Math.min(48, vc.upgradeGoalBaseScore + rawGap * vc.upgradeGoalPerGap);
     candidates.push({ id: bEntry.id, ip: entryIp, plan: 'gear_enter', weaponId: rep.bestWeapon, rawGap, weightedGap, rank, score });
   }
 
@@ -222,7 +213,6 @@ export function buildValuesSummaryLine(body, world, clock, config = null) {
         if (e.swept || e.state === 'swept') continue;
         const rep = e.rep || getPlaceRep(e.id, config);
         if (!rep?.bestWeapon || !(Number(rep.weapons) > 0)) continue;
-        if (rep.tier === 'army' && !phase.cfg.allowArmyTrips) continue;
         const gap = upgradeGap(body, rep.bestWeapon, config, { assumeAmmo: true });
         if (gap < vc.upgradeGapMin) continue;
         const dist = Math.hypot((e.x || 0) - body.x, (e.z || 0) - body.z);

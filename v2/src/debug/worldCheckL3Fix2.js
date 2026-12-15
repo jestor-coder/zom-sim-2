@@ -34,6 +34,7 @@ export function checkL3PoliceSearchOnArrival(options = {}) {
   bot.addItem('fire_axe', 1); bot.addItem('food', 5); bot.addItem('water_bottle', 4); equipBest(bot, config);
 
   const brain = createNeedsBrain(0);
+  brain.setAiProjectPlan(['gearUpgrade'], 3);
   const doorKey = `${door.props.insideTile.tx},${door.props.insideTile.tz}`;
   let pickedPolice = false;
   let idleAtDoorTicks = 0;

@@ -14,8 +14,11 @@ const BEARER_RE = /Bearer\s+[A-Za-z0-9._-]{6,}/gi;
 // === REDACT ===
 export function redact(text, apiKey = '') {
   let out = String(text ?? '');
-  const k = typeof apiKey === 'string' ? apiKey.trim() : '';
-  if (k.length >= 4) out = out.split(k).join('[REDACTED]');
+  const keys = Array.isArray(apiKey) ? apiKey : [apiKey];
+  for (const raw of keys) {
+    const k = typeof raw === 'string' ? raw.trim() : '';
+    if (k.length >= 4) out = out.split(k).join('[REDACTED]');
+  }
   return out.replace(BEARER_RE, 'Bearer [REDACTED]').replace(KEY_PREFIX_RE, '[REDACTED]');
 }
 
@@ -27,7 +30,7 @@ export function mapErrorBucket(reason) {
     r === 'not_in_menu' || r === 'missing_goal' || r === 'invalid_target_id' ||
     r === 'validation_error' || r === 'empty_menu' || r === 'resolve_failed' ||
     r.startsWith('unknown_goal:') || r.startsWith('goal_not_in_menu:') ||
-    r.startsWith('target_not_in_menu:') || r.startsWith('missing_target_for:')
+    r.startsWith('target_not_in_menu:') || r.startsWith('missing_target_for:') || r === 'missing_plan' || r === 'invalid_project_id' || r.startsWith('unknown_project:')
   ) return 'not_in_menu';
   return 'http_other';
 }
@@ -188,15 +191,22 @@ export function createAiStats(config = null) {
     const cap = Math.max(10, Math.floor(Number(cfg?.debug?.aiDebugMaxLines ?? config?.debug?.aiDebugMaxLines ?? 80)));
     const charCap = Math.max(100, Math.floor(Number(cfg?.debug?.aiPromptMaxChars ?? promptMaxChars)));
     const s = settings || {};
-    const key = typeof s.apiKey === 'string' ? s.apiKey.trim() : '';
-    if (!state.everEnabled && !s.enabled && state.calls === 0 && state.testCalls === 0 && logs.length === 0) {
+    const botMap = s.bots && typeof s.bots === 'object' ? s.bots : null;
+    const allKeys = [];
+    if (typeof s.apiKey === 'string' && s.apiKey.trim()) allKeys.push(s.apiKey.trim());
+    if (botMap) for (const b of Object.values(botMap)) if (typeof b?.apiKey === 'string' && b.apiKey.trim()) allKeys.push(b.apiKey.trim());
+    const anyEnabled = botMap ? Object.values(botMap).some((b) => Boolean(b?.enabled)) : Boolean(s.enabled);
+    if (!state.everEnabled && !anyEnabled && state.calls === 0 && state.testCalls === 0 && logs.length === 0) {
       return '== AI DEBUG == enabled: no (never enabled)\n== LAST 3 FULL SENT PROMPTS == none (AI never used)';
     }
     const snap = getSnapshot();
     const errParts = AI_ERROR_BUCKETS.map((k) => `${k}=${snap.errors[k]}`);
+    const headerLine = botMap
+      ? `enabled: ${anyEnabled ? 'yes' : 'no'} | bots: ${Object.entries(botMap).map(([id, b]) => `${id}=${b?.enabled ? 'on' : 'off'}(${b?.provider || '-'}/${b?.model || '-'},key:${b?.apiKey ? 'yes' : 'no'})`).join(' ')} | key saved: ${allKeys.length > 0 ? 'yes' : 'no'}`
+      : `enabled: ${s.enabled ? 'yes' : 'no'} | provider: ${s.provider || '-'} | model: ${s.model || '-'} | aiBotId: ${s.aiBotId || '-'} | key saved: ${allKeys.length > 0 ? 'yes' : 'no'}`;
     const debugLines = [
       '== AI DEBUG ==',
-      `enabled: ${s.enabled ? 'yes' : 'no'} | provider: ${s.provider || '-'} | model: ${s.model || '-'} | aiBotId: ${s.aiBotId || '-'} | key saved: ${key.length > 0 ? 'yes' : 'no'}`,
+      headerLine,
       `status: ${snap.status} | calls: ${snap.calls} | ok: ${snap.ok} | fallbacks: ${snap.fallbacks} | testCalls: ${snap.testCalls} | tokens: ${snap.promptTokens}+${snap.completionTokens}=${snap.totalTokens} | lastLatencyMs: ${snap.lastLatencyMs} | lastReason: ${snap.lastReason || '-'}`,
       `errors: ${errParts.join(' ')}`,
       ...snap.logs.map((ln) => `  ${ln}`),
@@ -218,7 +228,7 @@ export function createAiStats(config = null) {
       });
     }
 
-    return redact([...cappedDebug, '', ...promptLines].join('\n'), key);
+    return redact([...cappedDebug, '', ...promptLines].join('\n'), allKeys);
   }
 
   return {

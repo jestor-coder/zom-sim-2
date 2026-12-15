@@ -3,12 +3,11 @@
 // Uses ONLY mocked fetch, fake clock, and runtime-assembled fake keys. ZERO real network.
 // Zero Three.js, zero DOM, zero window.
 
-import { TAGS } from '../world/worldIndex.js';
 import { createZombieBody } from '../zombies/zombieBody.js';
 import { callProvider, testConnection, createSyncDeferred, OFFICIAL_ENDPOINTS, formatProviderErrorMessage } from '../ai/providers.js';
 import { createAiController } from '../ai/aiController.js';
 import { redact } from '../ai/aiStats.js';
-import { makeFakeKey, makeFakeGroqKey, makeFakeClockAndTimers, makeMockResp, makeL3Sandbox, findTreeWithStandAway, checkL3OneDayMockAiRun } from './worldCheckL3Step2Heavy.js';
+import { makeFakeKey, makeFakeGroqKey, makeFakeClockAndTimers, makeMockResp, makeL3Sandbox, checkL3OneDayMockAiRun } from './worldCheckL3Step2Heavy.js';
 
 export { checkL3OneDayMockAiRun };
 
@@ -87,20 +86,21 @@ export function checkL3BadRepliesFallback(options = {}) {
   const replies = [
     makeMockResp({ content: '{not json' }),
     makeMockResp({ content: '' }),
-    makeMockResp({ content: '{"goal":"teleportMoon","targetId":null}' }),
-    makeMockResp({ content: '{"goal":"gatherWood","targetId":"tree_nonexistent_999"}' }),
+    makeMockResp({ content: '{"plan":["teleportMoon"]}' }),
+    makeMockResp({ content: '{"plan":[]}' }),
   ];
   let idx = 0;
   const fc = makeFakeClockAndTimers();
+  const testCfg = { ...(config || {}), projects: { ...(config?.projects || {}), aiPlanCallsPerDay: 10 } };
   const settings = { enabled: true, provider: 'groq', model: 'm', apiKey: makeFakeKey('10'), aiBotId: 'bot1' };
   const ctrl = createAiController({
-    config, getSettings: () => settings, fetchImpl: () => replies[idx++],
+    config: testCfg, getSettings: () => settings, fetchImpl: () => replies[idx++],
     nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer,
   });
 
   for (let i = 0; i < replies.length; i += 1) {
     fc.advance(30000);
-    ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: i * 4000 });
+    ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: i * 4000, forceProjectPlan: true });
   }
   const st = ctrl.getStats();
   const afterGoal = bots.getBotGoal(bot.id)?.name || null;
@@ -122,19 +122,18 @@ export function checkL3RateLimitBackoff(options = {}) {
   const mockFetch = () => {
     calls += 1;
     if (calls === 1) return makeMockResp({ ok: false, status: 429, headers: { 'Retry-After': '45' } });
-    return makeMockResp({ content: '{"goal":"explore","targetId":null}' });
+    return makeMockResp({ content: '{"plan":["secureHome"],"note":"build base"}' });
   };
   const ctrl = createAiController({ config, getSettings: () => settings, fetchImpl: mockFetch, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
 
-  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 0 });
+  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 0, forceProjectPlan: true });
   const statusAfter429 = ctrl.getStats().status;
   fc.advance(25000);
-  bots.update(0.05);
-  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 4000 });
+  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 4000, forceProjectPlan: true });
   const callsDuringBackoff = calls;
 
   fc.advance(25000);
-  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 8000 });
+  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 8000, forceProjectPlan: true });
   const st = ctrl.getStats();
   const pass = statusAfter429 === 'backoff' && callsDuringBackoff === 1 && calls === 2 && st.ok === 1 && st.status === 'idle';
   return { pass, details: pass ? '429 Retry-After=45s held backoff (0 calls), recovered & reset on OK' : `st=${statusAfter429} mid=${callsDuringBackoff} tot=${calls} ok=${st.ok}` };
@@ -154,12 +153,12 @@ export function checkL3PauseOn402And401(options = {}) {
     calls += 1;
     if (mode === 402) return makeMockResp({ ok: false, status: 402 });
     if (mode === 401) return makeMockResp({ ok: false, status: 401 });
-    return makeMockResp({ content: '{"goal":"explore","targetId":null}' });
+    return makeMockResp({ content: '{"plan":["secureHome"],"note":"ok"}' });
   };
   const ctrl = createAiController({ config, getSettings: () => curSet, fetchImpl: mockFetch, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
 
-  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 0 });
-  for (let i = 1; i <= 5; i += 1) { fc.advance(30000); ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: i * 4000 }); }
+  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 0, forceProjectPlan: true });
+  for (let i = 1; i <= 5; i += 1) { fc.advance(30000); ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: i * 4000, forceProjectPlan: true }); }
   const st402 = ctrl.getStats();
   const pausedLines402 = st402.logs.filter((l) => l.includes(' PAUSED ')).length;
   const callsAfter402 = calls;
@@ -167,8 +166,8 @@ export function checkL3PauseOn402And401(options = {}) {
   curSet = { ...curSet, apiKey: makeFakeKey('12B') };
   mode = 401;
   fc.advance(30000);
-  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 30000 });
-  for (let i = 1; i <= 5; i += 1) { fc.advance(30000); ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 30000 + i * 4000 }); }
+  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 30000, forceProjectPlan: true });
+  for (let i = 1; i <= 5; i += 1) { fc.advance(30000); ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 30000 + i * 4000, forceProjectPlan: true }); }
   const st401 = ctrl.getStats();
   const callsAfter401 = calls;
 
@@ -176,7 +175,7 @@ export function checkL3PauseOn402And401(options = {}) {
   let testOk = false;
   ctrl.runTestConnection(curSet).then((r) => { testOk = Boolean(r?.ok); });
   fc.advance(30000);
-  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 60000 });
+  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 60000, forceProjectPlan: true });
 
   const pass = st402.status === 'paused_credits' && pausedLines402 === 1 && callsAfter402 === 1 &&
     st401.status === 'paused_auth' && callsAfter401 === 2 && testOk && calls === 4;
@@ -194,7 +193,7 @@ export function checkL3TimeoutFallback(options = {}) {
   const settings = { enabled: true, provider: 'groq', model: 'm', apiKey: makeFakeKey('13'), aiBotId: 'bot1' };
   const ctrl = createAiController({ config: shortCfg, getSettings: () => settings, fetchImpl: () => createSyncDeferred(), nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
 
-  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 0 });
+  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 0, forceProjectPlan: true });
   const waitingBefore = ctrl.isInFlight();
   fc.advance(300);
   const st = ctrl.getStats();
@@ -210,94 +209,75 @@ export function checkL3RateLimitAndReflex(options = {}) {
   const list = bots.spawn();
   const bot = list[0];
   const fc = makeFakeClockAndTimers();
-  const testCfg = { ...(config || {}), ai: { ...(config?.ai || {}), minGapRealSec: 20, maxCallsPerGameHour: 2 } };
+  const testCfg = { ...(config || {}), ai: { ...(config?.ai || {}), minGapRealSec: 20 }, projects: { ...(config?.projects || {}), aiPlanCallsPerDay: 2 } };
   const settings = { enabled: true, provider: 'groq', model: 'm', apiKey: makeFakeKey('14'), aiBotId: 'bot1' };
   let calls = 0;
-  const ctrl = createAiController({ config: testCfg, getSettings: () => settings, fetchImpl: () => { calls += 1; return makeMockResp(); }, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
+  const ctrl = createAiController({ config: testCfg, getSettings: () => settings, fetchImpl: () => { calls += 1; return makeMockResp({ content: '{"plan":["secureHome"],"note":"ok"}' }); }, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
 
   bot.thirst = 5;
-  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 0 });
+  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 0, forceProjectPlan: true });
   const callsCritical = calls;
 
   bot.thirst = 90; bot.fear = 80;
   const z = createZombieBody({ id: 'z_ref', x: bot.x + 4, z: bot.z, config: testCfg });
   bot.memory.restore({ lastScanAt: 0, lastOriginX: bot.x, lastOriginZ: bot.z, objects: [{ id: z.id, kind: 'zombie', x: z.x, z: z.z, state: 'CHASE', seenAt: 0 }], noises: [] });
   bots.update(0.05, [z]);
-  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 10 });
+  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 10, forceProjectPlan: true });
   const callsThreat = calls;
 
   bot.fear = 0; bot.memory.clear();
   const br = bots.getBotBrain('bot1');
   br.restore({ ...br.serialize(), goal: null, step: 'idle' });
-  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 100 });
+  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 100, forceProjectPlan: true });
   fc.advance(5000);
-  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 120 });
+  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 120, forceProjectPlan: true });
   const callsInsideMinGap = calls;
 
   fc.advance(25000);
-  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 200 });
+  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 200, forceProjectPlan: true });
   fc.advance(25000);
-  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 300 });
+  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 300, forceProjectPlan: true });
   const callsAtCap = calls;
 
   const pass = callsCritical === 0 && callsThreat === 0 && callsInsideMinGap === 1 && callsAtCap === 2;
-  return { pass, details: pass ? 'reflex=0 calls; minGap=1 call; hourlyCap=2 respected' : `crit=${callsCritical} thr=${callsThreat} gap=${callsInsideMinGap} cap=${callsAtCap}` };
+  return { pass, details: pass ? 'reflex=0 calls; minGap=1 call; dailyCap=2 respected' : `crit=${callsCritical} thr=${callsThreat} gap=${callsInsideMinGap} cap=${callsAtCap}` };
 }
 
-// === WC-L3-15: SUCCESS PATH, EXPIRY & STALE TARGET REJECTION ===
+// === WC-L3-15: DAILY PLAN APPLIES STRICTLY IN ORDER; LEGACY setAiGoal IS SAFE NO-OP ===
 export function checkL3SuccessApplyAndStale(options = {}) {
   const sb = makeL3Sandbox(options, 1315);
   if (!sb) return { pass: false, details: 'rawMap missing' };
   const { world, bots, clock, config } = sb;
-  const pick = findTreeWithStandAway(world, TAGS.CHOPPABLE);
-  if (!pick) return { pass: false, details: 'no visible choppable tree w/ stand tile' };
-  const { tree, standPos } = pick;
 
   const list = bots.spawn();
   const bot = list[0];
-  bot.x = standPos.x; bot.z = standPos.z; bot.clearPath();
   bot.hunger = 90; bot.thirst = 90; bot.energy = 90; bot.fear = 0;
-  bot.facePoint(tree.pose.x, tree.pose.z);
-  bot.memory.clear();
-  bot.memory.scan(bot, world, world, 0, config, { force: true });
 
-  const testCfg = { ...(config || {}), ai: { ...(config?.ai || {}), minGapRealSec: 1, goalTtlGameSec: 120 } };
+  const testCfg = { ...(config || {}), ai: { ...(config?.ai || {}), minGapRealSec: 1 } };
   const settings = { enabled: true, provider: 'groq', model: 'm', apiKey: makeFakeKey('15'), aiBotId: 'bot1' };
   const fc = makeFakeClockAndTimers();
   let mode = 'valid';
-  let deferred = null;
-  const mockFetch = () => {
-    if (mode === 'valid') return makeMockResp({ content: JSON.stringify({ goal: 'gatherWood', targetId: tree.id }) });
-    deferred = createSyncDeferred();
-    return deferred;
-  };
+  const mockFetch = () => (mode === 'valid'
+    ? makeMockResp({ content: JSON.stringify({ plan: ['explore', 'secureHome'], note: 'scout town perimeter first' }) })
+    : makeMockResp({ content: JSON.stringify({ plan: ['invalidProjectId'] }) }));
   const ctrl = createAiController({ config: testCfg, getSettings: () => settings, fetchImpl: mockFetch, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
 
-  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 0 });
+  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 0, forceProjectPlan: true });
   const brain = bots.getBotBrain('bot1');
+  const legacyNoOp = brain.setAiGoal({ goal: 'gatherWood', targetId: null }) === false;
   brain.tick(bot, world, 0.05, { rng: sb.rng, botLog: bots.botLog, config: testCfg, gameTimeSec: 10, gameSec: 10 });
   const curG = bots.getBotGoal('bot1');
-  const appliedGoalOk = curG?.name === 'gatherWood' && curG?.targetId === tree.id;
-  const appliedLogOk = ctrl.getDecisionLog().some((d) => d.source === 'ai' && d.goal === 'gatherWood' && d.targetId === tree.id);
+  const ps = brain.getProjectsState();
+  const appliedGoalOk = curG?.name === 'explore' && ps.activeId === 'explore' && ps.aiNote === 'scout town perimeter first';
+  const appliedLogOk = ctrl.getDecisionLog().some((d) => d.source === 'ai' && d.goal === 'projectPlan' && d.targetId === 'explore>secureHome');
 
-  // Advance past goalTtlGameSec -> active AI goal expires cleanly
-  brain.tick(bot, world, 0.05, { rng: sb.rng, botLog: bots.botLog, config: testCfg, gameTimeSec: 200, gameSec: 190 });
-  const expiredOk = brain.serialize().goal?.source !== 'ai';
-
-  // Stale target forgotten while request is in flight -> rejected at reply time
-  bot.x = standPos.x; bot.z = standPos.z; bot.clearPath(); bot.facePoint(tree.pose.x, tree.pose.z);
-  bot.memory.clear();
-  bot.memory.scan(bot, world, world, 250, config, { force: true });
-  brain.restore({ ...brain.serialize(), goal: null, step: 'idle' });
-  mode = 'stale';
+  mode = 'invalid';
   fc.advance(5000);
-  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 250 });
-  bot.memory.update(tree.id, null);
-  deferred.resolve(makeMockResp({ content: JSON.stringify({ goal: 'gatherWood', targetId: tree.id }) }));
-  const staleRejected = ctrl.getDecisionLog().some((d) => d.source === 'fallback' && String(d.reason).includes('not_in_menu'));
+  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 250, forceProjectPlan: true });
+  const badRejected = ctrl.getDecisionLog().some((d) => d.source === 'fallback' && String(d.reason).includes('unknown_project'));
 
-  const pass = appliedGoalOk && appliedLogOk && expiredOk && staleRejected;
-  return { pass, details: pass ? `applied ${tree.id} (source=ai), TTL expired, stale target rejected` : `g=${appliedGoalOk} log=${appliedLogOk} exp=${expiredOk} stale=${staleRejected}` };
+  const pass = appliedGoalOk && appliedLogOk && legacyNoOp && badRejected;
+  return { pass, details: pass ? 'daily plan applied in order (explore>secureHome), legacy setAiGoal=no-op, bad id rejected' : `g=${appliedGoalOk} log=${appliedLogOk} noop=${legacyNoOp} bad=${badRejected}` };
 }
 
 // === WC-L3-16: COUNTERS & == AI DEBUG == SECTION ===
@@ -309,12 +289,12 @@ export function checkL3CountersAndDebugText(options = {}) {
   const fc = makeFakeClockAndTimers();
   const settings = { enabled: true, provider: 'groq', model: 'llama-3.3-70b-versatile', apiKey: makeFakeKey('16'), aiBotId: 'bot1' };
   let n = 0;
-  const mockFetch = () => (++n === 1 ? makeMockResp({ promptTokens: 100, completionTokens: 20 }) : makeMockResp({ ok: false, status: 500 }));
+  const mockFetch = () => (++n === 1 ? makeMockResp({ content: '{"plan":["secureHome"],"note":"build"}', promptTokens: 100, completionTokens: 20 }) : makeMockResp({ ok: false, status: 500 }));
   const ctrl = createAiController({ config, getSettings: () => settings, fetchImpl: mockFetch, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
 
-  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 0 });
+  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 0, forceProjectPlan: true });
   fc.advance(25000);
-  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 4000 });
+  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 4000, forceProjectPlan: true });
   const st = ctrl.getStats();
   const dbg = ctrl.formatDebugText();
   const pass = st.calls === 2 && st.ok === 1 && st.fallbacks === 1 && st.errors.http_other === 1 &&
@@ -335,7 +315,7 @@ export function checkL3KeysNeverLeak(options = {}) {
   const settings = { enabled: true, provider: 'groq', model: 'llama-3.3-70b-versatile', apiKey: fakeKey, aiBotId: 'bot1' };
 
   const scenarios = [
-    { ok: true, status: 200, content: '{"goal":"explore","targetId":null}' },
+    { ok: true, status: 200, content: '{"plan":["secureHome"],"note":"ok"}' },
     { ok: false, status: 401, content: `Invalid key ${fakeKey}` },
     { ok: false, status: 402, content: `No credits for Bearer ${fakeKey}` },
     { ok: false, status: 429, content: `Rate limit ${fakeKey}`, headers: { 'Retry-After': '10' } },
@@ -357,12 +337,12 @@ export function checkL3KeysNeverLeak(options = {}) {
     config, getSettings: () => settings, fetchImpl: () => makeMockResp(scenarios[i++ % scenarios.length]),
     nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer,
   });
-  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 0 });
+  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 0, forceProjectPlan: true });
   fc.advance(30000);
-  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 4000 });
+  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 4000, forceProjectPlan: true });
 
   const dbgText = ctrl.formatDebugText();
-  const dlLog = bots.botLog.formatDownloadLog({ version: 'v2.L3.13', seed: 1317, mapId: world.getMapInfo().id, aiDebugText: dbgText, config });
+  const dlLog = bots.botLog.formatDownloadLog({ version: 'v2.L3.14.0', seed: 1317, mapId: world.getMapInfo().id, aiDebugText: dbgText, config });
   collected.push(dbgText, dlLog, JSON.stringify(ctrl.getStats()), JSON.stringify(ctrl.getDecisionLog()));
 
   const redactedSample = redact(`err ${fakeKey} / ${fakeGroq} / Bearer ${fakeKey}`, fakeKey);

@@ -9,7 +9,7 @@ export const RUN_SAVE_FORMAT = 'zombieSim_runSave_v1';
 export const DEFAULT_SAVE_KEY = 'zombieSim_runSave_v1';
 export const DEFAULT_DB_NAME = 'zombieSim_runs_v1';
 
-const FORBIDDEN_FIELDS = new Set(['apiKey', 'aiSettings', 'zombieSim_aiSettings_v1']);
+const FORBIDDEN_FIELDS = new Set(['apiKey', 'apiKeys', 'aiSettings', 'aiBots', 'zombieSim_aiSettings_v1', 'Authorization', 'authorization']);
 
 export function sanitizeRunSave(obj, apiKey = '') {
   if (obj === null || obj === undefined) return obj;
@@ -32,7 +32,7 @@ export function buildRunSave({
   clock = null,
   seed = null,
   decisionLog = null,
-  version = 'v2.L3.13',
+  version = 'v2.L3.14.0',
   savedAt = null,
 } = {}) {
   if (!world || !botManager) return null;
@@ -48,7 +48,7 @@ export function buildRunSave({
     : null;
   const payload = {
     format: RUN_SAVE_FORMAT,
-    version: String(version || 'v2.L3.13'),
+    version: String(version || 'v2.L3.14.0'),
     savedAt: String(savedAt || new Date().toISOString()),
     seed: Number(seed ?? world.getSeed()),
     mapId: world.getMapInfo().id,

@@ -80,7 +80,16 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
       const g = typeof botBrain.getGoal === 'function' ? botBrain.getGoal() : null;
       const ps = typeof botBrain.getProjectsState === 'function' ? botBrain.getProjectsState() : null;
       const lz = typeof botBrain.getLastDangerSeenSec === 'function' ? botBrain.getLastDangerSeenSec() : null;
-      return { goal: g?.name || 'idle', tier: g?.tier ?? '-', project: ps?.activeId || ps?.pausedId || '-', lastSeenZombieSecAgo: Number.isFinite(lz) ? Math.max(0, Math.round(elapsedGameSec - lz)) : 'none' };
+      const diag = typeof botBrain.getDiagnostics === 'function' ? botBrain.getDiagnostics() : null;
+      const fails = typeof botLog.getFailureEntries === 'function' ? botLog.getFailureEntries() : [];
+      const recentAnomaly = fails.some((e) => e && e.botId === body.id && (e.action === 'stuck' || e.action === 'pinDiag') && Number.isFinite(e.gameTimeSec) && (elapsedGameSec - e.gameTimeSec) <= 3600);
+      return {
+        goal: g?.name || 'idle', tier: g?.tier ?? '-', project: ps?.activeId || ps?.pausedId || '-',
+        lastSeenZombieSecAgo: Number.isFinite(lz) ? Math.max(0, Math.round(elapsedGameSec - lz)) : 'none',
+        step: diag?.step || 'idle', sameTileGameSec: Number(diag?.sameTileGameSec || 0), t1HeldSec: Number(diag?.t1HeldSec || 0),
+        lastPathFailSecAgo: Number.isFinite(diag?.lastPathFailGameSec) ? Math.max(0, elapsedGameSec - diag.lastPathFailGameSec) : Infinity,
+        recentAnomaly,
+      };
     };
   }
 

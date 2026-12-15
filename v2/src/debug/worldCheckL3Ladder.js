@@ -39,7 +39,7 @@ export function checkL3LadderT5NeverBeatsHigher(options = {}) {
     b.memory.seed({ id: home.id, kind: 'building', x: home.pose.x, z: home.pose.z, state: 'swept', swept: true, seenAt: 0 });
     b.memory.seed({ id: door.id, kind: 'door', x: door.pose.x, z: door.pose.z, state: 'open', seenAt: 0 });
     const br = createNeedsBrain(0);
-    br.setAiGoal({ goal: 'explore', targetId: null, score: 999, queuedGameSec: 0, expiresGameSec: 3600 });
+    br.setAiProjectPlan(['explore'], 2);
     setupFn(b, br);
     br.tick(b, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 18, gameSec: 18 });
     return br.getGoal();
@@ -159,7 +159,7 @@ export function checkL3LadderFearAloneLeavesT1(options = {}) {
 
   const bFresh = createBotBody({ id: 'b_f46', x: inW.x, z: inW.z, hp: 100, hunger: 90, thirst: 90, energy: 25, fear: 90, config });
   bFresh.memory.seed({ id: home.id, kind: 'building', x: home.pose.x, z: home.pose.z, state: 'swept', swept: true, seenAt: 0 });
-  bFresh.memory.seed({ id: 'z_new46', kind: 'zombie', x: inW.x + 8, z: inW.z, state: 'CHASE', seenAt: 90 });
+  bFresh.memory.seed({ id: 'z_new46', kind: 'zombie', x: inW.x + 3, z: inW.z, state: 'CHASE', seenAt: 90 });
   const brFresh = createNeedsBrain(1);
   brFresh.tick(bFresh, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 100, gameSec: 10 });
   const gFresh = brFresh.getGoal();

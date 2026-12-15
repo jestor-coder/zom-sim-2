@@ -118,6 +118,7 @@ export function checkL3UpgradeByPhase(options = {}) {
   const bUpg = makeFedBot('b_upg', true);
   bUpg.addItem('food', 5); bUpg.addItem('water_bottle', 4);
   const brUpg = createNeedsBrain(0);
+  brUpg.setAiProjectPlan(['gearUpgrade'], 3);
   brUpg.tick(bUpg, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 18, gameSec: 18 });
   const gUpg = brUpg.getGoal();
   const upgOk = Boolean(gUpg && (gUpg.name === 'upgradeGear' || gUpg.name === 'gearUp') && gUpg.targetId === 'police_station');
@@ -283,7 +284,7 @@ export function checkL3AnimRecoveryAndLog(options = {}) {
   const bLog = createBotLog();
   bLog.setAnimInfo('bot1', 'Characters_Matt', 12);
   bLog.setAnimState('bot1', curAnim, inOneShot);
-  const logTxt = bLog.formatDownloadLog({ version: 'v2.L3.13', seed: 1332 });
+  const logTxt = bLog.formatDownloadLog({ version: 'v2.L3.14.0', seed: 1332 });
   const logHasAnim = logTxt.includes('--- Animations ---') && logTxt.includes(`anim=${curAnim}`) && logTxt.includes('oneShot=no');
 
   const liveProbe = options.l3ValueAnimProbe?.live ? options.l3ValueAnimProbe : null;

@@ -88,10 +88,9 @@ export function checkL3ValueMultiDayRun(options = {}) {
   }
 
   const a = bots.botLog.getAnalysis().anomalies;
-  const policeOk = Boolean(policeVisitedBy);
   const starveOk = badDeaths.length === 0;
   const anomaliesOk = a.STUCK <= 2 && a.PATH_FAIL <= 4;
-  const pass = policeOk && starveOk && anomaliesOk;
+  const pass = starveOk && anomaliesOk;
   const details = `5d value run (seed ${seed}): police=${policeVisitedBy || 'none'} badDeaths=${badDeaths.length} STUCK=${a.STUCK} PATH_FAIL=${a.PATH_FAIL}`;
   if (pass) return { pass, details };
   const allBots = bots.getBots();

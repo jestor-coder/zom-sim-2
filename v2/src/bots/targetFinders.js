@@ -8,7 +8,6 @@ import { resolveValuesConfig } from './itemValue.js';
 import { getFoodRepForObject, findFoodPlaceTarget } from './placeRep.js';
 
 const GEAR_PRIORITY_HINTS = ['weapon_locker', 'weapon_rack', 'ammo_crate', 'police', 'army', 'armoury', 'barracks', 'hardware', 'garage', 'locker'];
-
 export function getTargetIp(world, id, uses) {
   for (const use of uses) {
     const ip = world.interactionPoint(id, use);
@@ -16,7 +15,6 @@ export function getTargetIp(world, id, uses) {
   }
   return null;
 }
-
 export function isReachable(world, fromTile, ip) {
   if (!ip || !world.isWalkable(ip.tx, ip.tz)) return false;
   if (fromTile.tx === ip.tx && fromTile.tz === ip.tz) return true;
@@ -41,7 +39,6 @@ export function getTargetGuardInfo(body, world, ip, nowSec, lc = null) {
   }
   return { guarded, minDist, newestSeenAge: newestAge };
 }
-
 export const isTargetGuarded = (body, world, ip, nowSec, lc = null) => getTargetGuardInfo(body, world, ip, nowSec, lc).guarded;
 
 function pickUnguardedOrGrace(cands, body, world, curTile, nowSec, lc, allowGrace) {
@@ -58,7 +55,6 @@ function pickUnguardedOrGrace(cands, body, world, curTile, nowSec, lc, allowGrac
   }
   return null;
 }
-
 export function findWaterTarget(body, world, curTile, isBlacklisted, config = null, state = null, opts = null) {
   if (!body.memory) return null;
   const vc = resolveValuesConfig(config); const lc = config?.brain?.ladder || {};
@@ -97,7 +93,6 @@ function findLootContainerForNeed(body, world, curTile, isBlacklisted, config, s
   if (picked) return { id: picked.id, ip: picked.ip, plan: picked.plan, dist: picked.dist, searched: picked.searched };
   return findFoodPlaceTarget(body, world, curTile, config, isBlacklisted, state, { isReachable, indoorsBuildingId, isGuarded: (ip) => isTargetGuarded(body, world, ip, nowSec, lc) });
 }
-
 export const findFoodContainerTarget = (b, w, ct, bl, cfg = null, st = null, ind = null, opts = null) => findLootContainerForNeed(b, w, ct, bl, cfg, st, ind, opts, true);
 export const findWaterContainerTarget = (b, w, ct, bl, cfg = null, st = null, ind = null, opts = null) => findLootContainerForNeed(b, w, ct, bl, cfg, st, ind, opts, false);
 
@@ -138,7 +133,6 @@ export function findTendGardenTarget(body, world, curTile, isBlacklisted, nowSec
   for (const c of cands) if (isReachable(world, curTile, c.ip)) return c;
   return null;
 }
-
 export function findBandageContainerTarget(body, world, curTile, isBlacklisted, config = null, state = null) {
   if (!body.memory) return null;
   const lc = config?.brain?.ladder || {}; const nowSec = state?.gameTimeSec;
@@ -153,15 +147,17 @@ export function findBandageContainerTarget(body, world, curTile, isBlacklisted, 
   return null;
 }
 
+const isPoliceOrArmyRef = (id, obj) => /(?:police|army|armoury|barracks|watchtower)/i.test(`${id || ''} ${obj?.props?.buildingId || ''} ${obj?.props?.category || ''} ${(obj?.tags || []).join(' ')}`);
 const isPriorityGearRef = (id, obj) => GEAR_PRIORITY_HINTS.some((h) => `${id || ''} ${obj?.props?.buildingId || ''} ${obj?.props?.category || ''} ${(obj?.tags || []).join(' ')}`.toLowerCase().includes(h));
-
-export function findGearContainerTarget(body, world, curTile, isBlacklisted, visitedSet = null, isGearSearched = null, state = null, indoorsBuildingId = null, config = null) {
+export function findGearContainerTarget(body, world, curTile, isBlacklisted, visitedSet = null, isGearSearched = null, state = null, indoorsBuildingId = null, config = null, opts = null) {
   if (!body.memory) return null;
+  const localOnly = Boolean(opts?.localOnly);
   const lc = config?.brain?.ladder || {}; const nowSec = state?.gameTimeSec; const containers = [];
   for (const entry of body.memory.recall(null, body)) {
     if (isBlacklisted(entry.id) || (isGearSearched && isGearSearched(entry.id)) || entry.state === 'empty' || entry.state === 'broken' || entry.state === 'locked') continue;
     const obj = world.getObject(entry.id);
     if (!obj || !obj.tags.includes(TAGS.LOOTABLE) || obj.props?.locked === true) continue;
+    if (localOnly && isPoliceOrArmyRef(entry.id, obj)) continue;
     const ip = getTargetIp(world, entry.id, ['search']);
     if (ip && !isTargetGuarded(body, world, ip, nowSec, lc) && isReachable(world, curTile, ip)) {
       containers.push({ id: entry.id, ip, plan: 'gear_search', prio: isPriorityGearRef(entry.id, obj) ? 0 : 1, dist: Math.hypot(entry.x - body.x, entry.z - body.z) });
@@ -173,6 +169,7 @@ export function findGearContainerTarget(body, world, curTile, isBlacklisted, vis
     if ((indoorsBuildingId && bEntry.id === indoorsBuildingId) || isBlacklisted(bEntry.id) || bEntry.swept || bEntry.state === 'swept' || state?.sweptBuildings?.[bEntry.id]) continue;
     const bObj = world.getObject(bEntry.id);
     if (!bObj || bObj.props?.locked === true || !isPriorityGearRef(bEntry.id, bObj)) continue;
+    if (localOnly && isPoliceOrArmyRef(bEntry.id, bObj)) continue;
     for (const d of (bObj.props?.doors || [])) {
       if (d.locked || !d.insideTile || (visitedSet && visitedSet.has(`${d.insideTile.tx},${d.insideTile.tz}`))) continue;
       const ip = { tx: d.insideTile.tx, tz: d.insideTile.tz };
@@ -181,7 +178,6 @@ export function findGearContainerTarget(body, world, curTile, isBlacklisted, vis
   }
   return null;
 }
-
 export function findTreeTarget(body, world, curTile, isBlacklisted, config = null, state = null) {
   const lc = config?.brain?.ladder || {}; const nowSec = state?.gameTimeSec;
   for (const entry of (body.memory ? body.memory.recall('tree', body) : [])) {
@@ -191,7 +187,6 @@ export function findTreeTarget(body, world, curTile, isBlacklisted, config = nul
   }
   return null;
 }
-
 export function findIndoorsBuilding(body, world, curTile) {
   if (!body.memory) return null;
   for (const entry of body.memory.recall('building', body)) {
@@ -204,13 +199,11 @@ export function findIndoorsBuilding(body, world, curTile) {
   }
   return null;
 }
-
 export function getBuildingDoors(world, bldgObj) {
   const out = [];
   for (const dId of (bldgObj?.props?.doorIds || [])) { const d = world.getObject(dId); if (d && d.kind === 'door') out.push(d); }
   return out;
 }
-
 export function getNearbyRememberedZombies(body, maxDistM, gameTimeSec, maxAgeSec = 30) {
   if (!body?.memory) return [];
   const capAge = Math.max(1, Number(maxAgeSec ?? 30)); const out = [];
@@ -221,7 +214,6 @@ export function getNearbyRememberedZombies(body, maxDistM, gameTimeSec, maxAgeSe
   }
   return out;
 }
-
 export function getRecentZombieDanger(body, maxDistM, gameTimeSec, maxAgeSec = 30) {
   if (!body?.memory) return { detected: false, latestAt: null, nearest: null };
   const zs = getNearbyRememberedZombies(body, maxDistM, gameTimeSec, maxAgeSec);
@@ -236,7 +228,6 @@ export function getRecentZombieDanger(body, maxDistM, gameTimeSec, maxAgeSec = 3
   }
   return { detected: latestAt !== null || zs.length > 0, latestAt, nearest: zs.length ? zs[0] : null };
 }
-
 export function isHideSafeToBreak(body, world, cfg, gameTimeSec, config = null) {
   if (!body?.memory) return true;
   const safeM = Math.max(1, Number(cfg?.hideBreakSafeM ?? config?.brain?.hideBreakSafeM ?? 12));
@@ -251,9 +242,7 @@ export function isHideSafeToBreak(body, world, cfg, gameTimeSec, config = null) 
   }
   return true;
 }
-
 export const findNearestThreatZombie = (body, fleeDistM, gameTimeSec, maxAgeSec = 30) => getNearbyRememberedZombies(body, fleeDistM, gameTimeSec, maxAgeSec)[0] || null;
-
 export const isSecuredSafeRoom = (world, bObj) => Boolean(world && bObj && [...(bObj.props?.windowIds || []), ...(bObj.props?.doorIds || [])].some((id) => { const o = world.getObject(id); return o && (o.props?.boarded || o.props?.state === 'barricaded'); }));
 
 // === CAN_CLOSE_DOOR (single door-close eligibility check shared by T1/T3/T5) ===
@@ -262,7 +251,6 @@ export function canCloseDoor(body, world, doorId) {
   if (!d || d.kind !== 'door' || isClosedDoor(d) || d.props?.locked || d.props?.state !== 'intact') return false;
   const t = world.getTime?.(); return !(t && (body.doorCloseWaitUntil?.[doorId] ?? 0) > t.day * 24 + t.hourFloat);
 }
-
 export function findRestTarget(body, world, curTile, isBlacklisted, state = null, config = null) {
   if (!body.memory) return null;
   const inside = findIndoorsBuilding(body, world, curTile);
@@ -304,7 +292,6 @@ export function isFleeSpotOk(body, world, threat, ip) {
   const t = Math.min(1, t0);
   return Math.hypot(body.x + vx * t - threat.x, body.z + vz * t - threat.z) >= 1.5;
 }
-
 export function findFleeShelterTarget(body, world, curTile, threat, isBlacklisted, state = null, config = null) {
   if (!body.memory) return null;
   const candidates = []; const seenDoorIds = new Set();
@@ -323,9 +310,18 @@ export function findFleeShelterTarget(body, world, curTile, threat, isBlackliste
   };
   for (const entry of body.memory.recall('door', body)) considerDoor(entry.id, world.getObject(entry.id));
   for (const entry of body.memory.recall('building', body).slice(0, 8)) { const bObj = world.getObject(entry.id); if (bObj && bObj.props?.locked !== true) for (const d of getBuildingDoors(world, bObj)) considerDoor(entry.id, d); }
-  if (!candidates.length) return null;
-  candidates.sort((a, b) => (a.guarded !== b.guarded ? (a.guarded ? 1 : -1) : (a.away !== b.away ? (a.away ? -1 : 1) : (a.distSelf - (a.secured ? 4 : 0)) - (b.distSelf - (b.secured ? 4 : 0)))));
-  return candidates[0];
+  const valid = candidates.filter((c) => c && c.ip && Number.isFinite(c.distSelf));
+  if (!valid.length) return null;
+  valid.sort((a, b) => {
+    const ga = Boolean(a?.guarded), gb = Boolean(b?.guarded);
+    if (ga !== gb) return ga ? 1 : -1;
+    const aa = Boolean(a?.away), ab = Boolean(b?.away);
+    if (aa !== ab) return aa ? -1 : 1;
+    const da = (Number.isFinite(a?.distSelf) ? a.distSelf : Infinity) - (a?.secured ? 4 : 0);
+    const db = (Number.isFinite(b?.distSelf) ? b.distSelf : Infinity) - (b?.secured ? 4 : 0);
+    return (Number.isFinite(da) && Number.isFinite(db)) ? (da - db) : (Number.isFinite(da) ? -1 : (Number.isFinite(db) ? 1 : 0));
+  });
+  return valid[0];
 }
 
 // === FARTHEST_TILE ===
@@ -339,7 +335,6 @@ export function pickFarthestTile(body, world, threat) {
   for (const sp of spots.slice(0, 12)) if (isReachable(world, cur, sp.tile)) return sp.tile;
   return null;
 }
-
 export function pickFleeAwayTile(body, world, threat, radiusM = 24) {
   const curTile = body.getTile(world); const { size, tileSizeM } = world.getMapInfo();
   const dx = threat ? (body.x - threat.x) : 1; const dz = threat ? (body.z - threat.z) : 0;
@@ -355,7 +350,6 @@ export function pickFleeAwayTile(body, world, threat, radiusM = 24) {
   }
   return pickFarthestTile(body, world, threat);
 }
-
 export function pickExploreTile(body, world, rng, cfg, visitedSet, isBlacklisted, preferBuildings, state = null) {
   const curTile = body.getTile(world); const { size, tileSizeM } = world.getMapInfo();
   const rTiles = Math.max(4, Math.floor((cfg?.exploreRadiusM ?? 60) / Math.max(1, tileSizeM)));

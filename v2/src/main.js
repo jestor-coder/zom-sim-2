@@ -36,11 +36,11 @@ import { createHud } from './ui/hud.js';
 import { createDebugPanel } from './ui/debugPanel.js';
 import { createBreakablePopup } from './ui/breakablePopup.js';
 import { createBotPanel } from './ui/botPanel.js';
-import { createAiModal, getAiSettings } from './ui/aiModal.js';
+import { createAiModal, getAiSettings, collectAllApiKeys } from './ui/aiModal.js';
+import { createStrategyHud } from './ui/strategyHud.js';
 import { createAiController } from './ai/aiController.js';
-import { buildObservation } from './ai/observe.js';
-import { buildGoalMenu } from './ai/goals.js';
-import { buildPrompt } from './ai/prompt.js';
+import { buildProjectPlanPrompt } from './ai/prompt.js';
+import { PROJECT_IDS } from './bots/projects.js';
 import { createDecisionLog } from './save/decisionLog.js';
 import { createRunSaveStore } from './save/runSave.js';
 import { createReplayDriver, loadReplaySource } from './save/replay.js';
@@ -178,9 +178,9 @@ async function boot() {
   botManager.setFirstThreatHandler((bId, zId, st, d) => zombieManager.recordFirstThreat(bId, zId, st, d));
   const zombieRenderer = createZombieRenderer(worldRenderer.scene, gltfCache, { config, log });
   let followCam = null;
-  const decisionLog = createDecisionLog({ version: V2_VERSION, seed: rng.getSeed(), mapId: mapInfo.id, startDay: startDay ?? config.time.startDay, startHour: startHour ?? config.time.startHour, aiBotId: getAiSettings(config).aiBotId, maxEntries: config.ai?.decisionLogMax });
+  const decisionLog = createDecisionLog({ version: V2_VERSION, seed: rng.getSeed(), mapId: mapInfo.id, startDay: startDay ?? config.time.startDay, startHour: startHour ?? config.time.startHour, aiBotId: config.ai?.defaultBotId || 'bot1', maxEntries: config.ai?.decisionLogMax });
   let saveCtrl = null;
-  const aiController = createAiController({ config, getSettings: () => getAiSettings(config), fetchImpl: replayDriver ? null : (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null), onDecision: (rec) => { decisionLog.record(rec, getAiSettings(config).apiKey); if (!replayDriver && saveCtrl) saveCtrl.triggerAutoSave(); } });
+  const aiController = createAiController({ config, getSettings: () => getAiSettings(config), fetchImpl: replayDriver ? null : (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null), onDecision: (rec) => { decisionLog.record(rec, collectAllApiKeys(getAiSettings(config))); if (!replayDriver && saveCtrl) saveCtrl.triggerAutoSave(); } });
   events.on('wave:spawned', () => aiController.notifyBigEvent('wave_arrived'));
   events.on('world:changed', (ev) => { if (ev?.type === 'breakObject' || (ev?.type === 'setBoarded' && ev?.boarded === false)) aiController.notifyBigEvent('barricade_broken'); });
   saveCtrl = createSaveController({ version: V2_VERSION, seed: rng.getSeed(), config, world, botManager, zombieManager, clock, decisionLog, runSaveStore, aiController, onStateRestored: () => { if (hud) hud.setResumeAvailable(false); syncDebugUi(); syncAiHud(); } });
@@ -226,16 +226,17 @@ async function boot() {
   const aiModal = createAiModal(hudRoot, {
     config, getBots: () => botManager.getBots(), getStats: () => aiController.getStats(),
     onTestConnection: (s) => aiController.runTestConnection(s),
-    onSettingsChanged: (s) => { decisionLog.setAiBotId(s?.aiBotId); aiController.notifySettingsChanged(); syncAiHud(); },
+    onSettingsChanged: () => { aiController.notifySettingsChanged(); syncAiHud(); },
     onDownloadSave: () => saveCtrl.downloadSave(), onLoadSaveFile: (obj) => saveCtrl.loadSaveObject(obj),
     onResumeLastSave: () => saveCtrl.resumeLastSave(), onDownloadReplay: () => saveCtrl.downloadReplay(), checkHasSave: () => runSaveStore.hasSave(),
     onStatsSubscribe: (fn) => aiController.onChange(() => { syncAiHud(); fn(); }),
     onShowPrompt: (s) => {
       const list = botManager.getBots();
-      if (!list.length) return 'Spawn bots first (tap Bots) to preview the AI prompt.';
-      const bot = list.find((b) => b.id === s.aiBotId) || list[0];
-      const obs = buildObservation(bot, world, clock, config, { currentGoal: botManager.getBotGoal(bot.id) });
-      return buildPrompt(obs, buildGoalMenu(obs, config));
+      if (!list.length) return 'Spawn bots first (tap Bots) to preview the dawn prompt.';
+      const bot = list.find((b) => b.id === (s?.botId || s?.aiBotId)) || list[0];
+      const br = botManager.getBotBrain(bot.id);
+      const brainState = typeof br?.serialize === 'function' ? br.serialize() : null;
+      return buildProjectPlanPrompt({ body: bot, world, clock, brainState, config }, PROJECT_IDS);
     },
   });
   let hud = null;
@@ -294,9 +295,11 @@ async function boot() {
     zombieRenderer.sync(zombieManager.getZombies(), 0);
     overlays.syncZombiePaths(zombieManager.getZombies());
     syncCamButton();
+    if (strategyHud) strategyHud.update(clock.getTime(), true);
     botPanel.update();
   }
 
+  let strategyHud = null;
   hud = createHud(hudRoot, {
     version: V2_VERSION,
     speeds: config.time.speeds,
@@ -328,7 +331,8 @@ async function boot() {
     }
   });
 
-  lighting.update(clock.getTime()); lampMood.update(clock.getTime()); hud.update(clock.getTime()); syncAiHud(); syncDebugUi();
+  strategyHud = createStrategyHud(hudRoot, { botManager, isRecording: () => recorder.isRecording() });
+  lighting.update(clock.getTime()); lampMood.update(clock.getTime()); hud.update(clock.getTime()); strategyHud.update(clock.getTime(), true); syncAiHud(); syncDebugUi();
   if (replayNotice) showNoticeToast(hudRoot, replayNotice);
   if (!replayDriver) runSaveStore.hasSave().then((has) => { if (has && !botManager.isSpawned()) hud.setResumeAvailable(true); });
   setProgress(100, 'Ready');
@@ -377,6 +381,7 @@ async function boot() {
     }
     syncCamButton();
     hud.update(timeInfo);
+    if (strategyHud) strategyHud.update(timeInfo);
     if (recorder.isRecording()) hud.setRecordingState(true, recorder.getElapsedLabel());
 
     fpsFrames += 1;

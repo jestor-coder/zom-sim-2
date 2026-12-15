@@ -8,7 +8,7 @@ import { buildFenceSegment, resolveFenceConfig } from './buildFence.js';
 import { equipBest, hasGunWithAmmo, WEAPON_ITEM_IDS, ARMOUR_ITEM_IDS, COMBAT_LOOT_ITEMS } from './equip.js';
 import { resolveValuesConfig, pickLowestValueDrop } from './itemValue.js';
 import { executeLookAroundArrival, executeLookAroundScan, executeBuildingEnterArrival, isBuildingSwept, hasZombieWithinSafeM } from './lookAround.js';
-import { findIndoorsBuilding, getRecentZombieDanger, isHideSafeToBreak } from './needsTargets.js';
+import { getTargetIp, canCloseDoor, findIndoorsBuilding, getRecentZombieDanger, isHideSafeToBreak } from './needsTargets.js';
 import { attack } from './combat.js';
 
 export function tryCloseDoorSafe(body, world, doorId, botLog) {
@@ -20,6 +20,22 @@ export function tryCloseDoorSafe(body, world, doorId, botLog) {
   if (botLog) botLog.record(world.getTime(), body.id, 'closeDoor', doorId, res);
   if (!res.ok && res.reason === 'body_in_door') { const t = world.getTime(); (body.doorCloseWaitUntil ||= {})[doorId] = t.day * 24 + t.hourFloat + 0.5; } // blocked by a body: wait 30 game min before retrying
   return res.ok;
+}
+
+function ensureInsideDoorCentre(state, body, world, doorId) {
+  if (!doorId || !canCloseDoor(body, world, doorId)) return true;
+  const dObj = world.getObject(doorId);
+  const ip = getTargetIp(world, doorId, ['exit']);
+  if (!dObj || !ip) return true;
+  const bt = body.getTile(world);
+  const c = world.tileToWorldCenter(ip.tx, ip.tz);
+  if (bt.tx !== dObj.tx || bt.tz !== dObj.tz) {
+    if (bt.tx === ip.tx && bt.tz === ip.tz && Math.hypot(body.x - c.x, body.z - c.z) <= 0.25) return true;
+  }
+  if (bt.tx === ip.tx && bt.tz === ip.tz) { body.setPath([ip], { type: 'moveTo', targetIp: ip, targetId: state.goal?.targetId || doorId }); state.step = 'moving'; return false; }
+  const mv = moveTo(body, world, ip, { targetId: state.goal?.targetId || doorId });
+  if (mv.ok) { state.step = 'moving'; return false; }
+  return false; // never close while outside or on the door tile
 }
 
 const COMBAT_LOOT_SET = new Set(COMBAT_LOOT_ITEMS);
@@ -90,7 +106,7 @@ function ensureWaterSlot(body, world, botLog, config) {
 }
 
 export function executeArrivalStep(state, body, world, botLog, config, cfg, helpers) {
-  const { clearGoal, recordFailure, blacklistId, markGearSearched, markUpgradeDone, recordUpgradeFail } = helpers;
+  const { clearGoal, recordFailure, recordSuccess, blacklistId, markGearSearched, markUpgradeDone, recordUpgradeFail } = helpers;
   const g = state.goal;
   if (!g) return;
   body.running = false;
@@ -113,7 +129,8 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     clearGoal(body); return;
   }
   if (g.plan === 'flee_shelter' || g.plan === 'hide_close') {
-    tryCloseDoorSafe(body, world, g.doorId, botLog);
+    if (g.doorId && !ensureInsideDoorCentre(state, body, world, g.doorId)) return;
+    if (g.doorId && tryCloseDoorSafe(body, world, g.doorId, botLog) && recordSuccess) recordSuccess(g.doorId);
     state.step = 'hiding'; state.goal.name = 'hide'; state.goal.plan = 'hide_here'; state.goal.tier = 1; state.rethinkTimer = 0;
     body.clearPath(); body.currentAction = { type: 'idle', hiding: true, targetId: g.targetId }; return;
   }
@@ -127,18 +144,18 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     const minW = g.plan === 'home_barricade_window' ? 1 : cfg.barricadeWood;
     if (g.windowId && body.countItem('wood') >= minW) {
       const wRes = barricadeWindow(body, world, g.windowId); if (botLog) botLog.record(world.getTime(), body.id, 'barricadeWindow', g.windowId, wRes);
-      if (wRes.ok && body.memory) body.memory.update(g.windowId, { state: 'barricaded' }, state.gameTimeSec);
+      if (wRes.ok) { if (recordSuccess) recordSuccess(g.windowId); if (body.memory) body.memory.update(g.windowId, { state: 'barricaded' }, state.gameTimeSec); }
       else if (!wRes.ok) recordFailure(body, world, g.windowId, wRes.reason, cfg, config, false, g.tier);
     }
     if (g.plan === 'home_barricade_window') { clearGoal(body); return; }
     state.step = 'hiding'; state.goal.plan = 'hide_here'; state.rethinkTimer = 0; body.clearPath(); body.currentAction = { type: 'idle', hiding: true, targetId: g.targetId }; return;
   }
   if (g.plan === 'home_barricade_door') {
-    if (g.doorId && body.hasItem('wood', 1)) { tryCloseDoorSafe(body, world, g.doorId, botLog); if (isClosedDoor(world.getObject(g.doorId))) { const bRes = barricadeDoor(body, world, g.doorId); if (botLog) botLog.record(world.getTime(), body.id, 'barricadeDoor', g.doorId, bRes); if (bRes.ok && body.memory) body.memory.update(g.doorId, { state: 'barricaded' }, state.gameTimeSec); } }
+    if (g.doorId && body.hasItem('wood', 1)) { tryCloseDoorSafe(body, world, g.doorId, botLog); if (isClosedDoor(world.getObject(g.doorId))) { const bRes = barricadeDoor(body, world, g.doorId); if (botLog) botLog.record(world.getTime(), body.id, 'barricadeDoor', g.doorId, bRes); if (bRes.ok) { if (recordSuccess) recordSuccess(g.doorId); if (body.memory) body.memory.update(g.doorId, { state: 'barricaded' }, state.gameTimeSec); } } }
     clearGoal(body); return;
   }
   if (g.plan === 'home_scan_windows') { executeLookAroundScan(state, body, world, config, g.targetId); clearGoal(body); return; }
-  if (g.plan === 'fill_stock') { ensureWaterSlot(body, world, botLog, config); fillAllBottles(body, world, g.targetId, Math.max(1, resolveValuesConfig(config).waterCarryMax), botLog); clearGoal(body); return; }
+  if (g.plan === 'fill_stock') { ensureWaterSlot(body, world, botLog, config); const fs = fillAllBottles(body, world, g.targetId, Math.max(1, resolveValuesConfig(config).waterCarryMax), botLog); if (fs.ok && recordSuccess) recordSuccess(g.targetId); clearGoal(body); return; }
   if (g.plan === 'build_fence') {
     state.step = 'building'; state.buildTimerSec = resolveFenceConfig(config).buildSec.wood; body.clearPath();
     if (g.fenceTile) { const c = world.tileToWorldCenter(g.fenceTile.tx, g.fenceTile.tz); body.facePoint(c.x, c.z); }
@@ -149,7 +166,8 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     state.step = 'resting'; body.clearPath(); body.currentAction = { type: 'idle', resting: true, targetId: g.targetId }; return;
   }
   if (g.plan === 'enter_shelter' || g.plan === 'close_shelter_door') {
-    tryCloseDoorSafe(body, world, g.doorId, botLog);
+    if (g.doorId && !ensureInsideDoorCentre(state, body, world, g.doorId)) return;
+    if (g.doorId && tryCloseDoorSafe(body, world, g.doorId, botLog) && recordSuccess) recordSuccess(g.doorId);
     clearGoal(body); return;
   }
   if (g.plan === 'break_out') {
@@ -159,14 +177,14 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
   }
   if (g.plan === 'drink_source') {
     const res = drinkFromSource(body, world, g.targetId, config); if (botLog) botLog.record(world.getTime(), body.id, 'drink', g.targetId, res);
-    if (!res.ok) recordFailure(body, world, g.targetId, res.reason, cfg, config, false, g.tier); else delete state.failStreaks[g.targetId];
+    if (!res.ok) recordFailure(body, world, g.targetId, res.reason, cfg, config, false, g.tier); else if (recordSuccess) recordSuccess(g.targetId);
     clearGoal(body); return;
   }
   if (g.plan === 'fill_drink') {
     ensureWaterSlot(body, world, botLog, config);
     const res = fillWater(body, world, g.targetId); if (botLog) botLog.record(world.getTime(), body.id, 'fillWater', g.targetId, res);
     if (!res.ok) { recordFailure(body, world, g.targetId, res.reason, cfg, config, false, g.tier); clearGoal(body); return; }
-    delete state.failStreaks[g.targetId];
+    if (recordSuccess) recordSuccess(g.targetId);
     const dRes = drink(body, world, config); if (botLog) botLog.record(world.getTime(), body.id, 'drink', 'self', dRes);
     const vc = resolveValuesConfig(config);
     if (vc.waterCarryMax > 0 && body.hasItem('empty_bottle', 1)) { ensureWaterSlot(body, world, botLog, config); fillAllBottles(body, world, g.targetId, vc.waterCarryMax, botLog); }
@@ -181,7 +199,7 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     }
     const res = chopTree(body, world, g.targetId, config); if (botLog) botLog.record(world.getTime(), body.id, 'chopTree', g.targetId, res);
     if (!res.ok) recordFailure(body, world, g.targetId, res.reason, cfg, config, res.reason === 'already_chopped', g.tier);
-    else { delete state.failStreaks[g.targetId]; if (body.memory) body.memory.update(g.targetId, { kind: 'stump', state: 'chopped' }, state.gameTimeSec); }
+    else { if (recordSuccess) recordSuccess(g.targetId); if (body.memory) body.memory.update(g.targetId, { kind: 'stump', state: 'chopped' }, state.gameTimeSec); }
     clearGoal(body); return;
   }
   if (g.plan === 'gear_search') {
@@ -190,12 +208,12 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
       if (g.name === 'upgradeGear' && recordUpgradeFail) recordUpgradeFail(g.targetId, resolveValuesConfig(config), body, world);
       recordFailure(body, world, g.targetId, sRes.reason, cfg, config, sRes.reason === 'container_locked', g.tier); clearGoal(body); return;
     }
-    delete state.failStreaks[g.targetId];
-    stockUpContainer(body, world, g.targetId, [...COMBAT_LOOT_ITEMS, 'food', 'water_bottle'], botLog, config, state.gameTimeSec);
+    if (recordSuccess) recordSuccess(g.targetId);
+    const took = stockUpContainer(body, world, g.targetId, [...COMBAT_LOOT_ITEMS, 'food', 'water_bottle'], botLog, config, state.gameTimeSec);
     const rem = world.getObject(g.targetId)?.props?.contents || [];
-    if (markGearSearched && !rem.some((c) => COMBAT_LOOT_SET.has(c.item) && c.qty > 0)) markGearSearched(g.targetId);
+    if (markGearSearched && (!took || !rem.some((c) => COMBAT_LOOT_SET.has(c.item) && c.qty > 0))) markGearSearched(g.targetId);
     if (markUpgradeDone) markUpgradeDone(g.targetId);
-    blacklistId(g.targetId, cfg); clearGoal(body); return;
+    clearGoal(body); return;
   }
   if (g.plan === 'search_heal') {
     const sRes = searchContainer(body, world, g.targetId); if (botLog) botLog.record(world.getTime(), body.id, 'searchContainer', g.targetId, sRes);
@@ -204,6 +222,7 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     if (hasB && makeRoomFor(body, world, 'bandage', config, { day: Number(world.getTime?.()?.day ?? 1), containerContents: sRes.items }, botLog)) {
       const pRes = pickUp(body, world, 'bandage', g.targetId); if (botLog) botLog.record(world.getTime(), body.id, 'pickUp', g.targetId, pRes);
       if (pRes.ok) {
+        if (recordSuccess) recordSuccess(g.targetId);
         const left = (world.getObject(g.targetId)?.props?.contents || []).map((c) => ({ item: c.item, qty: c.qty }));
         if (body.memory) body.memory.update(g.targetId, { searched: true, contents: left, state: left.length ? (left.some((c) => c.item === 'food') ? 'has_loot' : 'nofood') : 'empty' }, state.gameTimeSec);
         state.step = 'post_action'; state.nextVerb = 'useBandage'; return;
@@ -215,7 +234,7 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     const sRes = searchContainer(body, world, g.targetId); if (botLog) botLog.record(world.getTime(), body.id, 'searchContainer', g.targetId, sRes);
     if (!sRes.ok) { recordFailure(body, world, g.targetId, sRes.reason, cfg, config, sRes.reason === 'container_locked', g.tier); clearGoal(body); return; }
     stockUpContainer(body, world, g.targetId, ['water_bottle', 'empty_bottle', 'food', ...COMBAT_LOOT_ITEMS], botLog, config, state.gameTimeSec);
-    if (body.hasItem('water_bottle', 1)) { state.step = 'post_action'; state.nextVerb = 'drink'; return; }
+    if (body.hasItem('water_bottle', 1)) { if (recordSuccess) recordSuccess(g.targetId); state.step = 'post_action'; state.nextVerb = 'drink'; return; }
     blacklistId(g.targetId, cfg); clearGoal(body); return;
   }
   if (g.plan === 'harvest_garden') {
@@ -225,6 +244,7 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     if (res.reason === 'not_ripe') { if (body.memory) body.memory.update(g.targetId, { state: 'growing', readyAtGameSec: res.readyAtGameSec }, state.gameTimeSec); clearGoal(body); return; }
     if (botLog) botLog.record(world.getTime(), body.id, 'harvestGarden', g.targetId, res);
     if (res.ok) {
+      if (recordSuccess) recordSuccess(g.targetId);
       if (body.memory) body.memory.update(g.targetId, { state: 'growing', readyAtGameSec: res.readyAtGameSec }, state.gameTimeSec);
       if (body.hunger < cfg.lowAt && body.hasItem('food', 1)) { state.step = 'post_action'; state.nextVerb = 'eat'; return; }
     } else if (res.reason !== 'inventory_full') recordFailure(body, world, g.targetId, res.reason, cfg, config, false, g.tier);
@@ -234,6 +254,7 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     const nowSec = Math.max(typeof world.getGameTimeSec === 'function' ? world.getGameTimeSec() : 0, Number(state.gameTimeSec ?? 0));
     const res = tendGarden(body, world, g.targetId, config, { nowGameSec: nowSec });
     if (res.ok) {
+      if (recordSuccess) recordSuccess(g.targetId);
       if (botLog) botLog.record(world.getTime(), body.id, 'tendGarden', g.targetId, res);
       if (body.memory) body.memory.update(g.targetId, { state: nowSec >= res.readyAtGameSec ? 'ripe' : 'growing', readyAtGameSec: res.readyAtGameSec }, state.gameTimeSec);
     } else if (res.reason === 'already_ripe' && body.memory) body.memory.update(g.targetId, { state: 'ripe', readyAtGameSec: nowSec }, state.gameTimeSec);
@@ -252,11 +273,10 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     makeRoomFor(body, world, 'food', config, { day: Number(world.getTime?.()?.day ?? 1), containerContents: sRes.items }, botLog);
     const pRes = pickUp(body, world, 'food', g.targetId); if (botLog) botLog.record(world.getTime(), body.id, 'pickUp', g.targetId, pRes);
     if (!pRes.ok) { if (pRes.reason !== 'inventory_full') recordFailure(body, world, g.targetId, pRes.reason, cfg, config, false, g.tier); clearGoal(body); return; }
-    delete state.failStreaks[g.targetId];
+    if (recordSuccess) recordSuccess(g.targetId);
     stockUpContainer(body, world, g.targetId, ['food', 'water_bottle', 'empty_bottle', ...COMBAT_LOOT_ITEMS], botLog, config, state.gameTimeSec);
     if (markGearSearched && !(world.getObject(g.targetId)?.props?.contents || []).some((c) => COMBAT_LOOT_SET.has(c.item) && c.qty > 0)) markGearSearched(g.targetId);
-    if (body.hunger < cfg.lowAt) { state.step = 'post_action'; state.nextVerb = 'eat'; return; }
-    clearGoal(body);
+    state.step = 'post_action'; state.nextVerb = 'eat';
   }
 }
 
@@ -322,14 +342,14 @@ export function executeFightStep(state, body, world, dt, ctx, cfg, helpers) {
 
 export function executeBuildingStep(state, body, world, stepGameSec, ctx, cfg, helpers) {
   const { zombies = [], botLog = null, config = null } = ctx;
-  const { clearGoal, blacklistId } = helpers;
+  const { clearGoal, blacklistId, recordSuccess } = helpers;
   const g = state.goal; if (!g || !g.fenceTile) { clearGoal(body); return; }
   body.running = false; body.currentAction = { type: 'barricade', targetId: g.fenceKey || null };
   state.buildTimerSec = Math.max(0, Number(state.buildTimerSec || 0) - stepGameSec);
   if (state.buildTimerSec > 0) return;
   const res = buildFenceSegment(body, world, g.fenceTile, config, { zombies });
   if (botLog) botLog.record(world.getTime(), body.id, 'buildFence', `${g.fenceTile.tx},${g.fenceTile.tz}`, res);
-  if (!res.ok && g.fenceKey) blacklistId(g.fenceKey, cfg);
+  if (res.ok && recordSuccess) { recordSuccess(g.fenceKey); recordSuccess(g.targetId); } else if (!res.ok && g.fenceKey) blacklistId(g.fenceKey, cfg);
   clearGoal(body);
 }
 
@@ -361,7 +381,7 @@ export function executeMovingStep(state, body, world, dt, stepGameSec, botLog, c
   } else if (st.blocked) {
     const curT = body.getTile(world);
     const tId = state.goal?.targetId || (state.goal?.ip ? `${state.goal.ip.tx},${state.goal.ip.tz}` : '-');
-    if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', tId, { ok: false, reason: 'path_blocked', targetId: tId, fromTile: curT, toTile: state.goal?.ip || null, goal: state.goal?.name || 'idle', tier: state.goal?.tier ?? null, step: state.step });
+    state.lastPathFailGameSec = state.gameTimeSec; if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', tId, { ok: false, reason: 'path_blocked', targetId: tId, fromTile: curT, toTile: state.goal?.ip || null, goal: state.goal?.name || 'idle', tier: state.goal?.tier ?? null, step: state.step, gameTimeSec: state.gameTimeSec });
     if (state.goal?.name === 'lookAround' && state.goal.targetId) {
       if (state.sweep && !state.sweep.searchedIds.includes(state.goal.targetId)) state.sweep.searchedIds.push(state.goal.targetId);
       blacklistId(state.goal.targetId, cfg);

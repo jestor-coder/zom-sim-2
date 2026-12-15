@@ -8,7 +8,8 @@ import { createNeedsBrain } from '../bots/needsBrain.js';
 import { equipBest } from '../bots/equip.js';
 import { attack } from '../bots/combat.js';
 import { seedLocalTownKnowledge } from '../bots/placeRep.js';
-import { evaluateProjects, measureHomeSecurity, updateProjectPlanning, getProgressPhase } from '../bots/projects.js';
+import { evaluateProjects, measureHomeSecurity, updateProjectPlanning } from '../bots/projects.js';
+import { FALLBACK_PLAN } from '../bots/fallbackPlan.js';
 import { planWave } from '../zombies/waves.js';
 import { createZombieBody } from '../zombies/zombieBody.js';
 import { createAiController } from '../ai/aiController.js';
@@ -156,49 +157,50 @@ export function checkL3ProjectWoodBatching(options = {}) {
   };
 }
 
-// === WC-L3-59: PROGRESS PHASE FOLLOWS BASE STATE, NOT CALENDAR DAY ===
+// === WC-L3-59: FALLBACK PLAN ORDER & STRICT AI PLAN EXECUTION (NO DAY-PHASE OVERRIDE) ===
 export function checkL3ProgressPhaseNotDay(options = {}) {
   const sb = makeL3Sandbox(options, 1359);
   if (!sb) return { pass: false, details: 'rawMap missing' };
-  const { world, clock, config } = sb;
+  const { world, bots, rng, clock, config } = sb;
   const { home, pos } = getHomeDoorOutside(world);
-  if (!home || !pos) return { pass: false, details: 'missing home' };
+  const tree = world.objectsWith(TAGS.CHOPPABLE).find((t) => t.props?.alive !== false && t.interactionPoints?.chop);
+  if (!home || !pos || !tree) return { pass: false, details: 'missing home or tree' };
 
-  // Day 4 with UNSECURED home -> secureHome is top project for BOTH armed and unarmed bots
-  clock.setTime({ day: 4, hour: 10, minute: 0 });
   const mk = (id, armed) => {
-    const b = createBotBody({ id, x: pos.x, z: pos.z, hp: 100, hunger: 95, thirst: 95, energy: 95, config });
+    const b = createBotBody({ id, x: pos.x, z: pos.z, hp: 100, hunger: 95, thirst: 95, energy: 95, fear: 0, config });
     seedLocalTownKnowledge(b, world, config);
+    b.memory.seed({ id: tree.id, kind: 'tree', x: tree.pose.x, z: tree.pose.z, state: 'intact', seenAt: 0 });
     if (armed) { b.addItem('fire_axe', 1); equipBest(b, config); }
     return b;
   };
-  const bArm = mk('b_59a', true);
+
+  clock.setTime({ day: 4, hour: 10, minute: 0 });
   const bUn = mk('b_59u', false);
-  const topOf = (b) => {
-    const ev = evaluateProjects(b, world, { gameTimeSec: world.getGameTimeSec(), visited: [] }, config);
-    const top = [...ev.list].filter((p) => !p.done && p.id !== 'explore').sort((a, c) => c.score - a.score)[0];
-    return { phase: getProgressPhase(b, world, config, ev.forecast), topId: top?.id || null };
-  };
-  const d4Arm = topOf(bArm);
-  const d4Un = topOf(bUn);
+  const brUn = createNeedsBrain(0);
+  brUn.tick(bUn, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 18, gameSec: 18 });
+  const unAct = brUn.getProjectsState().activeId;
 
-  // Day 1 with SECURED home -> secureHome is NOT top project
+  const bArm = mk('b_59a', true);
+  const brArm = createNeedsBrain(1);
+  brArm.tick(bArm, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 18, gameSec: 18 });
+  const armAct = brArm.getProjectsState().activeId;
+
+  // AI plan executes strictly in order, skipping done items and logging plan_skip
   clock.setTime({ day: 1, hour: 10, minute: 0 });
-  for (const wid of (home.props?.windowIds || [])) world.barricade(wid, { silent: true });
-  const lay = computePerimeterLayout(world, home.id);
-  for (const pt of [...lay.fences, ...lay.gates]) {
-    if (world.isWalkable(pt.tx, pt.tz)) world.addFenceSegment({ tx: pt.tx, tz: pt.tz, facing: pt.facing, material: 'wood', hp: 60, buildingId: home.id, isGate: Boolean(pt.isGate) }, { silent: true });
-  }
-  const d1Sec = topOf(bArm);
+  const bAi = mk('b_59ai', true);
+  const brAi = createNeedsBrain(2);
+  brAi.setAiProjectPlan(['localWeapon', 'explore'], 1, 'scout early');
+  brAi.tick(bAi, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 18, gameSec: 18 });
+  const aiAct = brAi.getProjectsState().activeId;
+  const skipLogged = bots.botLog.getBotEntries('b_59ai', 15).some((e) => e.action === 'plan_skip' && e.target === 'localWeapon done');
 
-  const pass = d4Arm.phase === 'secureHome' && d4Arm.topId === 'secureHome' &&
-    d4Un.phase === 'secureHome' && d4Un.topId === 'secureHome' &&
-    d1Sec.phase !== 'secureHome' && d1Sec.topId !== 'secureHome';
+  const fbOk = JSON.stringify(FALLBACK_PLAN) === JSON.stringify(['localWeapon', 'secureHome', 'foodStock', 'waterStock', 'gardenUpkeep']);
+  const pass = fbOk && unAct === 'localWeapon' && armAct === 'secureHome' && aiAct === 'explore' && skipLogged;
   return {
     pass,
     details: pass
-      ? `D4 unsecured->${d4Arm.topId}(armed) & ${d4Un.topId}(unarmed); D1 secured->${d1Sec.topId}(phase=${d1Sec.phase})`
-      : `d4a=${d4Arm.phase}/${d4Arm.topId} d4u=${d4Un.phase}/${d4Un.topId} d1s=${d1Sec.phase}/${d1Sec.topId}`,
+      ? `FALLBACK_PLAN OK: unarmed->${unAct}, armed->${armAct}; AI plan skipped done localWeapon->${aiAct}`
+      : `fb=${fbOk} un=${unAct} arm=${armAct} ai=${aiAct} skip=${skipLogged}`,
   };
 }
 
@@ -269,7 +271,7 @@ export function checkL3PlanReviewAndDownloadLog(options = {}) {
   // Sync brain project state for Download Log
   brain.tick(bot, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: st.gameTimeSec, gameSec: 18 });
   const txt = bots.botLog.formatDownloadLog({
-    version: 'v2.L3.13', seed: 1361, mapId: world.getMapInfo().id, config,
+    version: 'v2.L3.14.0', seed: 1361, mapId: world.getMapInfo().id, config,
     zombieStats: zombies.getStats(),
     projectsLines: bots.getProjectsLogLines(),
   });
@@ -285,56 +287,73 @@ export function checkL3PlanReviewAndDownloadLog(options = {}) {
   };
 }
 
-// === WC-L3-64: AI PROJECT PLAN (MOCK FETCH ONLY): APPLY AT DAWN, BAD REPLY FALLBACK, NO CALL ON CRITICAL ===
+// === WC-L3-64: PER-BOT DAWN AI PLAN (MOCK FETCH): 8 SECTIONS, 15-WORD NOTE, FALLBACK, NO CALL ON CRITICAL ===
 export function checkL3AiProjectPlanMock(options = {}) {
   const sb = makeL3Sandbox(options, 1364);
   if (!sb) return { pass: false, details: 'rawMap missing' };
   const { world, bots, clock, config } = sb;
 
   const list = bots.spawn();
-  const bot = list[0];
-  bot.hunger = 90; bot.thirst = 90; bot.energy = 90; bot.fear = 0;
+  for (const b of list) { b.hunger = 90; b.thirst = 90; b.energy = 90; b.fear = 0; }
   const fc = makeFakeClockAndTimers();
-  const settings = { enabled: true, provider: 'groq', model: 'qwen/qwen3.8-27b', apiKey: makeFakeKey('64'), aiBotId: 'bot1' };
+  const settings = {
+    bots: {
+      bot1: { enabled: true, provider: 'groq', model: 'qwen/qwen3.8-27b', apiKey: makeFakeKey('64A') },
+      bot2: { enabled: true, provider: 'deepseek', model: 'deepseek-chat', apiKey: makeFakeKey('64B') },
+    },
+  };
 
   let mode = 'good';
   let calls = 0;
-  const mockFetch = () => {
+  const sentPrompts = [];
+  const longNote = 'one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen';
+  const mockFetch = (_url, init) => {
     calls += 1;
-    if (mode === 'good') return makeMockResp({ content: '{"plan":["foodStock","secureHome","weapon"]}', promptTokens: 60, completionTokens: 15 });
+    const body = JSON.parse(String(init?.body || '{}'));
+    const userMsg = String(body?.messages?.[1]?.content || '');
+    sentPrompts.push(userMsg);
+    if (mode === 'good') {
+      if (userMsg.includes('bot=bot2')) return makeMockResp({ content: JSON.stringify({ plan: ['gearUpgrade', 'explore'], note: 'raid police early' }), promptTokens: 60, completionTokens: 15 });
+      return makeMockResp({ content: JSON.stringify({ plan: ['foodStock', 'secureHome', 'weapon'], note: longNote, extraIgnored: 1 }), promptTokens: 60, completionTokens: 15 });
+    }
     return makeMockResp({ content: '{"plan":["teleportToMars"]}', promptTokens: 60, completionTokens: 10 });
   };
   const ctrl = createAiController({ config, getSettings: () => settings, fetchImpl: mockFetch, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
 
-  // 1. Dawn call applies valid ordered project plan
+  // 1. Dawn call applies distinct per-bot plans & 15-word truncated note; prompt has 8 sections & 0 banned words
   clock.setTime({ day: 2, hour: 6, minute: 30 });
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 100 });
-  const planAfterGood = bots.getBotBrain('bot1').getProjectsState().dailyPlan;
-  const appliedOk = JSON.stringify(planAfterGood) === JSON.stringify(['foodStock', 'secureHome', 'weapon']);
+  const ps1 = bots.getBotBrain('bot1').getProjectsState();
+  const ps2 = bots.getBotBrain('bot2').getProjectsState();
+  const appliedOk = JSON.stringify(ps1.dailyPlan) === JSON.stringify(['foodStock', 'secureHome', 'weapon']) &&
+    JSON.stringify(ps2.dailyPlan) === JSON.stringify(['gearUpgrade', 'explore']);
+  const noteOk = ps1.aiNote.split(/\s+/).length === 15 && ps2.aiNote === 'raid police early';
+  const p0 = sentPrompts[0] || '';
+  const has8Sec = ['RULES:', 'SCHEDULE:', 'RUNWAY:', 'STATE:', 'PLACES:', 'PROJECTS:', 'YESTERDAY:', 'YOUR_LAST_NOTE:'].every((s) => p0.includes(s));
+  const noHints = !/\b(?:should|must|dangerous|important|critical|hurry)\b/i.test(p0);
 
-  // 2. Bad reply on big event falls back without overwriting the valid plan
+  // 2. Bad reply on big event falls back without overwriting valid plan
   mode = 'bad';
-  ctrl.notifyBigEvent('barricade_broken');
+  ctrl.notifyBigEvent('barricade_broken', 'bot1');
   fc.advance(30000);
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 300 });
-  const stAfterBad = ctrl.getStats();
   const keptPlanOk = JSON.stringify(bots.getBotBrain('bot1').getProjectsState().dailyPlan) === JSON.stringify(['foodStock', 'secureHome', 'weapon']);
-  const fallbackOk = stAfterBad.fallbacks === 1 && keptPlanOk;
+  const fallbackOk = ctrl.getStats().fallbacks === 1 && keptPlanOk;
 
   // 3. Critical need -> AI is NOT asked (0 extra calls)
   const callsBeforeCrit = calls;
-  bot.thirst = 5;
-  ctrl.notifyBigEvent('wave_arrived');
+  list[0].thirst = 5;
+  ctrl.notifyBigEvent('wave_arrived', 'bot1');
   fc.advance(30000);
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 500 });
   const noCritCall = calls === callsBeforeCrit;
 
-  const pass = appliedOk && fallbackOk && noCritCall;
+  const pass = appliedOk && noteOk && has8Sec && noHints && fallbackOk && noCritCall;
   return {
     pass,
     details: pass
-      ? 'dawn AI plan applied [foodStock,secureHome,weapon]; bad reply fell back cleanly; critical need=0 calls'
-      : `applied=${appliedOk}(${planAfterGood}) fb=${fallbackOk} noCrit=${noCritCall}`,
+      ? 'per-bot dawn plans applied, 15w note capped, 8 neutral sections, bad reply fallback, critical=0 calls'
+      : `app=${appliedOk} note=${noteOk} sec=${has8Sec} neutral=${noHints} fb=${fallbackOk} crit=${noCritCall}`,
   };
 }
 

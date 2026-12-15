@@ -6,6 +6,7 @@ import { TAGS } from '../world/worldIndex.js';
 import { breakDoor, breakWindow } from '../bots/botActions.js';
 import { getArmourReduction } from '../bots/equip.js';
 import { formatClockStamp } from '../bots/botLog.js';
+import { classifyDeathCause } from '../debug/deathTag.js';
 
 export function resolveZombieCfg(config) {
   const z = config?.zombies || {};
@@ -92,7 +93,8 @@ export function biteSurvivor(body, target, world, config = null, botLog = null) 
     target.clearPath();
     target.currentAction = { type: 'death' };
     const dc = typeof target.getDeathContext === 'function' ? target.getDeathContext() : null;
-    const dLine = `[death] ${target.id} ${formatClockStamp(world.getTime())} by ${body.id} at (${Math.round(target.x)},${Math.round(target.z)}) goal=${dc?.goal || 'idle'} tier=${dc?.tier ?? '-'} project=${dc?.project || '-'} lastSeenZombieSecAgo=${dc?.lastSeenZombieSecAgo ?? 'none'}`;
+    const causeTag = classifyDeathCause(dc ? { ...dc, nearZombie: true } : { nearZombie: true }, config);
+    const dLine = `[death] ${target.id} ${formatClockStamp(world.getTime())} by ${body.id} at (${Math.round(target.x)},${Math.round(target.z)}) goal=${dc?.goal || 'idle'} tier=${dc?.tier ?? '-'} project=${dc?.project || '-'} lastSeenZombieSecAgo=${dc?.lastSeenZombieSecAgo ?? 'none'} cause=${causeTag}`;
     target.deathDiagLine = dLine;
     if (botLog) botLog.record(world.getTime(), target.id, 'death', body.id, { ok: true, reason: 'killed_by_zombie', deathDiag: dLine });
   }

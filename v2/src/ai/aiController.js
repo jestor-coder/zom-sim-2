@@ -1,16 +1,18 @@
 // === AI_CONTROLLER ===
-// Manages LLM goal decisions for ONE survivor (settings.aiBotId) at decision points only.
-// Reflexes stay in code; any error/timeout/bad reply falls back silently to needsBrain.
+// Manages per-bot LLM daily project plan decisions (bot1..bot4) at dawn & big events ONLY.
+// Legacy per-goal setAiGoal MENU path is disabled. T1-T4 and reflexes stay in code.
 // Zero Three.js, zero DOM, zero window. Never touches localStorage directly.
 
 import { formatClockStamp } from '../bots/botLog.js';
 import { findNearestThreatZombie } from '../bots/needsTargets.js';
 import { buildObservation } from './observe.js';
-import { buildGoalMenu, validateGoalReply, validateProjectPlanReply } from './goals.js';
-import { buildPrompt, buildProjectPlanPrompt } from './prompt.js';
-import { PROJECT_IDS } from '../bots/projects.js';
+import { validateProjectPlanReply } from './goals.js';
+import { buildProjectPlanPrompt } from './prompt.js';
+import { PROJECT_IDS, computeForecast, evaluateProjects } from '../bots/projects.js';
 import { callProvider, testConnection } from './providers.js';
 import { createAiStats, redact, summarizeObservationNeeds } from './aiStats.js';
+
+const PLAN_SYSTEM_RULES = 'Reply with a single JSON object {"plan":["id1","id2"],"note":"<max 15 words>"} and nothing else.';
 
 function hashStr(s) {
   let h = 2166136261 >>> 0;
@@ -24,6 +26,37 @@ function stripJsonFence(text) {
   return m ? m[1].trim() : t;
 }
 
+function normalizePerBotSettings(raw, config = null) {
+  const aiCfg = config?.ai || {};
+  const defProv = String(aiCfg.defaultProvider || 'groq');
+  const defBotId = String(aiCfg.defaultBotId || 'bot1');
+  const out = {};
+  if (raw && typeof raw === 'object' && raw.bots && typeof raw.bots === 'object') {
+    for (const [id, entry] of Object.entries(raw.bots)) {
+      if (!entry || typeof entry !== 'object') continue;
+      const prov = String(entry.provider || defProv);
+      out[id] = {
+        enabled: Boolean(entry.enabled),
+        provider: prov,
+        model: String(entry.model || aiCfg.providers?.[prov]?.defaultModel || ''),
+        apiKey: typeof entry.apiKey === 'string' ? entry.apiKey.trim() : '',
+      };
+    }
+    return out;
+  }
+  if (raw && typeof raw === 'object') {
+    const id = String(raw.aiBotId || defBotId);
+    const prov = String(raw.provider || defProv);
+    out[id] = {
+      enabled: Boolean(raw.enabled),
+      provider: prov,
+      model: String(raw.model || aiCfg.providers?.[prov]?.defaultModel || ''),
+      apiKey: typeof raw.apiKey === 'string' ? raw.apiKey.trim() : '',
+    };
+  }
+  return out;
+}
+
 // === CREATE_AI_CONTROLLER ===
 export function createAiController({
   config = null, getSettings = null, fetchImpl = null,
@@ -32,38 +65,32 @@ export function createAiController({
   const clockNow = typeof nowMs === 'function' ? nowMs : () => Date.now();
   const aiCfg = config?.ai || {};
   const minGapMs = Math.max(0, Number(aiCfg.minGapRealSec ?? 20) * 1000);
-  const maxPerHour = Math.max(1, Math.floor(Number(aiCfg.maxCallsPerGameHour ?? 6)));
-  const maxSilenceSec = Math.max(60, Number(aiCfg.maxSilenceGameMin ?? 60) * 60);
-  const goalTtlSec = Math.max(30, Number(aiCfg.goalTtlGameSec ?? 600));
   const backoffBaseSec = Math.max(1, Number(aiCfg.backoffBaseSec ?? 30));
   const backoffMaxSec = Math.max(backoffBaseSec, Number(aiCfg.backoffMaxSec ?? 300));
   const decisionLogMax = Math.max(10, Math.floor(Number(aiCfg.decisionLogMax ?? 200)));
   const maxPlanCallsPerDay = Math.max(1, Math.floor(Number(config?.projects?.aiPlanCallsPerDay ?? 3)));
-  const planSize = Math.max(1, Math.min(5, Math.floor(Number(config?.projects?.planSize ?? 3))));
+  const maxPlanLen = Math.max(1, Math.min(4, Math.floor(Number(config?.projects?.planSize ?? 4))));
 
   const stats = createAiStats(config);
   const decisions = [];
   const listeners = new Set();
-
-  let inFlight = false;
-  let lastRequestRealMs = -Infinity;
-  let callGameTimes = [];
-  let lastAttemptGameSec = null;
-  let backoffUntilRealMs = 0;
-  let consecutive429 = 0;
-  let pausedStatus = null;
-  let pausedLogged = false;
-  let lastSettingsSig = '';
-  let lastBotId = null;
-  let prevGoalKey = null;
-  let prevKnownZombies = new Set();
-  let lastSkipKey = '';
+  const botStates = new Map();
   let lastStamp = 'D1 08:00';
-  let boundBrain = null;
-  let lastDawnPlanDay = 0;
-  let planCallsDay = 0;
-  let planCallsToday = 0;
-  let pendingBigEvent = null;
+
+  function getBotState(botId) {
+    let bs = botStates.get(botId);
+    if (!bs) {
+      bs = {
+        inFlight: false, lastRequestRealMs: -Infinity, backoffUntilRealMs: 0, consecutive429: 0,
+        pausedStatus: null, pausedLogged: false, lastSettingsSig: '', lastSkipKey: '',
+        lastDawnPlanDay: 0, planCallsDay: 0, planCallsToday: 0, pendingBigEvent: null,
+        trackDay: 0, dayStartHp: 100, dayStartKills: 0, bittenToday: false, prevHp: null,
+        yesterdaySummary: 'none',
+      };
+      botStates.set(botId, bs);
+    }
+    return bs;
+  }
 
   function emitChange() {
     const snap = stats.getSnapshot();
@@ -77,268 +104,256 @@ export function createAiController({
       botId: String(rec.botId || '-'),
       goal: rec.goal ? String(rec.goal) : null,
       targetId: rec.targetId ? String(rec.targetId) : null,
+      ...(rec.note ? { note: redact(String(rec.note), apiKey) } : {}),
       source: rec.source === 'ai' ? 'ai' : 'fallback',
       reason: redact(String(rec.reason || 'ok'), apiKey),
     };
     decisions.push(entry);
     if (decisions.length > decisionLogMax) decisions.shift();
-    if (typeof onDecision === 'function') {
-      try { onDecision({ ...entry }); } catch { /* ignore */ }
-    }
+    if (typeof onDecision === 'function') { try { onDecision({ ...entry }); } catch { /* ignore */ } }
   }
 
-  function resetPauseAndBackoff() {
-    pausedStatus = null;
-    pausedLogged = false;
-    consecutive429 = 0;
-    backoffUntilRealMs = 0;
+  function resetBotPause(bs) {
+    bs.pausedStatus = null; bs.pausedLogged = false; bs.consecutive429 = 0; bs.backoffUntilRealMs = 0;
   }
 
   const readSettings = () => (typeof getSettings === 'function' ? (getSettings() || {}) : {});
-  const makeSig = (s) => `${s.enabled ? 1 : 0}|${s.provider || ''}|${s.model || ''}|${s.aiBotId || ''}|${hashStr(String(s.apiKey || ''))}`;
+  const makeSig = (s) => `${s.enabled ? 1 : 0}|${s.provider || ''}|${s.model || ''}|${hashStr(String(s.apiKey || ''))}`;
 
-  function syncSettingsSignature(s) {
-    const sig = makeSig(s);
-    if (lastSettingsSig && sig !== lastSettingsSig) { resetPauseAndBackoff(); lastSkipKey = ''; }
-    lastSettingsSig = sig;
+  function syncBotSig(bs, bSet) {
+    const sig = makeSig(bSet);
+    if (bs.lastSettingsSig && sig !== bs.lastSettingsSig) { resetBotPause(bs); bs.lastSkipKey = ''; }
+    bs.lastSettingsSig = sig;
   }
 
-  function bindBrainEvents(brain, botId, apiKey) {
-    if (!brain || typeof brain.setAiEventHandler !== 'function' || boundBrain === brain) return;
-    boundBrain = brain;
-    brain.setAiEventHandler((ev) => {
-      if (!ev) return;
-      if (ev.status === 'applied') {
-        pushDecision({ gameTime: lastStamp, gameTimeSec: ev.gameTimeSec, botId, goal: ev.goal, targetId: ev.targetId, source: 'ai', reason: 'ok' }, apiKey);
-      } else if (ev.status === 'dropped') {
-        stats.recordFallback(lastStamp, botId, ev.reason || 'resolve_failed', null, apiKey);
-        pushDecision({ gameTime: lastStamp, gameTimeSec: ev.gameTimeSec, botId, goal: ev.goal, targetId: ev.targetId, source: 'fallback', reason: ev.reason || 'resolve_failed' }, apiKey);
-      }
-      emitChange();
-    });
+  function refreshAggregateStatus(botMap) {
+    const enabledIds = Object.entries(botMap).filter(([, s]) => s && s.enabled && s.apiKey).map(([id]) => id);
+    if (!enabledIds.length) { stats.setStatus('off'); return; }
+    const activeStates = enabledIds.map((id) => getBotState(id));
+    if (activeStates.some((bs) => bs.inFlight)) { stats.setStatus('waiting'); return; }
+    if (activeStates.every((bs) => bs.pausedStatus === 'paused_credits')) { stats.setStatus('paused_credits'); return; }
+    if (activeStates.every((bs) => bs.pausedStatus === 'paused_auth')) { stats.setStatus('paused_auth'); return; }
+    if (activeStates.some((bs) => bs.pausedStatus)) { stats.setStatus(activeStates.find((bs) => bs.pausedStatus).pausedStatus); return; }
+    const now = clockNow();
+    if (activeStates.some((bs) => now < bs.backoffUntilRealMs)) { stats.setStatus('backoff'); return; }
+    stats.setStatus('idle');
   }
 
-  function notifyBigEvent(kind) { if (kind) pendingBigEvent = String(kind); }
-
-  // === UPDATE ===
-  function update({ bots = [], botManager = null, world = null, clock = null, gameTimeSec = null, forceProjectPlan = false } = {}) {
-    const settings = readSettings();
-    syncSettingsSignature(settings);
-
-    if (!settings.enabled) { stats.setStatus('off'); return { asked: false, reason: 'disabled' }; }
-    stats.markEverEnabled();
-
-    const apiKey = typeof settings.apiKey === 'string' ? settings.apiKey.trim() : '';
-    if (!apiKey || typeof fetchImpl !== 'function') {
-      stats.setStatus('off');
-      return { asked: false, reason: !apiKey ? 'no_api_key' : 'no_fetch' };
+  function updateYesterdayTracker(bs, body, brain, world, botManager, curDay) {
+    if (bs.prevHp !== null && body.hp < bs.prevHp - 0.5) bs.bittenToday = true;
+    bs.prevHp = body.hp;
+    const killsNow = Number(botManager?.botLog?.getCombatStats?.()?.killsByBot?.[body.id] || 0);
+    if (bs.trackDay === 0) {
+      bs.trackDay = curDay; bs.dayStartHp = Math.round(body.hp); bs.dayStartKills = killsNow; bs.bittenToday = false;
+      return;
     }
+    if (curDay > bs.trackDay) {
+      const ps = typeof brain?.getProjectsState === 'function' ? brain.getProjectsState() : null;
+      const ev = evaluateProjects(body, world, { gameTimeSec: botManager?.getElapsedGameSec?.() || 0, visited: [] }, config);
+      const prevPlan = Array.isArray(ps?.dailyPlan) && ps.dailyPlan.length ? ps.dailyPlan : [];
+      const finished = prevPlan.filter((id) => ev.byId.get(id)?.done);
+      const hpDelta = Math.round(body.hp) - bs.dayStartHp;
+      const killsDelta = Math.max(0, killsNow - bs.dayStartKills);
+      bs.yesterdaySummary = `plan=${prevPlan.join('>') || 'none'} finished=${finished.join(',') || 'none'} hp_delta=${hpDelta >= 0 ? `+${hpDelta}` : hpDelta} kills=${killsDelta} bitten=${bs.bittenToday ? 'yes' : 'no'}`;
+      bs.trackDay = curDay; bs.dayStartHp = Math.round(body.hp); bs.dayStartKills = killsNow; bs.bittenToday = false;
+    }
+  }
+
+  function notifyBigEvent(kind, targetBotId = null) {
+    if (!kind) return;
+    const ev = String(kind);
+    if (targetBotId) { getBotState(targetBotId).pendingBigEvent = ev; return; }
+    const botMap = normalizePerBotSettings(readSettings(), config);
+    for (const id of Object.keys(botMap)) getBotState(id).pendingBigEvent = ev;
+  }
+
+  // === UPDATE (loops over all enabled bots; daily plan calls only) ===
+  function update({ bots = [], botManager = null, world = null, clock = null, gameTimeSec = null, forceProjectPlan = false } = {}) {
+    const rawSettings = readSettings();
+    const botMap = normalizePerBotSettings(rawSettings, config);
+    const anyEnabled = Object.values(botMap).some((s) => Boolean(s?.enabled));
+    if (!anyEnabled) { stats.setStatus('off'); return { asked: false, reason: 'disabled' }; }
+    stats.markEverEnabled();
 
     const list = Array.isArray(bots) ? bots : (botManager ? botManager.getBots() : []);
     if (!list.length || !world) return { asked: false, reason: 'no_bots' };
-    const body = list.find((b) => b && b.id === settings.aiBotId) || list[0];
-    if (!body || body.dead) return { asked: false, reason: 'bot_dead' };
-
-    if (lastBotId !== body.id) {
-      lastBotId = body.id; prevGoalKey = null; prevKnownZombies = new Set(); boundBrain = null;
-    }
-
-    const brain = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(body.id) : null;
-    bindBrainEvents(brain, body.id, apiKey);
+    if (typeof fetchImpl !== 'function') { stats.setStatus('off'); return { asked: false, reason: 'no_fetch' }; }
 
     const stamp = formatClockStamp(clock?.getTime?.() || world.getTime?.());
     lastStamp = stamp;
     const curGameSec = Number.isFinite(gameTimeSec)
       ? Number(gameTimeSec)
       : (typeof botManager?.getElapsedGameSec === 'function' ? botManager.getElapsedGameSec() : Number(clock?.getState?.()?.totalGameSeconds ?? 0));
-
-    if (pausedStatus) { stats.setStatus(pausedStatus); return { asked: false, reason: pausedStatus }; }
-
-    const now = clockNow();
-    const curGoal = typeof botManager?.getBotGoal === 'function' ? botManager.getBotGoal(body.id) : null;
-    const brainStep = typeof brain?.getStep === 'function' ? brain.getStep() : (curGoal ? 'active' : 'idle');
-    const goalKey = curGoal ? `${curGoal.name}|${curGoal.targetId || ''}|${brainStep}` : 'idle';
-
-    const remZombies = body.memory ? body.memory.recall('zombie', body).filter((z) => z.state !== 'DEAD') : [];
-    const newThreatSeen = remZombies.some((z) => !prevKnownZombies.has(z.id));
-    prevKnownZombies = new Set(remZombies.map((z) => z.id));
-
-    const fleeDistM = Number(config?.brain?.fleeDistM ?? 20);
-    const freshSec = Number(config?.brain?.ladder?.threatFreshSec ?? 30);
-    const threatNearby = Boolean(findNearestThreatZombie(body, fleeDistM, curGameSec, freshSec));
-    const criticalAt = Number(config?.needs?.criticalAt ?? 10);
-    const reflexActive = Boolean(
-      (curGoal && Number.isFinite(curGoal.tier) && curGoal.tier <= 2) ||
-      (threatNearby && ((curGoal && (curGoal.name === 'flee' || curGoal.name === 'hide' || curGoal.name === 'fight')) || body.fear > Number(config?.needs?.lowAt ?? 30))) ||
-      body.hunger < criticalAt || body.thirst < criticalAt
-    );
-
-    if (now < backoffUntilRealMs) { prevGoalKey = goalKey; stats.setStatus('backoff'); return { asked: false, reason: 'backoff' }; }
-    if (inFlight) { prevGoalKey = goalKey; stats.setStatus('waiting'); return { asked: false, reason: 'in_flight' }; }
-    stats.setStatus('idle');
-
     const tNow = clock?.getTime?.() || world.getTime?.() || { day: 1, hour: 8 };
     const curDay = Math.max(1, Math.floor(Number(tNow.day ?? 1)));
     const curHour = Number.isFinite(tNow.hourFloat) ? tNow.hourFloat : Number(tNow.hour ?? 8);
-    if (planCallsDay !== curDay) { planCallsDay = curDay; planCallsToday = 0; }
-    const dawnH = Number(config?.time?.dawn ?? 6); const dayStartH = Number(config?.time?.dayStart ?? 8);
-    const isDawnPlanDue = curHour >= dawnH && curHour < dayStartH && lastDawnPlanDay !== curDay;
-    const wantPlan = Boolean((forceProjectPlan || isDawnPlanDue || pendingBigEvent) && planCallsToday < maxPlanCallsPerDay && typeof brain?.setAiProjectPlan === 'function');
-    let trigger = null;
-    if (wantPlan) trigger = forceProjectPlan ? 'dawn_plan' : (pendingBigEvent || 'dawn_plan');
-    else if (prevGoalKey === null || !curGoal || brainStep === 'idle') trigger = 'idle';
-    else if (newThreatSeen) trigger = 'new_threat';
-    else if (lastAttemptGameSec !== null && (curGameSec - lastAttemptGameSec) >= maxSilenceSec) trigger = 'silence_timer';
-    prevGoalKey = goalKey;
+    const dawnH = Number(config?.time?.dawn ?? 6);
+    const dayStartH = Number(config?.time?.dayStart ?? 8);
+    const fleeDistM = Number(config?.brain?.fleeDistM ?? 20);
+    const freshSec = Number(config?.brain?.ladder?.threatFreshSec ?? 30);
+    const criticalAt = Number(config?.needs?.criticalAt ?? 10);
+    const now = clockNow();
 
-    if (reflexActive) return { asked: false, reason: 'reflex_active' };
-    if (!trigger) return { asked: false, reason: 'no_decision_point' };
+    let askedAny = false;
+    let lastTrigger = null;
+    let lastReason = 'no_decision_point';
 
-    callGameTimes = callGameTimes.filter((t) => (curGameSec - t) < 3600);
-    if ((now - lastRequestRealMs) < minGapMs) {
-      const sk = `gap|${Math.floor(lastRequestRealMs)}|${trigger}`;
-      if (sk !== lastSkipKey) { lastSkipKey = sk; stats.addLog('SKIPPED', stamp, body.id, `min_gap trigger=${trigger}`, apiKey); emitChange(); }
-      return { asked: false, reason: 'min_gap' };
-    }
-    if (callGameTimes.length >= maxPerHour) {
-      const sk = `cap|${Math.floor(curGameSec / 600)}|${trigger}`;
-      if (sk !== lastSkipKey) { lastSkipKey = sk; stats.addLog('SKIPPED', stamp, body.id, `hourly_cap=${maxPerHour} trigger=${trigger}`, apiKey); emitChange(); }
-      return { asked: false, reason: 'hourly_cap' };
-    }
+    for (const body of list) {
+      if (!body || body.dead) continue;
+      const bSet = botMap[body.id];
+      if (!bSet || !bSet.enabled) continue;
+      const bs = getBotState(body.id);
+      syncBotSig(bs, bSet);
 
-    const projSum = typeof botManager?.getBotProjects === 'function' ? botManager.getBotProjects(body.id)?.aiLine : null;
-    const obs = buildObservation(body, world, clock, config, { currentGoal: curGoal, projectsSummary: projSum });
-    const isPlanReq = wantPlan;
-    const prompt = isPlanReq ? buildProjectPlanPrompt(obs, PROJECT_IDS) : buildPrompt(obs, buildGoalMenu(obs, config));
-    if (isPlanReq) { planCallsToday += 1; if (trigger === 'dawn_plan') lastDawnPlanDay = curDay; pendingBigEvent = null; }
-    const needsCtx = summarizeObservationNeeds(obs);
+      const apiKey = bSet.apiKey;
+      if (!apiKey) { lastReason = 'no_api_key'; continue; }
+      const brain = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(body.id) : null;
+      updateYesterdayTracker(bs, body, brain, world, botManager, curDay);
 
-    inFlight = true;
-    lastRequestRealMs = now;
-    lastAttemptGameSec = curGameSec;
-    lastSkipKey = '';
-    callGameTimes.push(curGameSec);
-    stats.recordSent(stamp, body.id, trigger, apiKey, needsCtx);
-    const promptRec = stats.recordPromptSent(stamp, body.id, trigger, prompt, apiKey);
-    emitChange();
+      if (bs.pausedStatus) { lastReason = bs.pausedStatus; continue; }
+      if (now < bs.backoffUntilRealMs) { lastReason = 'backoff'; continue; }
+      if (bs.inFlight) { lastReason = 'in_flight'; continue; }
 
-    const req = { botId: body.id, provider: settings.provider, model: settings.model, apiKey };
-    callProvider({
-      provider: req.provider, model: req.model, apiKey: req.apiKey, prompt,
-      config, fetchImpl, nowMs: clockNow, setTimer, clearTimer,
-    }).then((res) => {
-      inFlight = false;
-      const replyStamp = formatClockStamp(clock?.getTime?.() || world.getTime?.());
-      lastStamp = replyStamp;
-      const replyGameSec = Number.isFinite(gameTimeSec) ? curGameSec : typeof botManager?.getElapsedGameSec === 'function'
-        ? botManager.getElapsedGameSec()
-        : Number(clock?.getState?.()?.totalGameSeconds ?? curGameSec);
-      const goalNow = typeof botManager?.getBotGoal === 'function' ? botManager.getBotGoal(body.id) : null;
+      if (bs.planCallsDay !== curDay) { bs.planCallsDay = curDay; bs.planCallsToday = 0; }
+      const curGoal = typeof botManager?.getBotGoal === 'function' ? botManager.getBotGoal(body.id) : null;
+      const threatNearby = Boolean(findNearestThreatZombie(body, fleeDistM, curGameSec, freshSec));
+      const reflexActive = Boolean(
+        (curGoal && Number.isFinite(curGoal.tier) && curGoal.tier >= 1 && curGoal.tier <= 4) ||
+        threatNearby ||
+        body.hunger < criticalAt || body.thirst < criticalAt
+      );
+      if (reflexActive) { lastReason = 'reflex_active'; continue; }
 
-      if (!res || !res.ok) {
-        const reason = res?.reason || 'network_error';
-        stats.recordPromptReply(promptRec, `ERROR: ${reason}`, req.apiKey);
-        stats.recordFallback(replyStamp, body.id, reason, res, req.apiKey, needsCtx);
-        pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: goalNow?.name || null, targetId: goalNow?.targetId || null, source: 'fallback', reason }, req.apiKey);
-        if (reason === 'rate_limited') {
-          consecutive429 += 1;
-          const expWait = Math.min(backoffMaxSec, backoffBaseSec * (2 ** (consecutive429 - 1)));
-          backoffUntilRealMs = clockNow() + Math.max(expWait, Number(res?.retryAfterSec) || 0) * 1000;
-          stats.setStatus('backoff');
-        } else if (reason === 'out_of_credits' || reason === 'auth_failed') {
-          pausedStatus = reason === 'out_of_credits' ? 'paused_credits' : 'paused_auth';
-          stats.setStatus(pausedStatus);
-          if (!pausedLogged) { pausedLogged = true; stats.addLog('PAUSED', replyStamp, body.id, reason, req.apiKey); }
-        } else {
-          stats.setStatus('idle');
-        }
-        emitChange();
-        return;
+      const isDawnPlanDue = curHour >= dawnH && curHour < dayStartH && bs.lastDawnPlanDay !== curDay;
+      const trigger = forceProjectPlan ? 'dawn_plan' : (bs.pendingBigEvent || (isDawnPlanDue ? 'dawn_plan' : null));
+      if (!trigger) continue;
+      if (bs.planCallsToday >= maxPlanCallsPerDay) {
+        const sk = `daycap|${curDay}|${trigger}`;
+        if (sk !== bs.lastSkipKey) { bs.lastSkipKey = sk; stats.addLog('SKIPPED', stamp, body.id, `daily_cap=${maxPlanCallsPerDay} trigger=${trigger}`, apiKey); emitChange(); }
+        lastReason = 'daily_cap';
+        continue;
       }
+      if ((now - bs.lastRequestRealMs) < minGapMs) {
+        const sk = `gap|${Math.floor(bs.lastRequestRealMs)}|${trigger}`;
+        if (sk !== bs.lastSkipKey) { bs.lastSkipKey = sk; stats.addLog('SKIPPED', stamp, body.id, `min_gap trigger=${trigger}`, apiKey); emitChange(); }
+        lastReason = 'min_gap';
+        continue;
+      }
+      if (typeof brain?.setAiProjectPlan !== 'function') continue;
 
-      consecutive429 = 0;
-      backoffUntilRealMs = 0;
+      const brainState = typeof brain.serialize === 'function' ? brain.serialize() : { gameTimeSec: curGameSec, visited: [], projects: brain.getProjectsState?.() };
+      const fc = computeForecast(body, world, brainState, config);
+      const ev = evaluateProjects(body, world, brainState, config, { forecast: fc });
+      const prompt = buildProjectPlanPrompt({
+        body, world, clock, brainState, config, forecast: fc, projectsEval: ev,
+        yesterday: bs.yesterdaySummary, lastNote: brainState?.projects?.aiNote || '',
+      }, PROJECT_IDS);
+      const obs = buildObservation(body, world, clock, config, { currentGoal: curGoal });
+      const needsCtx = summarizeObservationNeeds(obs);
 
-      stats.recordPromptReply(promptRec, res.text || '', req.apiKey);
-      const freshObs = buildObservation(body, world, clock, config, { currentGoal: goalNow });
-      const replyNeedsCtx = summarizeObservationNeeds(freshObs) || needsCtx;
-      const cleaned = stripJsonFence(res.text);
-      const targetBrain = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(body.id) : brain;
-      if (isPlanReq) {
-        const pChk = validateProjectPlanReply(cleaned, planSize);
+      bs.planCallsToday += 1;
+      if (trigger === 'dawn_plan') bs.lastDawnPlanDay = curDay;
+      bs.pendingBigEvent = null;
+      bs.inFlight = true;
+      bs.lastRequestRealMs = now;
+      bs.lastSkipKey = '';
+      stats.recordSent(stamp, body.id, trigger, apiKey, needsCtx);
+      const promptRec = stats.recordPromptSent(stamp, body.id, trigger, prompt, apiKey);
+      askedAny = true; lastTrigger = trigger;
+
+      const req = { botId: body.id, provider: bSet.provider, model: bSet.model, apiKey };
+      callProvider({
+        provider: req.provider, model: req.model, apiKey: req.apiKey, prompt,
+        systemPrompt: PLAN_SYSTEM_RULES, maxTokens: Math.max(120, Number(aiCfg.maxTokens ?? 120)),
+        config, fetchImpl, nowMs: clockNow, setTimer, clearTimer,
+      }).then((res) => {
+        bs.inFlight = false;
+        const replyStamp = formatClockStamp(clock?.getTime?.() || world.getTime?.());
+        lastStamp = replyStamp;
+        const replyGameSec = Number.isFinite(gameTimeSec)
+          ? curGameSec
+          : (typeof botManager?.getElapsedGameSec === 'function' ? botManager.getElapsedGameSec() : Number(clock?.getState?.()?.totalGameSeconds ?? curGameSec));
+
+        if (!res || !res.ok) {
+          const reason = redact(res?.reason || 'network_error', req.apiKey);
+          stats.recordPromptReply(promptRec, `ERROR: ${reason}`, req.apiKey);
+          stats.recordFallback(replyStamp, body.id, reason, res, req.apiKey, needsCtx);
+          pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: 'projectPlan', targetId: null, source: 'fallback', reason }, req.apiKey);
+          if (reason === 'rate_limited') {
+            bs.consecutive429 += 1;
+            const expWait = Math.min(backoffMaxSec, backoffBaseSec * (2 ** (bs.consecutive429 - 1)));
+            bs.backoffUntilRealMs = clockNow() + Math.max(expWait, Number(res?.retryAfterSec) || 0) * 1000;
+          } else if (reason === 'out_of_credits' || reason === 'auth_failed') {
+            bs.pausedStatus = reason === 'out_of_credits' ? 'paused_credits' : 'paused_auth';
+            if (!bs.pausedLogged) { bs.pausedLogged = true; stats.addLog('PAUSED', replyStamp, body.id, reason, req.apiKey); }
+          }
+          refreshAggregateStatus(normalizePerBotSettings(readSettings(), config));
+          emitChange();
+          return;
+        }
+
+        bs.consecutive429 = 0; bs.backoffUntilRealMs = 0;
+        stats.recordPromptReply(promptRec, res.text || '', req.apiKey);
+        const cleaned = stripJsonFence(res.text);
+        const pChk = validateProjectPlanReply(cleaned, maxPlanLen);
         if (!pChk.ok) {
-          stats.recordFallback(replyStamp, body.id, pChk.reason || 'bad_json', res, req.apiKey, replyNeedsCtx);
+          stats.recordFallback(replyStamp, body.id, pChk.reason || 'bad_json', res, req.apiKey, needsCtx);
           pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: 'projectPlan', targetId: null, source: 'fallback', reason: pChk.reason || 'bad_json' }, req.apiKey);
-          stats.setStatus('idle'); emitChange(); return;
+          refreshAggregateStatus(normalizePerBotSettings(readSettings(), config));
+          emitChange();
+          return;
         }
         const planStr = pChk.plan.join('>');
-        stats.recordOk(replyStamp, body.id, 'projectPlan', planStr, res, req.apiKey, replyNeedsCtx);
-        stats.setStatus('idle');
-        if (targetBrain && typeof targetBrain.setAiProjectPlan === 'function') targetBrain.setAiProjectPlan(pChk.plan, curDay);
-        pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: 'projectPlan', targetId: planStr, source: 'ai', reason: 'ok' }, req.apiKey);
-        emitChange(); return;
-      }
-      const check = validateGoalReply(cleaned, buildGoalMenu(freshObs, config));
-      if (!check.ok) {
-        stats.recordFallback(replyStamp, body.id, check.reason || 'bad_json', res, req.apiKey, replyNeedsCtx);
-        pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: goalNow?.name || null, targetId: goalNow?.targetId || null, source: 'fallback', reason: check.reason || 'bad_json' }, req.apiKey);
-        stats.setStatus('idle'); emitChange(); return;
-      }
-      stats.recordOk(replyStamp, body.id, check.goal, check.targetId, res, req.apiKey, replyNeedsCtx);
-      stats.setStatus('idle');
-      if (targetBrain && typeof targetBrain.setAiGoal === 'function') {
-        bindBrainEvents(targetBrain, body.id, req.apiKey);
-        targetBrain.setAiGoal({ goal: check.goal, targetId: check.targetId, queuedGameSec: replyGameSec, expiresGameSec: replyGameSec + goalTtlSec });
-      }
-      emitChange();
-    });
+        const safeNote = redact(pChk.note || '', req.apiKey);
+        stats.recordOk(replyStamp, body.id, 'projectPlan', planStr, res, req.apiKey, needsCtx);
+        const targetBrain = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(body.id) : brain;
+        if (targetBrain && typeof targetBrain.setAiProjectPlan === 'function') {
+          targetBrain.setAiProjectPlan(pChk.plan, curDay, safeNote);
+        }
+        pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: 'projectPlan', targetId: planStr, note: safeNote, source: 'ai', reason: 'ok' }, req.apiKey);
+        refreshAggregateStatus(normalizePerBotSettings(readSettings(), config));
+        emitChange();
+      });
+    }
 
-    return { asked: true, trigger };
+    refreshAggregateStatus(botMap);
+    if (askedAny) emitChange();
+    return askedAny ? { asked: true, trigger: lastTrigger } : { asked: false, reason: lastReason };
   }
 
   function runTestConnection(settingsOverride = null) {
-    const s = settingsOverride ? { ...readSettings(), ...settingsOverride } : readSettings();
+    const raw = readSettings();
+    const map = normalizePerBotSettings(raw, config);
+    const firstKey = Object.keys(map)[0] || 'bot1';
+    const baseSet = settingsOverride?.botId && map[settingsOverride.botId] ? map[settingsOverride.botId] : (map[firstKey] || {});
+    const s = settingsOverride ? { ...baseSet, ...settingsOverride } : baseSet;
     const key = typeof s.apiKey === 'string' ? s.apiKey.trim() : '';
     return testConnection(s, config, fetchImpl, { nowMs: clockNow, setTimer, clearTimer }).then((res) => {
       stats.recordTestCall(res, key);
-      if (res.ok) { resetPauseAndBackoff(); stats.setStatus(s.enabled ? 'idle' : 'off'); }
+      if (res.ok) {
+        const tid = settingsOverride?.botId || settingsOverride?.aiBotId || firstKey;
+        if (botStates.has(tid)) resetBotPause(botStates.get(tid));
+        refreshAggregateStatus(normalizePerBotSettings(readSettings(), config));
+      }
       emitChange();
       return { ...res, message: redact(res.message, key), reason: redact(res.reason, key) };
     });
   }
 
   function notifySettingsChanged() {
-    const s = readSettings();
-    resetPauseAndBackoff();
-    lastSkipKey = '';
-    lastSettingsSig = makeSig(s);
-    if (s.enabled) stats.markEverEnabled();
-    stats.setStatus(s.enabled && s.apiKey ? 'idle' : 'off');
+    const botMap = normalizePerBotSettings(readSettings(), config);
+    for (const [id, bSet] of Object.entries(botMap)) {
+      const bs = getBotState(id);
+      resetBotPause(bs); bs.lastSkipKey = ''; bs.lastSettingsSig = makeSig(bSet);
+      if (bSet.enabled) stats.markEverEnabled();
+    }
+    refreshAggregateStatus(botMap);
     emitChange();
   }
 
-  function resetAfterLoad({ bots = [], botManager = null, clock = null } = {}) {
-    inFlight = false;
-    boundBrain = null;
-    lastRequestRealMs = clockNow();
-    const s = readSettings();
-    const list = Array.isArray(bots) ? bots : (botManager ? botManager.getBots() : []);
-    const body = list.find((b) => b && b.id === s.aiBotId) || list[0] || null;
-    if (body) {
-      lastBotId = body.id;
-      const g = typeof botManager?.getBotGoal === 'function' ? botManager.getBotGoal(body.id) : null;
-      const br = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(body.id) : null;
-      const stp = typeof br?.getStep === 'function' ? br.getStep() : (g ? 'active' : 'idle');
-      prevGoalKey = g ? `${g.name}|${g.targetId || ''}|${stp}` : 'idle';
-      const remZ = body.memory ? body.memory.recall('zombie', body).filter((z) => z.state !== 'DEAD') : [];
-      prevKnownZombies = new Set(remZ.map((z) => z.id));
-    } else {
-      prevGoalKey = 'idle';
-      prevKnownZombies = new Set();
-    }
-    lastAttemptGameSec = typeof botManager?.getElapsedGameSec === 'function'
-      ? botManager.getElapsedGameSec()
-      : Number(clock?.getState?.()?.totalGameSeconds ?? 0);
+  function resetAfterLoad() {
+    const now = clockNow();
+    for (const bs of botStates.values()) { bs.inFlight = false; bs.lastRequestRealMs = now; }
   }
 
   return {
@@ -347,7 +362,7 @@ export function createAiController({
     getChangeSeq: () => stats.getChangeSeq(),
     getDecisionLog: () => decisions.map((d) => ({ ...d })),
     formatDebugText: () => stats.formatAiDebug(readSettings(), config),
-    isInFlight: () => inFlight,
+    isInFlight: () => [...botStates.values()].some((bs) => bs.inFlight),
     onChange(fn) {
       if (typeof fn !== 'function') return () => {};
       listeners.add(fn);

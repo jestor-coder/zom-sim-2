@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.13.3",
+  "version": "v2.L3.14.0",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -2531,7 +2531,7 @@
       "failCooldownSec": 300,
       "fleeMaxMoveRealSec": 8,
       "fleeStuckRealSec": 1.5,
-      "maxAttemptsPerTargetPerHour": 3
+      "staleT1Sec": 90
     }
   },
   "world": {
@@ -2751,7 +2751,7 @@
     "maxNoises": 5,
     "timeoutMs": 15000,
     "temperature": 0.2,
-    "maxTokens": 80,
+    "maxTokens": 120,
     "jsonMode": true,
     "minGapRealSec": 20,
     "maxCallsPerGameHour": 6,
@@ -2835,9 +2835,7 @@
         "nearbyLootMult": 1.3,
         "longTripMult": 0.5,
         "weaponMult": 1.0,
-        "foodWaterMult": 1.0,
-        "allowTownTrips": false,
-        "allowArmyTrips": false
+        "foodWaterMult": 1.0
       },
       "upgrade": {
         "maxDay": 5,
@@ -2845,9 +2843,7 @@
         "nearbyLootMult": 1.0,
         "longTripMult": 1.0,
         "weaponMult": 1.5,
-        "foodWaterMult": 1.0,
-        "allowTownTrips": true,
-        "allowArmyTrips": false
+        "foodWaterMult": 1.0
       },
       "expand": {
         "maxDay": 9999,
@@ -2855,9 +2851,7 @@
         "nearbyLootMult": 1.0,
         "longTripMult": 1.0,
         "weaponMult": 1.5,
-        "foodWaterMult": 1.5,
-        "allowTownTrips": true,
-        "allowArmyTrips": true
+        "foodWaterMult": 1.5
       }
     },
     "placeRep": {

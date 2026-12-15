@@ -180,19 +180,7 @@ function getOwnMult(body, itemId, config, ctx) {
   return Number(table[Math.min(idx, table.length - 1)] ?? 0.3);
 }
 
-function getPhaseMult(itemId, config, ctx) {
-  if (ctx?.ignorePhase) return 1.0;
-  const phase = ctx?.phase && typeof ctx.phase === 'object'
-    ? ctx.phase
-    : getDayPhase(ctx?.day ?? ctx?.clock ?? 1, config);
-  const p = phase.cfg || {};
-  if (WEAPON_SET.has(itemId) || AMMO_SET.has(itemId) || ARMOUR_SET.has(itemId) || itemId === 'grenade') {
-    return Number(p.weaponMult ?? 1.0);
-  }
-  if (itemId === 'food' || itemId === 'water_bottle') return Number(p.foodWaterMult ?? 1.0);
-  if (BUILD_SET.has(itemId)) return Number(p.barricadeWoodFenceMult ?? 1.0);
-  return 1.0;
-}
+function getPhaseMult() { return 1.0; }
 
 // === VALUE_NOW ===
 export function valueNow(body, itemId, ctx = {}) {
