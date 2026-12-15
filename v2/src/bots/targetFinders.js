@@ -1,8 +1,4 @@
-// === TARGET_FINDERS ===
-// Pure memory-only target lookup helpers for goalLadder.js, needsBrain.js & projects.js.
-// Uses per-bot picks (N4 pickForBot), one avoid list & guarded check (N2), and one danger clock (N1).
-// NEVER calls world.getObjects() or world.objectsWith(). Zero Three.js/DOM/window.
-
+// === TARGET_FINDERS === (Pure memory-only finders; N1/N2/N4, FIX 2 avoid checks, FIX 3 doorstep flee)
 import { TAGS, isClosedDoor, resolveGardenConfig } from '../world/worldIndex.js';
 import { COMBAT_LOOT_ITEMS } from './equip.js';
 import { resolveValuesConfig } from './itemValue.js';
@@ -252,11 +248,17 @@ export function findRestTarget(body, world, curTile, isBlacklisted, state = null
   for (const e of body.memory.recall('building', body).slice(0, 10)) {
     const bObj = isEntryAvoided(state, e.id, nowSec, isBlacklisted) ? null : world.getObject(e.id);
     if (!bObj || bObj.props?.locked === true) continue;
-    for (const d of (bObj.props?.doors || [])) { const dO = d.id ? world.getObject(d.id) : null; if (!d.locked && d.insideTile && !(dO && (dO.props?.state === 'barricaded' || dO.props?.boarded))) addC(e.id, d.id, bObj, { tx: d.insideTile.tx, tz: d.insideTile.tz }); }
+    for (const d of (bObj.props?.doors || [])) {
+      if (d.id && isEntryAvoided(state, d.id, nowSec, isBlacklisted)) continue;
+      const dO = d.id ? world.getObject(d.id) : null;
+      if (!d.locked && d.insideTile && !(dO && (dO.props?.state === 'barricaded' || dO.props?.boarded))) addC(e.id, d.id, bObj, { tx: d.insideTile.tx, tz: d.insideTile.tz });
+    }
   }
   for (const e of body.memory.recall('door', body)) {
     if (isEntryAvoided(state, e.id, nowSec, isBlacklisted) || e.state === 'locked' || e.state === 'barricaded') continue;
-    const dO = world.getObject(e.id); addC(e.id, e.id, dO?.props?.buildingId ? world.getObject(dO.props.buildingId) : null, getTargetIp(world, e.id, ['exit']));
+    const dO = world.getObject(e.id), bId = dO?.props?.buildingId;
+    if (bId && isEntryAvoided(state, bId, nowSec, isBlacklisted)) continue;
+    addC(e.id, e.id, bId ? world.getObject(bId) : null, getTargetIp(world, e.id, ['exit']));
   }
   homeCands.sort((a, b) => a.dist - b.dist);
   for (const c of homeCands) if (isReachable(world, curTile, c.ip)) return { id: c.id, doorId: c.doorId, ip: c.ip, insideNow: false };
@@ -279,21 +281,31 @@ export function isFleeSpotOk(body, world, threat, ip) {
   return Math.hypot(body.x + vx * t - threat.x, body.z + vz * t - threat.z) >= 1.5;
 }
 
+// FIX 3 (L3.15.2): doorstep check for findFleeShelterTarget ONLY (isFleeSpotOk untouched for away tiles)
+function isFleeShelterSpotOk(body, world, curTile, threat, ip) {
+  const p = world.tileToWorldCenter(ip.tx, ip.tz);
+  if (Math.hypot(p.x - body.x, p.z - body.z) < 1.5) {
+    return !threat || (curTile.tx === ip.tx && curTile.tz === ip.tz) || Math.hypot(p.x - threat.x, p.z - threat.z) >= Math.hypot(body.x - threat.x, body.z - threat.z) - 0.5;
+  }
+  return isFleeSpotOk(body, world, threat, ip);
+}
 export function findFleeShelterTarget(body, world, curTile, threat, isBlacklisted, state = null, config = null) {
   if (!body?.memory) return null;
-  const nowSec = state?.gameTimeSec; const candidates = []; const seenDoorIds = new Set();
+  const nowSec = state?.gameTimeSec, dCfg = resolveDangerConfig(config), candidates = [], seenDoorIds = new Set();
   const considerDoor = (memId, doorObj) => {
     if (!doorObj || seenDoorIds.has(doorObj.id)) return;
     seenDoorIds.add(doorObj.id);
-    if (isEntryAvoided(state, memId, nowSec, isBlacklisted) || isEntryAvoided(state, doorObj.id, nowSec, isBlacklisted) || doorObj.props?.locked || doorObj.props?.state === 'barricaded' || doorObj.props?.boarded) return;
+    const bId = doorObj.props?.buildingId;
+    if (isEntryAvoided(state, memId, nowSec, isBlacklisted) || isEntryAvoided(state, doorObj.id, nowSec, isBlacklisted) || (bId && isEntryAvoided(state, bId, nowSec, isBlacklisted)) || doorObj.props?.locked || doorObj.props?.state === 'barricaded' || doorObj.props?.boarded) return;
     const ip = getTargetIp(world, doorObj.id, ['exit']);
-    if (!ip || !isFleeSpotOk(body, world, threat, ip) || !isReachable(world, curTile, ip)) return;
-    const inW = world.tileToWorldCenter(ip.tx, ip.tz);
+    if (!ip || !isFleeShelterSpotOk(body, world, curTile, threat, ip) || !isReachable(world, curTile, ip)) return;
+    const inW = world.tileToWorldCenter(ip.tx, ip.tz), distSelf = Math.hypot(inW.x - body.x, inW.z - body.z);
     const distThreat = threat ? Math.hypot(inW.x - threat.x, inW.z - threat.z) : 50;
     const selfDistThreat = threat ? Math.hypot(body.x - threat.x, body.z - threat.z) : 0;
-    const bObj = doorObj.props?.buildingId ? world.getObject(doorObj.props.buildingId) : null;
-    const guarded = Number.isFinite(nowSec) ? isGuardedByZombie(body, world, ip, nowSec, config).guarded : false;
-    candidates.push({ id: memId, doorId: doorObj.id, ip, guarded, secured: isSecuredSafeRoom(world, bObj), distSelf: Math.hypot(inW.x - body.x, inW.z - body.z), away: distThreat >= selfDistThreat - 1.5 });
+    const bObj = bId ? world.getObject(bId) : null;
+    const gInfo = Number.isFinite(nowSec) ? isGuardedByZombie(body, world, ip, nowSec, config) : { guarded: false, minDist: Infinity };
+    const guarded = Boolean(gInfo.guarded && (gInfo.minDist <= dCfg.escapeDoorThreatM || gInfo.minDist < distSelf));
+    candidates.push({ id: memId, doorId: doorObj.id, ip, guarded, secured: isSecuredSafeRoom(world, bObj), distSelf, away: distThreat >= selfDistThreat - 1.5 });
   };
   for (const e of body.memory.recall('door', body)) considerDoor(e.id, world.getObject(e.id));
   for (const e of body.memory.recall('building', body).slice(0, 8)) { const bObj = world.getObject(e.id); if (bObj && bObj.props?.locked !== true) for (const d of getBuildingDoors(world, bObj)) considerDoor(e.id, d); }

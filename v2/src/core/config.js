@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.15.1',
+  version: 'v2.L3.15.2',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',

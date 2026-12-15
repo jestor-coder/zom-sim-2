@@ -58,3 +58,86 @@ Base: branch `l3-15-wip`, commit `bfd9ef4` (`v2.L3.15.0` + 6 fixes).
 - **`WC-L3-50` (3d switches & stale T1):** Primary target of FIX A/B/C — expected to drop from 8 sw/hr to `<= 6` sw/hr with `maxSingleStaleT1 <= 360 s`.
 - **`WC-L3-63` (10d waves) & `WC-L3-62` (5d base):** Affected by FIX A/B/C (fewer flee loops and door ping-pong at night; smoother shelter entry).
 - **`WC-L3-25` (2d weapons), `WC-L3-33` (5d value), `WC-L3-55` (20d gardens), `WC-L2-17` (3d survival):** Touched indirectly by FIX A/B/C (fewer spurious `timeout` avoids on shelters and cleaner flee completion).
+---
+
+# L3.15.2 (`v2.L3.15.2`)
+
+Base: branch `l3-15-wip`, commit `42a83bc` (`v2.L3.15.1` + user's `close_shelter_door`-only hold edit in `goalLadder.js`).
+**Files to delete:** none.
+
+## 1. Changes & Tick-by-Tick Traces
+
+### FIX 1 — Closed-door re-entry loop (`WC-L3-50`, `bot4`, D1 16:xx, `house_1`)
+- **Files & functions changed:**
+  - `v2/src/bots/dangerModel.js`: `evaluateDanger`, new `isIndoorChaseWaitActive(state, nowSec, indoorsClosed, config)`.
+  - `v2/src/bots/projects.js`: `pickProjectGoal` (`dangerClock` includes `isIndoorChaseWaitActive`).
+  - `v2/src/bots/goalLadder.js`: `pickTier5Progress` (excludes `plan === 'shelter_wait'` from the T5 step hold so `danger_wait` exits cleanly on clock expiry).
+  - `v2/src/bots/needsBrain.js`: `state.lastChaseSeenSec` init/serialize/restore, and `tick` (`sheltering` clears `need === 'danger_wait'` once both `isDangerClockRunning` and `isIndoorChaseWaitActive` are false).
+- **Exact sequence of ticks that used to loop:**
+  1. `t = T0`: `bot4` outdoors sees `zombie3` chasing at 13–15 m (`chase20` / `seen12`). `evaluateDanger` sets `state.lastDangerSeenSec = T0`, `dangerActive = true` (switch `T5 -> T1`). `bot4` flees into `house_1` and closes `door_house_1` (`indoorsClosed = true`, `step = 'hiding'`).
+  2. Two failure modes fired:
+     - *Mode A (premature `clear` while clock running):* whenever `keepList` was empty (e.g. remembered zombie `> indoorKeepM (20 m)` or noise/bite set `lastDangerSeenSec` without a zombie in `keepList`), `indoorKeepActive = !indoorsClosed || keepList.length > 0` became `false`, ending T1 `clear` early.
+     - *Mode B (300 s simultaneous expiry — the 340 s / 160 s cycle):* behind the closed door `memory.scan` could not see `zombie3`, so `zombie3.seenAt` stayed frozen at `T_seen`. At `t = T_seen + 306` (~340 s after START), `nowSec - T_seen > 300`, so `getFreshZombies` returned `[]`, `clockRunning` became `false`, AND `projects.js:pickProjectGoal`'s `isDangerClockRunning` ALSO became `false` on that exact same tick. (Audit of `resumableStep` in `projects.js:339`, `INDOOR_PLANS` in `fallbackPlan.js:15`, and `lastDangerSeenSec` on `clear` confirmed `gear_search` is NOT in `INDOOR_PLANS`, so `pickProjectGoal` only emitted `gearUp/gear_search@furn_st_jude_hospital` because `isDangerClockRunning` was `false` on that tick; in addition, `goalLadder.js:267` + `needsBrain.js:266` had no exit for `shelter_wait` with `need === 'danger_wait'`, which would have been a forever-hold.)
+  3. Because `zombies.loseAfterSec = 20` real s (`7200` game s), `zombie3` was still outside at 13–15 m after 300 game s (0.83 real s). `bot4` picked `T5 gearUp/gear_search` (switch `T1 -> T5`), walked out ~160 game s later, saw `zombie3`, re-entered T1 (switch `T5 -> T1`), repeating every ~500 game s (2 switches/cycle -> 7 sw/hr > 6).
+- **Why it cannot loop now (and has no forever-hold):**
+  1. `evaluateDanger` ends T1 `clear` for an indoor closed-door bot based on `clockRunning` alone (never `keepList`), so T1 holds for `clockSec = 300 s` and always exits at `300..318 s` (keeping `WC-L3-50` `maxSingleStaleT1 <= 360 s`).
+  2. Whenever a chaser is seen within `chaseEnterM` (`20 m`, entry or keep) or an outdoor danger entry fires, `state.lastChaseSeenSec` (and `lastDangerSeenSec`) refreshes to the sight timestamp.
+  3. At `t = T_seen + 306`, T1 ends `clear` (`T1 -> T5`). On that tick `pickProjectGoal` evaluates `isDangerClockRunning(...) || isIndoorChaseWaitActive(state, nowSec, ctx.indoorsClosed, config)`. Since `indoorsClosed === true` and `nowSec - lastChaseSeenSec < 1200` (`4 * clockSec` = 20 game min = 3.3 real s), outdoor steps (`gear_search`, `explore`, `resumableStep`) are blocked and `bot4` enters `T5 shelter_wait` (`need: 'danger_wait'`).
+  4. **Exit guarantee (no forever-hold):** At `nowSec - lastChaseSeenSec >= 1200` with no fresh sight/noise, `isIndoorChaseWaitActive` returns `false`, `needsBrain.js` clears `sheltering`, and `goalLadder.js:pickTier5Progress` does not hold `shelter_wait`, so `bot4` leaves cleanly in T5 (0 switches). T1 (sight/noise/bite) and T2–T4 also preempt `shelter_wait` normally. Even against a camping chaser, cycle period is `>= 1360 s` -> at most 5 sw/hr (`<= 6`).
+
+### FIX 2 — Stuck outside the shelter door (`WC-L3-25`, STUCK=2, tile `19,80` outside `maple_house`)
+- **Files & functions changed:**
+  - `v2/src/bots/goalLadder.js`: `pickTier3Safety` (keeps user's `state.goal.plan === 'close_shelter_door'`-only hold; trims dead `enter_shelter` branch inside it).
+  - `v2/src/bots/needsSteps.js`: new `failShelterDoor`, `executeArrivalStep` (`enter_shelter`/`close_shelter_door` `_centreTries >= 3` cap), `executeMovingStep` (`doorStallSec >= 180` = 3 game min stalled `< 0.05 m/tick` within 1 tile of `doorId`).
+  - `v2/src/bots/targetFinders.js`: `findRestTarget` (checks `isEntryAvoided` on both `buildingId` and `doorId` in both loops), `findFleeShelterTarget` (also checks `doorObj.props.buildingId`).
+  - `v2/src/bots/needsBrain.js`: `state.doorStallSec` init/reset/restore; `stuck_30m` avoids both `targetId` and `doorId`.
+- **Exact sequence of ticks that used to stick:**
+  1. At night (`20:44`), `bot3` picks `T3 enter_shelter` (`targetId: 'maple_house'`, `doorId: 'door_maple_house'`, `ip: (19,82)`) and walks to `(19,80)` (outside tile of `door_maple_house`).
+  2. While a teammate inside at `(19,82)` runs `close_shelter_door`, `bot3` opens `door_maple_house` from `(19,80)` (`botBody.js:stepMovement` runs `openDoor` and returns `{ moving: true }` with 0 displacement, resetting `body.stuckTimeSec = 0`), stalling on `(19,80)` until `sameTileGameSec >= 1800` (`stuck_30m`). Similarly, in `executeArrivalStep`, `ensureInsideDoorCentre` returning `false` with a non-empty path retried forever.
+  3. After `stuck_30m`, `needsBrain.js` avoided only `state.goal.targetId` (`'maple_house'`), not `doorId` (`'door_maple_house'`). On the next tick, `findRestTarget`'s `recall('door')` loop only checked `isEntryAvoided` on `'door_maple_house'` (not its `buildingId`), immediately re-picking `(19,82)` via `(19,80)` and repeating the stall.
+- **Why it cannot stick or repeat now:**
+  1. Normal walking across `(19,80)` moves `0.12 m/tick >= 0.05 m`, keeping `doorStallSec = 0`.
+  2. If stalled `< 0.05 m/tick` within 1 tile of `doorId` for `180 game s` (3 game min — well before `stuck_30m`'s `1800 s`), OR if `ensureInsideDoorCentre` fails 3 times (`_centreTries >= 3`) or leaves an empty path, `failShelterDoor` writes `avoid(doorId, 'failed')` + `avoid(targetId, 'failed')` (or `close:<doorId>` for `close_shelter_door`) and calls `clearGoal(body)`. No hold outlives 3 game min.
+  3. `findRestTarget` now skips any candidate where EITHER `buildingId` OR `doorId` is avoided (`stuck`/`failed`), so `bot3` picks the next reachable shelter instead of repeating `(19,80)`.
+
+### FIX 3 — The doorstep rule (`WC-L2-23`)
+- **Files & functions changed:**
+  - `v2/src/bots/targetFinders.js`: new local `isFleeShelterSpotOk` used ONLY by `findFleeShelterTarget` (`isFleeSpotOk` unchanged for `pickFarthestTile`, `pickFleeAwayTile`, and `goalLadder.js:166`), plus `findFleeShelterTarget`'s `guarded` threshold (`gInfo.minDist <= dCfg.escapeDoorThreatM || gInfo.minDist < distSelf`).
+  - `v2/src/bots/needsSteps.js`: `flee_shelter` / `hide_close` falls cleanly to `hiding` if `ensureInsideDoorCentre` cannot build a path.
+- **Exact sequence of ticks that used to fail `WC-L2-23`:**
+  1. `WC-L2-23` places `bot1` on `door_maple_house`'s outside tile `(19,80)` `(39,161)` with `z_scare` at `(19,77)` `(39,155)` (`6 m` North). `door_maple_house`'s `exit` IP `(19,82)` `(39,165)` is `4 m` South of `bot1` and `10 m` South of `z_scare`.
+  2. Two rejections hit nearby doors in `findFleeShelterTarget`:
+     - `isFleeSpotOk` rejected any door `exit` IP `< 1.5 m` from the bot (e.g. already on/adjacent to the `exit` IP).
+     - `isGuardedByZombie` (`guardedTargetM = 12 m`) flagged `door_maple_house` (`10 m <= 12 m` from `z_scare`) as `guarded = true`, while `door_house_6` (`15.6 m > 12 m` from `z_scare`, `20 m` from `bot1`) had `guarded = false`. `valid.sort` put `guarded = false` first, so `bot1` skipped `door_maple_house` (`4 m` behind it) and fled 20 m to `door_house_6`, leaving `door_maple_house` open (`closed = false`).
+- **Why `WC-L2-23` passes now:**
+  1. `isFleeShelterSpotOk` accepts door IPs `< 1.5 m` when already on that IP or `dist(ip, threat) >= dist(bot, threat) - 0.5`; `isFleeSpotOk` stays untouched for away-tile pickers.
+  2. `findFleeShelterTarget` marks a door `guarded` only when a zombie is within `escapeDoorThreatM` (`4.5 m`) of the IP or closer to the IP than the bot is (`minDist < distSelf`). On `WC-L2-23`, `door_maple_house` has `minDist = 10 m > 4.5 m` and `10 m >= 4 m` -> `guarded = false`, `away = true`, `distSelf = 4 m < 20 m`, so `door_maple_house` wins over `door_house_6`.
+  3. `bot1` runs 2 tiles inside to `(19,82)` (~27 ticks @ 3.0 m/s), `ensureInsideDoorCentre` sees `dist <= 0.25 m`, `tryCloseDoorSafe` closes `door_maple_house` (`isClosedDoor === true`), and 0-distance arrivals go straight through `startGoal -> executeArrivalStep` (`flee_shelter`/`hide_close`).
+
+## 2. KEEP Verification (L3.15.2)
+- **Part A — User's 6 edits from L3.15.0:**
+  1. `worldCheckL3Value.js` line 88 `clock` destructure: **kept**.
+  2. `lookAround.js` `advanceBuildingSweep` `planVersion`: **kept** (untouched).
+  3. `save/replay.js` `setAiProjectPlan` day arg: **kept** (untouched).
+  4. `goalLadder.js` `pickTier5Progress` night indoors `shelter_wait` (except `home_barricade_window`): **kept**.
+  5. `dangerModel.js` `indoorsClosed` check: **kept** in unified `checkEntryThreat` / `isIndoorNearThreat`.
+  6. `dangerModel.js` `noEnterZombie` chaser within `chaseEnterM`: **kept** in unified `checkEntryThreat`.
+- **Part A — The 8 fixes of `16e0f73`:** (1) `replanTriggers.js` dawn wait — **kept**; (2) `WC-L3-64` stocked setup — **kept**; (3) `lookAround.js` T1/T2 cancel marks swept — **kept**; (4) `pickTier2Critical` thirst/hunger before heal unless bandage/medkit carried — **kept**; (5) `projects.js` `estimateSupplyDays` excludes empty/broken/locked — **kept**; (6) `goalCommit.js` 400-tick cap — **kept**; (7) 12 m enter rule in `dangerModel.js` — **kept**; (8) `brain.avoidSec: 1800` — **kept**.
+- **Part A — Earlier KEEP 1–20 & N3/N4/N5:**
+  - KEEP 1–13, 15–19: **kept** (`ensureWaterSlot` + comment, `tryCloseDoorSafe`/`doorCloseWaitUntil`/`canCloseDoor`, `pickTier3Safety` `config` & `recentWaveAtSec`, fence `2/50/0.65`, `[death]` append-only, `doors.length > 1`, visual-only clutter, no forced unarmed fist-fight, `WC-L3-57/58` `fire_axe` + `equipBest`, `FALLBACK_PLAN` exact order, strict plan order + `plan_skip`, per-bot AI settings & `FORBIDDEN_FIELDS`, neutral 8-section dawn prompt + 15-word `aiNote`, `strategyHud.js`, `deathTag.js`, Part 1 body fixes).
+  - KEEP 14 (`setAiGoal` stub): **stays deleted** (replaced on purpose in L3.15.1).
+  - KEEP 20 (`staleT1Release`): **superseded by `dangerModel.js`**, same behaviour.
+  - N3 arrival-only sweep, N4 `pickForBot`, N5 ungated T1 `hide_close -> hide_barricade -> hide_wait` (`WC-L2-39`): **kept**.
+- **Part B — L3.15.1 & user's hold edit:**
+  - `checkEntryThreat`, 25 m hysteresis & staleStop: **kept** (closed-door `clear` simplified in FIX 1 to rely on `clockRunning` alone, plus T5 `isIndoorChaseWaitActive`).
+  - FIX B (`flee_shelter` hold across doorstep, `checkFleeProgress` shelter progress, real-stall `timeout` avoids): **kept**.
+  - FIX C (`close_shelter_door` hold & `close:<doorId>` avoid; `tryCloseDoorSafe`/`doorCloseWaitUntil` untouched): **kept**.
+  - User's `pickTier3Safety` `close_shelter_door`-only hold edit: **kept** (dead `enter_shelter` branch inside it trimmed).
+  - All L3.15.1 World Check fixes (`WC-L2-23` parks bots 2–4, `WC-L3-30`, `-29`, renames, `WC-L3-42` dropped): **kept**.
+- **Protected files (byte-identical / untouched):** `testScript.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`, `town.json`, `lootTables.json`, `assets/*`.
+
+## 3. Checks Potentially Affected (for Node verification)
+- **`WC-L3-50` (primary — FIX 1):** Expected PASS (`<= 6` sw/hr, stale T1 `<= 360 s`, total 3-day flips `<= 110`).
+- **`WC-L3-25` (primary — FIX 2):** Expected PASS (`STUCK <= 1`, `PATH_FAIL <= 3`, `>= 1` armed bot).
+- **`WC-L2-23` (primary — FIX 3):** Expected PASS (flee into `maple_house`, door closed from inside).
+- **`WC-L3-63`, `WC-L3-55`, `WC-L3-62`, `WC-L2-17`:** Touched indirectly by FIX 1 (20 game-min closed-door wait after chasing zombie) and FIX 2 (3 game-min shelter-door stall exit); all expected to remain PASS.

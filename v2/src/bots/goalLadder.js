@@ -219,13 +219,13 @@ export function pickTier3Safety(ctx) {
     }
   }
 
-  // FIX C: hold an in-progress night close_shelter_door / enter_shelter walk until arrival, close, fail, or T1/T2
+  // FIX C + FIX 2: hold only night close_shelter_door walk (never enter_shelter) until arrival, close, fail, stall, or T1/T2
   if (inShelterWin && state.goal?.tier === 3 && state.step === 'moving' &&
       state.goal.plan === 'close_shelter_door' &&
       state.goal.ip && isReachable(world, curTile, state.goal.ip)) {
     const gDoor = state.goal.doorId;
     const closeOk = !gDoor || (canCloseDoor(body, world, gDoor) && !isAvoided(state, `close:${gDoor}`, state.gameTimeSec));
-    if (state.goal.plan === 'enter_shelter' || (lc.closeShelterDoorAtNight && indoors && closeOk)) {
+    if (lc.closeShelterDoorAtNight && indoors && closeOk) {
       return state.goal;
     }
   }
@@ -264,7 +264,7 @@ export function pickTier5Progress(ctx) {
     return { tier: 5, name: 'shelter', score: 1, need: 'night', needVal: Math.round(Number(world.getTime?.()?.hourFloat ?? lc.shelterHour)), targetId: indoors.id, ip: null, plan: 'shelter_wait', planVersion: Number(state?.projects?.planVersion ?? 0) };
   }
   const curPlanVer = Number(state?.projects?.planVersion ?? 0);
-  if (state.goal?.tier === 5 && state.step !== 'idle' && state.goal.planVersion === curPlanVer) {
+  if (state.goal?.tier === 5 && state.step !== 'idle' && state.goal.plan !== 'shelter_wait' && state.goal.planVersion === curPlanVer) {
     return state.goal;
   }
   return pickProjectGoal(ctx);

@@ -246,7 +246,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
   }
 
   function formatDownloadLog(meta = {}) {
-    const version = meta.version || 'v2.L3.15.1';
+    const version = meta.version || 'v2.L3.15.2';
     const seed = meta.seed ?? '-';
     const mapId = meta.mapId || 'town';
     const date = meta.date || new Date().toISOString();

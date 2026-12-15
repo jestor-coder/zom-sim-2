@@ -273,7 +273,7 @@ export function checkL3PlanReviewAndDownloadLog(options = {}) {
   // Sync brain project state for Download Log
   brain.tick(bot, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: st.gameTimeSec, gameSec: 18 });
   const txt = bots.botLog.formatDownloadLog({
-    version: 'v2.L3.15.1', seed: 1361, mapId: world.getMapInfo().id, config,
+    version: 'v2.L3.15.2', seed: 1361, mapId: world.getMapInfo().id, config,
     zombieStats: zombies.getStats(),
     projectsLines: bots.getProjectsLogLines(),
   });

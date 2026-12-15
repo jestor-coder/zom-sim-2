@@ -68,6 +68,13 @@ export function isDangerClockRunning(state, nowSec, config = null) {
   return (Number(nowSec) - state.lastDangerSeenSec) < clockSec;
 }
 
+// FIX 1 (L3.15.2): indoor closed-door post-chase wait in T5 shelter_wait (4 * clockSec = 1200 s = 3.3 real s)
+export function isIndoorChaseWaitActive(state, nowSec, indoorsClosed, config = null) {
+  if (!indoorsClosed || !state || !Number.isFinite(state.lastChaseSeenSec)) return false;
+  const { clockSec } = resolveDangerConfig(config);
+  return (Number(nowSec) - state.lastChaseSeenSec) < (clockSec * 4);
+}
+
 function isChasingBot(zMem, body, liveMap) {
   const lz = liveMap ? liveMap.get(zMem.id) : null;
   if (lz) return !lz.dead && lz.hp > 0 && lz.targetId === body.id && CHASE_STATES.has(String(lz.state || ''));
@@ -135,10 +142,18 @@ export function evaluateDanger(body, world, state, ctx = {}, config = null) {
   const keepNoise = indoorsClosed ? null : noiseExit.latestAt;
   const hasFreshWithinExit = keepList.length > 0 || Number.isFinite(keepNoise);
 
-  // Update the one shared danger clock
+  const chasers = allFresh.filter((z) => z.dist <= dCfg.chaseEnterM && isChasingBot(z, body, liveMap));
+
+  // Update the one shared danger clock & chaser-seen stamp (FIX 1: refresh on chaser sight in entry or keep)
   if (commit && state) {
+    if (chasers.length > 0) {
+      const cTs = maxFreshTs(chasers, null, nowSec);
+      if (!Number.isFinite(state.lastChaseSeenSec) || cTs > state.lastChaseSeenSec) state.lastChaseSeenSec = cTs;
+      if (!Number.isFinite(state.lastDangerSeenSec) || cTs > state.lastDangerSeenSec) state.lastDangerSeenSec = cTs;
+    }
     if (entry.active && Number.isFinite(entry.ts)) {
       if (!Number.isFinite(state.lastDangerSeenSec) || entry.ts > state.lastDangerSeenSec) state.lastDangerSeenSec = entry.ts;
+      if (!indoorsClosed && (!Number.isFinite(state.lastChaseSeenSec) || entry.ts > state.lastChaseSeenSec)) state.lastChaseSeenSec = entry.ts;
     } else if (wasInDanger && hasFreshWithinExit) {
       const ts = maxFreshTs(keepList, keepNoise, nowSec);
       if (!Number.isFinite(state.lastDangerSeenSec) || ts > state.lastDangerSeenSec) state.lastDangerSeenSec = ts;
@@ -146,10 +161,9 @@ export function evaluateDanger(body, world, state, ctx = {}, config = null) {
   }
 
   const clockRunning = isDangerClockRunning(state, nowSec, config);
-  const indoorKeepActive = !indoorsClosed || keepList.length > 0;
   const t1HeldSec = (wasInDanger && Number.isFinite(state?.t1SinceGameSec)) ? Math.max(0, nowSec - state.t1SinceGameSec) : 0;
   const quietSec = Number.isFinite(state?.lastDangerSeenSec) ? Math.max(0, nowSec - state.lastDangerSeenSec) : t1HeldSec;
-  // FIX A: stale stop only ends T1 when entry test is false AND nothing fresh keeps exitM/clock alive past staleT1Sec (330 s)
+  // FIX A + FIX 1: clockRunning alone decides indoor/outdoor clear end (never depends on keepList); staleStop stays safety net
   const staleStop = wasInDanger && !entry.active && !hasFreshWithinExit && quietSec >= dCfg.staleT1Sec;
 
   let inDanger = false;
@@ -165,7 +179,7 @@ export function evaluateDanger(body, world, state, ctx = {}, config = null) {
     inDanger = true;
     started = !wasInDanger;
     reason = entry.reason;
-  } else if (wasInDanger && clockRunning && indoorKeepActive) {
+  } else if (wasInDanger && clockRunning) {
     inDanger = true;
   } else if (wasInDanger) {
     inDanger = false;

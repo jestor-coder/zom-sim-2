@@ -15,7 +15,7 @@ import { resolveLadderConfig, isInShelterWindow, pickGoalFromLadder, isIndoorsDo
 import { executeArrivalStep, executeFightStep, executeBuildingStep, executeHidingStep, executeMovingStep } from './needsSteps.js';
 import { executeLookAroundScan, cancelBuildingSweep } from './lookAround.js';
 import { createProjectState, normalizeProjectState, updateProjectPlanning, buildProjectsSummary } from './projects.js';
-import { evaluateDanger, checkFleeProgress } from './dangerModel.js';
+import { evaluateDanger, checkFleeProgress, isDangerClockRunning, isIndoorChaseWaitActive } from './dangerModel.js';
 import { createAvoidState, pruneAvoid, avoid, recordFail, isAvoided, clear as clearAvoid, serializeAvoidState, restoreAvoidState } from './avoidList.js';
 
 const SECONDS_PER_GAME_DAY = 24 * 60 * 60;
@@ -59,7 +59,7 @@ export function createNeedsBrain(botIndex = 0) {
     lastPick: null, switchJournal: [], lastTileKey: '', sameTileGameSec: 0,
     dangerActive: false, fleeMoveRealSec: 0, fleeSameTileRealSec: 0, fleeBestDist: null, fleeBestGoalDist: null,
     sweptBuildings: {}, sweep: null, stepWalkSec: 0, resumableStep: null,
-    lastHp: null, lastBittenGameSec: null, lastFleeGameSec: null, lastDangerSeenSec: null,
+    lastHp: null, lastBittenGameSec: null, lastFleeGameSec: null, lastDangerSeenSec: null, lastChaseSeenSec: null, doorStallSec: 0,
     t1SinceGameSec: null, lastPathFailGameSec: null, lastActiveTier: null, tierSwitches: {},
     criticalSinceSec: null, lastEatDrinkHarvestSec: null,
     tickCount: 0, goalStartTick: null, commitLogTick: -1, projects: createProjectState(),
@@ -81,7 +81,7 @@ export function createNeedsBrain(botIndex = 0) {
   function clearGoal(body, { keepDanger = false } = {}) {
     state.goal = null; state.step = 'idle'; state.nextVerb = null; state.rethinkTimer = 0;
     state.sameTileGameSec = 0; state.fleeMoveRealSec = 0; state.fleeSameTileRealSec = 0; state.fleeBestDist = null; state.fleeBestGoalDist = null;
-    state.stepWalkSec = 0; state.goalStartTick = null; state.commitLogTick = -1;
+    state.stepWalkSec = 0; state.doorStallSec = 0; state.goalStartTick = null; state.commitLogTick = -1;
     if (!keepDanger && !state.dangerActive) state.t1SinceGameSec = null;
     if (body) { body.running = false; body.clearPath(); body.currentAction = null; }
   }
@@ -213,7 +213,9 @@ export function createNeedsBrain(botIndex = 0) {
     if (state.goal?.targetId && body.memory && !body.memory.knows(state.goal.targetId)) clearGoal(body);
     if (state.step === 'moving' && state.sameTileGameSec >= 1800) {
       if (botLog) botLog.record(world.getTime(), body.id, 'stuck', `${cur.tx},${cur.tz}`, { ok: false, reason: 'stuck_30m', goal: state.goal?.name || 'idle', tier: state.goal?.tier ?? null, step: state.step, gameTimeSec: state.gameTimeSec });
-      if (state.goal?.targetId) avoid(state, state.goal.targetId, 'stuck', state.gameTimeSec, { config, botLog, botId: body.id, world });
+      const sOpts = { config, botLog, botId: body.id, world };
+      if (state.goal?.targetId) avoid(state, state.goal.targetId, 'stuck', state.gameTimeSec, sOpts);
+      if (state.goal?.doorId) avoid(state, state.goal.doorId, 'stuck', state.gameTimeSec, sOpts);
       clearGoal(body);
     }
 
@@ -263,7 +265,12 @@ export function createNeedsBrain(botIndex = 0) {
       if (botLog) botLog.record(world.getTime(), body.id, v, 'self', res);
       clearGoal(body, { keepDanger: danger.inDanger }); if (!danger.inDanger) return;
     }
-    if (state.step === 'sheltering' && state.goal?.need !== 'danger_wait' && !isInShelterWindow(world, cfg, config)) clearGoal(body);
+    if (state.step === 'sheltering') {
+      const keepWait = state.goal?.need === 'danger_wait'
+        ? (isDangerClockRunning(state, state.gameTimeSec, config) || isIndoorChaseWaitActive(state, state.gameTimeSec, indoorsClosed, config))
+        : isInShelterWindow(world, cfg, config);
+      if (!keepWait) clearGoal(body);
+    }
     updateProjectPlanning(body, world, state, botLog, config, { isBlacklisted });
 
     // === LADDER GATE ===
@@ -323,10 +330,10 @@ export function createNeedsBrain(botIndex = 0) {
     state.fleeMoveRealSec = Number.isFinite(data.fleeMoveRealSec) ? Number(data.fleeMoveRealSec) : 0;
     state.fleeSameTileRealSec = Number.isFinite(data.fleeSameTileRealSec) ? Number(data.fleeSameTileRealSec) : 0;
     state.fleeBestDist = Number.isFinite(data.fleeBestDist) ? Number(data.fleeBestDist) : null; state.fleeBestGoalDist = Number.isFinite(data.fleeBestGoalDist) ? Number(data.fleeBestGoalDist) : null;
-    state.stepWalkSec = Number.isFinite(data.stepWalkSec) ? Number(data.stepWalkSec) : 0;
+    state.stepWalkSec = Number.isFinite(data.stepWalkSec) ? Number(data.stepWalkSec) : 0; state.doorStallSec = Number.isFinite(data.doorStallSec) ? Number(data.doorStallSec) : 0;
     state.resumableStep = data.resumableStep && typeof data.resumableStep === 'object' ? JSON.parse(JSON.stringify(data.resumableStep)) : null;
     state.sweep = data.sweep && typeof data.sweep === 'object' ? JSON.parse(JSON.stringify(data.sweep)) : null;
-    for (const k of ['lastHp', 'lastBittenGameSec', 'lastFleeGameSec', 'lastDangerSeenSec', 't1SinceGameSec', 'lastPathFailGameSec', 'criticalSinceSec', 'lastEatDrinkHarvestSec']) state[k] = Number.isFinite(data[k]) ? Number(data[k]) : null;
+    for (const k of ['lastHp', 'lastBittenGameSec', 'lastFleeGameSec', 'lastDangerSeenSec', 'lastChaseSeenSec', 't1SinceGameSec', 'lastPathFailGameSec', 'criticalSinceSec', 'lastEatDrinkHarvestSec']) state[k] = Number.isFinite(data[k]) ? Number(data[k]) : null;
     state.lastActiveTier = Number.isFinite(data.lastActiveTier) ? Number(data.lastActiveTier) : (state.goal ? state.goal.tier : null);
     state.projects = normalizeProjectState(data.projects);
   }

@@ -1,9 +1,4 @@
-// === NEEDS_STEPS ===
-// Pure arrival & combat step execution helpers for needsBrain.js.
-// Preserves KEEP 1 (ensureWaterSlot), KEEP 2-3 (tryCloseDoorSafe), KEEP 19 (ensureInsideDoorCentre).
-// Uses avoidList (N2), dangerModel clock (N1), and N7 lastEatDrinkHarvestSec tracking.
-// Zero Three.js, zero DOM, zero window.
-
+// === NEEDS_STEPS === (Pure arrival/combat/moving steps; KEEP 1-3,19, N1/N2/N7, FIX 2 door stall)
 import { isClosedDoor } from '../world/worldIndex.js';
 import { moveTo, breakDoor, closeDoor, barricadeDoor, barricadeWindow, breakWindow, climbWindow, chopTree, fillWater, fillAllBottles, drinkFromSource, searchContainer, pickUp, drop, eat, drink, harvestGarden, tendGarden } from './botActions.js';
 import { buildFenceSegment, resolveFenceConfig } from './buildFence.js';
@@ -41,6 +36,11 @@ function ensureInsideDoorCentre(state, body, world, doorId) {
   return false; // never close while outside or on the door tile
 }
 
+function failShelterDoor(state, body, g, avoidOpts, clearGoal) {
+  if (g.plan === 'close_shelter_door' && g.doorId) avoid(state, `close:${g.doorId}`, 'failed', state.gameTimeSec, avoidOpts);
+  else { if (g.doorId) avoid(state, g.doorId, 'failed', state.gameTimeSec, avoidOpts); if (g.targetId) avoid(state, g.targetId, 'failed', state.gameTimeSec, avoidOpts); }
+  clearGoal(body);
+}
 const SINGLE_COPY_SET = new Set([...WEAPON_ITEM_IDS, ...ARMOUR_ITEM_IDS, 'backpack', 'flashlight']);
 export function makeRoomFor(body, world, itemId, config, ctx = {}, botLog = null) {
   if (!body || !world || !itemId) return false;
@@ -126,7 +126,7 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     clearGoal(body); return;
   }
   if (g.plan === 'flee_shelter' || g.plan === 'hide_close') {
-    if (g.doorId && !ensureInsideDoorCentre(state, body, world, g.doorId)) return;
+    if (g.doorId && !ensureInsideDoorCentre(state, body, world, g.doorId) && body.path.length) return;
     if (g.doorId && tryCloseDoorSafe(body, world, g.doorId, botLog) && recordSuccess) recordSuccess(g.doorId);
     state.step = 'hiding'; state.goal.name = 'hide'; state.goal.plan = 'hide_here'; state.goal.tier = 1; state.rethinkTimer = 0;
     body.clearPath(); body.currentAction = { type: 'idle', hiding: true, targetId: g.targetId }; return;
@@ -172,7 +172,8 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
   }
   if (g.plan === 'enter_shelter' || g.plan === 'close_shelter_door') {
     if (g.doorId && !ensureInsideDoorCentre(state, body, world, g.doorId)) {
-      if (!body.path.length) { if (g.plan === 'close_shelter_door') avoid(state, `close:${g.doorId}`, 'failed', state.gameTimeSec, avoidOpts); clearGoal(body); }
+      g._centreTries = (Number(g._centreTries) || 0) + 1;
+      if (!body.path.length || g._centreTries >= 3) failShelterDoor(state, body, g, avoidOpts, clearGoal);
       return;
     }
     if (g.doorId) {
@@ -359,40 +360,35 @@ export function executeBuildingStep(state, body, world, stepGameSec, ctx, cfg, h
   clearGoal(body);
 }
 
-// === EXECUTE_HIDING_STEP (B21 / P24; P25 hide-sweep deleted) ===
 export function executeHidingStep(state, body, world, cur, botLog, config, cfg) {
   body.running = false; body.currentAction = { type: 'idle', hiding: true, targetId: state.goal?.targetId || null };
-  if ((body.thirst <= cfg.hideBreakNeedAt || body.hunger <= cfg.hideBreakNeedAt) && isHideSafeToBreak(body, world, cfg, state.gameTimeSec, config)) {
-    state.rethinkTimer = 0;
-  }
+  if ((body.thirst <= cfg.hideBreakNeedAt || body.hunger <= cfg.hideBreakNeedAt) && isHideSafeToBreak(body, world, cfg, state.gameTimeSec, config)) state.rethinkTimer = 0;
 }
-
 export function executeMovingStep(state, body, world, dt, stepGameSec, botLog, config, cfg, helpers) {
   const { clearGoal, recordFailure } = helpers;
-  // P22 / N2: plan step walk timeout (5 game h on upgradeGear -> avoid timeout)
   if (state.goal?.name === 'upgradeGear' && state.goal.targetId) {
-    const vc = resolveValuesConfig(config);
-    state.stepWalkSec = (Number(state.stepWalkSec) || 0) + stepGameSec;
-    if (state.stepWalkSec >= vc.upgradeTargetMaxGameSec) {
-      avoid(state, state.goal.targetId, 'timeout', state.gameTimeSec, { config, botLog, botId: body.id, world });
-      clearGoal(body); return;
-    }
+    const vc = resolveValuesConfig(config); state.stepWalkSec = (Number(state.stepWalkSec) || 0) + stepGameSec;
+    if (state.stepWalkSec >= vc.upgradeTargetMaxGameSec) { avoid(state, state.goal.targetId, 'timeout', state.gameTimeSec, { config, botLog, botId: body.id, world }); clearGoal(body); return; }
   }
   body.running = state.goal?.name === 'flee';
+  const prevX = body.x, prevZ = body.z;
   const st = body.stepMovement(world, dt, { botLog });
-  if (st.arrived) {
-    executeArrivalStep(state, body, world, botLog, config, cfg, helpers);
-  } else if (st.blocked) {
-    const curT = body.getTile(world);
-    const tId = state.goal?.targetId || (state.goal?.ip ? `${state.goal.ip.tx},${state.goal.ip.tz}` : '-');
+  if (!st.arrived && !st.blocked && state.goal?.doorId && (state.goal.plan === 'enter_shelter' || state.goal.plan === 'close_shelter_door')) {
+    const dObj = world.getObject(state.goal.doorId), bt = body.getTile(world), moved = Math.hypot(body.x - prevX, body.z - prevZ);
+    if (dObj && Math.abs(bt.tx - dObj.tx) + Math.abs(bt.tz - dObj.tz) <= 1 && moved < 0.05) {
+      state.doorStallSec = (Number(state.doorStallSec) || 0) + stepGameSec;
+      if (state.doorStallSec >= 180) { failShelterDoor(state, body, state.goal, { config, botLog, botId: body.id, world }, clearGoal); return; }
+    } else if (moved >= 0.05) state.doorStallSec = 0;
+  }
+  if (st.arrived) { executeArrivalStep(state, body, world, botLog, config, cfg, helpers); }
+  else if (st.blocked) {
+    const curT = body.getTile(world), tId = state.goal?.targetId || (state.goal?.ip ? `${state.goal.ip.tx},${state.goal.ip.tz}` : '-');
     state.lastPathFailGameSec = state.gameTimeSec;
     if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', tId, { ok: false, reason: 'path_blocked', targetId: tId, fromTile: curT, toTile: state.goal?.ip || null, goal: state.goal?.name || 'idle', tier: state.goal?.tier ?? null, step: state.step, gameTimeSec: state.gameTimeSec });
     if (state.goal?.name === 'lookAround' && state.goal.targetId) {
       if (state.sweep && !state.sweep.searchedIds.includes(state.goal.targetId)) state.sweep.searchedIds.push(state.goal.targetId);
       avoid(state, state.goal.targetId, 'failed', state.gameTimeSec, { config, botLog, botId: body.id, world });
-    } else {
-      recordFailure(body, world, state.goal?.targetId, 'path_blocked', cfg, config, false, state.goal?.tier);
-    }
+    } else recordFailure(body, world, state.goal?.targetId, 'path_blocked', cfg, config, false, state.goal?.tier);
     clearGoal(body);
   }
 }

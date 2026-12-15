@@ -8,7 +8,7 @@ import { hasUsableWeapon, hasGunWithAmmo } from './equip.js';
 import { findFenceBuildTarget, findSeenWindowToBarricade, resolveFenceConfig } from './buildFence.js';
 import { bestWeaponValue, resolveValuesConfig } from './itemValue.js';
 import { findBestUpgradeTarget } from './placeRep.js';
-import { isDangerClockRunning } from './dangerModel.js';
+import { isDangerClockRunning, isIndoorChaseWaitActive } from './dangerModel.js';
 import { isAvoided, isGuardedByZombie } from './avoidList.js';
 import { FALLBACK_PLAN, isBackupEvening, isBackupProjectAllowed, isStepBlockedByDangerClock, buildBackupEveningHomeGoal } from './fallbackPlan.js';
 import {
@@ -331,7 +331,7 @@ export function pickProjectGoal(ctx) {
   const ps = state.projects;
   if (!ps.skippedToday || typeof ps.skippedToday !== 'object') ps.skippedToday = {};
   const planVer = Number(ps.planVersion || 0);
-  const dangerClock = isDangerClockRunning(state, state.gameTimeSec, config);
+  const dangerClock = isDangerClockRunning(state, state.gameTimeSec, config) || isIndoorChaseWaitActive(state, state.gameTimeSec, ctx.indoorsClosed, config);
   const stepCtx = { ...ctx, dangerClockRunning: dangerClock };
   if (state.resumableStep && state.resumableStep.planVersion === planVer) {
     const r = state.resumableStep; state.resumableStep = null;

@@ -185,7 +185,7 @@ export function checkL3RunSaveRoundTrip(options = {}) {
   bot.hunger = 61; bot.thirst = 52; bot.addItem('bat', 1);
   const fakeKey = makeFakeKey('22');
   const fc = makeFakeClockAndTimers();
-  const dLog = createDecisionLog({ version: 'v2.L3.15.1', seed: world.getSeed(), mapId: world.getMapInfo().id, startDay: 1, startHour: 8, aiBotId: 'bot1' });
+  const dLog = createDecisionLog({ version: 'v2.L3.15.2', seed: world.getSeed(), mapId: world.getMapInfo().id, startDay: 1, startHour: 8, aiBotId: 'bot1' });
 
   let savedObj = null;
   const settings = { enabled: true, provider: 'groq', model: 'qwen/qwen3.8-27b', apiKey: fakeKey, aiBotId: 'bot1' };
@@ -195,7 +195,7 @@ export function checkL3RunSaveRoundTrip(options = {}) {
     nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer,
     onDecision: (rec) => {
       dLog.record(rec, fakeKey);
-      savedObj = buildRunSave({ world, botManager: bots, zombieManager: zombies, clock, seed: world.getSeed(), decisionLog: dLog, version: 'v2.L3.15.1' });
+      savedObj = buildRunSave({ world, botManager: bots, zombieManager: zombies, clock, seed: world.getSeed(), decisionLog: dLog, version: 'v2.L3.15.2' });
     },
   });
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 0, forceProjectPlan: true });
@@ -234,7 +234,7 @@ export function checkL3DecisionLogAndReplay(options = {}) {
   };
   const recSb = setup();
   if (!recSb) return { pass: false, details: 'rawMap missing' };
-  const dLog = createDecisionLog({ version: 'v2.L3.15.1', seed: recSb.world.getSeed(), mapId: recSb.world.getMapInfo().id, startDay: 1, startHour: 8, aiBotId: 'bot1' });
+  const dLog = createDecisionLog({ version: 'v2.L3.15.2', seed: recSb.world.getSeed(), mapId: recSb.world.getMapInfo().id, startDay: 1, startHour: 8, aiBotId: 'bot1' });
   const fc = makeFakeClockAndTimers();
   const fakeKey = makeFakeKey('23');
   const testCfg = { ...(recSb.config || {}), ai: { ...(recSb.config?.ai || {}), minGapRealSec: 1 } };
