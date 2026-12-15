@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.15.2",
+  "version": "v2.L3.15.3",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -2505,7 +2505,10 @@
       "exitM": 25,
       "clockSec": 300,
       "indoorKeepM": 20,
-      "staleExtraSec": 30
+      "staleExtraSec": 30,
+      "chaseWaitSec": 1200,
+      "chaseWaitCapSec": 2520,
+      "chaseWaitDayCapSec": 6900
     },
     "ladder": {
       "gunCloseKeepFightM": 3.5,
@@ -3002,4 +3005,3 @@
     "edgeMarginTiles": 6
   }
 }
-

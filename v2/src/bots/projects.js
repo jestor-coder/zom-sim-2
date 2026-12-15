@@ -10,7 +10,7 @@ import { bestWeaponValue, resolveValuesConfig } from './itemValue.js';
 import { findBestUpgradeTarget } from './placeRep.js';
 import { isDangerClockRunning, isIndoorChaseWaitActive } from './dangerModel.js';
 import { isAvoided, isGuardedByZombie } from './avoidList.js';
-import { FALLBACK_PLAN, isBackupEvening, isBackupProjectAllowed, isStepBlockedByDangerClock, buildBackupEveningHomeGoal } from './fallbackPlan.js';
+import { FALLBACK_PLAN, isBackupEvening, isBackupProjectAllowed, isStepBlockedByDangerClock, pickIndoorWaitWork, pickShelterCapResolution, buildBackupEveningHomeGoal } from './fallbackPlan.js';
 import {
   getTargetIp, isReachable, findFoodContainerTarget, findWaterTarget, findWaterContainerTarget,
   findGardenTarget, findTendGardenTarget, findGearContainerTarget, findTreeTarget,
@@ -151,7 +151,7 @@ function nextStepSecureHome(ctx, homeSec, pc, isBlk, isGuarded) {
   if (!homeObj) return null;
   const woodQty = body.countItem('wood'); const fCfg = resolveFenceConfig(config);
   const canOut = !ctx.dangerClockRunning && !ctx.inShelterWin && !ctx.isNight;
-  if (homeSec.missingBar > 0 && woodQty >= 1) {
+  if (homeSec.missingBar > 0 && woodQty >= 1 && (canOut || ctx.indoorsBldgId === homeObj.id)) {
     const win = findSeenWindowToBarricade(body, world, curTile, homeObj.id, isBlk);
     if (win && !isGuarded(win.ip)) return { tier: 5, name: 'barricadeHome', score: 50, need: 'base', needVal: Math.round(homeSec.progress * 100), targetId: win.id, windowId: win.id, ip: win.ip, plan: 'home_barricade_window', projectId: 'secureHome' };
     const doors = getBuildingDoors(world, homeObj);
@@ -331,12 +331,14 @@ export function pickProjectGoal(ctx) {
   const ps = state.projects;
   if (!ps.skippedToday || typeof ps.skippedToday !== 'object') ps.skippedToday = {};
   const planVer = Number(ps.planVersion || 0);
-  const dangerClock = isDangerClockRunning(state, state.gameTimeSec, config) || isIndoorChaseWaitActive(state, state.gameTimeSec, ctx.indoorsClosed, config);
+  if (state.shelterCapPending && indoors) { const capStep = pickShelterCapResolution(ctx, planVer, { getBuildingDoors, isReachable }); if (capStep) return capStep; }
+  const capBlocked = Boolean(indoors && (state.shelterStayCapped || (ctx.isDaytime && Number(state.dayWaitSec || 0) >= Number(ctx.dCfg?.chaseWaitDayCapSec ?? 6900))));
+  const dangerClock = !capBlocked && (isDangerClockRunning(state, state.gameTimeSec, config) || isIndoorChaseWaitActive(state, state.gameTimeSec, ctx.indoorsClosed, config, ctx.isDaytime));
   const stepCtx = { ...ctx, dangerClockRunning: dangerClock };
   if (state.resumableStep && state.resumableStep.planVersion === planVer) {
     const r = state.resumableStep; state.resumableStep = null;
     const targetGone = r.targetId && ((body.memory && !body.memory.knows(r.targetId)) || isAvoided(state, r.targetId, state.gameTimeSec));
-    if (!targetGone && !isStepBlockedByDangerClock(r, dangerClock)) return { ...r, tier: 5 };
+    if (!targetGone && !isStepBlockedByDangerClock(r, dangerClock, stepCtx)) return { ...r, tier: 5 };
   }
   const ev = evaluateProjects(body, world, state, config, { isBlacklisted });
   const day = Math.max(1, Math.floor(Number(world?.getTime?.()?.day ?? 1)));
@@ -361,7 +363,7 @@ export function pickProjectGoal(ctx) {
       if (useEv && !isBackupProjectAllowed(id, { evening: true })) continue;
       const step = p.nextStep(stepCtx);
       if (!step) { logSkip(id, 'impossible'); continue; }
-      if (isStepBlockedByDangerClock(step, dangerClock)) continue;
+      if (isStepBlockedByDangerClock(step, dangerClock, stepCtx)) continue;
       ps.activeId = id; ps.stepIndex = i + 1; ps.stepTotal = list.length; ps.stepCursor = i;
       return { ...step, tier: 5, projectId: id, planVersion: planVer };
     }
@@ -370,11 +372,12 @@ export function pickProjectGoal(ctx) {
   const hit = tryList(planList, startIdx, ps.planSource) || (startIdx > 0 ? tryList(planList, 0, ps.planSource) : null) || (!isFallback ? tryList(FALLBACK_PLAN, 0, 'fallback') : null);
   if (hit) return hit;
   if (indoors && (dangerClock || ctx.inShelterWin || evening)) {
+    if (dangerClock && !ctx.inShelterWin) { const work = pickIndoorWaitWork(stepCtx, planVer, { getTargetIp, isReachable }); if (work) return work; }
     return { tier: 5, name: 'shelter', score: 1, need: dangerClock ? 'danger_wait' : 'night', needVal: 0, targetId: indoors.id, ip: null, plan: 'shelter_wait', planVersion: planVer };
   }
   ps.activeId = 'explore'; ps.stepIndex = planList.length; ps.stepTotal = planList.length;
   const exp = ev.byId.get('explore').nextStep(stepCtx);
-  return isStepBlockedByDangerClock(exp, dangerClock)
+  return isStepBlockedByDangerClock(exp, dangerClock, stepCtx)
     ? { tier: 5, name: 'shelter', score: 1, need: 'danger_wait', needVal: 0, targetId: indoors?.id || null, ip: null, plan: 'shelter_wait', planVersion: planVer }
     : { ...exp, planVersion: planVer };
 }

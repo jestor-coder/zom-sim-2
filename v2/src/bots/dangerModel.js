@@ -20,6 +20,9 @@ export function resolveDangerConfig(config = null) {
     indoorKeepM: Math.max(4, Number(d.indoorKeepM ?? 20)),
     staleExtraSec,
     staleT1Sec: clockSec + staleExtraSec,
+    chaseWaitSec: Math.max(clockSec, Number(d.chaseWaitSec ?? clockSec * 4)),
+    chaseWaitCapSec: Math.max(clockSec, Number(d.chaseWaitCapSec ?? 2520)),
+    chaseWaitDayCapSec: Math.max(clockSec, Number(d.chaseWaitDayCapSec ?? 6900)),
     escapeDoorThreatM: Math.max(1.5, Number(config?.brain?.escapeDoorThreatM ?? 4.5)),
   };
 }
@@ -68,11 +71,39 @@ export function isDangerClockRunning(state, nowSec, config = null) {
   return (Number(nowSec) - state.lastDangerSeenSec) < clockSec;
 }
 
-// FIX 1 (L3.15.2): indoor closed-door post-chase wait in T5 shelter_wait (4 * clockSec = 1200 s = 3.3 real s)
-export function isIndoorChaseWaitActive(state, nowSec, indoorsClosed, config = null) {
+// FIX 1 (L3.15.2) + L3.15.3 limits: 1200 s after last sight/noise, ~45 min hard cap/stay, <=2 h/day daytime
+export function isIndoorChaseWaitActive(state, nowSec, indoorsClosed, config = null, isDaytime = false) {
   if (!indoorsClosed || !state || !Number.isFinite(state.lastChaseSeenSec)) return false;
-  const { clockSec } = resolveDangerConfig(config);
-  return (Number(nowSec) - state.lastChaseSeenSec) < (clockSec * 4);
+  const dCfg = resolveDangerConfig(config);
+  if ((Number(nowSec) - state.lastChaseSeenSec) >= dCfg.chaseWaitSec) return false;
+  if (state.shelterStayCapped) return false;
+  if (Number.isFinite(state.shelterStayStartSec) && (Number(nowSec) - state.shelterStayStartSec) >= dCfg.chaseWaitCapSec) return false;
+  if (isDaytime && Number(state.dayWaitSec || 0) >= dCfg.chaseWaitDayCapSec) return false;
+  return true;
+}
+
+export function updateShelterStay(state, nowSec, stepGameSec, indoorsBldgId, indoorsClosed, timeInfo = null, config = null) {
+  const dCfg = resolveDangerConfig(config);
+  const day = Math.max(1, Math.floor(Number(timeInfo?.day ?? 1)));
+  const hour = Number.isFinite(timeInfo?.hourFloat) ? timeInfo.hourFloat : Number(timeInfo?.hour ?? 8);
+  const isDaytime = hour >= 6 && hour < 18;
+  if (!state) return { isDaytime, capJustHit: false, capped: false };
+  if (state.dayWaitDay !== day) { state.dayWaitDay = day; state.dayWaitSec = 0; }
+  if (isDaytime && state.step === 'sheltering' && state.goal?.plan === 'shelter_wait') state.dayWaitSec += Math.max(0, Number(stepGameSec) || 0);
+  if (!indoorsBldgId || indoorsBldgId !== state.shelterStayBldgId) {
+    state.shelterStayBldgId = indoorsBldgId || null;
+    state.shelterStayStartSec = null;
+    state.shelterStayCapped = false;
+    state.shelterCapPending = false;
+  }
+  const hasChase = Number.isFinite(state.lastChaseSeenSec) && (nowSec - state.lastChaseSeenSec) < dCfg.chaseWaitSec;
+  if (!hasChase) { state.shelterStayStartSec = null; state.shelterStayCapped = false; state.shelterCapPending = false; }
+  else if (indoorsClosed && !state.shelterStayCapped && !Number.isFinite(state.shelterStayStartSec)) state.shelterStayStartSec = nowSec;
+  const hitStayCap = hasChase && Number.isFinite(state.shelterStayStartSec) && (nowSec - state.shelterStayStartSec) >= dCfg.chaseWaitCapSec;
+  const hitDayCap = isDaytime && Number(state.dayWaitSec || 0) >= dCfg.chaseWaitDayCapSec;
+  const capJustHit = Boolean(indoorsClosed && hasChase && !state.shelterStayCapped && (hitStayCap || hitDayCap));
+  if (capJustHit) { state.shelterStayCapped = true; state.shelterCapPending = true; }
+  return { isDaytime, capJustHit, capped: Boolean(state.shelterStayCapped || hitDayCap) };
 }
 
 function isChasingBot(zMem, body, liveMap) {
@@ -153,7 +184,7 @@ export function evaluateDanger(body, world, state, ctx = {}, config = null) {
     }
     if (entry.active && Number.isFinite(entry.ts)) {
       if (!Number.isFinite(state.lastDangerSeenSec) || entry.ts > state.lastDangerSeenSec) state.lastDangerSeenSec = entry.ts;
-      if (!indoorsClosed && (!Number.isFinite(state.lastChaseSeenSec) || entry.ts > state.lastChaseSeenSec)) state.lastChaseSeenSec = entry.ts;
+      if (!Number.isFinite(state.lastChaseSeenSec) || entry.ts > state.lastChaseSeenSec) state.lastChaseSeenSec = entry.ts;
     } else if (wasInDanger && hasFreshWithinExit) {
       const ts = maxFreshTs(keepList, keepNoise, nowSec);
       if (!Number.isFinite(state.lastDangerSeenSec) || ts > state.lastDangerSeenSec) state.lastDangerSeenSec = ts;

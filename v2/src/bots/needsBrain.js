@@ -15,7 +15,7 @@ import { resolveLadderConfig, isInShelterWindow, pickGoalFromLadder, isIndoorsDo
 import { executeArrivalStep, executeFightStep, executeBuildingStep, executeHidingStep, executeMovingStep } from './needsSteps.js';
 import { executeLookAroundScan, cancelBuildingSweep } from './lookAround.js';
 import { createProjectState, normalizeProjectState, updateProjectPlanning, buildProjectsSummary } from './projects.js';
-import { evaluateDanger, checkFleeProgress, isDangerClockRunning, isIndoorChaseWaitActive } from './dangerModel.js';
+import { evaluateDanger, checkFleeProgress, isDangerClockRunning, isIndoorChaseWaitActive, updateShelterStay } from './dangerModel.js';
 import { createAvoidState, pruneAvoid, avoid, recordFail, isAvoided, clear as clearAvoid, serializeAvoidState, restoreAvoidState } from './avoidList.js';
 
 const SECONDS_PER_GAME_DAY = 24 * 60 * 60;
@@ -60,6 +60,7 @@ export function createNeedsBrain(botIndex = 0) {
     dangerActive: false, fleeMoveRealSec: 0, fleeSameTileRealSec: 0, fleeBestDist: null, fleeBestGoalDist: null,
     sweptBuildings: {}, sweep: null, stepWalkSec: 0, resumableStep: null,
     lastHp: null, lastBittenGameSec: null, lastFleeGameSec: null, lastDangerSeenSec: null, lastChaseSeenSec: null, doorStallSec: 0,
+    shelterStayBldgId: null, shelterStayStartSec: null, shelterStayCapped: false, shelterCapPending: false, dayWaitDay: null, dayWaitSec: 0, corneredAtSec: null, corneredBldgId: null,
     t1SinceGameSec: null, lastPathFailGameSec: null, lastActiveTier: null, tierSwitches: {},
     criticalSinceSec: null, lastEatDrinkHarvestSec: null,
     tickCount: 0, goalStartTick: null, commitLogTick: -1, projects: createProjectState(),
@@ -234,10 +235,14 @@ export function createNeedsBrain(botIndex = 0) {
     }
 
     // === N1: SINGLE DANGER MODEL ===
-    const indoorsClosed = isIndoorsDoorClosed(world, findIndoorsBuilding(body, world, cur));
+    const indoorsRec = findIndoorsBuilding(body, world, cur);
+    const indoorsBldgId = indoorsRec?.obj?.id || null;
+    const indoorsClosed = isIndoorsDoorClosed(world, indoorsRec);
     const gunArmed = hasGunWithAmmo(body, config);
     const effFightDistM = gunArmed ? Math.max(cfg.fightDistM, Number(getWeaponsTable(config)[getBestWeaponId(body, config)]?.rangeM ?? cfg.fightDistM)) : cfg.fightDistM;
     const danger = evaluateDanger(body, world, state, { nowSec: state.gameTimeSec, indoorsClosed, justBitten, liveZombies: ctx.zombies, effFightDistM, botLog, commit: true }, config);
+    const stay = updateShelterStay(state, state.gameTimeSec, stepGameSec, indoorsBldgId, indoorsClosed, world.getTime?.(), config);
+    if (stay.capJustHit && (state.step === 'sheltering' || state.step === 'idle')) { if (state.step === 'sheltering') clearGoal(body); state.rethinkTimer = 0; }
 
     if (checkFleeProgress(state, body, safeDt, tileChanged, danger.threat, world).stuck) {
       const aOpts = { config, botLog, botId: body.id, world };
@@ -267,7 +272,7 @@ export function createNeedsBrain(botIndex = 0) {
     }
     if (state.step === 'sheltering') {
       const keepWait = state.goal?.need === 'danger_wait'
-        ? (isDangerClockRunning(state, state.gameTimeSec, config) || isIndoorChaseWaitActive(state, state.gameTimeSec, indoorsClosed, config))
+        ? (!stay.capped && (isDangerClockRunning(state, state.gameTimeSec, config) || isIndoorChaseWaitActive(state, state.gameTimeSec, indoorsClosed, config, stay.isDaytime)))
         : isInShelterWindow(world, cfg, config);
       if (!keepWait) clearGoal(body);
     }
@@ -333,7 +338,8 @@ export function createNeedsBrain(botIndex = 0) {
     state.stepWalkSec = Number.isFinite(data.stepWalkSec) ? Number(data.stepWalkSec) : 0; state.doorStallSec = Number.isFinite(data.doorStallSec) ? Number(data.doorStallSec) : 0;
     state.resumableStep = data.resumableStep && typeof data.resumableStep === 'object' ? JSON.parse(JSON.stringify(data.resumableStep)) : null;
     state.sweep = data.sweep && typeof data.sweep === 'object' ? JSON.parse(JSON.stringify(data.sweep)) : null;
-    for (const k of ['lastHp', 'lastBittenGameSec', 'lastFleeGameSec', 'lastDangerSeenSec', 'lastChaseSeenSec', 't1SinceGameSec', 'lastPathFailGameSec', 'criticalSinceSec', 'lastEatDrinkHarvestSec']) state[k] = Number.isFinite(data[k]) ? Number(data[k]) : null;
+    state.shelterStayBldgId = data.shelterStayBldgId ? String(data.shelterStayBldgId) : null; state.shelterStayCapped = Boolean(data.shelterStayCapped); state.shelterCapPending = Boolean(data.shelterCapPending); state.corneredBldgId = data.corneredBldgId ? String(data.corneredBldgId) : null; state.dayWaitSec = Number.isFinite(data.dayWaitSec) ? Number(data.dayWaitSec) : 0;
+    for (const k of ['lastHp', 'lastBittenGameSec', 'lastFleeGameSec', 'lastDangerSeenSec', 'lastChaseSeenSec', 'shelterStayStartSec', 'dayWaitDay', 'corneredAtSec', 't1SinceGameSec', 'lastPathFailGameSec', 'criticalSinceSec', 'lastEatDrinkHarvestSec']) state[k] = Number.isFinite(data[k]) ? Number(data[k]) : null;
     state.lastActiveTier = Number.isFinite(data.lastActiveTier) ? Number(data.lastActiveTier) : (state.goal ? state.goal.tier : null);
     state.projects = normalizeProjectState(data.projects);
   }

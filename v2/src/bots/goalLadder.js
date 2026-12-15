@@ -11,7 +11,8 @@ import { findEscapeOtherExit } from './escapeExit.js';
 import { resolveValuesConfig } from './itemValue.js';
 import { pickProjectGoal } from './projects.js';
 import { isRunningNeedErrand } from './goalCommit.js';
-import { evaluateDanger, resolveDangerConfig } from './dangerModel.js';
+import { evaluateDanger, resolveDangerConfig, isDangerClockRunning, isIndoorChaseWaitActive } from './dangerModel.js';
+import { isOutdoorPlanStep } from './fallbackPlan.js';
 import { isAvoided } from './avoidList.js';
 import {
   getTargetIp, isReachable, findWaterTarget, findFoodContainerTarget,
@@ -245,13 +246,15 @@ export function pickTier3Safety(ctx) {
   return null;
 }
 
-// === TIER 4: NORMAL NEEDS (B23) ===
+// === TIER 4: NORMAL NEEDS (B23; indoor chase wait keeps T4 inside current shelter) ===
 export function pickTier4Needs(ctx) {
-  const { body, cfg, lc } = ctx;
+  const { body, cfg, lc, state, config, indoorsClosed, isDaytime } = ctx;
+  const indoorWait = Boolean(indoorsClosed && !state.shelterStayCapped && (isDangerClockRunning(state, state.gameTimeSec, config) || isIndoorChaseWaitActive(state, state.gameTimeSec, indoorsClosed, config, isDaytime)));
   const cands = [];
-  if (body.thirst < cfg.lowAt) { const g = buildDrinkGoal(ctx, 4, 100 - body.thirst + 0.01); if (g) cands.push(g); }
-  if (body.hunger < cfg.lowAt) { const g = buildEatGoal(ctx, 4, 100 - body.hunger); if (g) cands.push(g); }
-  if (body.hp < lc.hpLowAt) { const heal = buildHealGoal(ctx, 4, 100 - body.hp); if (heal) cands.push(heal); }
+  const pushOk = (g) => { if (g && !(indoorWait && isOutdoorPlanStep(g, ctx))) cands.push(g); };
+  if (body.thirst < cfg.lowAt) pushOk(buildDrinkGoal(ctx, 4, 100 - body.thirst + 0.01));
+  if (body.hunger < cfg.lowAt) pushOk(buildEatGoal(ctx, 4, 100 - body.hunger));
+  if (body.hp < lc.hpLowAt) pushOk(buildHealGoal(ctx, 4, 100 - body.hp));
   if (!cands.length) return null;
   cands.sort((a, b) => b.score - a.score);
   return cands[0];
@@ -306,6 +309,7 @@ export function pickGoalFromLadder(body, world, rng, cfg, state, isBlacklisted, 
     armed, usefulWeapon, gunArmed, gunRangeM, danger, beingBitten,
     dCfg: danger.dCfg || resolveDangerConfig(config),
     isNight: Boolean(world.getTime?.()?.isNight),
+    isDaytime: (() => { const t = world.getTime?.(); const h = Number.isFinite(t?.hourFloat) ? t.hourFloat : Number(t?.hour ?? 8); return h >= 6 && h < 18; })(),
     inShelterWin: isInShelterWindow(world, cfg, config),
   };
   for (const pickTier of TIERS) { const picked = pickTier(ctx); if (picked) return picked; }

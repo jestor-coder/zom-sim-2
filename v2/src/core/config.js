@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.15.2',
+  version: 'v2.L3.15.3',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -208,7 +208,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     fightWhenBittenSec: 720, meleeFightMaxZombies: 1, gunFightMaxZombies: 3, fightMinWeaponValue: 2,
     restProactiveAt: 45, restProactiveAtNight: 60,
     danger: {
-      enterM: 12, chaseEnterM: 20, exitM: 25, clockSec: 300, indoorKeepM: 20, staleExtraSec: 30,
+      enterM: 12, chaseEnterM: 20, exitM: 25, clockSec: 300, indoorKeepM: 20, staleExtraSec: 30, chaseWaitSec: 1200, chaseWaitCapSec: 2520, chaseWaitDayCapSec: 6900,
     },
     ladder: {
       gunCloseKeepFightM: 3.5, closeShelterDoorAtNight: true,

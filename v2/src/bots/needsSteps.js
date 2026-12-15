@@ -310,7 +310,7 @@ export function executeFightStep(state, body, world, dt, ctx, cfg, helpers) {
   } else {
     const zMem = body.memory ? body.memory.get(targetId) : null;
     const unseenSec = zMem && Number.isFinite(zMem.seenAt) ? (state.gameTimeSec - zMem.seenAt) : Infinity;
-    if (unseenSec >= dCfg.clockSec) { state.rethinkTimer = 0; clearGoal(body); return; }
+    if (unseenSec >= (state.goal?.need === 'cap_fight' && distToZ <= dCfg.exitM ? dCfg.chaseWaitSec : dCfg.clockSec)) { state.rethinkTimer = 0; clearGoal(body); return; }
   }
   const keepShooting = hasGunWithAmmo(body, config) && distToZ <= cfg.ladder.gunCloseKeepFightM;
   if (body.hp <= cfg.fleeHp && !keepShooting) { state.rethinkTimer = 0; return; }

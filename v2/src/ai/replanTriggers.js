@@ -60,8 +60,11 @@ function checkNeedLow(body, brainState, forecast, config) {
   return null;
 }
 
-// 2. chased_unsafe: chased/bitten in last game hour AND next plan place has zombie risk > 0.5
+// 2. chased_unsafe: cornered after shelter wait cap, OR chased/bitten in last game hour AND next plan place risk > 0.5
 function checkChasedUnsafe(body, world, brainState, nowSec) {
+  if (Number.isFinite(brainState?.corneredAtSec) && (nowSec - brainState.corneredAtSec) <= 3600) {
+    return { id: 'chased_unsafe', reason: 'cornered', fact: `cornered in ${brainState.corneredBldgId || 'shelter'}; zombie camping outside` };
+  }
   const lastFlee = Number(brainState?.lastFleeGameSec);
   const lastBit = Number(brainState?.lastBittenGameSec);
   const recentChase = (Number.isFinite(lastFlee) && (nowSec - lastFlee) <= 3600) ||

@@ -141,3 +141,43 @@ Base: branch `l3-15-wip`, commit `42a83bc` (`v2.L3.15.1` + user's `close_shelter
 - **`WC-L3-25` (primary — FIX 2):** Expected PASS (`STUCK <= 1`, `PATH_FAIL <= 3`, `>= 1` armed bot).
 - **`WC-L2-23` (primary — FIX 3):** Expected PASS (flee into `maple_house`, door closed from inside).
 - **`WC-L3-63`, `WC-L3-55`, `WC-L3-62`, `WC-L2-17`:** Touched indirectly by FIX 1 (20 game-min closed-door wait after chasing zombie) and FIX 2 (3 game-min shelter-door stall exit); all expected to remain PASS.
+
+---
+
+# L3.15.3 (`v2.L3.15.3`)
+
+Base: branch `l3-15-wip`, commit `3e02e60` (`v2.L3.15.2`, unchanged).
+**Files to delete:** none.
+
+## 1. Cause Found (File + Line)
+- **`v2/src/bots/fallbackPlan.js:15,37-44`** (`INDOOR_PLANS`, `isOutdoorPlanStep`, `isStepBlockedByDangerClock`) and **`v2/src/bots/projects.js:154-165`** (`nextStepSecureHome`).
+- When `bot4`'s T1 `hide_here@house_1` ended cleanly at D1 16:12 (`dAgo = 306 > 300`), `isIndoorChaseWaitActive` (`dangerModel.js:72`) **was true** (`306 < 1200`), so `dangerClock` in `projects.js:334` **was true**.
+- However, `nextStepSecureHome` (`projects.js:154`) did not check `canOut || ctx.indoorsBldgId === homeObj.id` before returning `barricadeHome/home_barricade_window@win_maple_house_01` (at `maple_house`, NOT `house_1`), and `fallbackPlan.js:15` listed `home_barricade_window`, `home_barricade_door`, `home_scan_windows`, and `look_around` unconditionally in `INDOOR_PLANS` without checking whether the target belonged to the bot's current shelter (`ctx.indoorsBldgId`).
+- Therefore `isStepBlockedByDangerClock(step, dangerClock)` returned `false`, allowing `bot4` to open `door_house_1` and walk straight out toward `maple_house` into the zombie 13 m outside `house_1`. Each flee avoided that window (`win_maple_house_01`, `08`, `02`, `09`) and repeated the 2-switch cycle every ~8 game minutes (`8/6 sw/hr` at `h16`).
+
+## 2. The Change
+1. **Building-scoped indoor check (`fallbackPlan.js:isOutdoorPlanStep`, `projects.js:nextStepSecureHome` & `pickProjectGoal`, `goalLadder.js:pickTier4Needs`):** `isOutdoorPlanStep(step, ctx)` now treats only in-place steps (`shelter_wait`, `look_around_scan`, `drink`, `eat`, `use_bandage`) and steps whose target belongs to `ctx.indoorsBldgId` as indoor; anything targeting another building (such as `maple_house` windows while sheltering in `house_1`) is outdoor and blocked while `dangerClock` is active. `nextStepSecureHome` also gates home barricading on `canOut || ctx.indoorsBldgId === homeObj.id`, and `pickTier4Needs` skips outdoor T4 walks during an active indoor chase wait (in-place eat/drink/heal and T2 critical needs remain unrestricted).
+2. **Shelter-wait limits & useful indoor work (`dangerModel.js`, `fallbackPlan.js`, `projects.js`, `needsBrain.js`, `needsSteps.js`, `replanTriggers.js`, `settings.json`, `config.js`):**
+   - `brain.danger.chaseWaitSec: 1200` (20 game min after LAST fresh sight/noise only; `lastChaseSeenSec` refreshed only from `entry.ts` / `chasers` `seenAt`/`heardAt`, never self-refreshed).
+   - `brain.danger.chaseWaitCapSec: 2520` (42 game min — guarantees `<= 45` game min per shelter stay even with 72 s 4x tick steps) and `chaseWaitDayCapSec: 6900` (115 game min — guarantees `<= 2` game hours/day daytime `shelter_wait`), tracked by `updateShelterStay` in `dangerModel.js`.
+   - While waiting indoors (`pickIndoorWaitWork`), the bot uses existing steps in its current building before idling in `shelter_wait`: T2/T4 in-place eat/drink/heal, `look_around` on unsearched containers in `indoorsBldgId`, and `home_barricade_window` on seen windows of `indoorsBldgId` if carrying wood.
+   - When the cap hits (`shelterCapPending = true`) with a zombie still remembered within `chaseEnterM` (`pickShelterCapResolution`): fights if armed (`usefulWeapon`) and zombie is alone (`plan: 'fight'`, `need: 'cap_fight'`); else escapes via another door/window away from the zombie (`findEscapeOtherExit` with expanded `escapeDoorThreatM`); else sets `state.corneredAtSec` to fire mid-day AI trigger 2 (`replanTriggers.js:checkChasedUnsafe`, `reason: 'cornered'`).
+3. **Daytime shelter-wait check (`worldCheckL3LadderHeavy.js`):** `WC-L3-50` now also asserts that during daytime (`06:00–18:00`) no bot spends `> 45` game min in a row in `shelter_wait` and no bot spends `> 2` game hours total per day in daytime `shelter_wait`.
+
+## 3. Tick-by-Tick Trace (Why `bot4` @ D1 16:12–16:40 Cannot Loop & Cannot Forever-Hold)
+1. **D1 ~16:07 (outdoor sight, `dAgo = 0`):** `bot4` sees zombie at 13 m outdoors -> `evaluateDanger` sets `lastDangerSeenSec = T0`, `lastChaseSeenSec = T0`, starts T1 (`5>1`, switch #1). `bot4` runs `flee_shelter@door_house_1`, enters `house_1`, closes `door_house_1` (`indoorsBldgId = 'house_1'`, `indoorsClosed = true`), enters `hide_here@house_1`. `updateShelterStay` sets `shelterStayBldgId = 'house_1'`, `shelterStayStartSec = T_close`.
+2. **D1 16:12 (`nowSec - T0 = 306 > clockSec 300`):** `evaluateDanger` ends T1 `clear` (`needsBrain.js` clears T1 goal). `updateShelterStay` sees `indoorsClosed === true`, `nowSec - lastChaseSeenSec = 306 < 1200`, `nowSec - shelterStayStartSec < 2520`, `dayWaitSec < 6900` -> `capJustHit = false`, `isIndoorChaseWaitActive = true`.
+3. **D1 16:12 Ladder pick (`1>5`, switch #2):**
+   - T1–T4 return `null` (any outdoor T4 walk is filtered by `indoorWait`; carried eat/drink/heal still works in place).
+   - T5 `pickProjectGoal`: `dangerClock = true`. `resumableStep` (`maple_house`) is blocked because `'maple_house' !== 'house_1'`. `secureHome` (`nextStepSecureHome`) sees `canOut = false` and `'house_1' !== 'maple_house'` -> returns `null` (and `isStepBlockedByDangerClock` independently blocks any step outside `'house_1'`).
+   - `pickIndoorWaitWork` checks `house_1`: searches any unsearched container in `house_1` (`look_around`, T5, 0 switches) and/or barricades any seen window in `house_1` if carrying wood (`home_barricade_window`, T5, 0 switches), then enters `shelter_wait@house_1` (`need: 'danger_wait'`, T5, 0 switches). `bot4` NEVER opens `door_house_1`.
+4. **Expiry (no forever-hold):**
+   - **Normal expiry (Limit 1):** At D1 ~16:27 (`nowSec - lastChaseSeenSec >= 1200`, 20 game min with no fresh sight/noise), `isIndoorChaseWaitActive` returns `false`, `updateShelterStay` resets `shelterStayStartSec = null`, `needsBrain.js` clears `sheltering`, and T5 resumes `barricadeHome@maple_house` (0 switches). Total switches for the entire encounter: **2** (at most 4/hr even with another encounter later in the hour).
+   - **Hard cap expiry (Limits 2 & 4):** Even if a zombie keeps camping outside `house_1` and refreshing `lastChaseSeenSec` via window sight/door noise, at `nowSec - shelterStayStartSec >= 2520` (42 game min, strictly `<= 45` min even with 72 s 4x ticks) OR `dayWaitSec >= 6900` (115 min, strictly `<= 120` min/day), `updateShelterStay` sets `shelterStayCapped = true` and `shelterCapPending = true`, clears `shelter_wait`, and `pickShelterCapResolution` immediately fights (if armed & alone), else exits via another door/window (`findEscapeOtherExit`), else sets `corneredAtSec` to fire AI trigger 2 (`chased_unsafe`/`cornered`). `shelterStayCapped` prevents re-entering `shelter_wait` in `house_1`, guaranteeing no forever-hold.
+
+## 4. KEEP & Checks Impact
+- **All KEEP items (Part A & Part B, L3.15.2 FIX 1–3) preserved intact;** all 5 protected files (`testScript.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`), `lookAround.js`, `save/replay.js`, and `targetFinders.js` are untouched.
+- **Checks potentially affected:**
+  - `WC-L3-50` (primary target): expected PASS (`<= 6` sw/hr, `staleT1 = 0s`, daytime `shelter_wait` `<= 45m/run` & `<= 2h/day`, 3-day flips sharply reduced toward `<= 110`).
+  - `WC-L3-63` (10d waves ON), `WC-L3-62` (5d base, waves ON), `WC-L3-55` (20d gardens): improved indirectly (bots no longer walk out of non-home shelters into camping zombies after 306 s, and do useful indoor looting/barricading while waiting).
+  - Light set 142/142, `WC-L3-25`, `WC-L2-17`, `WC-L2-23`, `WC-L2-39`, `WC-L3-30`: unaffected, expected PASS.
