@@ -11,7 +11,9 @@ import { valueNow, keepOrGive } from '../bots/itemValue.js';
 import { seedLocalTownKnowledge } from '../bots/placeRep.js';
 import { createAnimTrackState, decideBotAnim } from '../bots/animState.js';
 import { createZombieBody } from '../zombies/zombieBody.js';
-import { executeBuildingEnterArrival } from '../bots/lookAround.js';
+import { executeBuildingEnterArrival, advanceBuildingSweep } from '../bots/lookAround.js';
+import { executeMovingStep } from '../bots/needsSteps.js';
+import { createAvoidState } from '../bots/avoidList.js';
 import { getTargetIp, isReachable } from '../bots/targetFinders.js';
 import { makeL3Sandbox } from './worldCheckL3Step2Heavy.js';
 import { checkL3ValueMultiDayRun } from './worldCheckL3ValueHeavy.js';
@@ -81,7 +83,7 @@ export function checkL3PlaceRepAtSpawn(options = {}) {
   };
 }
 
-// === WC-L3-29: UPGRADE PHASE PICKS POLICE_STATION; SETTLE DOES NOT; UNARMED USES GEARUP ===
+// === WC-L3-29: AI PLAN [gearUpgrade] TARGETS police_station; UNARMED USES gearUp/localWeapon ===
 export function checkL3UpgradeByPhase(options = {}) {
   const sb = makeL3Sandbox(options, 1329);
   if (!sb) return { pass: false, details: 'rawMap missing' };
@@ -98,22 +100,13 @@ export function checkL3UpgradeByPhase(options = {}) {
     return b;
   };
 
-  // 2. Bot in "settle" phase (unsecured home) -> does NOT target police_station
-  clock.setTime({ day: 1, hour: 10, minute: 0 });
-  const bSettle = makeFedBot('b_settle', true);
-  const brSettle = createNeedsBrain(1);
-  brSettle.tick(bSettle, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 18, gameSec: 18 });
-  const gSettle = brSettle.getGoal();
-  const settleOk = !gSettle || (gSettle.name !== 'upgradeGear' && gSettle.targetId !== 'police_station');
-
-  // Secure home for progress-phase "upgrade" & unarmed cases (progress phase replaces calendar phase in T5)
   for (const wid of (home.props?.windowIds || [])) world.barricade(wid, { silent: true });
   const lay = computePerimeterLayout(world, home.id);
   for (const pt of [...lay.fences, ...lay.gates]) {
     if (world.isWalkable(pt.tx, pt.tz)) world.addFenceSegment({ tx: pt.tx, tz: pt.tz, facing: pt.facing, material: 'wood', hp: 60, buildingId: home.id, isGate: Boolean(pt.isGate) }, { silent: true });
   }
 
-  // 1. Axe-armed bot in phase "upgrade" (home secured + stocked) -> targets police_station
+  // 1. Axe-armed bot with AI plan [gearUpgrade] -> targets police_station
   clock.setTime({ day: 3, hour: 10, minute: 0 });
   const bUpg = makeFedBot('b_upg', true);
   bUpg.addItem('food', 5); bUpg.addItem('water_bottle', 4);
@@ -123,7 +116,7 @@ export function checkL3UpgradeByPhase(options = {}) {
   const gUpg = brUpg.getGoal();
   const upgOk = Boolean(gUpg && (gUpg.name === 'upgradeGear' || gUpg.name === 'gearUp') && gUpg.targetId === 'police_station');
 
-  // 3. Unarmed bot still uses gearUp
+  // 2. Unarmed bot still uses gearUp (localWeapon)
   const bUnarmed = makeFedBot('b_unarmed', false);
   const cont = world.objectsWith(TAGS.LOOTABLE).find((o) => o.props?.buildingId === home.id && o.interactionPoints?.search);
   if (cont) {
@@ -135,12 +128,12 @@ export function checkL3UpgradeByPhase(options = {}) {
   const gUnarmed = brUnarmed.getGoal();
   const unarmedOk = Boolean(gUnarmed && gUnarmed.name === 'gearUp');
 
-  const pass = upgOk && settleOk && unarmedOk;
+  const pass = upgOk && unarmedOk;
   return {
     pass,
     details: pass
-      ? `upgrade->${gUpg.name}(${gUpg.targetId}); settle->${gSettle?.name}(${gSettle?.targetId}); unarmed->gearUp`
-      : `upg=${gUpg?.name}/${gUpg?.targetId} settle=${gSettle?.name}/${gSettle?.targetId} unarmed=${gUnarmed?.name}`,
+      ? `gearUpgrade->${gUpg.name}(${gUpg.targetId}); unarmed->gearUp`
+      : `upg=${gUpg?.name}/${gUpg?.targetId} unarmed=${gUnarmed?.name}`,
   };
 }
 
@@ -148,39 +141,55 @@ export function checkL3UpgradeByPhase(options = {}) {
 export function checkL3LookAroundSweep(options = {}) {
   const sb = makeL3Sandbox(options, 1330);
   if (!sb) return { pass: false, details: 'rawMap missing' };
-  const { world, bots, rng, config } = sb;
+  const { world, bots, config } = sb;
 
   const pol = world.getObject('police_station') || world.objectsWith(TAGS.BUILDING)[0];
   const door = pol?.props?.doorIds?.[0] ? world.getObject(pol.props.doorIds[0]) : null;
   if (!pol || !door?.props?.insideTile) return { pass: false, details: 'missing police_station door' };
   const inW = world.tileToWorldCenter(door.props.insideTile.tx, door.props.insideTile.tz);
+  const cap = Number(config?.values?.gearTripMaxContainers ?? 6);
+  const cfg = { criticalAt: 10, lowAt: 30, barricadeWood: 2, ladder: { hpCriticalAt: 25 } };
 
-  // 1. Arrival on gear_enter sweeps containers up to gearTripMaxContainers and marks building swept
+  // 1. Direct executeBuildingEnterArrival on police_station sweeps 1..gearTripMaxContainers & marks swept
   const bot = createBotBody({ id: 'b_sweep', x: inW.x, z: inW.z, hp: 100, hunger: 95, thirst: 95, energy: 95, fear: 0, config, botLog: bots.botLog });
   seedLocalTownKnowledge(bot, world, config);
-  bot.addItem('fire_axe', 1); equipBest(bot, config);
-  const brain = createNeedsBrain(0);
-  brain.setAiProjectPlan(['gearUpgrade'], 1);
-  for (let i = 0; i < 320; i += 1) {
-    const tSec = (i + 1) * 18;
-    brain.tick(bot, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: tSec, gameSec: 18 });
-    if (bot.memory.get(pol.id)?.swept) break;
+  const st = {
+    gameTimeSec: 18, step: 'moving', sweptBuildings: {}, sweep: null, avoidList: createAvoidState(),
+    projects: { planVersion: 0 },
+    goal: { tier: 5, name: 'upgradeGear', targetId: pol.id, plan: 'gear_enter', planVersion: 0 },
+  };
+  const helpers = {
+    clearGoal: (b) => { st.goal = null; st.step = 'idle'; if (b) b.clearPath(); },
+    recordFailure: () => {},
+    recordSuccess: () => {},
+    getTargetIp, isReachable, isBlacklisted: () => false,
+  };
+  executeBuildingEnterArrival(st, bot, world, bots.botLog, config, cfg, helpers, { isGearTrip: true });
+  for (let i = 0; i < 400 && st.step === 'moving' && st.goal; i += 1) {
+    st.gameTimeSec += 18;
+    executeMovingStep(st, bot, world, 0.05, 18, bots.botLog, config, cfg, helpers);
+    if (st.sweptBuildings[pol.id]) break;
   }
   const searchedEntries = bot.memory.recall(null, bot).filter((e) => e.searched && e.buildingId === pol.id);
-  const cap = Number(config?.values?.gearTripMaxContainers ?? 6);
-  const safeSweepOk = searchedEntries.length >= 1 && searchedEntries.length <= cap && Boolean(bot.memory.get(pol.id)?.swept);
+  const safeSweepOk = searchedEntries.length >= 1 && searchedEntries.length <= cap &&
+    Boolean(st.sweptBuildings[pol.id]) && Boolean(bot.memory.get(pol.id)?.swept);
 
-  // 2. Arrival with a zombie within 8 m cancels sweep AND marks building swept (KEEP fix 3 / P23)
+  // 2. Active sweep with zombie within 8 m cancels via advanceBuildingSweep (no rescan wipe) & marks swept
   const bThreat = createBotBody({ id: 'b_thr', x: inW.x, z: inW.z, hp: 100, hunger: 95, thirst: 95, energy: 95, fear: 0, config });
   seedLocalTownKnowledge(bThreat, world, config);
   const zNear = createZombieBody({ id: 'z_near_sw', x: inW.x + 5.0, z: inW.z, config });
   bThreat.memory.seed({ id: zNear.id, kind: 'zombie', x: zNear.x, z: zNear.z, state: 'CHASE', seenAt: 18 });
-  const stThr = { gameTimeSec: 18, goal: { tier: 5, name: 'upgradeGear', targetId: pol.id, plan: 'gear_enter' }, sweptBuildings: {}, sweep: null };
+  const stThr = {
+    gameTimeSec: 18, step: 'moving', sweptBuildings: {}, avoidList: createAvoidState(),
+    projects: { planVersion: 0 },
+    goal: { tier: 5, name: 'lookAround', targetId: pol.id, buildingId: pol.id, plan: 'look_around', planVersion: 0 },
+    sweep: { buildingId: pol.id, count: 0, startedGameSec: 18, searchedIds: [], maxContainers: cap, maxGameSec: 7200, mode: 'gear', projectId: null },
+  };
   let cleared = false;
-  executeBuildingEnterArrival(stThr, bThreat, world, bots.botLog, config, { criticalAt: 10, ladder: { hpCriticalAt: 25 } }, {
-    clearGoal: () => { cleared = true; stThr.goal = null; },
+  advanceBuildingSweep(stThr, bThreat, world, bots.botLog, config, cfg, {
+    clearGoal: () => { cleared = true; stThr.goal = null; stThr.step = 'idle'; },
     getTargetIp, isReachable, isBlacklisted: () => false,
-  }, { isGearTrip: true });
+  });
   const threatCancelledAndMarked = cleared && Boolean(stThr.sweptBuildings[pol.id]) && Boolean(bThreat.memory.get(pol.id)?.swept);
 
   const pass = safeSweepOk && threatCancelledAndMarked;
@@ -188,7 +197,7 @@ export function checkL3LookAroundSweep(options = {}) {
     pass,
     details: pass
       ? `gear_enter swept ${searchedEntries.length}<=${cap} containers in ${pol.id}; zombie<=8m cancelled & marked swept`
-      : `searched=${searchedEntries.length} swept=${bot.memory.get(pol.id)?.swept} thrCancel=${threatCancelledAndMarked}`,
+      : `searched=${searchedEntries.length} swept=${st.sweptBuildings[pol.id]}/${bot.memory.get(pol.id)?.swept} thrCancel=${threatCancelledAndMarked}`,
   };
 }
 
@@ -279,7 +288,7 @@ export function checkL3AnimRecoveryAndLog(options = {}) {
   const bLog = createBotLog();
   bLog.setAnimInfo('bot1', 'Characters_Matt', 12);
   bLog.setAnimState('bot1', curAnim, inOneShot);
-  const logTxt = bLog.formatDownloadLog({ version: 'v2.L3.15.0', seed: 1332 });
+  const logTxt = bLog.formatDownloadLog({ version: 'v2.L3.15.1', seed: 1332 });
   const logHasAnim = logTxt.includes('--- Animations ---') && logTxt.includes(`anim=${curAnim}`) && logTxt.includes('oneShot=no');
 
   const liveProbe = options.l3ValueAnimProbe?.live ? options.l3ValueAnimProbe : null;
@@ -296,9 +305,10 @@ export function checkL3AnimRecoveryAndLog(options = {}) {
 export function runL3ValueChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-27', 'L3: valueNow (hunger/copies/no-ammo) & keepOrGive trade math', () => checkL3ItemValues(options)));
   results.push(runCheck('WC-L3-28', 'L3: spawn knows police_station location+rep but 0 container contents', () => checkL3PlaceRepAtSpawn(options)));
-  results.push(runCheck('WC-L3-29', 'L3: upgrade phase targets police_station; settle skips; unarmed uses gearUp', () => checkL3UpgradeByPhase(options)));
+  results.push(runCheck('WC-L3-29', 'L3: AI plan [gearUpgrade] targets police_station; unarmed uses gearUp/localWeapon', () => checkL3UpgradeByPhase(options)));
   results.push(runCheck('WC-L3-30', 'L3: gear_enter arrival sweeps <=cap; zombie <=8m cancels & marks swept', () => checkL3LookAroundSweep(options)));
   results.push(runCheck('WC-L3-31', 'L3: hungry bot targets unsearched furniture over emptied car', () => checkL3HungrySearchTargetsUnsearched(options)));
   results.push(runCheck('WC-L3-32', 'L3: moving bot plays walk/run <=1s after vault & attack; log shows anim+oneShot', () => checkL3AnimRecoveryAndLog(options)));
-  results.push(runCheck('WC-L3-33', 'L3: 5d headless run (AI off) visits police_station, 0 unneeded starve deaths', () => checkL3ValueMultiDayRun(options)));
+  results.push(runCheck('WC-L3-33', 'L3: 5d headless run (AI off): 0 unneeded starve deaths & clean anomalies', () => checkL3ValueMultiDayRun(options)));
 }
+

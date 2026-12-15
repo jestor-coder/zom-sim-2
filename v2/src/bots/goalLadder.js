@@ -12,6 +12,7 @@ import { resolveValuesConfig } from './itemValue.js';
 import { pickProjectGoal } from './projects.js';
 import { isRunningNeedErrand } from './goalCommit.js';
 import { evaluateDanger, resolveDangerConfig } from './dangerModel.js';
+import { isAvoided } from './avoidList.js';
 import {
   getTargetIp, isReachable, findWaterTarget, findFoodContainerTarget,
   findWaterContainerTarget, findGardenTarget, findBandageContainerTarget,
@@ -154,10 +155,17 @@ export function pickTier1Danger(ctx) {
     };
   }
 
-  // 4. B19 / P9 / P11 / P13: Flee outdoors (keep valid spot, pick shelter/away, always return a T1 goal)
-  if (state.goal?.name === 'flee' && state.step === 'moving' && state.goal.ip &&
-      isReachable(world, curTile, state.goal.ip) && (!threat || isFleeSpotOk(body, world, threat, state.goal.ip))) {
-    return { ...state.goal, tier: 1, score: 70, need: 'danger', needVal: dVal };
+  // 4. B19 / P9 / P11 / P13 / FIX B: Flee outdoors (keep shelter target until arrival/stuck/blocked; never hop doors)
+  if (state.goal?.name === 'flee' && state.step === 'moving' && state.goal.ip && isReachable(world, curTile, state.goal.ip)) {
+    if (state.goal.plan === 'flee_shelter') {
+      const dObj = state.goal.doorId ? world.getObject(state.goal.doorId) : null;
+      const doorUsable = !dObj || (!dObj.props?.locked && dObj.props?.state !== 'barricaded' && !dObj.props?.boarded);
+      const ipW = world.tileToWorldCenter(state.goal.ip.tx, state.goal.ip.tz);
+      const zombieOnDoor = Boolean(threat && Math.hypot(ipW.x - threat.x, ipW.z - threat.z) < 1.5);
+      if (doorUsable && !zombieOnDoor) return { ...state.goal, tier: 1, score: 70, need: 'danger', needVal: dVal };
+    } else if (!threat || isFleeSpotOk(body, world, threat, state.goal.ip)) {
+      return { ...state.goal, tier: 1, score: 70, need: 'danger', needVal: dVal };
+    }
   }
   const shelter = findFleeShelterTarget(body, world, curTile, threat, isBlacklisted, state, config);
   if (shelter) return { tier: 1, name: 'flee', score: 70, need: 'danger', needVal: dVal, targetId: shelter.id, doorId: shelter.doorId, ip: shelter.ip, plan: 'flee_shelter' };
@@ -211,11 +219,22 @@ export function pickTier3Safety(ctx) {
     }
   }
 
-  // B26 / P31: close door at night ONLY when stationary inside that building (never on moving goals)
+  // FIX C: hold an in-progress night close_shelter_door / enter_shelter walk until arrival, close, fail, or T1/T2
+  if (inShelterWin && state.goal?.tier === 3 && state.step === 'moving' &&
+      state.goal.plan === 'close_shelter_door' &&
+      state.goal.ip && isReachable(world, curTile, state.goal.ip)) {
+    const gDoor = state.goal.doorId;
+    const closeOk = !gDoor || (canCloseDoor(body, world, gDoor) && !isAvoided(state, `close:${gDoor}`, state.gameTimeSec));
+    if (state.goal.plan === 'enter_shelter' || (lc.closeShelterDoorAtNight && indoors && closeOk)) {
+      return state.goal;
+    }
+  }
+
+  // B26 / P31 / FIX C: start close_shelter_door at night ONLY when stationary inside; skip doors avoided on close fail
   const isStationary = state.step === 'idle' || state.step === 'resting' || state.step === 'hiding' || state.step === 'sheltering';
   if (inShelterWin && lc.closeShelterDoorAtNight && indoors && isStationary) {
     const openDoor = getBuildingDoors(world, indoors.obj).find((d) => {
-      if (!canCloseDoor(body, world, d.id)) return false;
+      if (!canCloseDoor(body, world, d.id) || isAvoided(state, `close:${d.id}`, state.gameTimeSec)) return false;
       const ip = getTargetIp(world, d.id, ['exit']);
       return Boolean(ip && isReachable(world, curTile, ip));
     });
@@ -292,3 +311,4 @@ export function pickGoalFromLadder(body, world, rng, cfg, state, isBlacklisted, 
   for (const pickTier of TIERS) { const picked = pickTier(ctx); if (picked) return picked; }
   return { tier: 5, name: 'explore', score: 1, need: 'explore', needVal: state.visited.length, targetId: null, ip: null, plan: 'explore', preferBuildings: false, planVersion: Number(state?.projects?.planVersion ?? 0) };
 }
+

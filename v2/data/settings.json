@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.15.0",
+  "version": "v2.L3.15.1",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -3002,3 +3002,4 @@
     "edgeMarginTiles": 6
   }
 }
+

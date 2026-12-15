@@ -22,7 +22,7 @@ function findReachableOutdoorTile(world) {
   return ent ? world.tileToWorldCenter(ent.tx, ent.tz) : null;
 }
 
-// === WC-L3-43: T5 GOAL WITH SCORE 999 (INJECTED AI GOAL) NEVER BEATS T1-T4 ===
+// === WC-L3-43: T5 PLAN GOAL NEVER BEATS T1-T4 ===
 export function checkL3LadderT5NeverBeatsHigher(options = {}) {
   const sb = makeL3Sandbox(options, 1343);
   if (!sb) return { pass: false, details: 'rawMap missing' };
@@ -56,7 +56,7 @@ export function checkL3LadderT5NeverBeatsHigher(options = {}) {
   return {
     pass,
     details: pass
-      ? `T5(999) beat by T1(${g1.name}), T2(${g2.name}), T3-rest(${g3Rest.name}), T3-night(${g3Night.name})`
+      ? `T5(explore) beat by T1(${g1.name}), T2(${g2.name}), T3-rest(${g3Rest.name}), T3-night(${g3Night.name})`
       : `t1=${g1?.tier}/${g1?.name} t2=${g2?.tier}/${g2?.name} t3r=${g3Rest?.tier} t3n=${g3Night?.tier}`,
   };
 }
@@ -136,7 +136,7 @@ export function checkL3LadderHideYieldsToT2(options = {}) {
   };
 }
 
-// === WC-L3-46: HIGH-FEAR INDOOR BOT LEAVES T1 AFTER 60s CLEAR; STAYS T1 AT 10s ===
+// === WC-L3-46: HIGH-FEAR INDOOR BOT LEAVES T1 PAST danger.clockSec (300s); STAYS T1 AT 10s ===
 export function checkL3LadderFearAloneLeavesT1(options = {}) {
   const sb = makeL3Sandbox(options, 1346);
   if (!sb) return { pass: false, details: 'rawMap missing' };
@@ -169,11 +169,11 @@ export function checkL3LadderFearAloneLeavesT1(options = {}) {
   const pass = Boolean(gClear && gClear.tier >= 2 && gClear.name === 'rest' && gFresh && gFresh.tier === 1);
   return {
     pass,
-    details: pass ? `fear=90 70s clear->T${gClear.tier}(${gClear.name}); 10s zombie->T${gFresh.tier}(${gFresh.name})` : `clear=${gClear?.tier}/${gClear?.name} fresh=${gFresh?.tier}/${gFresh?.name}`,
+    details: pass ? `fear=90 ${clearSec + 10}s (>clockSec=${clearSec}s) clear->T${gClear.tier}(${gClear.name}); 10s zombie->T${gFresh.tier}(${gFresh.name})` : `clear=${gClear?.tier}/${gClear?.name} fresh=${gFresh?.tier}/${gFresh?.name}`,
   };
 }
 
-// === WC-L3-47: ZOMBIE MEMORY >30s DOES NOT TRIGGER T1; 5s OLD ONE DOES ===
+// === WC-L3-47: ZOMBIE MEMORY >danger.clockSec (300s) DOES NOT TRIGGER T1; 5s OLD ONE DOES ===
 export function checkL3LadderThreatFreshness(options = {}) {
   const sb = makeL3Sandbox(options, 1347);
   if (!sb) return { pass: false, details: 'rawMap missing' };
@@ -201,7 +201,7 @@ export function checkL3LadderThreatFreshness(options = {}) {
   const pass = Boolean(lpStale && lpStale.tier > 1 && gStale && gStale.tier > 1 && lpFresh?.tier === 1 && gFresh?.tier === 1 && freshLogT1);
   return {
     pass,
-    details: pass ? `45s zombie->T${gStale.tier}(${gStale.name}); 5s zombie->T${gFresh.tier}(${gFresh.name})` : `stale=${lpStale?.tier}/${gStale?.tier}(${gStale?.name}) fresh=${lpFresh?.tier}/${gFresh?.tier}(${gFresh?.name}) logT1=${freshLogT1}`,
+    details: pass ? `${freshSec + 15}s (>clockSec=${freshSec}s) zombie->T${gStale.tier}(${gStale.name}); 5s zombie->T${gFresh.tier}(${gFresh.name})` : `stale=${lpStale?.tier}/${gStale?.tier}(${gStale?.name}) fresh=${lpFresh?.tier}/${gFresh?.tier}(${gFresh?.name}) logT1=${freshLogT1}`,
   };
 }
 
@@ -281,12 +281,13 @@ export function checkL3LadderHealthBandage(options = {}) {
 }
 
 export function runL3LadderChecks(results, runCheck, options) {
-  results.push(runCheck('WC-L3-43', 'L3: ladder T5 goal (score 999) never beats T1-T4', () => checkL3LadderT5NeverBeatsHigher(options)));
+  results.push(runCheck('WC-L3-43', 'L3: ladder T5 plan goal never beats T1-T4', () => checkL3LadderT5NeverBeatsHigher(options)));
   results.push(runCheck('WC-L3-44', 'L3: zombie appearing during rest switches to T1 within 2 game-sec', () => checkL3LadderRestPreemptToT1(options)));
   results.push(runCheck('WC-L3-45', 'L3: safe-hide critical thirst yields to T2; visible zombie stays T1', () => checkL3LadderHideYieldsToT2(options)));
-  results.push(runCheck('WC-L3-46', 'L3: high-fear indoor bot leaves T1 after 60s clear; stays T1 at 10s', () => checkL3LadderFearAloneLeavesT1(options)));
-  results.push(runCheck('WC-L3-47', 'L3: zombie memory >30s does not trigger T1; 5s old one does', () => checkL3LadderThreatFreshness(options)));
+  results.push(runCheck('WC-L3-46', 'L3: high-fear indoor bot leaves T1 past danger.clockSec (300s); stays T1 at 10s', () => checkL3LadderFearAloneLeavesT1(options)));
+  results.push(runCheck('WC-L3-47', 'L3: zombie memory >danger.clockSec (300s) does not trigger T1; 5s old one does', () => checkL3LadderThreatFreshness(options)));
   results.push(runCheck('WC-L3-48', 'L3: outdoor bot at 19:00 picks T3 shelter & enters; 12:00 does not', () => checkL3LadderNightShelter(options)));
   results.push(runCheck('WC-L3-49', 'L3: HP 20+bandage->T2 heal, HP 55+bandage->T4 heal, no bandage->no trap', () => checkL3LadderHealthBandage(options)));
   results.push(runCheck('WC-L3-50', 'L3: 3d headless run (seed 1337, AI off): <=6 tier switches/hr & 0 stale T1 holds', () => checkL3LadderThreeDaySwitches(options)));
 }
+

@@ -1,5 +1,5 @@
 // === WORLD_CHECK_L3_FIX3 ===
-// Pure Layer 3 Fix Round 3 light startup checks (WC-L3-38..41) + registers HEAVY WC-L3-42.
+// Pure Layer 3 Fix Round 3 light startup checks (WC-L3-38..41).
 // Zero network calls, zero Three.js, zero DOM, zero window.
 
 import { TAGS } from '../world/worldIndex.js';
@@ -11,9 +11,6 @@ import { equipBest } from '../bots/equip.js';
 import { createZombieBody } from '../zombies/zombieBody.js';
 import { biteSurvivor } from '../zombies/zombieBrain.js';
 import { makeL3Sandbox } from './worldCheckL3Step2Heavy.js';
-import { checkL3Fix3FiveDayRun } from './worldCheckL3Fix3Heavy.js';
-
-export { checkL3Fix3FiveDayRun };
 
 function findOpenArea(world, spanTiles = 5) {
   const { size } = world.getMapInfo();
@@ -192,7 +189,7 @@ export function checkL3MoveFailLogging(options = {}) {
   log.record(world.getTime(), bot.id, 'moveTo', `${badTile.tx},${badTile.tz}`, {
     ...mv, targetId: 'furn_bad_test', fromTile: ent, toTile: badTile, goal: 'gearUp',
   });
-  const text = log.formatDownloadLog({ version: 'v2.L3.14.0', seed: 1341, mapId: world.getMapInfo().id, config });
+  const text = log.formatDownloadLog({ version: 'v2.L3.15.1', seed: 1341, mapId: world.getMapInfo().id, config });
 
   const hasDetailLine = text.includes('bot1 moveTo FAIL furn_bad_test') &&
     text.includes(`(${ent.tx},${ent.tz})->(-5,-5)`) &&
@@ -214,5 +211,5 @@ export function runL3Fix3Checks(results, runCheck, options) {
   results.push(runCheck('WC-L3-39', 'L3: no rest under attack; proactive safe rest (higher at night)', () => checkL3NoRestUnderAttackAndProactive(options)));
   results.push(runCheck('WC-L3-40', 'L3: critical thirst (0 bottles) targets known water source over cars/drops', () => checkL3CriticalThirstTargetsWaterSource(options)));
   results.push(runCheck('WC-L3-41', 'L3: moveTo FAIL logs bot/target/from->to/reason & Anomalies by-reason summary', () => checkL3MoveFailLogging(options)));
-  results.push(runCheck('WC-L3-42', 'L3: 5d headless run (4 bots, seed 1337, AI off): >=1 alive, 0 rest-under-attack deaths', () => checkL3Fix3FiveDayRun(options)));
 }
+

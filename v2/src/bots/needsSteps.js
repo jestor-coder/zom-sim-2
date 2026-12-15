@@ -14,7 +14,6 @@ import { getTargetIp, canCloseDoor, isHideSafeToBreak } from './targetFinders.js
 import { resolveDangerConfig } from './dangerModel.js';
 import { avoid } from './avoidList.js';
 import { attack } from './combat.js';
-
 export function tryCloseDoorSafe(body, world, doorId, botLog) {
   if (!doorId) return false;
   { const t = world.getTime(); if ((body.doorCloseWaitUntil?.[doorId] ?? 0) > t.day * 24 + t.hourFloat) return false; } // still waiting after a blocked close
@@ -43,7 +42,6 @@ function ensureInsideDoorCentre(state, body, world, doorId) {
 }
 
 const SINGLE_COPY_SET = new Set([...WEAPON_ITEM_IDS, ...ARMOUR_ITEM_IDS, 'backpack', 'flashlight']);
-
 export function makeRoomFor(body, world, itemId, config, ctx = {}, botLog = null) {
   if (!body || !world || !itemId) return false;
   if (body.canAddItem(itemId, 1)) return true;
@@ -69,7 +67,6 @@ export function makeRoomFor(body, world, itemId, config, ctx = {}, botLog = null
   }
   return body.canAddItem(itemId, 1);
 }
-
 export function stockUpContainer(body, world, targetId, itemOrder, botLog, config, gameTimeSec) {
   let tookAny = false;
   for (const item of itemOrder) {
@@ -104,7 +101,6 @@ function ensureWaterSlot(body, world, botLog, config) {
     if (!dRes.ok) return;
   }
 }
-
 export function executeArrivalStep(state, body, world, botLog, config, cfg, helpers) {
   const { clearGoal, recordFailure, recordSuccess } = helpers;
   const g = state.goal;
@@ -175,8 +171,14 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     state.step = 'resting'; body.clearPath(); body.currentAction = { type: 'idle', resting: true, targetId: g.targetId }; return;
   }
   if (g.plan === 'enter_shelter' || g.plan === 'close_shelter_door') {
-    if (g.doorId && !ensureInsideDoorCentre(state, body, world, g.doorId)) return;
-    if (g.doorId && tryCloseDoorSafe(body, world, g.doorId, botLog) && recordSuccess) recordSuccess(g.doorId);
+    if (g.doorId && !ensureInsideDoorCentre(state, body, world, g.doorId)) {
+      if (!body.path.length) { if (g.plan === 'close_shelter_door') avoid(state, `close:${g.doorId}`, 'failed', state.gameTimeSec, avoidOpts); clearGoal(body); }
+      return;
+    }
+    if (g.doorId) {
+      if (tryCloseDoorSafe(body, world, g.doorId, botLog)) { if (recordSuccess) { recordSuccess(g.doorId); recordSuccess(`close:${g.doorId}`); } }
+      else if (g.plan === 'close_shelter_door' && !isClosedDoor(world.getObject(g.doorId))) avoid(state, `close:${g.doorId}`, 'failed', state.gameTimeSec, avoidOpts);
+    }
     clearGoal(body); return;
   }
   if (g.plan === 'break_out') {
@@ -394,3 +396,4 @@ export function executeMovingStep(state, body, world, dt, stepGameSec, botLog, c
     clearGoal(body);
   }
 }
+

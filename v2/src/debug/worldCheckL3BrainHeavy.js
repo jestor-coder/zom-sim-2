@@ -1,6 +1,6 @@
 // === WORLD_CHECK_L3_BRAIN_HEAVY ===
 // Pure HEAVY Layer 3 Project Brain + Night Waves checks:
-// - WC-L3-62: 5d headless (seed 1337, waves ON, AI off, 4 bots): home safe room barricaded & >=80% fenced
+// - WC-L3-62: 5d headless (seed 1337, waves ON, AI off, 4 bots): home safe room barricaded & >=checkFenceMinPct (50%) fenced
 // - WC-L3-63: 10d headless (seed 1337, waves ON, AI off, 4 bots): 0 starve/thirst deaths & <=6 sw/hr
 // Attaches short FAIL TRACE with focus bots + projects on failure. Zero Three/DOM/window.
 
@@ -139,3 +139,4 @@ export function checkL3BrainTenDayWaves(options = {}) {
     }),
   };
 }
+

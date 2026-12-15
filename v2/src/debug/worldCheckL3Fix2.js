@@ -150,7 +150,7 @@ export function checkL3CriticalNeedBreaksHide(options = {}) {
   }
   const caseB = brB.getGoal()?.name === 'drinkWater';
 
-  // (c) No bottle, WITH close zombie (5m <= hideBreakSafeM & danger.indoorKeepM, active hide) -> stays hidden, no drinkWater
+  // (c) No bottle, WITH close zombie (5m <= brain.hideBreakSafeM=12m & brain.danger.indoorKeepM=20m, active hide) -> stays hidden, no drinkWater
   const bStay = makeHidingBot('b_hs');
   bStay.addItem('empty_bottle', 1);
   const zVis = createZombieBody({ id: 'z_vis_h', x: inW.x + 5.0, z: inW.z, config });
@@ -238,3 +238,4 @@ export function runL3Fix2Checks(results, runCheck, options) {
   results.push(runCheck('WC-L3-36', 'L3: critical need drinks in hide or leaves when safe; stays if zombie visible', () => checkL3CriticalNeedBreaksHide(options)));
   results.push(runCheck('WC-L3-37', 'L3: upgradeGear target dropped via avoidList after avoid or maxRetries fails', () => checkL3UpgradeNoRetarget(options)));
 }
+

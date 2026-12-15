@@ -273,7 +273,7 @@ export function checkL3PlanReviewAndDownloadLog(options = {}) {
   // Sync brain project state for Download Log
   brain.tick(bot, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: st.gameTimeSec, gameSec: 18 });
   const txt = bots.botLog.formatDownloadLog({
-    version: 'v2.L3.15.0', seed: 1361, mapId: world.getMapInfo().id, config,
+    version: 'v2.L3.15.1', seed: 1361, mapId: world.getMapInfo().id, config,
     zombieStats: zombies.getStats(),
     projectsLines: bots.getProjectsLogLines(),
   });
@@ -363,10 +363,11 @@ export function runL3BrainChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-56', 'L3: project progress measured from world state & reopens when broken', () => checkL3ProjectWorldProgress(options)));
   results.push(runCheck('WC-L3-57', 'L3: interrupted project pauses on T1 danger & resumes after clear', () => checkL3ProjectPauseAndResume(options)));
   results.push(runCheck('WC-L3-58', 'L3: wood gathering continues until woodBatchTarget is reached', () => checkL3ProjectWoodBatching(options)));
-  results.push(runCheck('WC-L3-59', 'L3: progress phase follows base state, not calendar day (armed & unarmed)', () => checkL3ProgressPhaseNotDay(options)));
+  results.push(runCheck('WC-L3-59', 'L3: fallback order and strict AI plan order (with plan_skip)', () => checkL3ProgressPhaseNotDay(options)));
   results.push(runCheck('WC-L3-60', 'L3: night waves spawn from N3 when alive<=2, week sizes, cap 12, 1x/night', () => checkL3NightWavesRules(options)));
   results.push(runCheck('WC-L3-61', 'L3: [plan]/[review] formats + --- Projects --- & extended --- Zombies --- log', () => checkL3PlanReviewAndDownloadLog(options)));
   results.push(runCheck('WC-L3-62', 'L3: 5d headless (seed 1337, waves ON, AI off): safe room barricaded & >=50% fenced', () => checkL3BrainFiveDayBase(options)));
   results.push(runCheck('WC-L3-63', 'L3: 10d headless (seed 1337, waves ON, AI off): 0 starve/thirst deaths & <=6 sw/hr', () => checkL3BrainTenDayWaves(options)));
   results.push(runCheck('WC-L3-64', 'L3: AI project plan (mock fetch): applies at dawn, bad reply fallback, 0 on critical', () => checkL3AiProjectPlanMock(options)));
 }
+

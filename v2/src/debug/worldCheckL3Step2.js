@@ -243,7 +243,7 @@ export function checkL3RateLimitAndReflex(options = {}) {
   return { pass, details: pass ? 'reflex=0 calls; minGap=1 call; dailyCap=2 respected' : `crit=${callsCritical} thr=${callsThreat} gap=${callsInsideMinGap} cap=${callsAtCap}` };
 }
 
-// === WC-L3-15: DAILY PLAN APPLIES STRICTLY IN ORDER; LEGACY setAiGoal IS SAFE NO-OP ===
+// === WC-L3-15: VALID AI PROJECT PLAN APPLIES IN ORDER & REJECTS INVALID PROJECT ID ===
 export function checkL3SuccessApplyAndStale(options = {}) {
   const sb = makeL3Sandbox(options, 1315);
   if (!sb) return { pass: false, details: 'rawMap missing' };
@@ -264,7 +264,6 @@ export function checkL3SuccessApplyAndStale(options = {}) {
 
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 0, forceProjectPlan: true });
   const brain = bots.getBotBrain('bot1');
-  const legacyNoOp = brain.setAiGoal({ goal: 'gatherWood', targetId: null }) === false;
   brain.tick(bot, world, 0.05, { rng: sb.rng, botLog: bots.botLog, config: testCfg, gameTimeSec: 10, gameSec: 10 });
   const curG = bots.getBotGoal('bot1');
   const ps = brain.getProjectsState();
@@ -276,8 +275,8 @@ export function checkL3SuccessApplyAndStale(options = {}) {
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 250, forceProjectPlan: true });
   const badRejected = ctrl.getDecisionLog().some((d) => d.source === 'fallback' && String(d.reason).includes('unknown_project'));
 
-  const pass = appliedGoalOk && appliedLogOk && legacyNoOp && badRejected;
-  return { pass, details: pass ? 'daily plan applied in order (explore>secureHome), legacy setAiGoal=no-op, bad id rejected' : `g=${appliedGoalOk} log=${appliedLogOk} noop=${legacyNoOp} bad=${badRejected}` };
+  const pass = appliedGoalOk && appliedLogOk && badRejected;
+  return { pass, details: pass ? 'daily plan applied in order (explore>secureHome), bad id rejected' : `g=${appliedGoalOk} log=${appliedLogOk} bad=${badRejected}` };
 }
 
 // === WC-L3-16: COUNTERS & == AI DEBUG == SECTION ===
@@ -342,7 +341,7 @@ export function checkL3KeysNeverLeak(options = {}) {
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 4000, forceProjectPlan: true });
 
   const dbgText = ctrl.formatDebugText();
-  const dlLog = bots.botLog.formatDownloadLog({ version: 'v2.L3.14.0', seed: 1317, mapId: world.getMapInfo().id, aiDebugText: dbgText, config });
+  const dlLog = bots.botLog.formatDownloadLog({ version: 'v2.L3.15.1', seed: 1317, mapId: world.getMapInfo().id, aiDebugText: dbgText, config });
   collected.push(dbgText, dlLog, JSON.stringify(ctrl.getStats()), JSON.stringify(ctrl.getDecisionLog()));
 
   const redactedSample = redact(`err ${fakeKey} / ${fakeGroq} / Bearer ${fakeKey}`, fakeKey);
@@ -356,13 +355,14 @@ export function checkL3KeysNeverLeak(options = {}) {
 export function runL3Step2Checks(results, runCheck, options) {
   results.push(runCheck('WC-L3-08', 'L3: callProvider POSTs official endpoints w/ header-only auth & usage', () => checkL3ProviderSuccess(options)));
   results.push(runCheck('WC-L3-09', 'L3: allowlist rejects non-official URL; off/no-key/no-fetch makes 0 calls', () => checkL3AllowlistAndOffDefault(options)));
-  results.push(runCheck('WC-L3-10', 'L3: bad/empty/unknown/off-menu replies fallback cleanly', () => checkL3BadRepliesFallback(options)));
+  results.push(runCheck('WC-L3-10', 'L3: bad/empty/unknown project-plan replies fallback cleanly', () => checkL3BadRepliesFallback(options)));
   results.push(runCheck('WC-L3-11', 'L3: 429 backs off (Retry-After) & recovers/resets on success', () => checkL3RateLimitBackoff(options)));
   results.push(runCheck('WC-L3-12', 'L3: 402/401 pause AI (1 log) until new key/toggle/test OK', () => checkL3PauseOn402And401(options)));
   results.push(runCheck('WC-L3-13', 'L3: hanging fetch times out once w/ fallback', () => checkL3TimeoutFallback(options)));
   results.push(runCheck('WC-L3-14', 'L3: decision points respect minGap, hourlyCap & reflex guard', () => checkL3RateLimitAndReflex(options)));
-  results.push(runCheck('WC-L3-15', 'L3: valid AI goal applies once, expires at TTL, rejects stale target', () => checkL3SuccessApplyAndStale(options)));
+  results.push(runCheck('WC-L3-15', 'L3: valid AI project plan applies in order & rejects invalid project id', () => checkL3SuccessApplyAndStale(options)));
   results.push(runCheck('WC-L3-16', 'L3: counters & tokens sum accurately; == AI DEBUG == formatted', () => checkL3CountersAndDebugText(options)));
   results.push(runCheck('WC-L3-17', 'L3: keys never leak across error echoes, logs, modal or redact()', () => checkL3KeysNeverLeak(options)));
   results.push(runCheck('WC-L3-18', 'L3: 1d headless mock-AI run within caps & <= base+1 anomalies', () => checkL3OneDayMockAiRun(options)));
 }
+

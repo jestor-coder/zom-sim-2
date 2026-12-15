@@ -54,9 +54,11 @@ export function getFreshZombieNoises(body, maxDistM, nowSec, clockSec = 300) {
   return { heard: latestAt !== null, latestAt };
 }
 
+// Indoors closed: within escapeDoorThreatM (4.5 m), OR within enterM (12 m) AND in line of sight
 export function isIndoorNearThreat(body, world, z, dCfg) {
-  if (!z || !Number.isFinite(z.dist) || z.dist > dCfg.chaseEnterM) return false;
+  if (!z || !Number.isFinite(z.dist)) return false;
   if (z.dist <= dCfg.escapeDoorThreatM) return true;
+  if (z.dist > dCfg.enterM) return false;
   return Boolean(typeof world?.hasLineOfSight === 'function' && world.hasLineOfSight({ x: body.x, z: body.z }, { x: z.x, z: z.z }));
 }
 
@@ -68,9 +70,7 @@ export function isDangerClockRunning(state, nowSec, config = null) {
 
 function isChasingBot(zMem, body, liveMap) {
   const lz = liveMap ? liveMap.get(zMem.id) : null;
-  if (lz && !lz.dead && lz.hp > 0) {
-    return lz.targetId === body.id && CHASE_STATES.has(String(lz.state || ''));
-  }
+  if (lz) return !lz.dead && lz.hp > 0 && lz.targetId === body.id && CHASE_STATES.has(String(lz.state || ''));
   return zMem.targetId === body.id && CHASE_STATES.has(String(zMem.state || ''));
 }
 
@@ -80,7 +80,31 @@ function maxFreshTs(zList, noiseLatest, fallback) {
   return Number.isFinite(ts) ? ts : fallback;
 }
 
-// === EVALUATE_DANGER (single owner of T1 start/end, clock, and stale safety stop) ===
+// === CHECK_ENTRY_THREAT (FIX A: single helper used by BOTH T1 entry and stale-stop gate) ===
+export function checkEntryThreat({ body, world, allFresh, noiseEnter, liveMap, indoorsClosed, bite, nowSec, dCfg, effFightDistM = 0 }) {
+  if (indoorsClosed) {
+    const indoorNear = allFresh.filter((z) => isIndoorNearThreat(body, world, z, dCfg));
+    if (bite) return { active: true, reason: 'bite', ts: nowSec, threats: indoorNear };
+    if (indoorNear.length > 0 || noiseEnter.heard) {
+      return { active: true, reason: 'indoorNear', ts: maxFreshTs(indoorNear, noiseEnter.latestAt, nowSec), threats: indoorNear };
+    }
+    return { active: false, reason: null, ts: null, threats: indoorNear };
+  }
+  const fightCap = Math.max(dCfg.chaseEnterM, Number(effFightDistM || 0));
+  const threats = allFresh.filter((z) => z.dist <= fightCap);
+  if (bite) return { active: true, reason: 'bite', ts: nowSec, threats };
+  const seen12 = allFresh.filter((z) => z.dist <= dCfg.enterM);
+  if (seen12.length > 0 || noiseEnter.heard) {
+    return { active: true, reason: 'seen12', ts: maxFreshTs(seen12, noiseEnter.latestAt, nowSec), threats };
+  }
+  const chase20 = allFresh.filter((z) => z.dist <= dCfg.chaseEnterM && isChasingBot(z, body, liveMap));
+  if (chase20.length > 0) {
+    return { active: true, reason: 'chase20', ts: maxFreshTs(chase20, null, nowSec), threats };
+  }
+  return { active: false, reason: null, ts: null, threats };
+}
+
+// === EVALUATE_DANGER (single owner of T1 start/end, hysteresis, clock, and stale safety stop) ===
 export function evaluateDanger(body, world, state, ctx = {}, config = null) {
   const dCfg = resolveDangerConfig(config);
   const nowSec = Number.isFinite(ctx.nowSec) ? Number(ctx.nowSec) : Number(state?.gameTimeSec ?? 0);
@@ -94,61 +118,39 @@ export function evaluateDanger(body, world, state, ctx = {}, config = null) {
 
   const biteReachM = Math.max(1.6, Number(config?.zombies?.attackRangeM ?? 1.1) * 1.6);
   const liveInBite = liveZombies.some((z) => z && !z.dead && z.hp > 0 && Math.hypot(z.x - body.x, z.z - body.z) <= biteReachM);
-  const liveInEnter = liveZombies.some((z) => z && !z.dead && z.hp > 0 && Math.hypot(z.x - body.x, z.z - body.z) <= dCfg.enterM);
+  const bite = justBitten || liveInBite;
 
   const scanDistM = Math.max(dCfg.exitM, dCfg.chaseEnterM, Number(ctx.effFightDistM || 0));
   const allFresh = getFreshZombies(body, scanDistM, nowSec, dCfg.clockSec);
   const noiseEnter = getFreshZombieNoises(body, indoorsClosed ? dCfg.escapeDoorThreatM : dCfg.enterM, nowSec, dCfg.clockSec);
   const noiseExit = getFreshZombieNoises(body, indoorsClosed ? dCfg.escapeDoorThreatM : dCfg.exitM, nowSec, dCfg.clockSec);
 
-  const bite = justBitten || liveInBite;
-  let enterReason = null;
-  let enterTs = null;
-  let threats = [];
+  const entry = checkEntryThreat({
+    body, world, allFresh, noiseEnter, liveMap, indoorsClosed, bite, nowSec, dCfg, effFightDistM: ctx.effFightDistM,
+  });
 
-  if (indoorsClosed) {
-    const indoorNear = allFresh.filter((z) => z.dist <= dCfg.enterM && isIndoorNearThreat(body, world, z, dCfg));
-    threats = indoorNear;
-    if (bite) { enterReason = 'bite'; enterTs = nowSec; }
-    else if (indoorNear.length > 0 || noiseEnter.heard) {
-      enterReason = 'indoorNear';
-      enterTs = maxFreshTs(indoorNear, noiseEnter.latestAt, nowSec);
-    }
-  } else {
-    const seen12 = allFresh.filter((z) => z.dist <= dCfg.enterM);
-    const chase20 = allFresh.filter((z) => z.dist <= dCfg.chaseEnterM && isChasingBot(z, body, liveMap));
-    const fightCap = Math.max(dCfg.chaseEnterM, Number(ctx.effFightDistM || 0));
-    threats = allFresh.filter((z) => z.dist <= fightCap);
-    if (bite) { enterReason = 'bite'; enterTs = nowSec; }
-    else if (seen12.length > 0 || noiseEnter.heard) {
-      enterReason = 'seen12';
-      enterTs = maxFreshTs(seen12, noiseEnter.latestAt, nowSec);
-    } else if (chase20.length > 0) {
-      enterReason = 'chase20';
-      enterTs = maxFreshTs(chase20, null, nowSec);
-    }
-  }
+  // Hysteresis keep check: once in T1, keep while fresh danger stays within exitM (25 m) or indoorKeepM (20 m)
+  const keepDist = indoorsClosed ? dCfg.indoorKeepM : dCfg.exitM;
+  const keepList = allFresh.filter((z) => z.dist <= keepDist);
+  const keepNoise = indoorsClosed ? null : noiseExit.latestAt;
+  const hasFreshWithinExit = keepList.length > 0 || Number.isFinite(keepNoise);
 
   // Update the one shared danger clock
   if (commit && state) {
-    if (enterReason && Number.isFinite(enterTs)) {
-      if (!Number.isFinite(state.lastDangerSeenSec) || enterTs > state.lastDangerSeenSec) state.lastDangerSeenSec = enterTs;
-    } else if (wasInDanger) {
-      const keepDist = indoorsClosed ? dCfg.indoorKeepM : dCfg.exitM;
-      const keepList = allFresh.filter((z) => z.dist <= keepDist);
-      const keepNoise = indoorsClosed ? null : noiseExit.latestAt;
-      if (keepList.length > 0 || Number.isFinite(keepNoise)) {
-        const ts = maxFreshTs(keepList, keepNoise, nowSec);
-        if (!Number.isFinite(state.lastDangerSeenSec) || ts > state.lastDangerSeenSec) state.lastDangerSeenSec = ts;
-      }
+    if (entry.active && Number.isFinite(entry.ts)) {
+      if (!Number.isFinite(state.lastDangerSeenSec) || entry.ts > state.lastDangerSeenSec) state.lastDangerSeenSec = entry.ts;
+    } else if (wasInDanger && hasFreshWithinExit) {
+      const ts = maxFreshTs(keepList, keepNoise, nowSec);
+      if (!Number.isFinite(state.lastDangerSeenSec) || ts > state.lastDangerSeenSec) state.lastDangerSeenSec = ts;
     }
   }
 
   const clockRunning = isDangerClockRunning(state, nowSec, config);
-  const indoorKeepActive = !indoorsClosed || allFresh.some((z) => z.dist <= dCfg.indoorKeepM);
+  const indoorKeepActive = !indoorsClosed || keepList.length > 0;
   const t1HeldSec = (wasInDanger && Number.isFinite(state?.t1SinceGameSec)) ? Math.max(0, nowSec - state.t1SinceGameSec) : 0;
-  const noEnterZombie = !bite && !liveInEnter && !allFresh.some((z) => z.dist <= dCfg.enterM || (z.dist <= dCfg.chaseEnterM && isChasingBot(z, body, liveMap)));
-  const staleStop = wasInDanger && t1HeldSec >= dCfg.staleT1Sec && noEnterZombie;
+  const quietSec = Number.isFinite(state?.lastDangerSeenSec) ? Math.max(0, nowSec - state.lastDangerSeenSec) : t1HeldSec;
+  // FIX A: stale stop only ends T1 when entry test is false AND nothing fresh keeps exitM/clock alive past staleT1Sec (330 s)
+  const staleStop = wasInDanger && !entry.active && !hasFreshWithinExit && quietSec >= dCfg.staleT1Sec;
 
   let inDanger = false;
   let started = false;
@@ -159,10 +161,10 @@ export function evaluateDanger(body, world, state, ctx = {}, config = null) {
     inDanger = false;
     ended = true;
     reason = 'stale';
-  } else if (enterReason) {
+  } else if (entry.active) {
     inDanger = true;
     started = !wasInDanger;
-    reason = enterReason;
+    reason = entry.reason;
   } else if (wasInDanger && clockRunning && indoorKeepActive) {
     inDanger = true;
   } else if (wasInDanger) {
@@ -187,42 +189,52 @@ export function evaluateDanger(body, world, state, ctx = {}, config = null) {
     }
   }
 
-  const threat = threats.length ? threats[0] : (allFresh.length && inDanger ? allFresh[0] : null);
+  const threat = entry.threats.length ? entry.threats[0] : (allFresh.length && inDanger ? allFresh[0] : null);
   return {
     inDanger,
     started,
     ended,
     staleStop,
     reason,
-    enterReason,
+    enterReason: entry.reason,
     bite,
     clockRunning: staleStop ? false : isDangerClockRunning(state, nowSec, config),
     threat,
-    nearbyZombies: threats,
+    nearbyZombies: entry.threats,
     allFresh,
     dCfg,
   };
 }
 
-// === CHECK_FLEE_PROGRESS (stuck flee picks a NEW spot; never ends danger) ===
-export function checkFleeProgress(state, body, safeDt, tileChanged, threat) {
+// === CHECK_FLEE_PROGRESS (FIX B: real seconds; counts shelter closing progress too; stuck repicks spot) ===
+export function checkFleeProgress(state, body, safeDt, tileChanged, threat, world = null) {
   if (!state || state.goal?.tier !== 1 || state.goal.name !== 'flee' || state.step !== 'moving') {
-    if (state) { state.fleeMoveRealSec = 0; state.fleeSameTileRealSec = 0; state.fleeBestDist = null; }
+    if (state) {
+      state.fleeMoveRealSec = 0; state.fleeSameTileRealSec = 0;
+      state.fleeBestDist = null; state.fleeBestGoalDist = null;
+    }
     return { stuck: false, reason: null };
   }
   const dt = Math.max(0, Number(safeDt) || 0);
   state.fleeSameTileRealSec = tileChanged ? 0 : ((Number(state.fleeSameTileRealSec) || 0) + dt);
+
+  let madeProgress = false;
   if (threat && body) {
     const dist = Math.hypot(body.x - threat.x, body.z - threat.z);
     if (!Number.isFinite(state.fleeBestDist) || dist > state.fleeBestDist + 0.5) {
       state.fleeBestDist = dist;
-      state.fleeMoveRealSec = 0;
-    } else {
-      state.fleeMoveRealSec = (Number(state.fleeMoveRealSec) || 0) + dt;
+      madeProgress = true;
     }
-  } else {
-    state.fleeMoveRealSec = (Number(state.fleeMoveRealSec) || 0) + dt;
   }
+  if (body && world && state.goal.ip) {
+    const ipW = world.tileToWorldCenter(state.goal.ip.tx, state.goal.ip.tz);
+    const gDist = Math.hypot(body.x - ipW.x, body.z - ipW.z);
+    if (!Number.isFinite(state.fleeBestGoalDist) || gDist < state.fleeBestGoalDist - 0.5) {
+      state.fleeBestGoalDist = gDist;
+      madeProgress = true;
+    }
+  }
+  state.fleeMoveRealSec = madeProgress ? 0 : ((Number(state.fleeMoveRealSec) || 0) + dt);
 
   if (state.fleeSameTileRealSec >= FLEE_STUCK_REAL_SEC) return { stuck: true, reason: 'same_tile' };
   if (state.fleeMoveRealSec >= FLEE_NO_PROGRESS_REAL_SEC) return { stuck: true, reason: 'no_progress' };

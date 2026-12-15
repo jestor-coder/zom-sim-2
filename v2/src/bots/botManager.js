@@ -281,7 +281,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
 
   function getSnapshot(zombieManager = null) {
     const snap = {
-      version: config?.version || 'v2.L3.15.0',
+      version: config?.version || 'v2.L3.15.1',
       spawned,
       brainType: activeBrainType,
       elapsedGameSec,
@@ -368,3 +368,4 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
     getSnapshot, loadSnapshot, serialize, restore, dispose,
   };
 }
+

@@ -57,7 +57,7 @@ export function createNeedsBrain(botIndex = 0) {
     goal: null, step: 'idle', nextVerb: null, rethinkTimer: 0, buildTimerSec: 0, gameTimeSec: 0,
     overrideTask: null, overrideMoving: false, visited: [], avoidList: createAvoidState(),
     lastPick: null, switchJournal: [], lastTileKey: '', sameTileGameSec: 0,
-    dangerActive: false, fleeMoveRealSec: 0, fleeSameTileRealSec: 0, fleeBestDist: null,
+    dangerActive: false, fleeMoveRealSec: 0, fleeSameTileRealSec: 0, fleeBestDist: null, fleeBestGoalDist: null,
     sweptBuildings: {}, sweep: null, stepWalkSec: 0, resumableStep: null,
     lastHp: null, lastBittenGameSec: null, lastFleeGameSec: null, lastDangerSeenSec: null,
     t1SinceGameSec: null, lastPathFailGameSec: null, lastActiveTier: null, tierSwitches: {},
@@ -80,7 +80,7 @@ export function createNeedsBrain(botIndex = 0) {
   const recordSuccess = (targetId) => { if (targetId) clearAvoid(state, targetId); };
   function clearGoal(body, { keepDanger = false } = {}) {
     state.goal = null; state.step = 'idle'; state.nextVerb = null; state.rethinkTimer = 0;
-    state.sameTileGameSec = 0; state.fleeMoveRealSec = 0; state.fleeSameTileRealSec = 0; state.fleeBestDist = null;
+    state.sameTileGameSec = 0; state.fleeMoveRealSec = 0; state.fleeSameTileRealSec = 0; state.fleeBestDist = null; state.fleeBestGoalDist = null;
     state.stepWalkSec = 0; state.goalStartTick = null; state.commitLogTick = -1;
     if (!keepDanger && !state.dangerActive) state.t1SinceGameSec = null;
     if (body) { body.running = false; body.clearPath(); body.currentAction = null; }
@@ -119,7 +119,7 @@ export function createNeedsBrain(botIndex = 0) {
     if (!inPlace && !destIp) { if (picked.targetId) recordFailure(body, world, picked.targetId, 'unreachable', cfg, config, true, tier); return; }
     state.goal = { ...picked, tier, ip: destIp }; state.goalStartTick = state.tickCount; state.commitLogTick = -1;
     if (tier === 1 && !Number.isFinite(state.t1SinceGameSec)) state.t1SinceGameSec = state.gameTimeSec;
-    if (picked.name === 'flee') { state.lastFleeGameSec = state.gameTimeSec; state.fleeMoveRealSec = 0; state.fleeSameTileRealSec = 0; state.fleeBestDist = null; }
+    if (picked.name === 'flee') { state.lastFleeGameSec = state.gameTimeSec; state.fleeMoveRealSec = 0; state.fleeSameTileRealSec = 0; state.fleeBestDist = null; state.fleeBestGoalDist = null; }
     state.rethinkTimer = cfg.rethinkEveryGameSec;
     if (picked.plan === 'drink' || picked.plan === 'eat' || picked.plan === 'use_bandage') {
       const v = picked.plan === 'use_bandage' ? 'useBandage' : picked.plan;
@@ -144,7 +144,6 @@ export function createNeedsBrain(botIndex = 0) {
     recordTierSwitch(tier, world, picked, switchWhy); state.step = 'moving';
   }
 
-  function setAiGoal() { return false; } // KEEP 14 / L5: exported no-op
   function setAiProjectPlan(ids, day = null, note = null) {
     if (!Array.isArray(ids) || !ids.length) return false;
     state.projects ||= createProjectState();
@@ -238,14 +237,14 @@ export function createNeedsBrain(botIndex = 0) {
     const effFightDistM = gunArmed ? Math.max(cfg.fightDistM, Number(getWeaponsTable(config)[getBestWeaponId(body, config)]?.rangeM ?? cfg.fightDistM)) : cfg.fightDistM;
     const danger = evaluateDanger(body, world, state, { nowSec: state.gameTimeSec, indoorsClosed, justBitten, liveZombies: ctx.zombies, effFightDistM, botLog, commit: true }, config);
 
-    if (checkFleeProgress(state, body, safeDt, tileChanged, danger.threat).stuck) {
+    if (checkFleeProgress(state, body, safeDt, tileChanged, danger.threat, world).stuck) {
       const aOpts = { config, botLog, botId: body.id, world };
       if (state.goal?.doorId) avoid(state, state.goal.doorId, 'stuck', state.gameTimeSec, aOpts);
       if (state.goal?.targetId) avoid(state, state.goal.targetId, 'stuck', state.gameTimeSec, aOpts);
       clearGoal(body, { keepDanger: true });
     }
     if (danger.ended) {
-      if (danger.staleStop) {
+      if (danger.staleStop && state.step === 'moving' && (state.fleeSameTileRealSec >= 1.5 || state.sameTileGameSec >= 900)) {
         const aOpts = { config, botLog, botId: body.id, world };
         if (state.goal?.doorId) avoid(state, state.goal.doorId, 'timeout', state.gameTimeSec, aOpts);
         if (state.goal?.targetId) avoid(state, state.goal.targetId, 'timeout', state.gameTimeSec, aOpts);
@@ -323,7 +322,7 @@ export function createNeedsBrain(botIndex = 0) {
     state.dangerActive = data.dangerActive !== undefined ? Boolean(data.dangerActive) : (state.goal?.tier === 1);
     state.fleeMoveRealSec = Number.isFinite(data.fleeMoveRealSec) ? Number(data.fleeMoveRealSec) : 0;
     state.fleeSameTileRealSec = Number.isFinite(data.fleeSameTileRealSec) ? Number(data.fleeSameTileRealSec) : 0;
-    state.fleeBestDist = Number.isFinite(data.fleeBestDist) ? Number(data.fleeBestDist) : null;
+    state.fleeBestDist = Number.isFinite(data.fleeBestDist) ? Number(data.fleeBestDist) : null; state.fleeBestGoalDist = Number.isFinite(data.fleeBestGoalDist) ? Number(data.fleeBestGoalDist) : null;
     state.stepWalkSec = Number.isFinite(data.stepWalkSec) ? Number(data.stepWalkSec) : 0;
     state.resumableStep = data.resumableStep && typeof data.resumableStep === 'object' ? JSON.parse(JSON.stringify(data.resumableStep)) : null;
     state.sweep = data.sweep && typeof data.sweep === 'object' ? JSON.parse(JSON.stringify(data.sweep)) : null;
@@ -332,7 +331,7 @@ export function createNeedsBrain(botIndex = 0) {
     state.projects = normalizeProjectState(data.projects);
   }
   return {
-    type: 'needs', tick, queueOverride, setAiGoal, setAiProjectPlan, recheckPlan, resetPlanToFallback: recheckPlan, notifyWave,
+    type: 'needs', tick, queueOverride, setAiProjectPlan, recheckPlan, resetPlanToFallback: recheckPlan, notifyWave,
     getStep: () => state.step, getGoal, getLastPick: () => (state.lastPick ? { ...state.lastPick } : null),
     getProjectsState: () => JSON.parse(JSON.stringify(state.projects || createProjectState())),
     getProjectsSummary: (b, w, c) => buildProjectsSummary(b, w, state, c),
@@ -347,3 +346,4 @@ export function createNeedsBrain(botIndex = 0) {
     serialize, restore,
   };
 }
+

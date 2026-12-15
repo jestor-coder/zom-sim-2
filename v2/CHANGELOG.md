@@ -1,4 +1,12 @@
-# Changelog — Zombie Sim v2 (`v2.L3.15.0`)
+# Changelog — Zombie Sim v2 (`v2.L3.15.1`)
+
+## v2.L3.15.1 — Danger Hysteresis, Flee Hold, Night Door-Close Hold & World Check Cleanup
+- **Version bumped** to `v2.L3.15.1` (`src/version.js`, `data/settings.json`, `src/core/config.js`, `src/bots/botLog.js`, `src/bots/botManager.js`, `src/debug/worldCheck.js`, test headers, `CHANGELOG.md`).
+- **Deleted file:** `v2/src/debug/worldCheckL3Fix3Heavy.js` (`WC-L3-42` dropped as duplicate heavy check).
+- **FIX A — Unified danger entry/stale gate & 25 m exit hysteresis (`src/bots/dangerModel.js`):** Extracted `checkEntryThreat` used by both T1 entry and the stale-stop gate (outdoors: `<= enterM` 12 m or chaser `<= chaseEnterM` 20 m; indoors closed: `<= escapeDoorThreatM` 4.5 m or `<= enterM` 12 m with LOS). T1 hysteresis now holds while fresh danger remains inside `exitM` 25 m (`indoorKeepM` 20 m indoors) and only stops when quiet past `clockSec`/`staleT1Sec` with `entry.active === false` and nothing fresh within `exitM`, ending Loop 1 (12–17 m chaser) and Loop 2 (12.2 m closed-church wanderer) while keeping `WC-L3-50` `maxSingleStaleT1 <= 360 s`.
+- **FIX B — `flee_shelter` reaches shelter in one flee (`src/bots/dangerModel.js`, `goalLadder.js`, `needsBrain.js`):** Fixed `goalLadder.js:pickTier1Danger` so a moving `flee_shelter` holds its chosen door all the way across the doorstep (never rejected by `isFleeSpotOk`'s `< 1.5 m` check near arrival), updated `checkFleeProgress` to count closing distance to the shelter IP as progress alongside threat distance, and restricted `needsBrain.js` `timeout` avoids on `danger.staleStop` to real stalls (never banning a far door).
+- **FIX C — Night `close_shelter_door` T3↔T5 loop (`src/bots/goalLadder.js`, `needsSteps.js`):** `pickTier3Safety` now holds an active moving `close_shelter_door` / `enter_shelter` walk until arrival, close, fail, or T1/T2 preemption (preserving edit #4 `shelter_wait` rule in `pickTier5Progress`). On failed close, `needsSteps.js` marks `close:<doorId>` once in `avoidList` (N2) while preserving `tryCloseDoorSafe` / `doorCloseWaitUntil` (KEEP 2–4).
+- **FIX D — World Checks (`worldCheckL2Step4.js`, `worldCheckL3Value.js`, `worldCheckL3ValueHeavy.js`, `worldCheckL3Ladder.js`, `worldCheckL3Step2.js`, `worldCheckL3Brain.js`, `worldCheckL3BrainHeavy.js`, `worldCheckL3Fix2.js`, `worldCheckL3Fix3.js`, `heavyChecks.js`, `needsBrain.js`):** Fixed `WC-L2-23` multi-bot door contention and `WC-L3-30` direct `executeBuildingEnterArrival` + `advanceBuildingSweep` setup; cleaned `WC-L3-29`, `WC-L3-43`, `WC-L3-46/47`, `WC-L3-15` (deleted legacy `setAiGoal` stub, replacing old KEEP 14 on purpose), `WC-L3-59`, `WC-L3-62`, `WC-L3-33`, `WC-L3-10`, and `WC-L3-36` comment; dropped duplicate `WC-L3-42`. See `v2/FIX_REPORT.md`.
 
 ## v2.L3.15.0 — Brain Cleanup: BODY / AI / BACKUP (3-Owner Architecture)
 - **Version bumped** to `v2.L3.15.0` (`src/version.js`, `data/settings.json`, `src/core/config.js`, `src/bots/botLog.js`, `src/debug/worldCheck.js`, `CHANGELOG.md`).
@@ -485,3 +493,4 @@
 | `v2/src/world/worldIndex.js` | `52c4a3149bcebf46` |
 
 - v2.L2.10 fixes: an unarmed survivor near zombies indoors now hides instead of fist-fighting; flee also tries sideways angles near walls; WC-L2-33 now runs headless.
+

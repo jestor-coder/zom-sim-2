@@ -230,7 +230,9 @@ export function checkL2SurvivorFleeAndClose(options = {}) {
   if (!door) return { pass: false, details: 'no home door' };
 
   world.setTag(door.id, TAGS.BLOCKS_MOVE, false, { silent: true });
-  const bot = bots.spawn()[0];
+  const spawnedBots = bots.spawn();
+  const bot = spawnedBots[0];
+  for (let i = 1; i < spawnedBots.length; i += 1) { spawnedBots[i].dead = true; spawnedBots[i].hp = 0; spawnedBots[i].clearPath(); }
   const outW = world.tileToWorldCenter(door.props.outsideTile.tx, door.props.outsideTile.tz);
   bot.x = outW.x; bot.z = outW.z; bot.clearPath();
   bot.hunger = 90; bot.thirst = 90; bot.energy = 90; bot.fear = 0;
@@ -359,3 +361,4 @@ export function runL2Step4Checks(results, runSafe, options) {
   results.push(runSafe('WC-L2-24', 'L2: 1d headless 4b+6z walkable, no NaN, no stuck CHASE, snap OK', () => checkL2OneDayWithZombies(options)));
   results.push(runSafe('WC-L2-25', 'L2: ?zombies=0 spawns none & WC-L2-14..18 stay PASS', () => checkL2ZombiesDisabled({ ...options, priorResults: results })));
 }
+

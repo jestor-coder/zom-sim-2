@@ -1,6 +1,5 @@
 // === WORLD_CHECK_L3_VALUE_HEAVY ===
 // Pure HEAVY Layer 3 Value Step check (WC-L3-33): 5-day headless run (AI off) verifies:
-// - at least one bot visits police_station by Day 5
 // - no bot dies of starvation/dehydration while unsearched reachable containers exist <= 30 tiles
 // - no STUCK/PATH_FAIL regression vs v2.L3.7 (FAIL TRACE attached on failure).
 // Zero Three.js, zero DOM, zero window.
@@ -118,3 +117,4 @@ export function checkL3ValueMultiDayRun(options = {}) {
     }),
   };
 }
+
