@@ -149,24 +149,38 @@ export function checkL3CriticalNeedBreaksHide(options = {}) {
   }
   const caseB = brB.getGoal()?.name === 'drinkWater';
 
-  // (c) No bottle, WITH zombie in view -> stays in hide
+  // (c) No bottle, WITH close zombie (5m <= hideBreakSafeM & indoorDangerKeepM, active hide) -> stays hidden, no drinkWater
   const bStay = makeHidingBot('b_hs');
   bStay.addItem('empty_bottle', 1);
   const zVis = createZombieBody({ id: 'z_vis_h', x: inW.x + 5.0, z: inW.z, config });
   bStay.memory.seed({ id: zVis.id, kind: 'zombie', x: zVis.x, z: zVis.z, state: 'CHASE', seenAt: 18 });
   const brC = createNeedsBrain(2);
-  brC.restore({ ...brC.serialize(), goal: { name: 'hide', score: 115, targetId: home.id, plan: 'hide_here' }, step: 'hiding', sweptBuildings: { [home.id]: true } });
+  brC.restore({ ...brC.serialize(), goal: { tier: 1, name: 'hide', score: 115, targetId: home.id, plan: 'hide_here' }, step: 'hiding', lastDangerSeenSec: 18, sweptBuildings: { [home.id]: true } });
   for (let i = 0; i < 4; i += 1) {
     brC.tick(bStay, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: (i + 1) * 18, gameSec: 18, zombies: [zVis] });
   }
   const caseC = brC.getGoal()?.name === 'hide';
 
-  const pass = caseA && caseB && caseC;
+  // (d) Far remembered zombie (15m behind closed door, no LOS) -> does NOT start T1 when thirsty
+  const bFar = makeHidingBot('b_hfar');
+  bFar.addItem('empty_bottle', 1);
+  let farPt = { x: inW.x + 15.0, z: inW.z };
+  for (const ang of [0, Math.PI * 0.5, Math.PI, -Math.PI * 0.5, 0.7, -0.7, 2.3, -2.3]) {
+    const cand = { x: inW.x + Math.cos(ang) * 15.0, z: inW.z + Math.sin(ang) * 15.0 };
+    if (!world.hasLineOfSight(inW, cand)) { farPt = cand; break; }
+  }
+  bFar.memory.seed({ id: 'z_far_h', kind: 'zombie', x: farPt.x, z: farPt.z, state: 'CHASE', seenAt: 18 });
+  const brD = createNeedsBrain(3);
+  brD.restore({ ...brD.serialize(), sweptBuildings: { [home.id]: true } });
+  brD.tick(bFar, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 18, gameSec: 18 });
+  const caseD = brD.getGoal()?.tier !== 1 && brD.getGoal()?.name === 'drinkWater';
+
+  const pass = caseA && caseB && caseC && caseD;
   return {
     pass,
     details: pass
-      ? 'hiding+bottle->drank in hide; hiding+safe->drinkWater; hiding+zombie->stayed hide'
-      : `carry=${caseA} leave=${caseB}(${brB.getGoal()?.name}) stay=${caseC}(${brC.getGoal()?.name})`,
+      ? 'hiding+bottle->drank; hiding+safe->drinkWater; hiding+closeZ->stayed hide; farZ@15m->no T1'
+      : `carry=${caseA} leave=${caseB}(${brB.getGoal()?.name}) stay=${caseC}(${brC.getGoal()?.name}) far=${caseD}(${brD.getGoal()?.tier}/${brD.getGoal()?.name})`,
   };
 }
 

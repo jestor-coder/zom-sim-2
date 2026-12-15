@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.14.0',
+  version: 'v2.L3.14.2',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -211,7 +211,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     gearUpExploreWish: 29,
     exploreMinTiles: 4,
     buildFenceWish: 28,
-    fleeHideHoldSec: 20,
+    fleeHideHoldSec: 180,
     gearUpPriorityBonus: 10,
     escapeDoorThreatM: 4.5,
     escapeMinAwayM: 2.0,
@@ -220,9 +220,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
     restProactiveAt: 45, restProactiveAtNight: 60,
     ladder: {
       hideSafeSweep: true, gunCloseKeepFightM: 3.5, closeShelterDoorAtNight: true,
-      dangerClearM: 25, dangerClearSec: 60, threatFreshSec: 30, memoryRouteSec: 600,
+      dangerClearM: 25, dangerClearSec: 300, threatFreshSec: 300, memoryRouteSec: 600,
       hpCriticalAt: 25, hpLowAt: 60, shelterHour: 19, shelterLeadHours: 1, maxTierSwitchesPerHour: 6,
-      guardedTargetM: 12, guardedMemorySec: 600, guardedGraceSec: 120, fledTargetBlacklistSec: 300, failCooldownSec: 300, fleeMaxMoveRealSec: 8, fleeStuckRealSec: 1.5, staleT1Sec: 90,
+      guardedTargetM: 12, guardedMemorySec: 600, guardedGraceSec: 120, fledTargetBlacklistSec: 1800, failCooldownSec: 300, fleeMaxMoveRealSec: 8, fleeStuckRealSec: 1.5, staleT1Sec: 330, commitMinTicks: 10, commitInterruptM: 12, indoorDangerKeepM: 20,
     },
   },
   ai: {
@@ -247,6 +247,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     backoffMaxSec: 300,
     decisionLogMax: 200,
     logMax: 40,
+    replanCooldownGameSec: 7200,
   },
   values: {
     base: { fists: 0, bat: 2, fire_axe: 3, pistol: 6, shotgun: 7, rifle: 9, grenade: 6, bandage: 3, antibiotics: 10, food: 3, water_bottle: 3, empty_bottle: 1.5, wood: 1, concrete: 1.5, steel: 2, flashlight: 2, flare: 1, backpack: 5, pistol_ammo: 1, shotgun_ammo: 1, rifle_ammo: 1, police_vest: 5, military_armour: 8 },

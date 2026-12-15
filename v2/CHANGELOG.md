@@ -1,4 +1,31 @@
-# Changelog — Zombie Sim v2 (`v2.L3.14.0`)
+# Changelog — Zombie Sim v2 (`v2.L3.14.2`)
+
+## v2.L3.14.2 — starvation / flee small fixes on top of Gemini's L3.14.1
+- lookAround.js (executeBuildingEnterArrival): low hunger/thirst/energy cancels the sweep only on gear trips; a need-cancel marks the house swept so the finder moves on. Food trips now search the house.
+- goalLadder.js (pickTier2Critical): critical thirst/hunger comes before heal unless a bandage or medkit is in the bag.
+- projects.js (estimateSupplyDays): remembered containers marked empty/broken/locked no longer count toward the food/water runway.
+- goalCommit.js: moving T4 errand hold capped at 400 ticks (~2 game hours).
+- needsBrain.js: the 12 m interrupt rule (canInterrupt) now also gates T1 entries from a lower tier; a bite or a visible/heard zombie within 12 m still flees at once.
+- settings.json + config.js: fledTargetBlacklistSec 300 -> 1800.
+
+## v2.L3.14.1 — Hold + Mid-Day AI Triggers: Shared Commitment Gate, Scaled Danger Hysteresis & 6 Replan Triggers
+- **Version bumped** to `v2.L3.14.1` (`src/version.js`, `data/settings.json`, `src/core/config.js`, `src/bots/botLog.js`, `src/debug/worldCheck.js`, `CHANGELOG.md`).
+- **1. One shared commitment gate (`src/bots/goalCommit.js`, `needsBrain.js`, `goalLadder.js`, `botLog.js`):**
+  - Added pure `isCommitted`, `canInterrupt`, `isGoalPathUsingDoor`, and `getHeldTicks` in `src/bots/goalCommit.js`, wired once in `needsBrain.js`'s LADDER GATE (`brain.ladder.commitMinTicks: 10`, `brain.ladder.commitInterruptM: 12`).
+  - Active goals hold for at least `commitMinTicks` brain ticks (and active moving T4 survival errands stay committed until arrival/block), allowing interruption ONLY for fresh visible/heard danger within `commitInterruptM`, a bite, or a T2 critical need; logs `[commit] botN hold <goal> blocked <picked> ticks=n/N` once per hold.
+  - Replaced the per-rule `committedT4Errand` exception in `goalLadder.js:pickTier3Safety` with the shared `isCommitted` gate and protected `close_shelter_door` against committed T4 errands and any door in the bot's active path.
+- **2. Danger memory & hysteresis (`data/settings.json`, `src/core/config.js`, `goalLadder.js`, `needsBrain.js`):**
+  - Scaled game-second timers to cover multi-tick movement: `brain.ladder.threatFreshSec: 300`, `dangerClearSec: 300`, `staleT1Sec: 330` (`dangerClearSec + 30`), `indoorDangerKeepM: 20`, and `brain.fleeHideHoldSec: 180`.
+  - Outdoors: `pickTier1Danger` keeps an active moving T1 `flee` goal while `dangerHeld` is true even when the chasing zombie drops out of the forward 120° view cone.
+  - Indoors: closing doors keeps `dangerHeld` while a remembered zombie is within `indoorDangerKeepM` (`20 m`) ONLY to hold an already-active T1 hide/flee, never to start T1 for a far remembered zombie behind closed doors.
+- **3. Instant-action switch counter fix (`needsBrain.js`):** Removed `recordTierSwitch` calls and `state.lastActiveTier` updates for instant in-place plans (`drink`, `eat`, `use_bandage`, `look_around_scan`).
+- **4. WC-L3-50 stale-T1 metric fix (`needsBrain.js`, `debug/worldCheckL3LadderHeavy.js`):** Exposed `getT1SinceSec()` on `needsBrain` and updated `WC-L3-50` to measure single continuous T1 holds via `nowSec - max(lastDangerSeenSec, t1Since)` (limit `dangerClearSec + 60 = 360 s`; 6 sw/hr cap unchanged).
+- **5. 6 mid-day AI rethink triggers (`src/ai/replanTriggers.js`, `aiController.js`, `prompt.js`, `needsBrain.js`, `botLog.js`):**
+  - Added pure `checkReplanTriggers` (`need_low`, `chased_unsafe`, `key_item`, `blocked_by_other`, `forecast_wrong`, `door_blocked`) and `pollReplanTriggers` routed through the existing `aiController.notifyBigEvent` door (~1x/game minute per bot).
+  - Enforces the shared 3 calls/bot/day cap (`planCallsToday`), `ai.replanCooldownGameSec: 7200` (2 game hours) between mid-day triggers, 4-hour per-trigger-id cap, single pending trigger per window, and T1–T4 reflex guard; appends one neutral factual `CHANGED:` line to `buildProjectPlanPrompt`; logs `[replan] botN trigger=<id> reason=<plain>` or `skipped <id> cap|cooldown`; when AI is off for a bot, resets to `FALLBACK_PLAN` with 0 API calls.
+- **6 & 7. World Check fixes & WC-L2-23 note (`worldCheckL3Fix2.js`, `worldCheckL3Brain.js`, `worldCheckL3Ladder.js`, `worldCheckL3Step1.js`, `worldCheckL2Step4.js`, `targetFinders.js`):**
+  - Updated `WC-L3-36` (close zombie stays hidden + new 15 m far-zombie behind closed door case verifying no T1), `WC-L3-59` (seeded local home container + removed 12-building cap in `findGearContainerTarget`), `WC-L3-57`/`46`/`47`/`06` (wait times read configured `dangerClearSec`/`threatFreshSec`/`fleeHideHoldSec`), and appended a 1-line `why=` diagnostic to `WC-L2-23` failure details without altering its logic or expectation.
+- **KEEP verified:** All Part 1 KEEP items 1–20 preserved intact (including `ensureWaterSlot`, `tryCloseDoorSafe`/`doorCloseWaitUntil`, `canCloseDoor`, `FALLBACK_PLAN`, strict plan order + `plan_skip`, disabled `setAiGoal`, per-bot AI modal/storage & key redaction, neutral dawn prompt + 15-word `aiNote`, `strategyHud.js`, `deathTag.js`, Part 1 body fixes, and all 5 protected files byte-identical).
 
 ## v2.L3.14.0 — Approach A, Part 1: Frozen Body + Per-Bot Dawn AI Plans + Single Boring Fallback
 - **Version bumped** to `v2.L3.14.0` (`src/version.js`, `data/settings.json`, `src/core/config.js`, `src/bots/botLog.js`, `src/debug/worldCheck.js`, `CHANGELOG.md`).

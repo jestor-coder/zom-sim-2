@@ -1,12 +1,12 @@
 // === WORLD_CHECK_L3_LADDER_HEAVY ===
 // Pure HEAVY Layer 3 Ladder check (WC-L3-50): 3 game days headless (4 bots, seed 1337,
 // AI off) verifying NO bot exceeds brain.ladder.maxTierSwitchesPerHour (6) in any game
-// hour AND no bot stays stuck in T1 with no fresh zombie for > dangerClearSec + 60 s.
+// hour AND no single continuous T1 hold exceeds dangerClearSec + 60 s past lastDangerSeenSec.
+// Measured from brain.getLastDangerSeenSec() & getT1SinceSec() (never summed across holds).
 // Attaches short FAIL TRACE focused on failing bot(s) on failure. Zero Three.js/DOM/window.
 
 import { createFailTraceCollector } from './failTrace.js';
 import { makeL3Sandbox } from './worldCheckL3Step2Heavy.js';
-import { getRecentZombieDanger } from '../bots/targetFinders.js';
 
 // === WC-L3-50 (HEAVY): 3-DAY TIER-SWITCH CAP & NO STALE T1 HOLD ===
 export function checkL3LadderThreeDaySwitches(options = {}) {
@@ -19,9 +19,7 @@ export function checkL3LadderThreeDaySwitches(options = {}) {
 
   const lCfg = config?.brain?.ladder || {};
   const maxSwPerHour = Math.max(1, Math.floor(Number(lCfg.maxTierSwitchesPerHour ?? 6)));
-  const dangerClearM = Math.max(5, Number(lCfg.dangerClearM ?? 25));
-  const dangerClearSec = Math.max(5, Number(lCfg.dangerClearSec ?? 60));
-  const threatFreshSec = Math.max(5, Number(lCfg.threatFreshSec ?? 30));
+  const dangerClearSec = Math.max(5, Number(lCfg.dangerClearSec ?? 300));
   const staleT1Limit = dangerClearSec + 60;
 
   const dayReal = Number(config?.time?.dayRealSeconds) || 240;
@@ -29,7 +27,6 @@ export function checkL3LadderThreeDaySwitches(options = {}) {
   const totalCalls = Math.ceil((3 * 86400) / gameSecPerCall);
   const trace = createFailTraceCollector(config);
 
-  const staleT1SecByBot = new Map(sList.map((b) => [b.id, 0]));
   const maxStaleT1ByBot = new Map(sList.map((b) => [b.id, 0]));
   const maxStaleMetaByBot = new Map();
   const deaths = [];
@@ -51,22 +48,23 @@ export function checkL3LadderThreeDaySwitches(options = {}) {
           checkedDead.add(b.id);
           deaths.push(`${b.id}:${b.deathCause || 'unknown'}`);
         }
-        staleT1SecByBot.set(b.id, 0);
         continue;
       }
       const g = bots.getBotGoal(b.id);
-      const fresh = getRecentZombieDanger(b, dangerClearM, nowSec, threatFreshSec).detected;
-      if (g && g.tier === 1 && !fresh) {
-        const next = (staleT1SecByBot.get(b.id) || 0) + gameSecPerCall;
-        staleT1SecByBot.set(b.id, next);
-        if (next > (maxStaleT1ByBot.get(b.id) || 0)) {
-          maxStaleT1ByBot.set(b.id, next);
-          const br = bots.getBotBrain(b.id);
-          const step = br && typeof br.getStep === 'function' ? br.getStep() : '-';
-          maxStaleMetaByBot.set(b.id, `${g.name}/${g.plan || '-'} step=${step}`);
+      if (g && g.tier === 1) {
+        const br = bots.getBotBrain(b.id);
+        const lastDanger = typeof br?.getLastDangerSeenSec === 'function' ? br.getLastDangerSeenSec() : null;
+        const t1Since = typeof br?.getT1SinceSec === 'function' ? br.getT1SinceSec() : null;
+        const refDanger = Number.isFinite(lastDanger) ? lastDanger : (Number.isFinite(t1Since) ? t1Since : nowSec);
+        if ((nowSec - refDanger) > dangerClearSec) {
+          const holdOrigin = Number.isFinite(t1Since) ? Math.max(refDanger, t1Since) : refDanger;
+          const staleNow = Math.max(0, nowSec - holdOrigin);
+          if (staleNow > (maxStaleT1ByBot.get(b.id) || 0)) {
+            maxStaleT1ByBot.set(b.id, staleNow);
+            const step = br && typeof br.getStep === 'function' ? br.getStep() : '-';
+            maxStaleMetaByBot.set(b.id, `${g.name}/${g.plan || '-'} step=${step}`);
+          }
         }
-      } else {
-        staleT1SecByBot.set(b.id, 0);
       }
     }
   }
@@ -96,7 +94,7 @@ export function checkL3LadderThreeDaySwitches(options = {}) {
   const pass = worstSwitches <= maxSwPerHour && worstStaleSec <= staleT1Limit;
   const staleMeta = worstStaleBot ? (maxStaleMetaByBot.get(worstStaleBot) || '-') : '-';
   const staleDesc = worstStaleBot ? `${worstStaleBot}:${staleMeta}` : 'none';
-  const details = `3d seed 1337: worst=${worstBotId}@h${worstHour} (${worstSwitches}/${maxSwPerHour} sw/hr) staleT1=${Math.round(worstStaleSec)}s/${staleT1Limit}s(${staleDesc}) alive=${aliveCount}/${allBots.length} deaths=[${deaths.join(',') || 'none'}]`;
+  const details = `3d seed 1337: worst=${worstBotId}@h${worstHour} (${worstSwitches}/${maxSwPerHour} sw/hr) maxSingleStaleT1=${Math.round(worstStaleSec)}s/${staleT1Limit}s(${staleDesc}) alive=${aliveCount}/${allBots.length} deaths=[${deaths.join(',') || 'none'}]`;
   if (pass) return { pass, details };
 
   const focusBotIds = badBots.size ? [...badBots].slice(0, 2) : [worstBotId];
@@ -116,7 +114,7 @@ export function checkL3LadderThreeDaySwitches(options = {}) {
       focusBotIds,
       extraLines: [
         `worstSwitches: ${worstBotId} hour=${worstHour} count=${worstSwitches} (limit=${maxSwPerHour})`,
-        `worstStaleT1: ${worstStaleBot || '-'} ${Math.round(worstStaleSec)}s (${staleMeta}) (limit=${staleT1Limit}s)`,
+        `worstSingleStaleT1: ${worstStaleBot || '-'} ${Math.round(worstStaleSec)}s (${staleMeta}) (limit=${staleT1Limit}s)`,
       ],
     }),
   };

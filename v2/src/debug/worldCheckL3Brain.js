@@ -97,7 +97,7 @@ export function checkL3ProjectPauseAndResume(options = {}) {
   // 3. Danger clears (> dangerClearSec + fleeCalmSec) -> same project resumes
   bot.memory.update(z.id, null);
   bot.fear = 0;
-  const clearAt = 36 + Number(config?.brain?.fleeCalmSec ?? 600) + 120;
+  const clearAt = 36 + Number(config?.brain?.fleeCalmSec ?? 600) + Number(config?.brain?.ladder?.dangerClearSec ?? 300) + 60;
   br.tick(bot, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: clearAt, gameSec: 18 });
   const resumedId = br.getProjectsState().activeId;
   const resumedGoal = br.getGoal();
@@ -176,6 +176,8 @@ export function checkL3ProgressPhaseNotDay(options = {}) {
 
   clock.setTime({ day: 4, hour: 10, minute: 0 });
   const bUn = mk('b_59u', false);
+  const localCont = world.objectsWith(TAGS.LOOTABLE).find((o) => o.props?.buildingId === home.id && o.interactionPoints?.search && o.props?.locked !== true);
+  if (localCont) bUn.memory.seed({ id: localCont.id, kind: 'crate', x: localCont.pose.x, z: localCont.pose.z, state: 'has_loot', buildingId: home.id, lootable: true, seenAt: 0 });
   const brUn = createNeedsBrain(0);
   brUn.tick(bUn, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 18, gameSec: 18 });
   const unAct = brUn.getProjectsState().activeId;
@@ -271,7 +273,7 @@ export function checkL3PlanReviewAndDownloadLog(options = {}) {
   // Sync brain project state for Download Log
   brain.tick(bot, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: st.gameTimeSec, gameSec: 18 });
   const txt = bots.botLog.formatDownloadLog({
-    version: 'v2.L3.14.0', seed: 1361, mapId: world.getMapInfo().id, config,
+    version: 'v2.L3.14.2', seed: 1361, mapId: world.getMapInfo().id, config,
     zombieStats: zombies.getStats(),
     projectsLines: bots.getProjectsLogLines(),
   });
@@ -294,7 +296,7 @@ export function checkL3AiProjectPlanMock(options = {}) {
   const { world, bots, clock, config } = sb;
 
   const list = bots.spawn();
-  for (const b of list) { b.hunger = 90; b.thirst = 90; b.energy = 90; b.fear = 0; }
+  for (const b of list) { b.hunger = 90; b.thirst = 90; b.energy = 90; b.fear = 0; b.addItem('food', 12); b.addItem('water_bottle', 6); } // stocked so mid-day need_low trigger stays quiet
   const fc = makeFakeClockAndTimers();
   const settings = {
     bots: {

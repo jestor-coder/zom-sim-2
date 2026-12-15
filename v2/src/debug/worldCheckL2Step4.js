@@ -261,9 +261,11 @@ export function checkL2SurvivorFleeAndClose(options = {}) {
     if (inFp && isClosedDoor(world.getObject(door.id))) { closedInside = true; break; }
   }
   const pass = fearRose && sawFlee && closedInside;
+  const lastClose = bots.botLog.getBotEntries(bot.id, 30).reverse().find((e) => e.action === 'closeDoor');
+  const whyClose = closedInside ? 'ok' : (lastClose ? lastClose.reason : `goal=${bots.getBotGoal(bot.id)?.name || 'idle'}/plan=${bots.getBotGoal(bot.id)?.plan || '-'}`);
   return {
     pass,
-    details: pass ? `fear=${Math.round(bot.fear)}, fled into ${home.id} & closed ${door.id}` : `fear=${Math.round(bot.fear)} flee=${sawFlee} closed=${closedInside}`,
+    details: pass ? `fear=${Math.round(bot.fear)}, fled into ${home.id} & closed ${door.id}` : `fear=${Math.round(bot.fear)} flee=${sawFlee} closed=${closedInside} why=${whyClose}`,
   };
 }
 

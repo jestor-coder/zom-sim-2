@@ -269,21 +269,21 @@ export function checkL3FleeHideHysteresis(options = {}) {
     noises: [],
   });
 
-  const holdSec = Number(config?.brain?.fleeHideHoldSec ?? 20);
-  const fastCfg = { ...(config || {}), brain: { ...(config?.brain || {}), rethinkEveryGameSec: 4, fleeHideHoldSec: holdSec } };
+  const holdSec = Number(config?.brain?.fleeHideHoldSec ?? 180);
+  const stepSec = Math.max(4, Math.floor(holdSec / 10));
+  const fastCfg = { ...(config || {}), brain: { ...(config?.brain || {}), rethinkEveryGameSec: stepSec, fleeHideHoldSec: holdSec } };
   const brain = createNeedsBrain(2);
 
   let prevGoal = null;
   const switchTimes = [];
   let tSec = 0;
-  // Step 4 game-sec over 60 game-sec: start at 5m (hide), hold 2.5m until switch to flee, then 5m to test flee->hide hold
-  for (let step = 0; step < 15; step += 1) {
-    tSec += 4;
+  for (let step = 0; step < 26; step += 1) {
+    tSec += stepSec;
     bot.fear = 100;
     const wantFlee = prevGoal === 'hide';
     const zDist = step === 0 ? 5.0 : (wantFlee ? 2.5 : 5.0);
     bot.memory.update(zThreat.id, { x: bot.x + dirX * zDist, z: bot.z }, tSec);
-    brain.tick(bot, world, 0.05, { rng, botLog: bots.botLog, config: fastCfg, gameTimeSec: tSec, gameSec: 4, zombies: [zThreat] });
+    brain.tick(bot, world, 0.05, { rng, botLog: bots.botLog, config: fastCfg, gameTimeSec: tSec, gameSec: stepSec, zombies: [zThreat] });
     const g = brain.getGoal()?.name || null;
     if ((prevGoal === 'flee' && g === 'hide') || (prevGoal === 'hide' && g === 'flee')) {
       switchTimes.push(tSec);
@@ -295,7 +295,7 @@ export function checkL3FleeHideHysteresis(options = {}) {
   for (let i = 1; i < switchTimes.length; i += 1) {
     minGap = Math.min(minGap, switchTimes[i] - switchTimes[i - 1]);
   }
-  const firstSwitchOk = switchTimes.length >= 1 && switchTimes[0] >= 4 + holdSec;
+  const firstSwitchOk = switchTimes.length >= 1 && switchTimes[0] >= stepSec + holdSec;
   const gapsOk = minGap >= holdSec;
   const pass = Boolean(prevGoal) && firstSwitchOk && gapsOk;
   return {

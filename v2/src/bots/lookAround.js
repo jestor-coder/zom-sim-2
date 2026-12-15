@@ -163,8 +163,10 @@ export function executeBuildingEnterArrival(state, body, world, botLog, config, 
   scanRoomDirections(body, world, config, bldgId, state.gameTimeSec);
 
   const freshCap = Number(cfg?.ladder?.dangerClearSec ?? config?.brain?.ladder?.dangerClearSec ?? 60);
-  if (hasZombieWithinSafeM(body, Math.max(vc.lookAroundSafeM, cfg.fleeDistM || 0), state.gameTimeSec, freshCap) ||
-      body.hunger < cfg.lowAt || body.thirst < cfg.lowAt || body.energy < cfg.lowAt) {
+  const zombieNear = hasZombieWithinSafeM(body, Math.max(vc.lookAroundSafeM, cfg.fleeDistM || 0), state.gameTimeSec, freshCap);
+  const needsLow = isGearTrip && (body.hunger < cfg.lowAt || body.thirst < cfg.lowAt || body.energy < cfg.lowAt); // food trips never cancel on low needs
+  if (zombieNear || needsLow) {
+    if (needsLow && !zombieNear) markBuildingSwept(body, state, bldgId, state.gameTimeSec); // so the finder moves on
     clearGoal(body);
     return;
   }

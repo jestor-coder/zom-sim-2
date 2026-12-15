@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.14.0",
+  "version": "v2.L3.14.2",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -2495,7 +2495,7 @@
     "fightBonusArmed": 20,
     "gearUpWish": 30,
     "buildFenceWish": 28,
-    "fleeHideHoldSec": 20,
+    "fleeHideHoldSec": 180,
     "gearUpPriorityBonus": 10,
     "escapeDoorThreatM": 4.5,
     "escapeMinAwayM": 2.0,
@@ -2516,8 +2516,8 @@
       "gunCloseKeepFightM": 3.5,
       "closeShelterDoorAtNight": true,
       "dangerClearM": 25,
-      "dangerClearSec": 60,
-      "threatFreshSec": 30,
+      "dangerClearSec": 300,
+      "threatFreshSec": 300,
       "memoryRouteSec": 600,
       "hpCriticalAt": 25,
       "hpLowAt": 60,
@@ -2527,11 +2527,14 @@
       "guardedTargetM": 12,
       "guardedMemorySec": 600,
       "guardedGraceSec": 120,
-      "fledTargetBlacklistSec": 300,
+      "fledTargetBlacklistSec": 1800,
       "failCooldownSec": 300,
       "fleeMaxMoveRealSec": 8,
       "fleeStuckRealSec": 1.5,
-      "staleT1Sec": 90
+      "staleT1Sec": 330,
+      "commitMinTicks": 10,
+      "commitInterruptM": 12,
+      "indoorDangerKeepM": 20
     }
   },
   "world": {
@@ -2760,7 +2763,8 @@
     "backoffBaseSec": 30,
     "backoffMaxSec": 300,
     "decisionLogMax": 200,
-    "logMax": 40
+    "logMax": 40,
+    "replanCooldownGameSec": 7200
   },
   "debug": {
     "failTraceMaxLines": 400,

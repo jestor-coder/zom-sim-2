@@ -182,6 +182,7 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
     '',
     'YOUR_LAST_NOTE:',
     lastNote,
+    ...(ctxOrObs?.changedFact ? ['', 'CHANGED:', String(ctxOrObs.changedFact).trim()] : []),
   ];
   return lines.join('\n');
 }

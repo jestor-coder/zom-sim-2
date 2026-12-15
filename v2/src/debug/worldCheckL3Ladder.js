@@ -149,19 +149,21 @@ export function checkL3LadderFearAloneLeavesT1(options = {}) {
   world.setTag(door.id, TAGS.BLOCKS_MOVE, true, { silent: true });
   const inW = world.tileToWorldCenter(door.props.insideTile.tx, door.props.insideTile.tz);
 
+  const clearSec = Math.max(5, Number(config?.brain?.ladder?.dangerClearSec ?? 300));
+  const clearAt = 30 + clearSec + 10;
   const bClear = createBotBody({ id: 'b_c46', x: inW.x, z: inW.z, hp: 100, hunger: 90, thirst: 90, energy: 25, fear: 90, config });
   bClear.memory.seed({ id: home.id, kind: 'building', x: home.pose.x, z: home.pose.z, state: 'swept', swept: true, seenAt: 0 });
   bClear.memory.seed({ id: 'z_old46', kind: 'zombie', x: inW.x + 8, z: inW.z, state: 'CHASE', seenAt: 30 });
   const brClear = createNeedsBrain(0);
   brClear.restore({ ...brClear.serialize(), goal: { tier: 1, name: 'hide', score: 90, targetId: home.id, plan: 'hide_here' }, step: 'hiding', lastDangerSeenSec: 30, sweptBuildings: { [home.id]: true } });
-  brClear.tick(bClear, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 100, gameSec: 10 });
+  brClear.tick(bClear, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: clearAt, gameSec: 10 });
   const gClear = brClear.getGoal();
 
   const bFresh = createBotBody({ id: 'b_f46', x: inW.x, z: inW.z, hp: 100, hunger: 90, thirst: 90, energy: 25, fear: 90, config });
   bFresh.memory.seed({ id: home.id, kind: 'building', x: home.pose.x, z: home.pose.z, state: 'swept', swept: true, seenAt: 0 });
-  bFresh.memory.seed({ id: 'z_new46', kind: 'zombie', x: inW.x + 3, z: inW.z, state: 'CHASE', seenAt: 90 });
+  bFresh.memory.seed({ id: 'z_new46', kind: 'zombie', x: inW.x + 3, z: inW.z, state: 'CHASE', seenAt: clearAt - 10 });
   const brFresh = createNeedsBrain(1);
-  brFresh.tick(bFresh, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 100, gameSec: 10 });
+  brFresh.tick(bFresh, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: clearAt, gameSec: 10 });
   const gFresh = brFresh.getGoal();
 
   const pass = Boolean(gClear && gClear.tier >= 2 && gClear.name === 'rest' && gFresh && gFresh.tier === 1);
@@ -179,17 +181,19 @@ export function checkL3LadderThreatFreshness(options = {}) {
   const startW = findReachableOutdoorTile(world);
   if (!startW) return { pass: false, details: 'no reachable outdoor tile' };
 
+  const freshSec = Math.max(5, Number(config?.brain?.ladder?.threatFreshSec ?? 300));
+  const staleAt = 100 + freshSec + 15;
   const bStale = createBotBody({ id: 'b_st47', x: startW.x, z: startW.z, hp: 100, hunger: 90, thirst: 90, energy: 90, fear: 0, config });
   bStale.memory.seed({ id: 'z_st47', kind: 'zombie', x: startW.x + 6, z: startW.z, state: 'CHASE', seenAt: 100 });
   const brStale = createNeedsBrain(0);
-  brStale.tick(bStale, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 145, gameSec: 10 });
+  brStale.tick(bStale, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: staleAt, gameSec: 10 });
   const gStale = brStale.getGoal();
   const lpStale = brStale.getLastPick();
 
   const bFresh = createBotBody({ id: 'b_fr47', x: startW.x, z: startW.z, hp: 100, hunger: 90, thirst: 90, energy: 90, fear: 0, config });
-  bFresh.memory.seed({ id: 'z_fr47', kind: 'zombie', x: startW.x + 6, z: startW.z, state: 'CHASE', seenAt: 140 });
+  bFresh.memory.seed({ id: 'z_fr47', kind: 'zombie', x: startW.x + 6, z: startW.z, state: 'CHASE', seenAt: staleAt - 5 });
   const brFresh = createNeedsBrain(1);
-  brFresh.tick(bFresh, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 145, gameSec: 10 });
+  brFresh.tick(bFresh, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: staleAt, gameSec: 10 });
   const gFresh = brFresh.getGoal();
   const lpFresh = brFresh.getLastPick();
   const freshLogT1 = bots.botLog.getBotEntries(bFresh.id, 10).some((e) => e.action === 'goal' && String(e.target || '').includes('[T1]'));

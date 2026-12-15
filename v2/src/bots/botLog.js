@@ -125,6 +125,10 @@ export function createBotLog(maxEntries = 1000, config = null) {
       line = `[plan] ${botId} ${targetStr}`;
     } else if (action === 'plan_skip') {
       line = `[${stamp}] ${botId} plan_skip ${targetStr}`;
+    } else if (action === 'commit') {
+      line = `[commit] ${botId} ${targetStr}`;
+    } else if (action === 'replan') {
+      line = `[replan] ${botId} ${targetStr}`;
     } else if (action === 'review') {
       line = `[review] ${botId} ${targetStr}`;
     } else if (action === 'wave') {
@@ -153,8 +157,8 @@ export function createBotLog(maxEntries = 1000, config = null) {
       combatStats.deaths += 1;
     }
 
-    if (action === 'plan' || action === 'review') { planHistory.push(line); if (planHistory.length > 24) planHistory.shift(); }
-    if (action !== 'need' && action !== 'goal' && action !== 'zombie' && action !== 'bite' && action !== 'plan' && action !== 'plan_skip' && action !== 'review' && action !== 'wave' &&
+    if (action === 'plan' || action === 'review' || action === 'replan') { planHistory.push(line); if (planHistory.length > 24) planHistory.shift(); }
+    if (action !== 'need' && action !== 'goal' && action !== 'zombie' && action !== 'bite' && action !== 'plan' && action !== 'plan_skip' && action !== 'commit' && action !== 'replan' && action !== 'review' && action !== 'wave' &&
         action !== 'death' && action !== 'noise' && action !== 'kill' && action !== 'equip' && action !== 'cam' && action !== 'stuck' && action !== 'pinDiag') {
       if (!counts[action]) counts[action] = { pass: 0, fail: 0 };
       if (ok) counts[action].pass += 1;
@@ -162,7 +166,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
     }
 
     const moveTargetKey = (action === 'moveTo' && !ok) ? String(result?.targetId || targetStr) : null;
-    if (!ok && action !== 'need' && action !== 'goal' && action !== 'zombie' && action !== 'noise' && action !== 'stuck' && action !== 'pinDiag' && action !== 'plan' && action !== 'plan_skip' && action !== 'review' && action !== 'wave') {
+    if (!ok && action !== 'need' && action !== 'goal' && action !== 'zombie' && action !== 'noise' && action !== 'stuck' && action !== 'pinDiag' && action !== 'plan' && action !== 'plan_skip' && action !== 'commit' && action !== 'replan' && action !== 'review' && action !== 'wave') {
       if (!actionFailStats[action]) actionFailStats[action] = { byReason: {}, byTarget: {} };
       const tKey = String(result?.targetId || targetStr);
       actionFailStats[action].byReason[reason] = (actionFailStats[action].byReason[reason] || 0) + 1;
@@ -193,7 +197,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
     else if (action !== 'need' && action !== 'goal' && action !== 'noise') lastFailKeyByBot.delete(entry.botId);
     if (!skipDupLine) { if (action === 'moveTo' && !ok) moveFailLogged += 1; entries.push(entry); }
     latestByBot.set(entry.botId, entry);
-    if (entry.action !== 'moveTo' && entry.action !== 'vault' && entry.action !== 'need' && entry.action !== 'goal' && entry.action !== 'rest' && entry.action !== 'zombie' && entry.action !== 'bite' && entry.action !== 'death' && entry.action !== 'noise' && entry.action !== 'kill' && entry.action !== 'equip' && entry.action !== 'cam' && entry.action !== 'attack' && entry.action !== 'plan' && entry.action !== 'plan_skip' && entry.action !== 'review' && entry.action !== 'wave') {
+    if (entry.action !== 'moveTo' && entry.action !== 'vault' && entry.action !== 'need' && entry.action !== 'goal' && entry.action !== 'rest' && entry.action !== 'zombie' && entry.action !== 'bite' && entry.action !== 'death' && entry.action !== 'noise' && entry.action !== 'kill' && entry.action !== 'equip' && entry.action !== 'cam' && entry.action !== 'attack' && entry.action !== 'plan' && entry.action !== 'plan_skip' && entry.action !== 'commit' && entry.action !== 'replan' && entry.action !== 'review' && entry.action !== 'wave') {
       latestActionByBot.set(entry.botId, entry);
     }
     if (entries.length > maxEntries) entries.shift();
@@ -238,7 +242,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
   }
 
   function formatDownloadLog(meta = {}) {
-    const version = meta.version || 'v2.L3.14.0';
+    const version = meta.version || 'v2.L3.14.2';
     const seed = meta.seed ?? '-';
     const mapId = meta.mapId || 'town';
     const date = meta.date || new Date().toISOString();

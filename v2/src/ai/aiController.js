@@ -11,6 +11,7 @@ import { buildProjectPlanPrompt } from './prompt.js';
 import { PROJECT_IDS, computeForecast, evaluateProjects } from '../bots/projects.js';
 import { callProvider, testConnection } from './providers.js';
 import { createAiStats, redact, summarizeObservationNeeds } from './aiStats.js';
+import { createReplanTracker, pollReplanTriggers } from './replanTriggers.js';
 
 const PLAN_SYSTEM_RULES = 'Reply with a single JSON object {"plan":["id1","id2"],"note":"<max 15 words>"} and nothing else.';
 
@@ -70,20 +71,21 @@ export function createAiController({
   const decisionLogMax = Math.max(10, Math.floor(Number(aiCfg.decisionLogMax ?? 200)));
   const maxPlanCallsPerDay = Math.max(1, Math.floor(Number(config?.projects?.aiPlanCallsPerDay ?? 3)));
   const maxPlanLen = Math.max(1, Math.min(4, Math.floor(Number(config?.projects?.planSize ?? 4))));
-
+  const replanCooldownSec = Math.max(60, Number(aiCfg.replanCooldownGameSec ?? config?.projects?.replanCooldownGameSec ?? 7200));
+  const triggerIdCooldownSec = 14400;
   const stats = createAiStats(config);
   const decisions = [];
   const listeners = new Set();
   const botStates = new Map();
   let lastStamp = 'D1 08:00';
-
   function getBotState(botId) {
     let bs = botStates.get(botId);
     if (!bs) {
       bs = {
         inFlight: false, lastRequestRealMs: -Infinity, backoffUntilRealMs: 0, consecutive429: 0,
         pausedStatus: null, pausedLogged: false, lastSettingsSig: '', lastSkipKey: '',
-        lastDawnPlanDay: 0, planCallsDay: 0, planCallsToday: 0, pendingBigEvent: null,
+        lastDawnPlanDay: 0, planCallsDay: 0, planCallsToday: 0, pendingBigEvent: null, pendingBigFact: '',
+        lastMiddayReplanSec: -Infinity, triggerLastFiredSec: {}, replanTracker: createReplanTracker(),
         trackDay: 0, dayStartHp: 100, dayStartKills: 0, bittenToday: false, prevHp: null,
         yesterdaySummary: 'none',
       };
@@ -91,12 +93,10 @@ export function createAiController({
     }
     return bs;
   }
-
   function emitChange() {
     const snap = stats.getSnapshot();
     for (const fn of [...listeners]) { try { fn(snap); } catch { /* ignore */ } }
   }
-
   function pushDecision(rec, apiKey = '') {
     const entry = {
       gameTime: String(rec.gameTime || lastStamp),
@@ -112,20 +112,16 @@ export function createAiController({
     if (decisions.length > decisionLogMax) decisions.shift();
     if (typeof onDecision === 'function') { try { onDecision({ ...entry }); } catch { /* ignore */ } }
   }
-
   function resetBotPause(bs) {
     bs.pausedStatus = null; bs.pausedLogged = false; bs.consecutive429 = 0; bs.backoffUntilRealMs = 0;
   }
-
   const readSettings = () => (typeof getSettings === 'function' ? (getSettings() || {}) : {});
   const makeSig = (s) => `${s.enabled ? 1 : 0}|${s.provider || ''}|${s.model || ''}|${hashStr(String(s.apiKey || ''))}`;
-
   function syncBotSig(bs, bSet) {
     const sig = makeSig(bSet);
     if (bs.lastSettingsSig && sig !== bs.lastSettingsSig) { resetBotPause(bs); bs.lastSkipKey = ''; }
     bs.lastSettingsSig = sig;
   }
-
   function refreshAggregateStatus(botMap) {
     const enabledIds = Object.entries(botMap).filter(([, s]) => s && s.enabled && s.apiKey).map(([id]) => id);
     if (!enabledIds.length) { stats.setStatus('off'); return; }
@@ -138,7 +134,6 @@ export function createAiController({
     if (activeStates.some((bs) => now < bs.backoffUntilRealMs)) { stats.setStatus('backoff'); return; }
     stats.setStatus('idle');
   }
-
   function updateYesterdayTracker(bs, body, brain, world, botManager, curDay) {
     if (bs.prevHp !== null && body.hp < bs.prevHp - 0.5) bs.bittenToday = true;
     bs.prevHp = body.hp;
@@ -158,34 +153,43 @@ export function createAiController({
       bs.trackDay = curDay; bs.dayStartHp = Math.round(body.hp); bs.dayStartKills = killsNow; bs.bittenToday = false;
     }
   }
-
-  function notifyBigEvent(kind, targetBotId = null) {
+  function notifyBigEvent(kind, targetBotId = null, fact = '') {
     if (!kind) return;
     const ev = String(kind);
-    if (targetBotId) { getBotState(targetBotId).pendingBigEvent = ev; return; }
+    const cleanFact = String(fact || '').trim();
+    const setFor = (id) => {
+      const bs = getBotState(id);
+      if (bs.pendingBigEvent) return false;
+      bs.pendingBigEvent = ev; bs.pendingBigFact = cleanFact; return true;
+    };
+    if (targetBotId) { setFor(targetBotId); return; }
     const botMap = normalizePerBotSettings(readSettings(), config);
-    for (const id of Object.keys(botMap)) getBotState(id).pendingBigEvent = ev;
+    for (const id of Object.keys(botMap)) setFor(id);
   }
 
   // === UPDATE (loops over all enabled bots; daily plan calls only) ===
   function update({ bots = [], botManager = null, world = null, clock = null, gameTimeSec = null, forceProjectPlan = false } = {}) {
     const rawSettings = readSettings();
     const botMap = normalizePerBotSettings(rawSettings, config);
-    const anyEnabled = Object.values(botMap).some((s) => Boolean(s?.enabled));
-    if (!anyEnabled) { stats.setStatus('off'); return { asked: false, reason: 'disabled' }; }
-    stats.markEverEnabled();
-
     const list = Array.isArray(bots) ? bots : (botManager ? botManager.getBots() : []);
-    if (!list.length || !world) return { asked: false, reason: 'no_bots' };
-    if (typeof fetchImpl !== 'function') { stats.setStatus('off'); return { asked: false, reason: 'no_fetch' }; }
-
-    const stamp = formatClockStamp(clock?.getTime?.() || world.getTime?.());
+    const stamp = formatClockStamp(clock?.getTime?.() || world?.getTime?.());
     lastStamp = stamp;
     const curGameSec = Number.isFinite(gameTimeSec)
       ? Number(gameTimeSec)
       : (typeof botManager?.getElapsedGameSec === 'function' ? botManager.getElapsedGameSec() : Number(clock?.getState?.()?.totalGameSeconds ?? 0));
-    const tNow = clock?.getTime?.() || world.getTime?.() || { day: 1, hour: 8 };
+    const tNow = clock?.getTime?.() || world?.getTime?.() || { day: 1, hour: 8 };
     const curDay = Math.max(1, Math.floor(Number(tNow.day ?? 1)));
+    pollReplanTriggers({
+      list, world, botManager, clock, config, botMap, curGameSec, curDay, tNow,
+      getBotState, notifyBigEvent, hasFetch: typeof fetchImpl === 'function',
+      maxPlanCallsPerDay, replanCooldownSec, triggerIdCooldownSec,
+    });
+
+    const anyEnabled = Object.values(botMap).some((s) => Boolean(s?.enabled));
+    if (!anyEnabled) { stats.setStatus('off'); return { asked: false, reason: 'disabled' }; }
+    stats.markEverEnabled();
+    if (!list.length || !world) return { asked: false, reason: 'no_bots' };
+    if (typeof fetchImpl !== 'function') { stats.setStatus('off'); return { asked: false, reason: 'no_fetch' }; }
     const curHour = Number.isFinite(tNow.hourFloat) ? tNow.hourFloat : Number(tNow.hour ?? 8);
     const dawnH = Number(config?.time?.dawn ?? 6);
     const dayStartH = Number(config?.time?.dayStart ?? 8);
@@ -244,16 +248,18 @@ export function createAiController({
       const brainState = typeof brain.serialize === 'function' ? brain.serialize() : { gameTimeSec: curGameSec, visited: [], projects: brain.getProjectsState?.() };
       const fc = computeForecast(body, world, brainState, config);
       const ev = evaluateProjects(body, world, brainState, config, { forecast: fc });
+      const changedFact = trigger === 'dawn_plan' ? '' : String(bs.pendingBigFact || '');
       const prompt = buildProjectPlanPrompt({
         body, world, clock, brainState, config, forecast: fc, projectsEval: ev,
         yesterday: bs.yesterdaySummary, lastNote: brainState?.projects?.aiNote || '',
+        ...(changedFact ? { changedFact } : {}),
       }, PROJECT_IDS);
       const obs = buildObservation(body, world, clock, config, { currentGoal: curGoal });
       const needsCtx = summarizeObservationNeeds(obs);
 
       bs.planCallsToday += 1;
       if (trigger === 'dawn_plan') bs.lastDawnPlanDay = curDay;
-      bs.pendingBigEvent = null;
+      bs.pendingBigEvent = null; bs.pendingBigFact = '';
       bs.inFlight = true;
       bs.lastRequestRealMs = now;
       bs.lastSkipKey = '';
@@ -320,7 +326,6 @@ export function createAiController({
     if (askedAny) emitChange();
     return askedAny ? { asked: true, trigger: lastTrigger } : { asked: false, reason: lastReason };
   }
-
   function runTestConnection(settingsOverride = null) {
     const raw = readSettings();
     const map = normalizePerBotSettings(raw, config);
@@ -339,7 +344,6 @@ export function createAiController({
       return { ...res, message: redact(res.message, key), reason: redact(res.reason, key) };
     });
   }
-
   function notifySettingsChanged() {
     const botMap = normalizePerBotSettings(readSettings(), config);
     for (const [id, bSet] of Object.entries(botMap)) {
@@ -350,12 +354,10 @@ export function createAiController({
     refreshAggregateStatus(botMap);
     emitChange();
   }
-
   function resetAfterLoad() {
     const now = clockNow();
     for (const bs of botStates.values()) { bs.inFlight = false; bs.lastRequestRealMs = now; }
   }
-
   return {
     update, notifyBigEvent, runTestConnection, notifySettingsChanged, resetAfterLoad,
     getStats: () => stats.getSnapshot(),

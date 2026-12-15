@@ -165,7 +165,7 @@ export function findGearContainerTarget(body, world, curTile, isBlacklisted, vis
   }
   containers.sort((a, b) => (a.prio !== b.prio ? a.prio - b.prio : a.dist - b.dist));
   if (containers.length) return containers[0];
-  for (const bEntry of body.memory.recall('building', body).slice(0, 12)) {
+  for (const bEntry of body.memory.recall('building', body)) {
     if ((indoorsBuildingId && bEntry.id === indoorsBuildingId) || isBlacklisted(bEntry.id) || bEntry.swept || bEntry.state === 'swept' || state?.sweptBuildings?.[bEntry.id]) continue;
     const bObj = world.getObject(bEntry.id);
     if (!bObj || bObj.props?.locked === true || !isPriorityGearRef(bEntry.id, bObj)) continue;
