@@ -1,6 +1,6 @@
 // === AI_STATS ===
-// Pure AI counters, capped event log with per-decision needs context, key redaction,
-// LAST 3 FULL SENT PROMPTS history, and == AI DEBUG == formatter.
+// Pure AI counters, 1-line-per-call compact log (hard cap 500), capped event log with
+// per-decision needs context, key redaction, LAST 3 FULL SENT PROMPTS history, and == AI DEBUG == formatter.
 // Zero Three.js, zero DOM, zero window. Never stores or outputs any API key.
 
 export const AI_ERROR_BUCKETS = Object.freeze([
@@ -8,8 +8,9 @@ export const AI_ERROR_BUCKETS = Object.freeze([
   'network_error', 'empty_reply', 'bad_json', 'not_in_menu', 'http_other',
 ]);
 
-const KEY_PREFIX_RE = new RegExp('(?:s' + 'k-[A-Za-z0-9_-]{6,}|gs' + 'k_[A-Za-z0-9_-]{6,})', 'g');
+const KEY_PREFIX_RE = new RegExp('(?:s' + 'k-[A-Za-z0-9_-]{6,}|gs' + 'k_[A-Za-z0-9_-]{6,}|AI' + 'za[A-Za-z0-9_-]{16,})', 'g');
 const BEARER_RE = /Bearer\s+[A-Za-z0-9._-]{6,}/gi;
+const CALL_LOG_HARD_CAP = 500;
 
 // === REDACT ===
 export function redact(text, apiKey = '') {
@@ -35,7 +36,7 @@ export function mapErrorBucket(reason) {
   return 'http_other';
 }
 
-// === SUMMARIZE_OBSERVATION_NEEDS (Part C: uses only values already in observation) ===
+// === SUMMARIZE_OBSERVATION_NEEDS ===
 export function summarizeObservationNeeds(obs) {
   if (!obs || typeof obs !== 'object') return '';
   const n = obs.needs || {};
@@ -67,7 +68,7 @@ function capChars(text, maxChars) {
 
 // === CREATE_AI_STATS ===
 export function createAiStats(config = null) {
-  const logMax = Math.max(5, Math.floor(Number(config?.ai?.logMax ?? 40)));
+  const logMax = Math.max(5, Math.min(CALL_LOG_HARD_CAP, Math.floor(Number(config?.ai?.logMax ?? 500))));
   const promptMaxChars = Math.max(100, Math.floor(Number(config?.debug?.aiPromptMaxChars ?? 3000)));
   const promptHistoryMax = Math.max(1, Math.floor(Number(config?.debug?.aiPromptHistoryMax ?? 3)));
   const errors = {};
@@ -80,7 +81,8 @@ export function createAiStats(config = null) {
     everEnabled: false, changeSeq: 0,
   };
   const logs = [];
-  const promptHistory = []; // [{ stamp, botId, trigger, prompt, reply }]
+  const callLines = [];
+  const promptHistory = [];
   const touch = () => { state.changeSeq += 1; };
 
   function addLog(kind, stamp, botId, detail, apiKey = '') {
@@ -88,6 +90,12 @@ export function createAiStats(config = null) {
     logs.push(redact(line, apiKey));
     if (logs.length > logMax) logs.shift();
     touch();
+  }
+
+  function pushCallLine(stamp, botId, trigger, planStr, pt, ct, lat, statusText, apiKey = '') {
+    const line = `[${stamp || 'D1 08:00'}] ${botId || '-'} ${trigger || 'plan'} plan=${redact(planStr || '-', apiKey)} tok=${pt}/${ct} ${lat}ms ${redact(statusText, apiKey)}`;
+    callLines.push(redact(line, apiKey));
+    if (callLines.length > CALL_LOG_HARD_CAP) callLines.shift();
   }
 
   function setStatus(nextStatus) {
@@ -132,7 +140,7 @@ export function createAiStats(config = null) {
     addLog('SENT', stamp, botId, `trigger=${trigger || 'decision'}${ctxSuffix}`, apiKey);
   }
 
-  function recordOk(stamp, botId, goal, targetId, res, apiKey = '', needsCtx = '') {
+  function recordOk(stamp, botId, goal, targetId, res, apiKey = '', needsCtx = '', trigger = '') {
     state.ok += 1;
     addUsage(res?.usage, res?.latencyMs);
     state.lastReason = 'ok';
@@ -140,18 +148,23 @@ export function createAiStats(config = null) {
     const ct = Math.max(0, Math.floor(Number(res?.usage?.completionTokens ?? 0)));
     const lat = Math.max(0, Math.round(Number(res?.latencyMs ?? 0)));
     const ctxSuffix = needsCtx ? ` | ${needsCtx}` : '';
+    pushCallLine(stamp, botId, trigger || goal, targetId || '-', pt, ct, lat, 'ok', apiKey);
     addLog('REPLY', stamp, botId, `goal=${goal}${targetId ? `(${targetId})` : ''} tok=${pt}+${ct} ${lat}ms${ctxSuffix}`, apiKey);
   }
 
-  function recordFallback(stamp, botId, reason, res = null, apiKey = '', needsCtx = '') {
+  function recordFallback(stamp, botId, reason, res = null, apiKey = '', needsCtx = '', trigger = '') {
     const bucket = mapErrorBucket(reason);
     state.fallbacks += 1;
     state.errors[bucket] = (state.errors[bucket] || 0) + 1;
     if (res) addUsage(res.usage, res.latencyMs);
     state.lastReason = redact(String(reason || bucket), apiKey);
-    const lat = res && Number.isFinite(res.latencyMs) ? ` ${Math.round(res.latencyMs)}ms` : '';
+    const pt = Math.max(0, Math.floor(Number(res?.usage?.promptTokens ?? 0)));
+    const ct = Math.max(0, Math.floor(Number(res?.usage?.completionTokens ?? 0)));
+    const lat = res && Number.isFinite(res.latencyMs) ? Math.max(0, Math.round(res.latencyMs)) : 0;
+    const latStr = res && Number.isFinite(res.latencyMs) ? ` ${lat}ms` : '';
     const ctxSuffix = needsCtx ? ` | ${needsCtx}` : '';
-    addLog('FALLBACK', stamp, botId, `reason=${state.lastReason}${lat}${ctxSuffix}`, apiKey);
+    pushCallLine(stamp, botId, trigger || 'plan', '-', pt, ct, lat, `error:${state.lastReason}`, apiKey);
+    addLog('FALLBACK', stamp, botId, `reason=${state.lastReason}${latStr}${ctxSuffix}`, apiKey);
   }
 
   function recordTestCall(res, apiKey = '') {
@@ -183,12 +196,13 @@ export function createAiStats(config = null) {
       lastReason: state.lastReason, status: state.status,
       everEnabled: state.everEnabled, changeSeq: state.changeSeq,
       logs: [...logs],
+      callLines: [...callLines],
       promptHistory: promptHistory.map((p) => ({ ...p })),
     };
   }
 
   function formatAiDebug(settings = null, cfg = null) {
-    const cap = Math.max(10, Math.floor(Number(cfg?.debug?.aiDebugMaxLines ?? config?.debug?.aiDebugMaxLines ?? 80)));
+    const cap = Math.max(20, Math.floor(Number(cfg?.debug?.aiDebugMaxLines ?? config?.debug?.aiDebugMaxLines ?? 600)));
     const charCap = Math.max(100, Math.floor(Number(cfg?.debug?.aiPromptMaxChars ?? promptMaxChars)));
     const s = settings || {};
     const botMap = s.bots && typeof s.bots === 'object' ? s.bots : null;
@@ -209,10 +223,12 @@ export function createAiStats(config = null) {
       headerLine,
       `status: ${snap.status} | calls: ${snap.calls} | ok: ${snap.ok} | fallbacks: ${snap.fallbacks} | testCalls: ${snap.testCalls} | tokens: ${snap.promptTokens}+${snap.completionTokens}=${snap.totalTokens} | lastLatencyMs: ${snap.lastLatencyMs} | lastReason: ${snap.lastReason || '-'}`,
       `errors: ${errParts.join(' ')}`,
+      ...(snap.callLines.length ? [`== AI CALLS (${snap.callLines.length}) ==`, ...snap.callLines.map((ln) => `  ${ln}`)] : []),
       ...snap.logs.map((ln) => `  ${ln}`),
     ];
-    const cappedDebug = debugLines.length > cap
-      ? [...debugLines.slice(0, cap - 1), `... (truncated to ${cap} lines)`]
+    const maxTotal = Math.max(cap, snap.callLines.length + 60);
+    const cappedDebug = debugLines.length > maxTotal
+      ? [...debugLines.slice(0, maxTotal - 1), `... (truncated to ${maxTotal} lines)`]
       : debugLines;
 
     const promptLines = [];

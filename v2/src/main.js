@@ -182,7 +182,7 @@ async function boot() {
   let saveCtrl = null;
   const aiController = createAiController({ config, getSettings: () => getAiSettings(config), fetchImpl: replayDriver ? null : (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null), onDecision: (rec) => { decisionLog.record(rec, collectAllApiKeys(getAiSettings(config))); if (!replayDriver && saveCtrl) saveCtrl.triggerAutoSave(); } });
   events.on('wave:spawned', () => aiController.notifyBigEvent('wave_arrived'));
-  events.on('world:changed', (ev) => { if (ev?.type === 'breakObject' || (ev?.type === 'setBoarded' && ev?.boarded === false)) aiController.notifyBigEvent('barricade_broken'); });
+  events.on('world:changed', (ev) => { const isBarKind = ev?.kind === 'door' || ev?.kind === 'window' || ev?.kind === 'fence_segment'; if ((ev?.type === 'breakObject' && isBarKind) || (ev?.type === 'setBoarded' && ev?.boarded === false)) aiController.notifyBigEvent('barricade_broken', null, `${ev.kind || 'barricade'} broken (${ev.id || ''})`); });
   saveCtrl = createSaveController({ version: V2_VERSION, seed: rng.getSeed(), config, world, botManager, zombieManager, clock, decisionLog, runSaveStore, aiController, onStateRestored: () => { if (hud) hud.setResumeAvailable(false); syncDebugUi(); syncAiHud(); } });
   const botPanel = createBotPanel(hudRoot, {
     botManager, zombieManager, world, version: V2_VERSION, seed: rng.getSeed(), clutterStats: clutterPass.stats, config,
@@ -236,7 +236,7 @@ async function boot() {
       const bot = list.find((b) => b.id === (s?.botId || s?.aiBotId)) || list[0];
       const br = botManager.getBotBrain(bot.id);
       const brainState = typeof br?.serialize === 'function' ? br.serialize() : null;
-      return buildProjectPlanPrompt({ body: bot, world, clock, brainState, config }, PROJECT_IDS);
+      return buildProjectPlanPrompt({ body: bot, world, clock, brainState, config, bots: list }, PROJECT_IDS);
     },
   });
   let hud = null;
@@ -337,7 +337,6 @@ async function boot() {
   if (!replayDriver) runSaveStore.hasSave().then((has) => { if (has && !botManager.isSpawned()) hud.setResumeAvailable(true); });
   setProgress(100, 'Ready');
   if (loadEl) loadEl.classList.add('is-done');
-
   window.addEventListener('resize', () => { worldRenderer.resize(); cameraRig.resize(); followCam.resize(); });
 
   let lastTs = performance.now();
@@ -397,3 +396,4 @@ async function boot() {
 boot().catch((err) => {
   console.error('[v2] Boot failed:', err);
 });
+

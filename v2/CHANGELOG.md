@@ -1,4 +1,12 @@
-# Changelog — Zombie Sim v2 (`v2.L3.15.4`)
+# Changelog — Zombie Sim v2 (`v2.L3.16.0`)
+
+## v2.L3.16.0 — Step A: Organized AI Prompt, Trigger Throttle & Dawn Reserve, `collectWood`, Compact Call Log
+- **Version bumped** to `v2.L3.16.0` (`src/version.js`, `data/settings.json`, `src/core/config.js`, `src/bots/botLog.js`, `src/bots/botManager.js`, `src/debug/worldCheck.js`, test headers, `save/decisionLog.js`, `save/runSave.js`, `CHANGELOG.md`, `FIX_REPORT.md`).
+- **Task 1 — Organized factual AI prompt (`src/ai/prompt.js`, `src/ai/goals.js`, `src/bots/projects.js`):** Rebuilt `buildProjectPlanPrompt` into fixed ordered factual sections (`RULES`, `SITUATION`, optional `DANGER NOW`, `BIG PROBLEMS`, `DAILY NEEDS`, `WHERE THINGS ARE`, `DONE` / `NOT POSSIBLE NOW`, `YESTERDAY`, `PICK 1-3 from`) with zero hints/commands/forbidden words; `DAILY NEEDS` shows water/food days carried plus carry limit (`max carry ~1.1d`); `BIG PROBLEMS` reports armed/team armed, zombies alive/killed, house door/windows/fence %, wave & horde timing; `PICK` excludes done (including 100%-visited `explore`) and impossible IDs, while impossible-by-wood `secureHome` lists `needs N wood -> collectWood`.
+- **Task 2 — Trigger throttle & reserved dawn call (`src/ai/aiController.js`, `src/ai/replanTriggers.js`, `src/main.js`, `data/settings.json`, `src/core/config.js`):** Throttled `barricade_broken` to at most once per bot per night or once per 6 game hours (whichever is stricter) with at most 1 `THROTTLED` log line per bot per night (no `SKIPPED` spam) and narrowed `main.js` `world:changed` trigger to doors/windows/fences; reserved the daily `dawn_plan` call outside the daily event cap (`config.projects.aiEventCallsPerDay: 2`, so cap = 1 dawn + 2 event calls; mid-day triggers still wait for dawn).
+- **Task 3 — New project `collectWood` (`src/bots/projects.js`, `src/bots/fallbackPlan.js`, `src/bots/needsSteps.js`):** Added `collectWood` to `PROJECT_IDS`, `evaluateProjects`, and the AI menu (`progress = min(1, woodCarried / woodNeeded)`, done when `wood >= need`, impossible only when no known wood source remains), gathering wood from nearby houses/containers (`search_wood` / `gear_enter`) and trees (`chop`) with `pickForBot` (N4) and full shelter-wait compliance; kept `FALLBACK_PLAN` exact order (KEEP 12) while letting `nextStepSecureHome` fall back to `nextStepCollectWood` when wood is short and no tree is known.
+- **Task 5 — Compact per-call Download Log (`src/ai/aiStats.js`, `data/settings.json`, `src/core/config.js`):** Added `== AI CALLS (N) ==` listing every AI call compactly on one line (time, bot, trigger, plan, tokens in/out, ms, ok/error) up to a 500-line safety cap (raising `ai.logMax: 500`, `debug.aiDebugMaxLines: 600`), preserving `== LAST 3 FULL SENT PROMPTS ==`, `SKIPPED`, `THROTTLED`, and full key redaction.
+- **Task 6 — Light World Checks (`src/debug/worldCheckL3StepA.js`, `worldCheck.js`, `worldCheckL3Step1.js`, `worldCheckL3Step2.js`, `worldCheckL3Step2Heavy.js`, `worldCheckL3Step3.js`, `worldCheckL3Brain.js`):** Added `WC-L3-65` (prompt), `WC-L3-66` (triggers & dawn reserve), `WC-L3-67` (`collectWood`), and `WC-L3-68` (Download Log >13 calls, 0 keys); updated `WC-L3-04`, `-10`, `-14`, `-18`, `-24`, `-64` for the new prompt headers and `aiEventCallsPerDay` cap.
 
 ## v2.L3.15.4 — Door-Fight Fix
 - **`src/bots/botActions.js:closeDoor`:** refuses with `body_in_door` also when another living bot within 3 m has the door tile in its remaining path (stops one bot re-closing the door another bot is walking out through; `needsSteps.js` already retries in 0.5 h).
@@ -508,4 +516,5 @@
 | `v2/src/world/worldIndex.js` | `52c4a3149bcebf46` |
 
 - v2.L2.10 fixes: an unarmed survivor near zombies indoors now hides instead of fist-fighting; flee also tries sideways angles near walls; WC-L2-33 now runs headless.
+
 

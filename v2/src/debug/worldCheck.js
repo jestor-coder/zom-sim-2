@@ -38,13 +38,14 @@ import { runL3Fix3Checks } from './worldCheckL3Fix3.js';
 import { runL3LadderChecks } from './worldCheckL3Ladder.js';
 import { runL3GardenChecks } from './worldCheckL3Garden.js';
 import { runL3BrainChecks } from './worldCheckL3Brain.js';
+import { runL3StepAChecks } from './worldCheckL3StepA.js';
 import { formatFailTracesFromReport } from './failTrace.js';
 import { HEAVY_CHECK_IDS, isHeavyCheck, makeSkippedHeavyResult, runHeavyWorldChecks } from './heavyChecks.js';
 export { HEAVY_CHECK_IDS, runHeavyWorldChecks };
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
-  const version = options.version || 'v2.L3.15.4';
+  const version = options.version || 'v2.L3.16.0';
   const skipHeavy = Boolean(options.skipHeavy);
   const runCheck = (id, title, fn) => {
     if (skipHeavy && isHeavyCheck(id)) return makeSkippedHeavyResult(id, title);
@@ -373,6 +374,7 @@ export function runWorldCheck(world, options = {}) {
   runL3LadderChecks(results, runCheck, options);
   runL3GardenChecks(results, runCheck, options);
   runL3BrainChecks(results, runCheck, options);
+  runL3StepAChecks(results, runCheck, options);
   const allPass = results.every((r) => r.pass);
   const failTraceMaxLines = Number(options.config?.debug?.failTraceMaxLines ?? 400);
   const failTraceMaxLinesPerCheck = Number(options.config?.debug?.failTraceMaxLinesPerCheck ?? 120);
@@ -392,4 +394,5 @@ export function formatWorldCheckReport(report) {
   if (ft.length) lines.push('', ...ft);
   return lines.join('\n') + '\n';
 }
+
 

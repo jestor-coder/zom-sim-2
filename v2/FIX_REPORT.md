@@ -181,3 +181,51 @@ Base: branch `l3-15-wip`, commit `3e02e60` (`v2.L3.15.2`, unchanged).
   - `WC-L3-50` (primary target): expected PASS (`<= 6` sw/hr, `staleT1 = 0s`, daytime `shelter_wait` `<= 45m/run` & `<= 2h/day`, 3-day flips sharply reduced toward `<= 110`).
   - `WC-L3-63` (10d waves ON), `WC-L3-62` (5d base, waves ON), `WC-L3-55` (20d gardens): improved indirectly (bots no longer walk out of non-home shelters into camping zombies after 306 s, and do useful indoor looting/barricading while waiting).
   - Light set 142/142, `WC-L3-25`, `WC-L2-17`, `WC-L2-23`, `WC-L2-39`, `WC-L3-30`: unaffected, expected PASS.
+
+---
+
+# L3.16.0 (`v2.L3.16.0` — Step A)
+
+Base: `v2.L3.15.4` (commit `24f25bd`).
+**Files to delete:** none.
+
+## 1. Changes by Task
+- **Task 1 — Organized AI prompt (`src/ai/prompt.js`, `src/ai/goals.js`, `src/bots/projects.js`, `src/bots/fallbackPlan.js`):**
+  - `prompt.js:buildProjectPlanPrompt` (+ helpers `buildDangerNowLine`, `buildWhereThingsAre`, `findNearestMemoryKind`): rebuilt into fixed ordered sections (`RULES`, `SITUATION`, optional `DANGER NOW`, `BIG PROBLEMS`, `DAILY NEEDS`, `WHERE THINGS ARE`, `DONE` / `NOT POSSIBLE NOW`, `YESTERDAY`, optional `CHANGED`, `PICK 1-3 from`). Plain facts only (no forbidden/advice words), water/food carry limits (`max carry ~1.1d`), team armed & live/killed zombie counts when available, filtered `PICK` menu with fallback to full `ids` if empty, and `explore` marked `done` once `visited.length >= 120`.
+  - `goals.js:validateProjectPlanReply`: accepts `collectWood` via `PROJECT_IDS` plus optional `allowedIds`.
+- **Task 2 — Trigger throttle & dawn reserve (`src/ai/aiController.js`, `src/ai/replanTriggers.js`, `src/main.js`, `data/settings.json`, `src/core/config.js`):**
+  - `replanTriggers.js:computeNightInfo`, `isBarricadeThrottled`, `pollReplanTriggers`: 6-game-hour (`21600 s`) + per-night (`nightKey`) throttle helpers; `pollReplanTriggers` counts `eventCallsToday` against `maxEventCallsPerDay` and keeps KEEP fix 1 (mid-day triggers wait for dawn).
+  - `aiController.js:notifyBigEvent`, `update`, `logBarricadeThrottledOnce`: enforces `barricade_broken` throttle with at most 1 `THROTTLED` log per bot per night (no `SKIPPED` spam); reserves `dawn_plan` outside `eventCallsToday` so cap = 1 dawn + `config.projects.aiEventCallsPerDay` (2) event calls/day.
+  - `main.js`: `world:changed` listener emits `barricade_broken` only for `door` / `window` / `fence_segment` breaks or `setBoarded` `false`, and passes `bots` to the prompt preview.
+- **Task 3 — New project `collectWood` (`src/bots/fallbackPlan.js`, `src/bots/projects.js`, `src/bots/needsSteps.js`):**
+  - `fallbackPlan.js:findWoodSourceTarget`, `nextStepCollectWood`, `annotateProjectFeasibility`: gathers wood from nearby houses/containers (`search_wood`, `gear_enter`) and intact trees (`chop`) using `pickForBot` (N4), obeying shelter wait (`inShelterWin`/`isNight`/`dangerClockRunning` and `isOutdoorPlanStep`).
+  - `projects.js:PROJECT_IDS`, `evaluateProjects`, `nextStepSecureHome`: added `collectWood` (`progress = min(1, woodCarried / woodNeed)`, `done = woodNeed <= 0 || woodCarried >= woodNeed`), marked wood-short `secureHome` as `impossible` with `have N, needs M wood -> collectWood`, and kept `FALLBACK_PLAN` exact order (KEEP 12) while adding a 2-line fallback inside `nextStepSecureHome` to `nextStepCollectWood` when wood is short and no tree is remembered.
+  - `needsSteps.js:executeArrivalStep`: extended `gear_search` branch to handle `search_wood` (taking `'wood'` first via `stockUpContainer`).
+- **Task 4:** Removed (no huddle, no `src/ai/huddle.js`, per-bot dawn calls kept).
+- **Task 5 — Download Log (`src/ai/aiStats.js`, `data/settings.json`, `src/core/config.js`):**
+  - `aiStats.js:pushCallLine`, `recordOk`, `recordFallback`, `formatAiDebug`: records every AI call compactly on one line under `== AI CALLS (N) ==` (hard cap 500), raises `ai.logMax` to 500 and `debug.aiDebugMaxLines` to 600, keeps `== LAST 3 FULL SENT PROMPTS ==`, `SKIPPED`, `THROTTLED`, and `redact()` key scrubbing for all provider key formats.
+- **Task 6 — Light World Checks (`src/debug/worldCheckL3StepA.js`, `src/debug/worldCheck.js`):** Added `WC-L3-65`..`WC-L3-68` (seed 1337, mocked fetch, no multi-day runs).
+
+## 2. Task 2 Trace (Trigger Throttle + Dawn Reserve)
+1. **D2 01:00 (night, `nightKey=1`):** `notifyBigEvent('barricade_broken', 'bot1')` #1 sets `pendingBigEvent='barricade_broken'`; `update()` sees `isBarricadeThrottled === false` and `eventCallsToday (0) < 2`, fires 1 call, increments `eventCallsToday = 1`, and stamps `lastBarricadeBrokenSec = 90000`, `lastBarricadeBrokenNightKey = 1`.
+2. **D2 01:05–01:20 (same night, <6 h):** Repeats #2–#5 hit `isBarricadeThrottled === true` (`sameNight || within6h`) inside `notifyBigEvent`; repeat #2 writes ONE `THROTTLED` line (`barricadeThrottleLoggedKey = 'N1'`), repeats #3–#5 drop silently (0 calls, 0 `SKIPPED` spam).
+3. **D2 03:00 & 04:00:** A distinct `wave_arrived` uses event #2 (`eventCallsToday = 2`); the next event at 04:00 sees `!isReservedDawn && eventCallsToday >= 2`, clears `pendingBigEvent`, logs one `SKIPPED daily_cap=2`, and does not fire.
+4. **D2 06:15 (dawn):** `isDawnPlanDue` is `true` (`curHour >= 6 && lastDawnPlanDay !== 2`) -> `trigger = 'dawn_plan'`, `isReservedDawn = true` -> bypasses `eventCallsToday >= 2`, fires the dawn call, sets `lastDawnPlanDay = 2`, and leaves `eventCallsToday = 2` (total D2 cap = 1 dawn + 2 events = 3).
+
+## 3. KEEP Verification
+- **L3.15.0 edits (1–6):** 1-clock: kept; 2-planVersion: kept; 3-replay-day: kept; 4-night-shelter_wait: kept; 5-6-checkEntryThreat: kept.
+- **16e0f73 fixes (1–8):** 1-dawn-wait: kept; 2-WC64-setup: kept; 3-sweep-cancel: kept; 4-T2-order: kept; 5-runway: kept; 6-400tick-errand: kept; 7-12m-enter: kept; 8-avoidSec1800: kept.
+- **KEEP 1–20 + N3/N4/N5:** 1-ensureWaterSlot: kept; 2-4-doorCloseWait/canCloseDoor: kept; 5-T3ctx/recentWave: kept; 6-fence2/50/0.65: kept; 7-death-line: kept; 8-doors>1: kept; 9-clutter: kept; 10-no-fistfight: kept; 11-WC57/58-axe: kept; 12-FALLBACK_PLAN: kept; 13-plan_skip: kept; 14-setAiGoal-deleted: kept; 15-perBotAI/noKeys: kept; 16-neutral-prompt: kept; 17-strategyHud: kept; 18-deathTag: kept; 19-Part1-body: kept; 20-dangerModel: kept; N3-arrival-sweep: kept; N4-pickForBot: kept; N5-WC-L2-39: kept.
+- **L3.15.1–L3.15.4 (Parts B–D):** checkEntryThreat/25m-hysteresis: kept; FIX-B-flee-hold: kept; FIX-C-close-hold: kept; L3.15.2-indoorWait/stallCap/doorstep: kept; L3.15.3-shelter-caps/45m/2h/isOutdoorPlanStep: kept; L3.15.4-botActions-closeDoor: kept (untouched, byte-identical).
+- **Protected files (`testScript.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`):** untouched.
+
+## 4. Existing World Checks Updated & Heavy Checks Impact
+- **Updated existing WCs:**
+  - `WC-L3-04` (`worldCheckL3Step1.js`) & `WC-L3-64` (`worldCheckL3Brain.js`): updated expected section headers from old 8-section names to new organized Step A section names (`RULES:`, `SITUATION`, `BIG PROBLEMS:`, `DAILY NEEDS:`, `YESTERDAY:`, `PICK 1-3 from:`) and added `urgent` to `WC-L3-64` forbidden-word regex.
+  - `WC-L3-10`, `WC-L3-14` (`worldCheckL3Step2.js`), `WC-L3-18` (`worldCheckL3Step2Heavy.js`), `WC-L3-24` (`worldCheckL3Step3.js`): updated config override/read from `aiPlanCallsPerDay` to `aiEventCallsPerDay` (with `WC-L3-14` using `aiEventCallsPerDay: 1` for dawn+1=2 and `WC-L3-18` using `1 + aiEventCallsPerDay = 3`).
+  - `WC-L3-61`, `WC-L3-41`, `WC-L3-32`, `WC-L3-17`, `WC-L3-22/23`: version string bumped to `v2.L3.16.0`.
+- **Heavy checks potentially affected (for user Node run):**
+  - `WC-L3-62` (5d base) & `WC-L3-63` (10d waves): `nextStepSecureHome` now falls back to `nextStepCollectWood` only when no tree is remembered and wood is short; expected neutral or slightly faster wood gathering.
+  - `WC-L3-50` (3d switches/stale T1/daytime wait) & `WC-L3-55` (20d gardens): unaffected in AI-off path unless a bot has no trees remembered during `secureHome`; `collectWood` obeys `isOutdoorPlanStep` and `dangerClock`, so shelter wait caps stay intact.
+  - `WC-L3-18` (1d mock-AI): uses the new organized prompt, `aiEventCallsPerDay: 2` (+1 reserved dawn = 3/day), and new `aiStats.js` call log; expected PASS.
+

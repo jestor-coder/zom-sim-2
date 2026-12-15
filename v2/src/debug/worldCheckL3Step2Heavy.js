@@ -133,7 +133,7 @@ export function checkL3OneDayMockAiRun(options = {}) {
   const aiRun = runDay(true);
   if (!baseRun || !aiRun) return { pass: false, details: 'rawMap missing' };
 
-  const maxPerDay = Math.max(1, Math.floor(Number(options.config?.projects?.aiPlanCallsPerDay ?? 3)));
+  const maxPerDay = 1 + Math.max(0, Math.floor(Number(options.config?.projects?.aiEventCallsPerDay ?? options.config?.projects?.aiPlanCallsPerDay ?? 2)));
   const st = aiRun.stats;
   const aBase = baseRun.analysis.anomalies;
   const aAi = aiRun.analysis.anomalies;
@@ -152,3 +152,4 @@ export function checkL3OneDayMockAiRun(options = {}) {
     }),
   };
 }
+

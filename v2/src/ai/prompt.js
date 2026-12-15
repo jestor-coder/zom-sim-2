@@ -1,65 +1,93 @@
 // === AI_PROMPT ===
-// Builds the neutral, factual Dawn project-plan prompt (L5: legacy menu prompt removed).
-// Contains NO API key, NO browser storage data, and NO hints/advice/urgency words.
+// Builds the neutral, factual per-bot project-plan prompt in fixed ordered sections:
+// RULES -> SITUATION -> [DANGER NOW] -> BIG PROBLEMS -> DAILY NEEDS -> WHERE THINGS ARE ->
+// [DONE / NOT POSSIBLE NOW] -> YESTERDAY -> [CHANGED] -> PICK.
+// Plain facts only (numbers, yes/no, distances). Zero commands, hints, advice, or API keys.
 // Zero Three.js, zero DOM, zero window.
 
-import { TAGS, getGardenStats } from '../world/worldIndex.js';
-import { WEAPON_ITEM_IDS, getWeaponsTable } from '../bots/equip.js';
+import { getGardenStats } from '../world/worldIndex.js';
+import { hasUsableWeapon, getWeaponsTable } from '../bots/equip.js';
+import { getZombiesForWorld } from '../bots/combat.js';
+import { resolveDangerConfig, getFreshZombies } from '../bots/dangerModel.js';
+import { resolveValuesConfig } from '../bots/itemValue.js';
+import { getPlaceRep } from '../bots/placeRep.js';
 import { computeForecast, evaluateProjects, PROJECT_IDS } from '../bots/projects.js';
+import { resolveWavesConfig } from '../zombies/waves.js';
 
 const HORDE_NIGHTS = [7, 14, 21];
+const WOOD_BLDG_RE = /(?:house|maple_house|hardware|garage|warehouse)/i;
 const pad2 = (n) => String(Math.floor(Math.max(0, Number(n) || 0))).padStart(2, '0');
-
-function computePlaceRisk(placeX, placeZ, zombies, nowSec) {
-  let score = 0;
-  for (const z of zombies) {
-    if (!z || z.state === 'DEAD') continue;
-    const d = Math.hypot((Number(z.x) || 0) - placeX, (Number(z.z) || 0) - placeZ);
-    if (d > 25) continue;
-    const age = Number.isFinite(nowSec) && Number.isFinite(z.seenAt) ? Math.max(0, nowSec - z.seenAt) : 0;
-    score += age <= 21600 ? 1.0 : (age <= 86400 ? 0.5 : 0.2);
-  }
-  return Math.min(1, Math.round((score / 3) * 100) / 100);
-}
+const round1 = (n) => Math.round((Number(n) || 0) * 10) / 10;
 
 function buildAmmoSummary(body, config) {
-  if (!body || typeof body.countItem !== 'function') return '0';
+  if (!body || typeof body.countItem !== 'function') return '';
   const table = getWeaponsTable(config);
   const parts = [];
   for (const [id, spec] of Object.entries(table)) {
     if (!spec?.ammo || !body.hasItem(id, 1)) continue;
     parts.push(`${id}:${body.countItem(spec.ammo)}`);
   }
-  return parts.length ? parts.join(', ') : '0';
+  return parts.join(', ');
 }
 
-function collectKnownPlaces(body, world, nowSec) {
-  const seen = new Set();
-  const list = [];
-  const zombies = body?.memory ? body.memory.recall('zombie', body) : [];
-  if (body?.memory) {
-    for (const b of body.memory.recall('building', body)) {
-      if (!b?.id || seen.has(b.id)) continue;
-      seen.add(b.id);
-      const distM = Math.round(Math.hypot((Number(b.x) || 0) - (Number(body.x) || 0), (Number(b.z) || 0) - (Number(body.z) || 0)));
-      const risk = computePlaceRisk(Number(b.x) || 0, Number(b.z) || 0, zombies, nowSec);
-      list.push({ id: b.id, distM, risk });
-    }
-  }
-  if (world && typeof world.objectsWith === 'function') {
-    for (const lz of world.objectsWith(TAGS.LANDING_ZONE)) {
-      if (!lz?.id || seen.has(lz.id) || !lz.pose) continue;
-      seen.add(lz.id);
-      const distM = Math.round(Math.hypot((Number(lz.pose.x) || 0) - (Number(body?.x) || 0), (Number(lz.pose.z) || 0) - (Number(body?.z) || 0)));
-      const risk = computePlaceRisk(Number(lz.pose.x) || 0, Number(lz.pose.z) || 0, zombies, nowSec);
-      list.push({ id: lz.id, distM, risk });
-    }
-  }
-  list.sort((a, b) => a.distM - b.distM);
-  return list;
+function findNearestMemoryKind(body, kind) {
+  if (!body?.memory) return null;
+  const list = body.memory.recall(kind, body);
+  if (!list.length) return null;
+  const e = list[0];
+  return { id: e.id, distM: Math.round(Math.hypot((Number(e.x) || 0) - body.x, (Number(e.z) || 0) - body.z)) };
 }
 
-// === BUILD_PROJECT_PLAN_PROMPT (8 neutral factual sections, zero hints/urgency words) ===
+function buildDangerNowLine(body, world, nowSec, config, ctxOrObs) {
+  const parts = [];
+  const dCfg = resolveDangerConfig(config);
+  const fresh = body ? getFreshZombies(body, dCfg.exitM, nowSec, dCfg.clockSec) : [];
+  if (fresh.length) {
+    const z0 = fresh[0];
+    const chasing = z0.state === 'CHASE' || z0.state === 'ATTACK' || z0.state === 'BREAK_BARRICADE';
+    parts.push(`zombie ${round1(z0.dist)}m ${chasing ? 'chasing' : 'nearby'}${fresh.length > 1 ? ` (+${fresh.length - 1} more)` : ''}`);
+  }
+  const hp = Math.round(Number(body?.hp ?? ctxOrObs?.hp ?? 100));
+  const maxHp = Math.round(Number(body?.maxHp ?? ctxOrObs?.maxHp ?? 100));
+  if (hp < maxHp) parts.push(`HP ${hp}/${maxHp}`);
+  if (ctxOrObs?.bittenToday) parts.push('bitten today');
+  else if (ctxOrObs?.bittenYesterday || String(ctxOrObs?.yesterday || '').includes('bitten=yes')) parts.push('bitten yesterday');
+  return parts.length ? `DANGER NOW: ${parts.join('; ')}` : '';
+}
+
+function buildWhereThingsAre(body, world, homeSec, config) {
+  if (!body?.memory) return '';
+  const parts = [];
+  const wpnPlaces = [];
+  const woodDists = [];
+  for (const b of body.memory.recall('building', body)) {
+    if (!b?.id) continue;
+    const dist = Math.round(Math.hypot((Number(b.x) || 0) - body.x, (Number(b.z) || 0) - body.z));
+    const rep = b.rep || getPlaceRep(b.id, config);
+    if (!b.swept && b.state !== 'swept' && Number(rep?.weapons ?? 0) >= 0.4) {
+      wpnPlaces.push({ id: b.id, dist });
+    }
+    if (!b.swept && b.state !== 'swept' && WOOD_BLDG_RE.test(b.id)) woodDists.push(dist);
+  }
+  wpnPlaces.sort((a, b) => a.dist - b.dist);
+  if (wpnPlaces.length) {
+    parts.push(`weapons likely ${wpnPlaces.slice(0, 3).map((p) => `${p.id} ${p.dist}m`).join(', ')}`);
+  }
+  if (homeSec?.woodNeeded > 0) {
+    const trees = body.memory.recall('tree', body).filter((t) => t.state === 'intact');
+    if (woodDists.length) {
+      woodDists.sort((a, b) => a - b);
+      const lo = woodDists[0]; const hi = woodDists[Math.min(3, woodDists.length - 1)];
+      parts.push(`wood: houses ${lo === hi ? `${lo}m` : `${lo}-${hi}m`} (need ${homeSec.woodNeeded})`);
+    } else if (trees.length) {
+      const td = Math.round(Math.hypot((Number(trees[0].x) || 0) - body.x, (Number(trees[0].z) || 0) - body.z));
+      parts.push(`wood: trees ${td}m (need ${homeSec.woodNeeded})`);
+    }
+  }
+  return parts.length ? `WHERE THINGS ARE: ${parts.join('; ')}` : '';
+}
+
+// === BUILD_PROJECT_PLAN_PROMPT (Task 1: fixed ordered factual sections) ===
 export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
   const isRich = Boolean(ctxOrObs && typeof ctxOrObs === 'object' && ctxOrObs.body && ctxOrObs.world);
   const body = isRich ? ctxOrObs.body : null;
@@ -69,80 +97,108 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
   const brainState = isRich ? (ctxOrObs.brainState || null) : null;
   const ids = Array.isArray(validProjectIds) && validProjectIds.length ? validProjectIds : PROJECT_IDS;
 
-  const tInfo = clock?.getTime?.() || world?.getTime?.() || ctxOrObs?.clock || { day: 1, hour: 6, minute: 0 };
+  const tInfo = clock?.getTime?.() || world?.getTime?.() || ctxOrObs?.clock || { day: 1, hour: 6, minute: 0, phase: 'dawn' };
   const day = Math.max(1, Math.floor(Number(tInfo.day ?? 1)));
   const hh = pad2(tInfo.hour ?? 6);
   const mm = pad2(tInfo.minute ?? 0);
+  const phase = String(tInfo.phase || (tInfo.isNight ? 'night' : 'day'));
   const nextHorde = HORDE_NIGHTS.find((n) => n >= day);
   const daysToHorde = nextHorde !== undefined ? Math.max(0, nextHorde - day) : 0;
   const daysToHeli = Math.max(0, 30 - day);
 
   const fc = isRich
     ? (ctxOrObs.forecast || computeForecast(body, world, brainState, config))
-    : { foodDays: 0, waterDays: 0, homeSec: { doorBarricaded: 0, doorTotal: 0, barricadeTotal: 0, barricadedCount: 0, fencePct: 0 }, nowSec: 0 };
-  const ev = isRich ? (ctxOrObs.projectsEval || evaluateProjects(body, world, brainState, config, { forecast: fc })) : null;
+    : { foodDays: 0, waterDays: 0, homeSec: { doorBarricaded: 0, doorTotal: 0, winBarricaded: 0, winTotal: 0, fencePct: 0, woodNeeded: 0 }, nowSec: 0 };
+  const ev = isRich
+    ? (ctxOrObs.projectsEval || evaluateProjects(body, world, brainState, config, { forecast: fc, checkFeasibility: true }))
+    : null;
   const hs = fc.homeSec || {};
 
-  const hp = Math.round(Number(body?.hp ?? ctxOrObs?.hp ?? 100));
-  const maxHp = Math.round(Number(body?.maxHp ?? ctxOrObs?.maxHp ?? 100));
+  const botId = body?.id || ctxOrObs?.botId || 'bot1';
+  const armed = isRich ? hasUsableWeapon(body, config) : Boolean(ctxOrObs?.heldItem);
+  const held = body?.heldItem || ctxOrObs?.heldItem || 'none';
+  const ammoStr = buildAmmoSummary(body, config);
   const hunger = Math.round(Number(body?.hunger ?? ctxOrObs?.needs?.hunger ?? 100));
   const thirst = Math.round(Number(body?.thirst ?? ctxOrObs?.needs?.thirst ?? 100));
   const energy = Math.round(Number(body?.energy ?? ctxOrObs?.needs?.energy ?? 100));
-  const held = body?.heldItem || ctxOrObs?.heldItem || 'none';
-  const inv = body && typeof body.getInventory === 'function' ? body.getInventory() : (Array.isArray(ctxOrObs?.inventory) ? ctxOrObs.inventory : []);
-  const invStr = inv.length ? inv.map((s) => `${s.item}:${s.qty}`).join(', ') : 'none';
-  const weaponsOwned = inv.filter((s) => WEAPON_ITEM_IDS.includes(s.item)).map((s) => s.item);
-  const weaponsStr = weaponsOwned.length ? weaponsOwned.join(', ') : 'none';
+
+  // Team armed count (only when bots list provided cheaply)
+  let teamArmedPart = '';
+  const allBots = Array.isArray(ctxOrObs?.bots) ? ctxOrObs.bots.filter((b) => b && !b.dead) : [];
+  if (allBots.length) {
+    const tArmed = allBots.filter((b) => hasUsableWeapon(b, config)).length;
+    teamArmedPart = ` (team armed ${tArmed}/${allBots.length})`;
+  }
+
+  // Zombies alive & killed (only when known cheaply from world lookup or ctx)
+  const worldZ = world ? getZombiesForWorld(world) : [];
+  const hasZStats = Number.isFinite(ctxOrObs?.zombiesAlive) || worldZ.length > 0;
+  const zAlive = Number.isFinite(ctxOrObs?.zombiesAlive) ? ctxOrObs.zombiesAlive : worldZ.filter((z) => z && !z.dead && z.hp > 0).length;
+  const zKilled = Number.isFinite(ctxOrObs?.killsTotal) ? ctxOrObs.killsTotal : worldZ.filter((z) => z && (z.dead || z.hp <= 0)).length;
 
   const doorPct = hs.doorTotal ? Math.round((Number(hs.doorBarricaded || 0) / hs.doorTotal) * 100) : 0;
-  const barPct = hs.barricadeTotal ? Math.round((Number(hs.barricadedCount || 0) / hs.barricadeTotal) * 100) : 0;
+  const winPct = hs.winTotal ? Math.round((Number(hs.winBarricaded || 0) / hs.winTotal) * 100) : 0;
   const fencePct = Math.round(Number(hs.fencePct || 0));
+  const wCfg = resolveWavesConfig(config);
+  const wavePart = day >= wCfg.firstNight ? `wave tonight ${pad2(wCfg.spawnHour)}:00` : `waves start night ${wCfg.firstNight} ${pad2(wCfg.spawnHour)}:00`;
+
+  const bigParts = [
+    `${armed ? `armed (${held}${ammoStr ? `, ammo ${ammoStr}` : ''})` : 'NOT armed'}${teamArmedPart}`,
+    ...(hasZStats ? [`zombies alive ${zAlive}, killed ${zKilled}`] : []),
+    `house door ${doorPct}% windows ${winPct}% fence ${fencePct}%`,
+    `${wavePart}, horde in ${daysToHorde} days`,
+  ];
+
+  // DAILY NEEDS: days carried + carry limit so a full carry does not read as low
+  const vc = resolveValuesConfig(config);
+  const tRate = Math.max(0.5, Number(config?.needs?.thirstPerGameHour ?? 6)) * 24;
+  const hRate = Math.max(0.5, Number(config?.needs?.hungerPerGameHour ?? 2)) * 24;
+  const maxWaterCarryDays = round1((Math.max(1, vc.waterCarryMax) * 40) / tRate);
+  const maxFoodCarryDays = round1((Math.max(1, Number(config?.bots?.maxStack ?? 10)) * 35) / hRate);
+  const nearWater = findNearestMemoryKind(body, 'water_source');
+  const nearGarden = findNearestMemoryKind(body, 'garden_plot');
   const gStats = world ? getGardenStats(world, fc.nowSec) : [];
   const ripeGardens = gStats.filter((g) => g.state === 'ripe').length;
+  const waterPart = `water ${Number(fc.waterDays || 0)}d carried (max carry ~${maxWaterCarryDays}d)${nearWater ? `, ${nearWater.id} ${nearWater.distM}m` : ''}`;
+  const foodPart = `food ${Number(fc.foodDays || 0)}d (max carry ~${maxFoodCarryDays}d)${nearGarden ? `, garden ${nearGarden.distM}m (${ripeGardens}/${gStats.length} ripe)` : ''}`;
 
-  const places = isRich ? collectKnownPlaces(body, world, fc.nowSec) : [];
-  const projectLines = ids.map((id) => {
+  // Menu partition: DONE, NOT POSSIBLE NOW, and PICK (possible + not done; fallback to full list if empty)
+  const doneIds = [];
+  const impossibleItems = [];
+  const pickIds = [];
+  for (const id of ids) {
     const p = ev?.byId?.get(id);
-    if (!p) return `  ${id}: 0% open`;
-    return `  ${id}: ${Math.round(p.progress() * 100)}% ${p.done ? 'done' : 'open'}`;
-  });
+    if (!p) { pickIds.push(id); continue; }
+    if (p.done) doneIds.push(id);
+    else if (p.impossible) impossibleItems.push(`${id} (${p.impossibleReason || 'unavailable'})`);
+    else pickIds.push(id);
+  }
+  const menuIds = pickIds.length ? pickIds : ids;
+  const statusParts = [];
+  if (doneIds.length) statusParts.push(`DONE: ${doneIds.join(', ')}`);
+  if (impossibleItems.length) statusParts.push(`NOT POSSIBLE NOW: ${impossibleItems.join('; ')}`);
 
+  const evCap = Math.max(0, Math.floor(Number(config?.projects?.aiEventCallsPerDay ?? 2)));
+  const dangerLine = buildDangerNowLine(body, world, fc.nowSec, config, ctxOrObs);
+  const whereLine = buildWhereThingsAre(body, world, hs, config);
   const yesterdayLine = String(ctxOrObs?.yesterday || 'none');
   const lastNote = String(ctxOrObs?.lastNote ?? brainState?.projects?.aiNote ?? '').trim();
+  const changedFact = ctxOrObs?.changedFact ? String(ctxOrObs.changedFact).trim() : '';
 
   const lines = [
     'RULES:',
-    'Reply JSON only: {"plan":["id1","id2","id3"],"note":"<max 15 words>"}',
-    'IDs only from PROJECTS, 1-4 ids. Plan runs in the order given.',
-    'Max 3 calls per bot per game day (dawn + big events).',
+    `Reply JSON only: {"plan":["id1","id2"],"note":"<max 15 words>"}. IDs only from PICK, 1-3 ids. 1 dawn plan + up to ${evCap} event calls per game day.`,
+    'Waves 20:00 from night 3 (alive <= 2). Hordes nights 7, 14, 21. Siege nights 26-29. Helicopter Day 30 06:00-08:00.',
     '',
-    'SCHEDULE:',
-    'Zombie waves at 20:00 starting night 3, only when alive zombies near base <= 2.',
-    'Hordes on nights 7, 14, 21. Siege on nights 26-29.',
-    'Helicopter arrives Day 30 06:00; boarding closes Day 30 08:00.',
-    `Today is Day ${day}, hour ${hh}:${mm}; ${daysToHorde} days to the next horde; ${daysToHeli} days to the helicopter.`,
-    '',
-    'RUNWAY:',
-    `food_days=${Number(fc.foodDays || 0)} | water_days=${Number(fc.waterDays || 0)} | ammo=${buildAmmoSummary(body, config)}`,
-    '',
-    'STATE:',
-    `bot=${body?.id || ctxOrObs?.botId || 'bot1'} | hp=${hp}/${maxHp} | hunger=${hunger} thirst=${thirst} energy=${energy} | held=${held}`,
-    `inventory: ${invStr}`,
-    `base: door_pct=${doorPct} fence_pct=${fencePct} barricade_pct=${barPct} garden_plots=${ripeGardens}/${gStats.length}`,
-    `weapons: ${weaponsStr}`,
-    '',
-    'PLACES:',
-    ...(places.length ? places.map((p) => `  ${p.id} | ${p.distM} m | ${p.risk}`) : ['  (none)']),
-    '',
-    'PROJECTS:',
-    ...projectLines,
-    '',
-    'YESTERDAY:',
-    yesterdayLine,
-    '',
-    'YOUR_LAST_NOTE:',
-    lastNote,
-    ...(ctxOrObs?.changedFact ? ['', 'CHANGED:', String(ctxOrObs.changedFact).trim()] : []),
+    `SITUATION (bot=${botId}, Day ${day}, ${hh}:${mm} - ${phase}, ${daysToHeli} days to helicopter)`,
+    ...(dangerLine ? [dangerLine] : []),
+    `BIG PROBLEMS: ${bigParts.join('; ')}`,
+    `DAILY NEEDS: ${waterPart}; ${foodPart}; hunger=${hunger} thirst=${thirst} energy=${energy}`,
+    ...(whereLine ? [whereLine] : []),
+    ...(statusParts.length ? [statusParts.join(' | ')] : []),
+    `YESTERDAY: ${yesterdayLine}${lastNote ? ` | last_note: "${lastNote}"` : ''}`,
+    ...(changedFact ? [`CHANGED: ${changedFact}`] : []),
+    `PICK 1-3 from: ${menuIds.join(', ')}`,
   ];
   return lines.join('\n');
 }

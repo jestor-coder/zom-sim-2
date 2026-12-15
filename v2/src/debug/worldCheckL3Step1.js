@@ -95,7 +95,7 @@ export function checkL3PromptAndDefaults(options = {}) {
   const brainState = typeof br?.serialize === 'function' ? br.serialize() : null;
   const prompt = buildProjectPlanPrompt({ body: bot, world, clock, brainState, config }, PROJECT_IDS);
 
-  const hasSections = ['RULES:', 'SCHEDULE:', 'RUNWAY:', 'STATE:', 'PLACES:', 'PROJECTS:', 'YESTERDAY:', 'YOUR_LAST_NOTE:'].every((s) => prompt.includes(s));
+  const hasSections = ['RULES:', 'SITUATION', 'BIG PROBLEMS:', 'DAILY NEEDS:', 'YESTERDAY:', 'PICK 1-3 from:'].every((s) => prompt.includes(s));
   const hasBot = prompt.includes(`bot=${bot.id}`) && prompt.includes('hunger=');
   const noKeys = !KEY_LIKE_RE.test(prompt);
 
@@ -109,7 +109,7 @@ export function checkL3PromptAndDefaults(options = {}) {
   return {
     pass,
     details: pass
-      ? `dawn prompt(${prompt.length}c) has 8 sections, no keys; default enabled=false (${defCheck.hasStore ? 'storage' : 'headless'})`
+      ? `dawn prompt(${prompt.length}c) has organized sections, no keys; default enabled=false (${defCheck.hasStore ? 'storage' : 'headless'})`
       : `sec=${hasSections} bot=${hasBot} noKeys=${noKeys} def=${defCheck.ok}`,
   };
 }
@@ -264,8 +264,9 @@ export function checkL3FailTraceSample(options = {}) {
 
 export function runL3Step1Checks(results, runCheck, options) {
   results.push(runCheck('WC-L3-01', 'L3: observe has needs/inv/remembered & excludes unseen objects', () => checkL3ObservationMemoryOnly(options)));
-  results.push(runCheck('WC-L3-04', 'L3: dawn prompt has 8 neutral sections, no keys; getAiSettings defaults enabled:false', () => checkL3PromptAndDefaults(options)));
+  results.push(runCheck('WC-L3-04', 'L3: dawn prompt has organized neutral sections, no keys; getAiSettings defaults enabled:false', () => checkL3PromptAndDefaults(options)));
   results.push(runCheck('WC-L3-05', 'L3: AI enabled vs disabled gives identical 1h headless bot state', () => checkL3NoBehaviourChange(options)));
   results.push(runCheck('WC-L3-06', 'L3: N1 dangerModel enters <=12m, holds inside danger.clockSec & clears cleanly', () => checkL3DangerModelClockHold(options)));
   results.push(runCheck('WC-L3-07', 'L3: forced-fail sample produces capped FAIL TRACE w/ hourly+logs, no keys', () => checkL3FailTraceSample(options)));
 }
+

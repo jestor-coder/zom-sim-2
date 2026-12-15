@@ -216,12 +216,13 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     else { if (recordSuccess) recordSuccess(g.targetId); if (body.memory) body.memory.update(g.targetId, { kind: 'stump', state: 'chopped' }, state.gameTimeSec); }
     clearGoal(body); return;
   }
-  if (g.plan === 'gear_search') {
+  if (g.plan === 'gear_search' || g.plan === 'search_wood') {
     const sRes = searchContainer(body, world, g.targetId); if (botLog) botLog.record(world.getTime(), body.id, 'searchContainer', g.targetId, sRes);
     if (!sRes.ok) { recordFailure(body, world, g.targetId, sRes.reason, cfg, config, sRes.reason === 'container_locked', g.tier); clearGoal(body); return; }
     if (recordSuccess) recordSuccess(g.targetId);
-    stockUpContainer(body, world, g.targetId, [...COMBAT_LOOT_ITEMS, 'food', 'water_bottle'], botLog, config, state.gameTimeSec);
-    if (g.name === 'upgradeGear') avoid(state, g.targetId, 'failed', state.gameTimeSec, avoidOpts);
+    const lootList = g.plan === 'search_wood' ? ['wood', ...COMBAT_LOOT_ITEMS, 'food', 'water_bottle'] : [...COMBAT_LOOT_ITEMS, 'food', 'water_bottle'];
+    const took = stockUpContainer(body, world, g.targetId, lootList, botLog, config, state.gameTimeSec);
+    if (g.name === 'upgradeGear' || (g.plan === 'search_wood' && !took)) avoid(state, g.targetId, 'failed', state.gameTimeSec, avoidOpts);
     clearGoal(body); return;
   }
   if (g.plan === 'search_heal') {
@@ -392,4 +393,5 @@ export function executeMovingStep(state, body, world, dt, stepGameSec, botLog, c
     clearGoal(body);
   }
 }
+
 

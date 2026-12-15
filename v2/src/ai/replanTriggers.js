@@ -226,7 +226,7 @@ export function checkReplanTriggers(body, world, brainState, forecast, ctx = {})
 // === POLL_REPLAN_TRIGGERS (~1x per game minute per bot, routes through notifyBigEvent or fallback) ===
 export function pollReplanTriggers({
   list, world, botManager, clock, config, botMap, curGameSec, curDay, tNow,
-  getBotState, notifyBigEvent, hasFetch, maxPlanCallsPerDay, replanCooldownSec, triggerIdCooldownSec = 14400,
+  getBotState, notifyBigEvent, hasFetch, maxEventCallsPerDay = 2, replanCooldownSec, triggerIdCooldownSec = 14400,
 }) {
   if (!Array.isArray(list) || !list.length || !world) return;
   const curMin = Math.floor(curGameSec / 60);
@@ -236,7 +236,7 @@ export function pollReplanTriggers({
   for (const body of list) {
     if (!body || body.dead) continue;
     const bs = getBotState(body.id);
-    if (bs.planCallsDay !== curDay) { bs.planCallsDay = curDay; bs.planCallsToday = 0; }
+    if (bs.eventCallsDay !== curDay) { bs.eventCallsDay = curDay; bs.eventCallsToday = 0; }
     if (bs.replanTracker.lastCheckMin === curMin) continue;
     bs.replanTracker.lastCheckMin = curMin;
     const brain = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(body.id) : null;
@@ -262,7 +262,7 @@ export function pollReplanTriggers({
       if (bLog) bLog.record(tNow, body.id, 'replan', `trigger=${trig.id} reason=${trig.reason}`, { ok: true, reason: 'fallback_replan' });
       continue;
     }
-    if (bs.planCallsToday >= maxPlanCallsPerDay) {
+    if (bs.eventCallsToday >= maxEventCallsPerDay) {
       if (bLog) bLog.record(tNow, body.id, 'replan', `skipped ${trig.id} cap`, { ok: true, reason: 'cap' });
       continue;
     }
@@ -275,4 +275,24 @@ export function pollReplanTriggers({
     notifyBigEvent(trig.id, body.id, trig.fact);
     if (bLog) bLog.record(tNow, body.id, 'replan', `trigger=${trig.id} reason=${trig.reason}`, { ok: true, reason: trig.id });
   }
+}
+
+// === BARRICADE_BROKEN THROTTLE (Task 2: <= 1 per bot per night OR <= 1 per 6 game hours, stricter) ===
+export const BARRICADE_BROKEN_COOLDOWN_SEC = 6 * 3600;
+
+export function computeNightInfo(tNow, config = null) {
+  const dawnH = Number(config?.time?.dawn ?? 6);
+  const duskH = Number(config?.time?.dusk ?? 18);
+  const day = Math.max(1, Math.floor(Number(tNow?.day ?? 1)));
+  const hr = Number.isFinite(tNow?.hourFloat) ? tNow.hourFloat : Number(tNow?.hour ?? 8);
+  const isNightWin = Boolean(tNow?.isNight || hr >= duskH || hr < dawnH);
+  const nightKey = hr < dawnH ? day - 1 : day;
+  return { isNightWin, nightKey, throttleKey: isNightWin ? `N${nightKey}` : `D${day}` };
+}
+
+export function isBarricadeThrottled(bs, nowSec, nInfo) {
+  if (!bs) return false;
+  const within6h = Number.isFinite(bs.lastBarricadeBrokenSec) && (nowSec - bs.lastBarricadeBrokenSec) < BARRICADE_BROKEN_COOLDOWN_SEC;
+  const sameNight = Boolean(nInfo?.isNightWin && bs.lastBarricadeBrokenNightKey === nInfo.nightKey);
+  return within6h || sameNight;
 }

@@ -12,7 +12,7 @@ export function truncateNoteWords(note, maxWords = 15) {
 }
 
 // === VALIDATE_PROJECT_PLAN_REPLY ===
-export function validateProjectPlanReply(reply, maxLen = 4) {
+export function validateProjectPlanReply(reply, maxLen = 4, allowedIds = null) {
   try {
     let parsed = null;
     if (typeof reply === 'string') {
@@ -27,11 +27,12 @@ export function validateProjectPlanReply(reply, maxLen = 4) {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Array.isArray(parsed.plan) || !parsed.plan.length) {
       return { ok: false, plan: null, note: '', reason: 'missing_plan' };
     }
+    const validSet = Array.isArray(allowedIds) && allowedIds.length ? new Set(allowedIds) : PROJECT_ID_SET;
     const clean = [];
     for (const raw of parsed.plan) {
       if (typeof raw !== 'string') return { ok: false, plan: null, note: '', reason: 'invalid_project_id' };
       const id = raw.trim();
-      if (!PROJECT_ID_SET.has(id)) return { ok: false, plan: null, note: '', reason: `unknown_project:${id}` };
+      if (!validSet.has(id)) return { ok: false, plan: null, note: '', reason: `unknown_project:${id}` };
       if (!clean.includes(id)) clean.push(id);
     }
     if (!clean.length) return { ok: false, plan: null, note: '', reason: 'missing_plan' };

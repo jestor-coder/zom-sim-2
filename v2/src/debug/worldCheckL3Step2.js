@@ -91,7 +91,7 @@ export function checkL3BadRepliesFallback(options = {}) {
   ];
   let idx = 0;
   const fc = makeFakeClockAndTimers();
-  const testCfg = { ...(config || {}), projects: { ...(config?.projects || {}), aiPlanCallsPerDay: 10 } };
+  const testCfg = { ...(config || {}), projects: { ...(config?.projects || {}), aiEventCallsPerDay: 10 } };
   const settings = { enabled: true, provider: 'groq', model: 'm', apiKey: makeFakeKey('10'), aiBotId: 'bot1' };
   const ctrl = createAiController({
     config: testCfg, getSettings: () => settings, fetchImpl: () => replies[idx++],
@@ -209,7 +209,7 @@ export function checkL3RateLimitAndReflex(options = {}) {
   const list = bots.spawn();
   const bot = list[0];
   const fc = makeFakeClockAndTimers();
-  const testCfg = { ...(config || {}), ai: { ...(config?.ai || {}), minGapRealSec: 20 }, projects: { ...(config?.projects || {}), aiPlanCallsPerDay: 2 } };
+  const testCfg = { ...(config || {}), ai: { ...(config?.ai || {}), minGapRealSec: 20 }, projects: { ...(config?.projects || {}), aiEventCallsPerDay: 1 } };
   const settings = { enabled: true, provider: 'groq', model: 'm', apiKey: makeFakeKey('14'), aiBotId: 'bot1' };
   let calls = 0;
   const ctrl = createAiController({ config: testCfg, getSettings: () => settings, fetchImpl: () => { calls += 1; return makeMockResp({ content: '{"plan":["secureHome"],"note":"ok"}' }); }, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
@@ -240,7 +240,7 @@ export function checkL3RateLimitAndReflex(options = {}) {
   const callsAtCap = calls;
 
   const pass = callsCritical === 0 && callsThreat === 0 && callsInsideMinGap === 1 && callsAtCap === 2;
-  return { pass, details: pass ? 'reflex=0 calls; minGap=1 call; dailyCap=2 respected' : `crit=${callsCritical} thr=${callsThreat} gap=${callsInsideMinGap} cap=${callsAtCap}` };
+  return { pass, details: pass ? 'reflex=0 calls; minGap=1 call; cap=dawn+1 event (2) respected' : `crit=${callsCritical} thr=${callsThreat} gap=${callsInsideMinGap} cap=${callsAtCap}` };
 }
 
 // === WC-L3-15: VALID AI PROJECT PLAN APPLIES IN ORDER & REJECTS INVALID PROJECT ID ===
@@ -341,7 +341,7 @@ export function checkL3KeysNeverLeak(options = {}) {
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 4000, forceProjectPlan: true });
 
   const dbgText = ctrl.formatDebugText();
-  const dlLog = bots.botLog.formatDownloadLog({ version: 'v2.L3.15.3', seed: 1317, mapId: world.getMapInfo().id, aiDebugText: dbgText, config });
+  const dlLog = bots.botLog.formatDownloadLog({ version: 'v2.L3.16.0', seed: 1317, mapId: world.getMapInfo().id, aiDebugText: dbgText, config });
   collected.push(dbgText, dlLog, JSON.stringify(ctrl.getStats()), JSON.stringify(ctrl.getDecisionLog()));
 
   const redactedSample = redact(`err ${fakeKey} / ${fakeGroq} / Bearer ${fakeKey}`, fakeKey);
@@ -365,4 +365,5 @@ export function runL3Step2Checks(results, runCheck, options) {
   results.push(runCheck('WC-L3-17', 'L3: keys never leak across error echoes, logs, modal or redact()', () => checkL3KeysNeverLeak(options)));
   results.push(runCheck('WC-L3-18', 'L3: 1d headless mock-AI run within caps & <= base+1 anomalies', () => checkL3OneDayMockAiRun(options)));
 }
+
 

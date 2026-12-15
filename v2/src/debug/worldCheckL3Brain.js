@@ -273,7 +273,7 @@ export function checkL3PlanReviewAndDownloadLog(options = {}) {
   // Sync brain project state for Download Log
   brain.tick(bot, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: st.gameTimeSec, gameSec: 18 });
   const txt = bots.botLog.formatDownloadLog({
-    version: 'v2.L3.15.3', seed: 1361, mapId: world.getMapInfo().id, config,
+    version: 'v2.L3.16.0', seed: 1361, mapId: world.getMapInfo().id, config,
     zombieStats: zombies.getStats(),
     projectsLines: bots.getProjectsLogLines(),
   });
@@ -331,8 +331,8 @@ export function checkL3AiProjectPlanMock(options = {}) {
     JSON.stringify(ps2.dailyPlan) === JSON.stringify(['gearUpgrade', 'explore']);
   const noteOk = ps1.aiNote.split(/\s+/).length === 15 && ps2.aiNote === 'raid police early';
   const p0 = sentPrompts[0] || '';
-  const has8Sec = ['RULES:', 'SCHEDULE:', 'RUNWAY:', 'STATE:', 'PLACES:', 'PROJECTS:', 'YESTERDAY:', 'YOUR_LAST_NOTE:'].every((s) => p0.includes(s));
-  const noHints = !/\b(?:should|must|dangerous|important|critical|hurry)\b/i.test(p0);
+  const has8Sec = ['RULES:', 'SITUATION', 'BIG PROBLEMS:', 'DAILY NEEDS:', 'YESTERDAY:', 'PICK 1-3 from:'].every((s) => p0.includes(s));
+  const noHints = !/\b(?:should|must|urgent|dangerous|important|critical|hurry)\b/i.test(p0);
 
   // 2. Bad reply on big event falls back without overwriting valid plan
   mode = 'bad';
@@ -354,7 +354,7 @@ export function checkL3AiProjectPlanMock(options = {}) {
   return {
     pass,
     details: pass
-      ? 'per-bot dawn plans applied, 15w note capped, 8 neutral sections, bad reply fallback, critical=0 calls'
+      ? 'per-bot dawn plans applied, 15w note capped, organized neutral sections, bad reply fallback, critical=0 calls'
       : `app=${appliedOk} note=${noteOk} sec=${has8Sec} neutral=${noHints} fb=${fallbackOk} crit=${noCritCall}`,
   };
 }
@@ -370,4 +370,5 @@ export function runL3BrainChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-63', 'L3: 10d headless (seed 1337, waves ON, AI off): 0 starve/thirst deaths & <=6 sw/hr', () => checkL3BrainTenDayWaves(options)));
   results.push(runCheck('WC-L3-64', 'L3: AI project plan (mock fetch): applies at dawn, bad reply fallback, 0 on critical', () => checkL3AiProjectPlanMock(options)));
 }
+
 

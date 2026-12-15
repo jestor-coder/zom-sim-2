@@ -12,7 +12,7 @@ import { buildProjectPlanPrompt } from './prompt.js';
 import { PROJECT_IDS, computeForecast, evaluateProjects } from '../bots/projects.js';
 import { callProvider, testConnection } from './providers.js';
 import { createAiStats, redact, summarizeObservationNeeds } from './aiStats.js';
-import { createReplanTracker, pollReplanTriggers } from './replanTriggers.js';
+import { createReplanTracker, pollReplanTriggers, computeNightInfo, isBarricadeThrottled } from './replanTriggers.js';
 
 const PLAN_SYSTEM_RULES = 'Reply with a single JSON object {"plan":["id1","id2"],"note":"<max 15 words>"} and nothing else.';
 
@@ -70,7 +70,7 @@ export function createAiController({
   const backoffBaseSec = Math.max(1, Number(aiCfg.backoffBaseSec ?? 30));
   const backoffMaxSec = Math.max(backoffBaseSec, Number(aiCfg.backoffMaxSec ?? 300));
   const decisionLogMax = Math.max(10, Math.floor(Number(aiCfg.decisionLogMax ?? 200)));
-  const maxPlanCallsPerDay = Math.max(1, Math.floor(Number(config?.projects?.aiPlanCallsPerDay ?? 3)));
+  const maxEventCallsPerDay = Math.max(0, Math.floor(Number(config?.projects?.aiEventCallsPerDay ?? config?.projects?.aiPlanCallsPerDay ?? 2)));
   const maxPlanLen = 4;
   const replanCooldownSec = Math.max(60, Number(aiCfg.replanCooldownGameSec ?? config?.projects?.replanCooldownGameSec ?? 7200));
   const triggerIdCooldownSec = 14400;
@@ -79,20 +79,30 @@ export function createAiController({
   const listeners = new Set();
   const botStates = new Map();
   let lastStamp = 'D1 08:00';
+  let lastGameSec = 0;
+  let lastNightInfo = { isNightWin: false, nightKey: 1, throttleKey: 'D1' };
   function getBotState(botId) {
     let bs = botStates.get(botId);
     if (!bs) {
       bs = {
         inFlight: false, lastRequestRealMs: -Infinity, backoffUntilRealMs: 0, consecutive429: 0,
         pausedStatus: null, pausedLogged: false, lastSettingsSig: '', lastSkipKey: '',
-        lastDawnPlanDay: 0, planCallsDay: 0, planCallsToday: 0, pendingBigEvent: null, pendingBigFact: '',
+        lastDawnPlanDay: 0, eventCallsDay: 0, eventCallsToday: 0, pendingBigEvent: null, pendingBigFact: '',
+        lastBarricadeBrokenSec: -Infinity, lastBarricadeBrokenNightKey: null, barricadeThrottleLoggedKey: null,
         lastMiddayReplanSec: -Infinity, triggerLastFiredSec: {}, replanTracker: createReplanTracker(),
-        trackDay: 0, dayStartHp: 100, dayStartKills: 0, bittenToday: false, prevHp: null,
+        trackDay: 0, dayStartHp: 100, dayStartKills: 0, bittenToday: false, bittenYesterday: false, prevHp: null,
         yesterdaySummary: 'none',
       };
       botStates.set(botId, bs);
     }
     return bs;
+  }
+  function logBarricadeThrottledOnce(bs, botId, stamp, nInfo, apiKey = '') {
+    const key = nInfo?.throttleKey || 'D1';
+    if (bs.barricadeThrottleLoggedKey === key) return;
+    bs.barricadeThrottleLoggedKey = key;
+    stats.addLog('THROTTLED', stamp, botId, 'barricade_broken throttled', apiKey);
+    emitChange();
   }
   function emitChange() {
     const snap = stats.getSnapshot();
@@ -140,7 +150,7 @@ export function createAiController({
     bs.prevHp = body.hp;
     const killsNow = Number(botManager?.botLog?.getCombatStats?.()?.killsByBot?.[body.id] || 0);
     if (bs.trackDay === 0) {
-      bs.trackDay = curDay; bs.dayStartHp = Math.round(body.hp); bs.dayStartKills = killsNow; bs.bittenToday = false;
+      bs.bittenYesterday = bs.bittenToday; bs.trackDay = curDay; bs.dayStartHp = Math.round(body.hp); bs.dayStartKills = killsNow; bs.bittenToday = false;
       return;
     }
     if (curDay > bs.trackDay) {
@@ -158,13 +168,17 @@ export function createAiController({
     if (!kind) return;
     const ev = String(kind);
     const cleanFact = String(fact || '').trim();
+    const botMap = normalizePerBotSettings(readSettings(), config);
     const setFor = (id) => {
       const bs = getBotState(id);
+      if (ev === 'barricade_broken' && (bs.pendingBigEvent === 'barricade_broken' || isBarricadeThrottled(bs, lastGameSec, lastNightInfo))) {
+        logBarricadeThrottledOnce(bs, id, lastStamp, lastNightInfo, botMap[id]?.apiKey || '');
+        return false;
+      }
       if (bs.pendingBigEvent) return false;
       bs.pendingBigEvent = ev; bs.pendingBigFact = cleanFact; return true;
     };
     if (targetBotId) { setFor(targetBotId); return; }
-    const botMap = normalizePerBotSettings(readSettings(), config);
     for (const id of Object.keys(botMap)) setFor(id);
   }
 
@@ -180,10 +194,11 @@ export function createAiController({
       : (typeof botManager?.getElapsedGameSec === 'function' ? botManager.getElapsedGameSec() : Number(clock?.getState?.()?.totalGameSeconds ?? 0));
     const tNow = clock?.getTime?.() || world?.getTime?.() || { day: 1, hour: 8 };
     const curDay = Math.max(1, Math.floor(Number(tNow.day ?? 1)));
+    lastGameSec = curGameSec; lastNightInfo = computeNightInfo(tNow, config);
     pollReplanTriggers({
       list, world, botManager, clock, config, botMap, curGameSec, curDay, tNow,
       getBotState, notifyBigEvent, hasFetch: typeof fetchImpl === 'function',
-      maxPlanCallsPerDay, replanCooldownSec, triggerIdCooldownSec,
+      maxEventCallsPerDay, replanCooldownSec, triggerIdCooldownSec,
     });
 
     const anyEnabled = Object.values(botMap).some((s) => Boolean(s?.enabled));
@@ -217,49 +232,42 @@ export function createAiController({
       if (now < bs.backoffUntilRealMs) { lastReason = 'backoff'; continue; }
       if (bs.inFlight) { lastReason = 'in_flight'; continue; }
 
-      if (bs.planCallsDay !== curDay) { bs.planCallsDay = curDay; bs.planCallsToday = 0; }
+      if (bs.eventCallsDay !== curDay) { bs.eventCallsDay = curDay; bs.eventCallsToday = 0; }
       const curGoal = typeof botManager?.getBotGoal === 'function' ? botManager.getBotGoal(body.id) : null;
       const threatNearby = Boolean(findNearestThreatZombie(body, dCfg.chaseEnterM, curGameSec, dCfg.clockSec));
-      const reflexActive = Boolean(
-        (curGoal && Number.isFinite(curGoal.tier) && curGoal.tier >= 1 && curGoal.tier <= 4) ||
-        threatNearby ||
-        body.hunger <= criticalAt || body.thirst <= criticalAt || body.energy <= criticalAt
-      );
+      const reflexActive = Boolean((curGoal && Number.isFinite(curGoal.tier) && curGoal.tier >= 1 && curGoal.tier <= 4) || threatNearby || body.hunger <= criticalAt || body.thirst <= criticalAt || body.energy <= criticalAt);
       if (reflexActive) { lastReason = 'reflex_active'; continue; }
-
-      // N3 / L9: dawn call is pending from 06:00 and fires on the first free tick (no 08:00 give-up)
+      if (bs.pendingBigEvent === 'barricade_broken' && isBarricadeThrottled(bs, curGameSec, lastNightInfo)) {
+        bs.pendingBigEvent = null; bs.pendingBigFact = '';
+        logBarricadeThrottledOnce(bs, body.id, stamp, lastNightInfo, apiKey);
+      }
+      // N3 / L9 / Task 2: dawn call is always reserved & never blocked by daily event cap
       const isDawnPlanDue = curHour >= dawnH && bs.lastDawnPlanDay !== curDay;
-      const trigger = forceProjectPlan ? 'dawn_plan' : (bs.pendingBigEvent || (isDawnPlanDue ? 'dawn_plan' : null));
+      const trigger = forceProjectPlan ? 'dawn_plan' : (isDawnPlanDue ? 'dawn_plan' : bs.pendingBigEvent);
       if (!trigger) continue;
-      if (bs.planCallsToday >= maxPlanCallsPerDay) {
+      const isReservedDawn = trigger === 'dawn_plan' && bs.lastDawnPlanDay !== curDay;
+      if (!isReservedDawn && bs.eventCallsToday >= maxEventCallsPerDay) {
+        if (bs.pendingBigEvent === trigger) { bs.pendingBigEvent = null; bs.pendingBigFact = ''; }
         const sk = `daycap|${curDay}|${trigger}`;
-        if (sk !== bs.lastSkipKey) { bs.lastSkipKey = sk; stats.addLog('SKIPPED', stamp, body.id, `daily_cap=${maxPlanCallsPerDay} trigger=${trigger}`, apiKey); emitChange(); }
-        lastReason = 'daily_cap';
-        continue;
+        if (sk !== bs.lastSkipKey) { bs.lastSkipKey = sk; stats.addLog('SKIPPED', stamp, body.id, `daily_cap=${maxEventCallsPerDay} trigger=${trigger}`, apiKey); emitChange(); }
+        lastReason = 'daily_cap'; continue;
       }
       if ((now - bs.lastRequestRealMs) < minGapMs) {
         const sk = `gap|${Math.floor(bs.lastRequestRealMs)}|${trigger}`;
         if (sk !== bs.lastSkipKey) { bs.lastSkipKey = sk; stats.addLog('SKIPPED', stamp, body.id, `min_gap trigger=${trigger}`, apiKey); emitChange(); }
-        lastReason = 'min_gap';
-        continue;
+        lastReason = 'min_gap'; continue;
       }
       if (typeof brain?.setAiProjectPlan !== 'function') continue;
-
       const brainState = typeof brain.serialize === 'function' ? brain.serialize() : { gameTimeSec: curGameSec, visited: [], projects: brain.getProjectsState?.() };
       const fc = computeForecast(body, world, brainState, config);
-      const ev = evaluateProjects(body, world, brainState, config, { forecast: fc });
+      const ev = evaluateProjects(body, world, brainState, config, { forecast: fc, checkFeasibility: true });
       const changedFact = trigger === 'dawn_plan' ? '' : String(bs.pendingBigFact || '');
-      const prompt = buildProjectPlanPrompt({
-        body, world, clock, brainState, config, forecast: fc, projectsEval: ev,
-        yesterday: bs.yesterdaySummary, lastNote: brainState?.projects?.aiNote || '',
-        ...(changedFact ? { changedFact } : {}),
-      }, PROJECT_IDS);
+      const prompt = buildProjectPlanPrompt({ body, world, clock, brainState, config, forecast: fc, projectsEval: ev, bots: list, bittenToday: bs.bittenToday, bittenYesterday: bs.bittenYesterday, yesterday: bs.yesterdaySummary, lastNote: brainState?.projects?.aiNote || '', ...(changedFact ? { changedFact } : {}) }, PROJECT_IDS);
       const obs = buildObservation(body, world, clock, config, { currentGoal: curGoal });
       const needsCtx = summarizeObservationNeeds(obs);
-
-      bs.planCallsToday += 1;
-      if (trigger === 'dawn_plan') bs.lastDawnPlanDay = curDay;
-      bs.pendingBigEvent = null; bs.pendingBigFact = '';
+      if (isReservedDawn) bs.lastDawnPlanDay = curDay; else bs.eventCallsToday += 1;
+      if (trigger === 'barricade_broken') { bs.lastBarricadeBrokenSec = curGameSec; if (lastNightInfo.isNightWin) bs.lastBarricadeBrokenNightKey = lastNightInfo.nightKey; }
+      if (bs.pendingBigEvent === trigger) { bs.pendingBigEvent = null; bs.pendingBigFact = ''; }
       bs.inFlight = true;
       bs.lastRequestRealMs = now;
       bs.lastSkipKey = '';
@@ -283,7 +291,7 @@ export function createAiController({
         if (!res || !res.ok) {
           const reason = redact(res?.reason || 'network_error', req.apiKey);
           stats.recordPromptReply(promptRec, `ERROR: ${reason}`, req.apiKey);
-          stats.recordFallback(replyStamp, body.id, reason, res, req.apiKey, needsCtx);
+          stats.recordFallback(replyStamp, body.id, reason, res, req.apiKey, needsCtx, trigger);
           pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: 'projectPlan', targetId: null, source: 'fallback', reason }, req.apiKey);
           if (reason === 'rate_limited') {
             bs.consecutive429 += 1;
@@ -303,7 +311,7 @@ export function createAiController({
         const cleaned = stripJsonFence(res.text);
         const pChk = validateProjectPlanReply(cleaned, maxPlanLen);
         if (!pChk.ok) {
-          stats.recordFallback(replyStamp, body.id, pChk.reason || 'bad_json', res, req.apiKey, needsCtx);
+          stats.recordFallback(replyStamp, body.id, pChk.reason || 'bad_json', res, req.apiKey, needsCtx, trigger);
           pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: 'projectPlan', targetId: null, source: 'fallback', reason: pChk.reason || 'bad_json' }, req.apiKey);
           refreshAggregateStatus(normalizePerBotSettings(readSettings(), config));
           emitChange();
@@ -311,7 +319,7 @@ export function createAiController({
         }
         const planStr = pChk.plan.join('>');
         const safeNote = redact(pChk.note || '', req.apiKey);
-        stats.recordOk(replyStamp, body.id, 'projectPlan', planStr, res, req.apiKey, needsCtx);
+        stats.recordOk(replyStamp, body.id, 'projectPlan', planStr, res, req.apiKey, needsCtx, trigger);
         const targetBrain = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(body.id) : brain;
         if (targetBrain && typeof targetBrain.setAiProjectPlan === 'function') {
           targetBrain.setAiProjectPlan(pChk.plan, curDay, safeNote);
@@ -372,3 +380,4 @@ export function createAiController({
     },
   };
 }
+

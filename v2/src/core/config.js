@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.15.4',
+  version: 'v2.L3.16.0',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -234,7 +234,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     backoffBaseSec: 30,
     backoffMaxSec: 300,
     decisionLogMax: 200,
-    logMax: 40,
+    logMax: 500,
     replanCooldownGameSec: 7200,
   },
   values: {
@@ -271,14 +271,14 @@ export const DEFAULT_SETTINGS = Object.freeze({
     failTraceMaxLines: 400,
     failTraceSampleEveryGameSec: 3600,
     failTraceLastLogs: 30,
-    aiDebugMaxLines: 80,
+    aiDebugMaxLines: 600,
     aiPromptMaxChars: 3000, aiPromptHistoryMax: 3, moveFailLogMax: 80, failTraceMaxLinesPerCheck: 120, pinDiagMax: 20,
   },
   garden: { plotCount: 4, regrowDays: 3, yield: 3, firstRipeDays: 2, tendBoostPct: 20, tendCooldownSec: 3600, tendWish: 24 },
   projects: {
     forecastEveryGameHour: 1,
     woodBatchTarget: 10, stockDaysTarget: 3.0, waterDaysTarget: 1.5, secureHomeDonePct: 0.65, checkFenceMinPct: 50,
-    threatMemoryHours: 6, aiPlanCallsPerDay: 3, secureHomeWeights: { home: 0.1, barricade: 0.3, fence: 0.6 },
+    threatMemoryHours: 6, aiEventCallsPerDay: 2, secureHomeWeights: { home: 0.1, barricade: 0.3, fence: 0.6 },
   },
   waves: { enabled: true, firstNight: 3, maxAliveToSpawn: 2, sizeByWeek: [3, 4, 5, 6], maxAlive: 12, edgeMarginTiles: 6 },
   fence: {
@@ -370,4 +370,5 @@ function deepMerge(base, override) {
 export function createConfig(rawSettings = {}) {
   return deepMerge(DEFAULT_SETTINGS, rawSettings);
 }
+
 

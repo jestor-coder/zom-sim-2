@@ -3,10 +3,12 @@
 // indoor-wait work (Limit 3), and shelter-cap escape/fight/cornered resolution (Limit 4).
 // Zero Three.js, zero DOM, zero window.
 
+import { TAGS } from '../world/worldIndex.js';
 import { findSeenWindowToBarricade } from './buildFence.js';
 import { findEscapeOtherExit } from './escapeExit.js';
 import { findNextBuildingContainer } from './lookAround.js';
-import { isGuardedByZombie } from './avoidList.js';
+import { isAvoided, isGuardedByZombie } from './avoidList.js';
+import { pickForBot, getTargetIp, isReachable, findTreeTarget, breakOutGoal } from './targetFinders.js';
 
 export const FALLBACK_PLAN = Object.freeze([
   'localWeapon',
@@ -126,4 +128,84 @@ export function buildBackupEveningHomeGoal(body, world, curTile, state, config, 
     plan: 'enter_shelter',
     projectId: 'secureHome',
   };
+}
+
+const WOOD_BLDG_RE = /(?:house|maple_house|hardware|garage|warehouse)/i;
+
+// === FIND_WOOD_SOURCE_TARGET (Task 3: houses/containers/drops first, then trees; KEEP N4 pickForBot) ===
+export function findWoodSourceTarget(body, world, curTile, isBlk, state = null, config = null, opts = null) {
+  if (!body?.memory || !world) return null;
+  const nowSec = Number(state?.gameTimeSec ?? 0);
+  const indoorsBldgId = opts?.indoorsBldgId || null;
+  const skipped = (id) => Boolean(!id || isAvoided(state, id, nowSec) || (typeof isBlk === 'function' && isBlk(id)));
+  const contCands = [];
+  for (const e of body.memory.recall(null, body)) {
+    if (skipped(e.id) || e.state === 'empty' || e.state === 'broken' || e.state === 'locked') continue;
+    const obj = world.getObject(e.id);
+    if (!obj || !obj.tags?.includes(TAGS.LOOTABLE) || obj.props?.locked === true) continue;
+    const hasWoodMem = Array.isArray(e.contents) && e.contents.some((c) => c && c.item === 'wood' && c.qty > 0);
+    if (e.searched && !hasWoodMem) continue;
+    const isDropWood = obj.kind === 'floor_drop' && Array.isArray(obj.props?.contents) && obj.props.contents.some((c) => c.item === 'wood' && c.qty > 0);
+    const bId = obj.props?.buildingId || e.buildingId || '';
+    if (!hasWoodMem && !isDropWood && !WOOD_BLDG_RE.test(`${bId} ${e.id}`)) continue;
+    const ip = getTargetIp(world, e.id, ['search']);
+    if (!ip || isGuardedByZombie(body, world, ip, nowSec, config).guarded || !isReachable(world, curTile, ip)) continue;
+    const dist = Math.hypot((Number(e.x) || 0) - body.x, (Number(e.z) || 0) - body.z);
+    contCands.push({ id: e.id, ip, plan: 'search_wood', prio: (hasWoodMem || isDropWood) ? 0 : 1, dist });
+  }
+  if (contCands.length) {
+    contCands.sort((a, b) => (a.prio !== b.prio ? a.prio - b.prio : a.dist - b.dist));
+    return pickForBot(contCands, body);
+  }
+  const bldgCands = [];
+  for (const bE of body.memory.recall('building', body)) {
+    if ((indoorsBldgId && bE.id === indoorsBldgId) || skipped(bE.id) || bE.swept || bE.state === 'swept' || state?.sweptBuildings?.[bE.id]) continue;
+    const bObj = world.getObject(bE.id);
+    if (!bObj || bObj.props?.locked === true || !WOOD_BLDG_RE.test(`${bE.id} ${bObj.props?.category || ''}`)) continue;
+    for (const d of (bObj.props?.doors || [])) {
+      if (d.locked || !d.insideTile) continue;
+      const dObj = d.id ? world.getObject(d.id) : null;
+      if (dObj && (dObj.props?.locked || dObj.props?.state === 'barricaded' || dObj.props?.boarded)) continue;
+      const ip = { tx: d.insideTile.tx, tz: d.insideTile.tz };
+      if (!isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) {
+        bldgCands.push({ id: bE.id, ip, plan: 'gear_enter', dist: Math.hypot((Number(bE.x) || 0) - body.x, (Number(bE.z) || 0) - body.z) });
+        break;
+      }
+    }
+  }
+  bldgCands.sort((a, b) => a.dist - b.dist);
+  if (bldgCands.length && bldgCands[0].dist <= 30) return pickForBot(bldgCands, body);
+  const tree = findTreeTarget(body, world, curTile, isBlk, config, state);
+  if (tree) return { id: tree.id, ip: tree.ip, plan: 'chop' };
+  if (bldgCands.length) return pickForBot(bldgCands, body);
+  return null;
+}
+
+// === NEXT_STEP_COLLECT_WOOD (Task 3: outdoor T5 work, obeys shelter wait) ===
+export function nextStepCollectWood(ctx, homeSec, isBlk) {
+  const { body, world, curTile, state, config } = ctx;
+  if (ctx.inShelterWin || ctx.isNight || ctx.dangerClockRunning) return null;
+  if (!body.canAddItem('wood', 1)) return null;
+  const woodQty = body.countItem('wood');
+  const src = findWoodSourceTarget(body, world, curTile, isBlk, state, config, { indoorsBldgId: ctx.indoorsBldgId });
+  if (src) {
+    return {
+      tier: 5, name: src.plan === 'chop' ? 'gatherWood' : 'collectWood', score: 48,
+      need: 'wood', needVal: woodQty, targetId: src.id, ip: src.ip, plan: src.plan, projectId: 'collectWood',
+    };
+  }
+  return breakOutGoal(world, curTile, ctx.indoors, 'wood', woodQty, 40, 5) || null;
+}
+
+// === ANNOTATE_PROJECT_FEASIBILITY (Task 1 & 3: marks impossible projects for AI PICK menu) ===
+export function annotateProjectFeasibility(list, { body, world, curTile, state, config, isBlk, indoorsBldgId = null, visitedSet = null }) {
+  const fCtx = { body, world, curTile, state, config, isBlacklisted: isBlk, indoorsBldgId, inShelterWin: false, isNight: false, dangerClockRunning: false, visitedSet };
+  for (const p of list) {
+    if (p.done || p.impossible) continue;
+    if (p.id === 'collectWood') {
+      if (!findWoodSourceTarget(body, world, curTile, isBlk, state, config, { indoorsBldgId })) { p.impossible = true; p.impossibleReason = 'no wood source left'; }
+    } else if (p.id !== 'secureHome' && p.id !== 'explore' && !p.nextStep(fCtx)) {
+      p.impossible = true; p.impossibleReason = 'no reachable target';
+    }
+  }
 }

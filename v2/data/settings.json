@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.15.4",
+  "version": "v2.L3.16.0",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -2745,14 +2745,14 @@
     "backoffBaseSec": 30,
     "backoffMaxSec": 300,
     "decisionLogMax": 200,
-    "logMax": 40,
+    "logMax": 500,
     "replanCooldownGameSec": 7200
   },
   "debug": {
     "failTraceMaxLines": 400,
     "failTraceSampleEveryGameSec": 3600,
     "failTraceLastLogs": 30,
-    "aiDebugMaxLines": 80,
+    "aiDebugMaxLines": 600,
     "aiPromptMaxChars": 3000,
     "aiPromptHistoryMax": 3,
     "moveFailLogMax": 80,
@@ -2984,12 +2984,12 @@
     "secureHomeDonePct": 0.65,
     "checkFenceMinPct": 50,
     "threatMemoryHours": 6,
-    "aiPlanCallsPerDay": 3,
     "secureHomeWeights": {
       "home": 0.1,
       "barricade": 0.3,
       "fence": 0.6
-    }
+    },
+    "aiEventCallsPerDay": 2
   },
   "waves": {
     "enabled": true,
