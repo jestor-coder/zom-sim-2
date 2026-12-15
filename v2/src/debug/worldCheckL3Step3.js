@@ -185,7 +185,7 @@ export function checkL3RunSaveRoundTrip(options = {}) {
   bot.hunger = 61; bot.thirst = 52; bot.addItem('bat', 1);
   const fakeKey = makeFakeKey('22');
   const fc = makeFakeClockAndTimers();
-  const dLog = createDecisionLog({ version: 'v2.L3.14.0', seed: world.getSeed(), mapId: world.getMapInfo().id, startDay: 1, startHour: 8, aiBotId: 'bot1' });
+  const dLog = createDecisionLog({ version: 'v2.L3.15.0', seed: world.getSeed(), mapId: world.getMapInfo().id, startDay: 1, startHour: 8, aiBotId: 'bot1' });
 
   let savedObj = null;
   const settings = { enabled: true, provider: 'groq', model: 'qwen/qwen3.8-27b', apiKey: fakeKey, aiBotId: 'bot1' };
@@ -195,7 +195,7 @@ export function checkL3RunSaveRoundTrip(options = {}) {
     nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer,
     onDecision: (rec) => {
       dLog.record(rec, fakeKey);
-      savedObj = buildRunSave({ world, botManager: bots, zombieManager: zombies, clock, seed: world.getSeed(), decisionLog: dLog, version: 'v2.L3.14.0' });
+      savedObj = buildRunSave({ world, botManager: bots, zombieManager: zombies, clock, seed: world.getSeed(), decisionLog: dLog, version: 'v2.L3.15.0' });
     },
   });
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 0, forceProjectPlan: true });
@@ -234,7 +234,7 @@ export function checkL3DecisionLogAndReplay(options = {}) {
   };
   const recSb = setup();
   if (!recSb) return { pass: false, details: 'rawMap missing' };
-  const dLog = createDecisionLog({ version: 'v2.L3.14.0', seed: recSb.world.getSeed(), mapId: recSb.world.getMapInfo().id, startDay: 1, startHour: 8, aiBotId: 'bot1' });
+  const dLog = createDecisionLog({ version: 'v2.L3.15.0', seed: recSb.world.getSeed(), mapId: recSb.world.getMapInfo().id, startDay: 1, startHour: 8, aiBotId: 'bot1' });
   const fc = makeFakeClockAndTimers();
   const fakeKey = makeFakeKey('23');
   const testCfg = { ...(recSb.config || {}), ai: { ...(recSb.config?.ai || {}), minGapRealSec: 1 } };
@@ -256,7 +256,7 @@ export function checkL3DecisionLogAndReplay(options = {}) {
     x: Math.round(recSb.bots.getBot('bot1').x * 100) / 100,
     z: Math.round(recSb.bots.getBot('bot1').z * 100) / 100,
     inv: recSb.bots.getBot('bot1').getInventory(),
-    plan: recSb.bots.getBotBrain('bot1').getProjectsState().aiPlan,
+    plan: recSb.bots.getBotBrain('bot1').getProjectsState().dailyPlan,
     note: recSb.bots.getBotBrain('bot1').getProjectsState().aiNote,
   });
 
@@ -273,7 +273,7 @@ export function checkL3DecisionLogAndReplay(options = {}) {
     x: Math.round(repSb.bots.getBot('bot1').x * 100) / 100,
     z: Math.round(repSb.bots.getBot('bot1').z * 100) / 100,
     inv: repSb.bots.getBot('bot1').getInventory(),
-    plan: repSb.bots.getBotBrain('bot1').getProjectsState().aiPlan,
+    plan: repSb.bots.getBotBrain('bot1').getProjectsState().dailyPlan,
     note: repSb.bots.getBotBrain('bot1').getProjectsState().aiNote,
   });
   const logNoKey = !JSON.stringify(exported).includes(fakeKey) && !KEY_LEAK_RE.test(JSON.stringify(exported));

@@ -84,10 +84,11 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
       const fails = typeof botLog.getFailureEntries === 'function' ? botLog.getFailureEntries() : [];
       const recentAnomaly = fails.some((e) => e && e.botId === body.id && (e.action === 'stuck' || e.action === 'pinDiag') && Number.isFinite(e.gameTimeSec) && (elapsedGameSec - e.gameTimeSec) <= 3600);
       return {
-        goal: g?.name || 'idle', tier: g?.tier ?? '-', project: ps?.activeId || ps?.pausedId || '-',
+        goal: g?.name || 'idle', tier: g?.tier ?? '-', project: ps?.activeId || '-',
         lastSeenZombieSecAgo: Number.isFinite(lz) ? Math.max(0, Math.round(elapsedGameSec - lz)) : 'none',
         step: diag?.step || 'idle', sameTileGameSec: Number(diag?.sameTileGameSec || 0), t1HeldSec: Number(diag?.t1HeldSec || 0),
         lastPathFailSecAgo: Number.isFinite(diag?.lastPathFailGameSec) ? Math.max(0, elapsedGameSec - diag.lastPathFailGameSec) : Infinity,
+        criticalSinceSec: diag?.criticalSinceSec ?? null, lastEatDrinkHarvestSec: diag?.lastEatDrinkHarvestSec ?? null, nowSec: elapsedGameSec,
         recentAnomaly,
       };
     };
@@ -280,7 +281,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
 
   function getSnapshot(zombieManager = null) {
     const snap = {
-      version: config?.version || 'v2.L2.10',
+      version: config?.version || 'v2.L3.15.0',
       spawned,
       brainType: activeBrainType,
       elapsedGameSec,

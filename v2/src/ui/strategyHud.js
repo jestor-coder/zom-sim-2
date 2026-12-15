@@ -39,8 +39,8 @@ export function createStrategyHud(rootElement, { botManager, isRecording = null 
     const brain = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(bot.id) : null;
     const ps = typeof brain?.getProjectsState === 'function' ? brain.getProjectsState() : null;
     const projId = ps?.activeId || ps?.dailyPlan?.[0] || 'localWeapon';
-    const hasAi = Boolean(Array.isArray(ps?.aiPlan) && ps.aiPlan.length && !ps.usingFallback);
-    const total = Math.max(1, Number(ps?.stepTotal || (hasAi ? ps.aiPlan.length : 5)));
+    const hasAi = Boolean(ps?.planSource === 'ai' && Array.isArray(ps?.dailyPlan) && ps.dailyPlan.length);
+    const total = Math.max(1, Number(ps?.stepTotal || (Array.isArray(ps?.dailyPlan) && ps.dailyPlan.length ? ps.dailyPlan.length : 5)));
     const idx = Math.max(1, Math.min(total, Number(ps?.stepIndex || 1)));
     if (hasAi) {
       const note = redact(String(ps?.aiNote || '').trim()).slice(0, 110);

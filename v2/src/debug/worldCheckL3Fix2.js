@@ -8,6 +8,7 @@ import { createNeedsBrain } from '../bots/needsBrain.js';
 import { equipBest } from '../bots/equip.js';
 import { seedLocalTownKnowledge, findBestUpgradeTarget } from '../bots/placeRep.js';
 import { getTargetIp, isReachable } from '../bots/needsTargets.js';
+import { createAvoidState, avoid, recordFail } from '../bots/avoidList.js';
 import { createZombieBody } from '../zombies/zombieBody.js';
 import { makeL3Sandbox } from './worldCheckL3Step2Heavy.js';
 
@@ -149,7 +150,7 @@ export function checkL3CriticalNeedBreaksHide(options = {}) {
   }
   const caseB = brB.getGoal()?.name === 'drinkWater';
 
-  // (c) No bottle, WITH close zombie (5m <= hideBreakSafeM & indoorDangerKeepM, active hide) -> stays hidden, no drinkWater
+  // (c) No bottle, WITH close zombie (5m <= hideBreakSafeM & danger.indoorKeepM, active hide) -> stays hidden, no drinkWater
   const bStay = makeHidingBot('b_hs');
   bStay.addItem('empty_bottle', 1);
   const zVis = createZombieBody({ id: 'z_vis_h', x: inW.x + 5.0, z: inW.z, config });
@@ -184,7 +185,7 @@ export function checkL3CriticalNeedBreaksHide(options = {}) {
   };
 }
 
-// === WC-L3-37: UPGRADE TARGET NEVER RETARGETED AFTER SEARCH OR upgradeMaxFails ===
+// === WC-L3-37: UPGRADE TARGET DROPPED VIA AVOID LIST AFTER AVOID OR maxRetries FAILS ===
 export function checkL3UpgradeNoRetarget(options = {}) {
   const sb = makeL3Sandbox(options, 1337);
   if (!sb) return { pass: false, details: 'rawMap missing' };
@@ -205,27 +206,29 @@ export function checkL3UpgradeNoRetarget(options = {}) {
   });
 
   const curTile = bot.getTile(world);
-  const maxFails = Number(config?.values?.upgradeMaxFails ?? 2);
+  const maxRetries = Number(config?.brain?.maxRetries ?? 2);
   const noBlk = () => false;
 
-  const state0 = { sweptBuildings: {}, upgradeDone: {}, upgradeFails: {}, upgradeWalkSec: {} };
+  const state0 = { gameTimeSec: 100, sweptBuildings: {}, avoidList: createAvoidState() };
   const pick0 = findBestUpgradeTarget(bot, world, curTile, config, noBlk, state0, { isReachable, getTargetIp });
   const foundInitially = pick0?.id === cont.id;
 
-  const stateDone = { sweptBuildings: {}, upgradeDone: { [cont.id]: true }, upgradeFails: {}, upgradeWalkSec: {} };
+  const stateDone = { gameTimeSec: 100, sweptBuildings: {}, avoidList: createAvoidState() };
+  avoid(stateDone, cont.id, 'failed', 100, { config });
   const pickDone = findBestUpgradeTarget(bot, world, curTile, config, noBlk, stateDone, { isReachable, getTargetIp });
-  const droppedAfterSearch = !pickDone || pickDone.id !== cont.id;
+  const droppedAfterAvoid = !pickDone || pickDone.id !== cont.id;
 
-  const stateFailed = { sweptBuildings: {}, upgradeDone: {}, upgradeFails: { [cont.id]: maxFails }, upgradeWalkSec: {} };
+  const stateFailed = { gameTimeSec: 100, sweptBuildings: {}, avoidList: createAvoidState() };
+  for (let i = 0; i < maxRetries; i += 1) recordFail(stateFailed, cont.id, 100, { config });
   const pickFailed = findBestUpgradeTarget(bot, world, curTile, config, noBlk, stateFailed, { isReachable, getTargetIp });
   const droppedAfterFails = !pickFailed || pickFailed.id !== cont.id;
 
-  const pass = foundInitially && droppedAfterSearch && droppedAfterFails;
+  const pass = foundInitially && droppedAfterAvoid && droppedAfterFails;
   return {
     pass,
     details: pass
-      ? `initial=${cont.id}; after search=dropped; after ${maxFails} fails=dropped`
-      : `init=${foundInitially} done=${droppedAfterSearch} fails=${droppedAfterFails}`,
+      ? `initial=${cont.id}; after avoid=dropped; after ${maxRetries} fails=dropped`
+      : `init=${foundInitially} avoided=${droppedAfterAvoid} fails=${droppedAfterFails}`,
   };
 }
 
@@ -233,5 +236,5 @@ export function runL3Fix2Checks(results, runCheck, options) {
   results.push(runCheck('WC-L3-34', 'L3: police arrival enters & searches locker (never idles at door)', () => checkL3PoliceSearchOnArrival(options)));
   results.push(runCheck('WC-L3-35', 'L3: water source fills up to waterCarryMax; drinks from pack first', () => checkL3WaterBottleCarrying(options)));
   results.push(runCheck('WC-L3-36', 'L3: critical need drinks in hide or leaves when safe; stays if zombie visible', () => checkL3CriticalNeedBreaksHide(options)));
-  results.push(runCheck('WC-L3-37', 'L3: upgradeGear target never retargeted after search or upgradeMaxFails', () => checkL3UpgradeNoRetarget(options)));
+  results.push(runCheck('WC-L3-37', 'L3: upgradeGear target dropped via avoidList after avoid or maxRetries fails', () => checkL3UpgradeNoRetarget(options)));
 }

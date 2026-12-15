@@ -21,9 +21,7 @@ const pad2 = (n) => String(Math.floor(Math.max(0, Number(n) || 0))).padStart(2, 
 
 function getActivePlanIds(brainState) {
   const ps = brainState?.projects;
-  if (Array.isArray(ps?.aiPlan) && ps.aiPlan.length) return ps.aiPlan;
-  if (Array.isArray(ps?.dailyPlan) && ps.dailyPlan.length) return ps.dailyPlan;
-  return [];
+  return Array.isArray(ps?.dailyPlan) && ps.dailyPlan.length ? ps.dailyPlan : [];
 }
 
 function placeRiskAt(x, z, zombies, nowSec) {
@@ -257,7 +255,7 @@ export function pollReplanTriggers({
 
     if (!botAiOn) {
       bs.triggerLastFiredSec[trig.id] = curGameSec;
-      if (typeof brain.resetPlanToFallback === 'function') brain.resetPlanToFallback();
+      if (typeof brain.recheckPlan === 'function') brain.recheckPlan();
       if (bLog) bLog.record(tNow, body.id, 'replan', `trigger=${trig.id} reason=${trig.reason}`, { ok: true, reason: 'fallback_replan' });
       continue;
     }

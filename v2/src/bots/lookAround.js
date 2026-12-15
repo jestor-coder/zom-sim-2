@@ -1,9 +1,8 @@
 // === LOOK_AROUND ===
-// Pure indoor room sweep: first time a bot is inside an unswept building (including during
-// a safe hide or on arrival from gear_enter/food_enter) with no zombie within
-// settings.values.lookAroundSafeM (8 m), it searches visible containers highest expected
-// value first, remembers contents, picks up value-improving items, and marks the building
-// swept. Any threat cancels immediately. Zero Three.js, zero DOM, zero window.
+// Arrival-only indoor sweep for food_enter & gear_enter plan steps (P23 / N3 / KEEP fix 3).
+// T5 override (A15) and look-around-while-hiding (P25) are deleted.
+// Only T1 danger or T2 critical cancels a sweep (never lowAt); any cancel marks the building swept.
+// Zero Three.js, zero DOM, zero window.
 
 import { TAGS } from '../world/worldIndex.js';
 import { moveTo, searchContainer, pickUp } from './botActions.js';
@@ -11,6 +10,8 @@ import { equipBest, WEAPON_ITEM_IDS, ARMOUR_ITEM_IDS } from './equip.js';
 import { resolveValuesConfig, valueNow } from './itemValue.js';
 import { makeRoomFor } from './needsSteps.js';
 import { scoreContainerForSweep } from './placeRep.js';
+import { resolveDangerConfig } from './dangerModel.js';
+import { avoid, isAvoided } from './avoidList.js';
 
 const SINGLE_COPY_ITEMS = new Set([...WEAPON_ITEM_IDS, ...ARMOUR_ITEM_IDS, 'backpack', 'flashlight']);
 
@@ -33,15 +34,32 @@ export function markBuildingSwept(body, state, buildingId, gameTimeSec) {
   }
 }
 
-export function hasZombieWithinSafeM(body, safeM, gameTimeSec, maxAgeSec = 60) {
+export function cancelBuildingSweep(body, state) {
+  if (!state?.sweep?.buildingId) return;
+  markBuildingSwept(body, state, state.sweep.buildingId, state.gameTimeSec);
+}
+
+export function hasZombieWithinSafeM(body, safeM, gameTimeSec, configOrClockSec = 300) {
   if (!body?.memory) return false;
-  const cap = Math.max(1, Number(maxAgeSec ?? 60));
+  const cap = typeof configOrClockSec === 'object' && configOrClockSec !== null
+    ? resolveDangerConfig(configOrClockSec).clockSec
+    : Math.max(1, Number(configOrClockSec ?? 300));
   for (const z of body.memory.recall('zombie', body)) {
     if (z.state === 'DEAD') continue;
-    if (Number.isFinite(gameTimeSec) && (gameTimeSec - z.seenAt) > cap) continue;
+    if (Number.isFinite(gameTimeSec) && Number.isFinite(z.seenAt) && (gameTimeSec - z.seenAt) > cap) continue;
     if (Math.hypot(z.x - body.x, z.z - body.z) <= safeM) return true;
   }
   return false;
+}
+
+function isSweepCancelled(body, state, config, cfg) {
+  const vc = resolveValuesConfig(config);
+  const dCfg = resolveDangerConfig(config);
+  if (hasZombieWithinSafeM(body, Math.max(vc.lookAroundSafeM, dCfg.enterM), state.gameTimeSec, dCfg.clockSec)) return true;
+  const critAt = Number(cfg?.criticalAt ?? config?.needs?.criticalAt ?? 10);
+  const hpCrit = Number(cfg?.ladder?.hpCriticalAt ?? config?.brain?.ladder?.hpCriticalAt ?? 25);
+  const hasHeal = body.countItem('bandage') > 0 || body.countItem('medkit') > 0;
+  return body.hunger <= critAt || body.thirst <= critAt || (body.hp <= hpCrit && hasHeal);
 }
 
 export function scanRoomDirections(body, world, config, buildingId, gameTimeSec) {
@@ -60,9 +78,10 @@ export function findNextBuildingContainer(body, world, curTile, buildingId, isBl
   if (!body?.memory || !buildingId) return null;
   const searchedNow = state?.sweep?.searchedIds || [];
   const mode = state?.sweep?.mode || 'gear';
+  const nowSec = Number(state?.gameTimeSec ?? 0);
   const cands = [];
   for (const entry of body.memory.recall(null, body)) {
-    if (isBlacklisted && isBlacklisted(entry.id)) continue;
+    if (isAvoided(state, entry.id, nowSec) || (isBlacklisted && isBlacklisted(entry.id))) continue;
     if (entry.searched || searchedNow.includes(entry.id)) continue;
     if (entry.state === 'empty' || entry.state === 'broken' || entry.state === 'locked') continue;
     const obj = world.getObject(entry.id);
@@ -81,116 +100,32 @@ export function findNextBuildingContainer(body, world, curTile, buildingId, isBl
   return null;
 }
 
-// === FIND_LOOK_AROUND_CANDIDATE ===
-export function findLookAroundCandidate(body, world, curTile, indoors, cfg, state, isBlacklisted, config, helpers) {
-  if (!body || !world || !indoors?.obj?.id) return null;
-  const bldgId = indoors.obj.id;
-  if (isBuildingSwept(body, state, bldgId)) return null;
-
-  const vc = resolveValuesConfig(config);
-  const freshCap = Number(cfg?.ladder?.dangerClearSec ?? config?.brain?.ladder?.dangerClearSec ?? 60);
-  if (hasZombieWithinSafeM(body, Math.max(vc.lookAroundSafeM, cfg.fleeDistM || 0), state.gameTimeSec, freshCap)) return null;
-  if (state.goal?.name === 'flee' || state.goal?.name === 'fight') return null;
-  if (body.hunger < cfg.lowAt || body.thirst < cfg.lowAt || body.energy < cfg.lowAt) return null;
-
-  const activeSweep = state.sweep && state.sweep.buildingId === bldgId ? state.sweep : null;
-  const maxCont = activeSweep?.maxContainers || vc.lookAroundMaxContainers;
-  const maxSec = activeSweep?.maxGameSec || vc.lookAroundMaxGameSec;
-  const goalScore = activeSweep?.mode === 'gear' ? vc.gearTripGoalScore : vc.lookAroundGoalScore;
-
-  if (activeSweep) {
-    const elapsed = (state.gameTimeSec || 0) - Number(activeSweep.startedGameSec || 0);
-    if (activeSweep.count >= maxCont || elapsed >= maxSec) {
-      markBuildingSwept(body, state, bldgId, state.gameTimeSec);
-      return null;
-    }
-  }
-
-  const nextCont = findNextBuildingContainer(body, world, curTile, bldgId, isBlacklisted, state, config, helpers);
-  if (nextCont) {
-    return {
-      tier: 5,
-      name: 'lookAround',
-      score: goalScore,
-      need: 'sweep',
-      needVal: activeSweep ? activeSweep.count : 0,
-      targetId: nextCont.id,
-      buildingId: bldgId,
-      ip: nextCont.ip,
-      plan: 'look_around',
-    };
-  }
-
-  if (!activeSweep || !activeSweep.scannedRoom) {
-    return {
-      tier: 5,
-      name: 'lookAround',
-      score: goalScore,
-      need: 'sweep',
-      needVal: 0,
-      targetId: indoors.id,
-      buildingId: bldgId,
-      ip: null,
-      plan: 'look_around_scan',
-    };
-  }
-
-  markBuildingSwept(body, state, bldgId, state.gameTimeSec);
-  return null;
-}
-
-// === EXECUTE_LOOK_AROUND_SCAN ===
+// === EXECUTE_LOOK_AROUND_SCAN (used by home_scan_windows in secureHome) ===
 export function executeLookAroundScan(state, body, world, config, buildingId) {
-  const vc = resolveValuesConfig(config);
-  if (!state.sweep || state.sweep.buildingId !== buildingId) {
-    state.sweep = {
-      buildingId, count: 0, startedGameSec: state.gameTimeSec, scannedRoom: false,
-      searchedIds: [], maxContainers: vc.lookAroundMaxContainers, maxGameSec: vc.lookAroundMaxGameSec, mode: 'normal',
-    };
-  }
-  state.sweep.scannedRoom = true;
   scanRoomDirections(body, world, config, buildingId, state.gameTimeSec);
 }
 
-// === EXECUTE_BUILDING_ENTER_ARRIVAL (gear_enter & food_enter -> immediate sweep) ===
-export function executeBuildingEnterArrival(state, body, world, botLog, config, cfg, helpers, { isGearTrip = true } = {}) {
-  const { clearGoal, blacklistId, markUpgradeDone, getTargetIp, isReachable, isBlacklisted } = helpers;
-  const g = state.goal;
-  const bldgId = g?.targetId || null;
-  if (!bldgId) { clearGoal(body); return; }
-
+// === ADVANCE_BUILDING_SWEEP (steps to next container inside an active food/gear sweep) ===
+export function advanceBuildingSweep(state, body, world, botLog, config, cfg, helpers) {
+  const { clearGoal, getTargetIp, isReachable, isBlacklisted } = helpers;
+  const sw = state.sweep;
+  if (!sw || !sw.buildingId) { clearGoal(body); return; }
+  const bldgId = sw.buildingId;
   const vc = resolveValuesConfig(config);
-  scanRoomDirections(body, world, config, bldgId, state.gameTimeSec);
+  const maxCont = sw.maxContainers || vc.lookAroundMaxContainers;
+  const maxSec = sw.maxGameSec || vc.lookAroundMaxGameSec;
+  const elapsed = (state.gameTimeSec || 0) - Number(sw.startedGameSec || 0);
 
-  const freshCap = Number(cfg?.ladder?.dangerClearSec ?? config?.brain?.ladder?.dangerClearSec ?? 60);
-  const zombieNear = hasZombieWithinSafeM(body, Math.max(vc.lookAroundSafeM, cfg.fleeDistM || 0), state.gameTimeSec, freshCap);
-  const needsLow = isGearTrip && (body.hunger < cfg.lowAt || body.thirst < cfg.lowAt || body.energy < cfg.lowAt); // food trips never cancel on low needs
-  if (zombieNear || needsLow) {
-    if (needsLow && !zombieNear) markBuildingSwept(body, state, bldgId, state.gameTimeSec); // so the finder moves on
+  if (isSweepCancelled(body, state, config, cfg) || sw.count >= maxCont || elapsed >= maxSec) {
+    markBuildingSwept(body, state, bldgId, state.gameTimeSec);
     clearGoal(body);
     return;
-  }
-
-  const maxContainers = isGearTrip ? vc.gearTripMaxContainers : vc.lookAroundMaxContainers;
-  const maxGameSec = isGearTrip ? vc.gearTripMaxGameSec : vc.lookAroundMaxGameSec;
-  const mode = isGearTrip ? 'gear' : 'food';
-  if (!state.sweep || state.sweep.buildingId !== bldgId) {
-    state.sweep = {
-      buildingId: bldgId, count: 0, startedGameSec: state.gameTimeSec,
-      scannedRoom: true, searchedIds: [], maxContainers, maxGameSec, mode,
-    };
-  } else {
-    state.sweep.scannedRoom = true;
-    state.sweep.maxContainers = Math.max(state.sweep.maxContainers || 0, maxContainers);
-    state.sweep.maxGameSec = Math.max(state.sweep.maxGameSec || 0, maxGameSec);
-    if (isGearTrip) state.sweep.mode = 'gear';
   }
 
   const cur = body.getTile(world);
   const nextCont = findNextBuildingContainer(body, world, cur, bldgId, isBlacklisted, state, config, { getTargetIp, isReachable });
   if (!nextCont) {
     markBuildingSwept(body, state, bldgId, state.gameTimeSec);
-    if (isGearTrip && markUpgradeDone) markUpgradeDone(bldgId);
     clearGoal(body);
     return;
   }
@@ -198,15 +133,17 @@ export function executeBuildingEnterArrival(state, body, world, botLog, config, 
   state.goal = {
     tier: 5,
     name: 'lookAround',
-    score: isGearTrip ? vc.gearTripGoalScore : vc.lookAroundGoalScore,
+    score: sw.mode === 'gear' ? vc.gearTripGoalScore : vc.lookAroundGoalScore,
     need: 'sweep',
-    needVal: state.sweep.count,
+    needVal: sw.count,
     targetId: nextCont.id,
     buildingId: bldgId,
+    projectId: sw.projectId || null,
+    planVersion: Number(state.goal?.planVersion ?? state.projects?.planVersion ?? 0),
     ip: nextCont.ip,
     plan: 'look_around',
   };
-  if (botLog) botLog.record(world.getTime(), body.id, 'goal', `lookAround [T5] (sweep ${state.sweep.count})`, { ok: true, reason: 'lookAround' });
+  if (botLog) botLog.record(world.getTime(), body.id, 'goal', `lookAround [T5] (sweep ${sw.count})`, { ok: true, reason: 'lookAround' });
 
   if (cur.tx === nextCont.ip.tx && cur.tz === nextCont.ip.tz) {
     executeLookAroundArrival(state, body, world, botLog, config, cfg, helpers);
@@ -215,33 +152,62 @@ export function executeBuildingEnterArrival(state, body, world, botLog, config, 
   const mv = moveTo(body, world, nextCont.ip, { targetId: nextCont.id });
   if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', `${nextCont.ip.tx},${nextCont.ip.tz}`, mv.ok ? mv : { ...mv, targetId: nextCont.id, fromTile: cur, toTile: nextCont.ip, goal: 'lookAround', tier: 5, step: state.step });
   if (!mv.ok) {
-    if (!state.sweep.searchedIds.includes(nextCont.id)) state.sweep.searchedIds.push(nextCont.id);
-    if (blacklistId) blacklistId(nextCont.id, cfg);
-    clearGoal(body);
+    if (!sw.searchedIds.includes(nextCont.id)) sw.searchedIds.push(nextCont.id);
+    avoid(state, nextCont.id, 'failed', state.gameTimeSec, { config, botLog, botId: body.id, world });
+    advanceBuildingSweep(state, body, world, botLog, config, cfg, helpers);
     return;
   }
   state.step = 'moving';
 }
 
+// === EXECUTE_BUILDING_ENTER_ARRIVAL (gear_enter & food_enter -> immediate sweep) ===
+export function executeBuildingEnterArrival(state, body, world, botLog, config, cfg, helpers, { isGearTrip = true } = {}) {
+  const { clearGoal } = helpers;
+  const g = state.goal;
+  const bldgId = g?.targetId || null;
+  if (!bldgId) { clearGoal(body); return; }
+
+  const vc = resolveValuesConfig(config);
+  scanRoomDirections(body, world, config, bldgId, state.gameTimeSec);
+
+  if (isSweepCancelled(body, state, config, cfg)) {
+    markBuildingSwept(body, state, bldgId, state.gameTimeSec);
+    clearGoal(body);
+    return;
+  }
+
+  state.sweep = {
+    buildingId: bldgId,
+    count: 0,
+    startedGameSec: state.gameTimeSec,
+    searchedIds: [],
+    maxContainers: isGearTrip ? vc.gearTripMaxContainers : vc.lookAroundMaxContainers,
+    maxGameSec: isGearTrip ? vc.gearTripMaxGameSec : vc.lookAroundMaxGameSec,
+    mode: isGearTrip ? 'gear' : 'food',
+    projectId: g.projectId || null,
+  };
+  advanceBuildingSweep(state, body, world, botLog, config, cfg, helpers);
+}
+
 // === EXECUTE_LOOK_AROUND_ARRIVAL ===
 export function executeLookAroundArrival(state, body, world, botLog, config, cfg, helpers) {
-  const { clearGoal, recordFailure, recordSuccess, markUpgradeDone } = helpers;
+  const { clearGoal, recordFailure, recordSuccess } = helpers;
   const g = state.goal;
   if (!g || !g.targetId) { clearGoal(body); return; }
   const bldgId = g.buildingId || world.getObject(g.targetId)?.props?.buildingId || null;
   const vc = resolveValuesConfig(config);
 
-  const freshCap = Number(cfg?.ladder?.dangerClearSec ?? config?.brain?.ladder?.dangerClearSec ?? 60);
-  if (hasZombieWithinSafeM(body, Math.max(vc.lookAroundSafeM, cfg.fleeDistM || 0), state.gameTimeSec, freshCap) ||
-      body.hunger < cfg.lowAt || body.thirst < cfg.lowAt || body.energy < cfg.lowAt) {
+  if (isSweepCancelled(body, state, config, cfg)) {
+    markBuildingSwept(body, state, bldgId, state.gameTimeSec);
     clearGoal(body);
     return;
   }
 
   if (!state.sweep || state.sweep.buildingId !== bldgId) {
     state.sweep = {
-      buildingId: bldgId, count: 0, startedGameSec: state.gameTimeSec, scannedRoom: true,
-      searchedIds: [], maxContainers: vc.lookAroundMaxContainers, maxGameSec: vc.lookAroundMaxGameSec, mode: 'normal',
+      buildingId: bldgId, count: 0, startedGameSec: state.gameTimeSec,
+      searchedIds: [], maxContainers: vc.lookAroundMaxContainers, maxGameSec: vc.lookAroundMaxGameSec,
+      mode: 'normal', projectId: g.projectId || null,
     };
   }
 
@@ -249,16 +215,15 @@ export function executeLookAroundArrival(state, body, world, botLog, config, cfg
   if (botLog) botLog.record(world.getTime(), body.id, 'searchContainer', g.targetId, sRes);
   if (!sRes.ok) {
     if (!state.sweep.searchedIds.includes(g.targetId)) state.sweep.searchedIds.push(g.targetId);
-    recordFailure(body, world, g.targetId, sRes.reason, cfg, config, true);
-    clearGoal(body);
+    recordFailure(body, world, g.targetId, sRes.reason, cfg, config, true, 5);
+    advanceBuildingSweep(state, body, world, botLog, config, cfg, helpers);
     return;
   }
 
   if (recordSuccess) recordSuccess(g.targetId);
-  const day = Number(world.getTime?.()?.day ?? 1);
   const found = Array.isArray(sRes.items) ? sRes.items.filter((c) => c && c.item && c.qty > 0) : [];
   const ranked = [...found].sort(
-    (a, b) => valueNow(body, b.item, { config, day, containerContents: found }) - valueNow(body, a.item, { config, day, containerContents: found })
+    (a, b) => valueNow(body, b.item, { config, containerContents: found }) - valueNow(body, a.item, { config, containerContents: found })
   );
 
   let tookAny = false;
@@ -267,7 +232,7 @@ export function executeLookAroundArrival(state, body, world, botLog, config, cfg
     for (let n = 0; n < maxTake; n += 1) {
       const liveCont = world.getObject(g.targetId)?.props?.contents || [];
       if (!liveCont.some((c) => c.item === rec.item && c.qty > 0)) break;
-      if (!makeRoomFor(body, world, rec.item, config, { day, containerContents: liveCont }, botLog)) break;
+      if (!makeRoomFor(body, world, rec.item, config, { containerContents: liveCont }, botLog)) break;
       const pRes = pickUp(body, world, rec.item, g.targetId);
       if (botLog) botLog.record(world.getTime(), body.id, 'pickUp', g.targetId, pRes);
       if (!pRes.ok) break;
@@ -286,12 +251,5 @@ export function executeLookAroundArrival(state, body, world, botLog, config, cfg
 
   state.sweep.count += 1;
   if (!state.sweep.searchedIds.includes(g.targetId)) state.sweep.searchedIds.push(g.targetId);
-  const maxCont = state.sweep.maxContainers || vc.lookAroundMaxContainers;
-  const maxSec = state.sweep.maxGameSec || vc.lookAroundMaxGameSec;
-  const elapsed = (state.gameTimeSec || 0) - Number(state.sweep.startedGameSec || 0);
-  if (bldgId && (state.sweep.count >= maxCont || elapsed >= maxSec)) {
-    markBuildingSwept(body, state, bldgId, state.gameTimeSec);
-    if (markUpgradeDone) markUpgradeDone(bldgId);
-  }
-  clearGoal(body);
+  advanceBuildingSweep(state, body, world, botLog, config, cfg, helpers);
 }

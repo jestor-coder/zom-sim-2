@@ -1,7 +1,7 @@
 // === WORLD_CHECK_L3_LADDER_HEAVY ===
 // Pure HEAVY Layer 3 Ladder check (WC-L3-50): 3 game days headless (4 bots, seed 1337,
 // AI off) verifying NO bot exceeds brain.ladder.maxTierSwitchesPerHour (6) in any game
-// hour AND no single continuous T1 hold exceeds dangerClearSec + 60 s past lastDangerSeenSec.
+// hour AND no single continuous T1 hold exceeds danger.clockSec + 60 s past lastDangerSeenSec.
 // Measured from brain.getLastDangerSeenSec() & getT1SinceSec() (never summed across holds).
 // Attaches short FAIL TRACE focused on failing bot(s) on failure. Zero Three.js/DOM/window.
 
@@ -19,8 +19,8 @@ export function checkL3LadderThreeDaySwitches(options = {}) {
 
   const lCfg = config?.brain?.ladder || {};
   const maxSwPerHour = Math.max(1, Math.floor(Number(lCfg.maxTierSwitchesPerHour ?? 6)));
-  const dangerClearSec = Math.max(5, Number(lCfg.dangerClearSec ?? 300));
-  const staleT1Limit = dangerClearSec + 60;
+  const dangerClockSec = Math.max(5, Number(config?.brain?.danger?.clockSec ?? 300));
+  const staleT1Limit = dangerClockSec + 60;
 
   const dayReal = Number(config?.time?.dayRealSeconds) || 240;
   const gameSecPerCall = 0.05 * 4 * (86400 / dayReal);
@@ -56,7 +56,7 @@ export function checkL3LadderThreeDaySwitches(options = {}) {
         const lastDanger = typeof br?.getLastDangerSeenSec === 'function' ? br.getLastDangerSeenSec() : null;
         const t1Since = typeof br?.getT1SinceSec === 'function' ? br.getT1SinceSec() : null;
         const refDanger = Number.isFinite(lastDanger) ? lastDanger : (Number.isFinite(t1Since) ? t1Since : nowSec);
-        if ((nowSec - refDanger) > dangerClearSec) {
+        if ((nowSec - refDanger) > dangerClockSec) {
           const holdOrigin = Number.isFinite(t1Since) ? Math.max(refDanger, t1Since) : refDanger;
           const staleNow = Math.max(0, nowSec - holdOrigin);
           if (staleNow > (maxStaleT1ByBot.get(b.id) || 0)) {

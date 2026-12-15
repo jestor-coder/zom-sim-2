@@ -1,11 +1,10 @@
 // === ITEM_VALUE ===
-// Pure data-driven item valuation, day-phase multipliers, weapon upgrade gaps,
-// inventory swap selection, and Layer 4 trade readiness (keepOrGive).
-// Every number comes from settings.json -> values. Zero Three.js, zero DOM, zero window.
+// Pure data-driven item valuation, weapon upgrade gaps, inventory swap selection,
+// and Layer 4 trade readiness (keepOrGive). Numbers come from settings.json -> values.
+// Day phases (L3) and progress phase stubs (L4) deleted. Zero Three.js, zero DOM, zero window.
 
 import { DEFAULT_SETTINGS } from '../core/config.js';
-import { TAGS, computePerimeterLayout } from '../world/worldIndex.js';
-import { WEAPON_ITEM_IDS, AMMO_ITEM_IDS, ARMOUR_ITEM_IDS, getWeaponsTable, hasUsableWeapon } from './equip.js';
+import { WEAPON_ITEM_IDS, AMMO_ITEM_IDS, getWeaponsTable } from './equip.js';
 
 const AMMO_TO_GUN = Object.freeze({
   pistol_ammo: 'pistol',
@@ -14,8 +13,6 @@ const AMMO_TO_GUN = Object.freeze({
 });
 const WEAPON_SET = new Set(WEAPON_ITEM_IDS);
 const AMMO_SET = new Set(AMMO_ITEM_IDS);
-const ARMOUR_SET = new Set(ARMOUR_ITEM_IDS);
-const BUILD_SET = new Set(['wood', 'concrete', 'steel']);
 const MEDICAL_SET = new Set(['bandage', 'antibiotics']);
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -50,70 +47,13 @@ export function resolveValuesConfig(config = null) {
     nightNoNewLoot: v.nightNoNewLoot !== undefined ? Boolean(v.nightNoNewLoot) : Boolean(def.nightNoNewLoot ?? true),
     waterCarryMax: Math.max(0, Math.floor(Number(v.waterCarryMax ?? def.waterCarryMax ?? 4))),
     waterKeepMin: Math.max(0, Math.floor(Number(v.waterKeepMin ?? def.waterKeepMin ?? 2))),
-    waterZombieSafeTiles: Math.max(1, Number(v.waterZombieSafeTiles ?? def.waterZombieSafeTiles ?? 10)),
     drinkDirectFromSource: v.drinkDirectFromSource !== undefined ? Boolean(v.drinkDirectFromSource) : Boolean(def.drinkDirectFromSource ?? true),
     drinkDirectThirst: Math.max(5, Number(v.drinkDirectThirst ?? def.drinkDirectThirst ?? 40)),
-    upgradeMaxFails: Math.max(1, Math.floor(Number(v.upgradeMaxFails ?? def.upgradeMaxFails ?? 2))),
     upgradeTargetMaxGameSec: Math.max(60, Number(v.upgradeTargetMaxGameSec ?? def.upgradeTargetMaxGameSec ?? 18000)),
     nearbyTilesFromBase: Math.max(1, Number(v.nearbyTilesFromBase ?? def.nearbyTilesFromBase ?? 25)),
     movingOneShotMaxSec: Math.max(0.1, Number(v.movingOneShotMaxSec ?? def.movingOneShotMaxSec ?? 0.5)),
-    phases: {
-      settle: { ...def.phases.settle, ...(v.phases?.settle || {}) },
-      upgrade: { ...def.phases.upgrade, ...(v.phases?.upgrade || {}) },
-      expand: { ...def.phases.expand, ...(v.phases?.expand || {}) },
-    },
     placeRep: v.placeRep && typeof v.placeRep === 'object' ? v.placeRep : def.placeRep,
   };
-}
-
-// === DAY_PHASE ===
-export function getDayPhase(dayOrClock = 1, config = null) {
-  const vc = resolveValuesConfig(config);
-  let day = 1;
-  if (typeof dayOrClock === 'number' && Number.isFinite(dayOrClock)) {
-    day = Math.max(1, Math.floor(dayOrClock));
-  } else if (dayOrClock && typeof dayOrClock.getTime === 'function') {
-    day = Math.max(1, Math.floor(Number(dayOrClock.getTime()?.day ?? 1)));
-  } else if (dayOrClock && Number.isFinite(dayOrClock.day)) {
-    day = Math.max(1, Math.floor(Number(dayOrClock.day)));
-  }
-  const settleMax = Number(vc.phases.settle?.maxDay ?? 2);
-  const upgradeMax = Number(vc.phases.upgrade?.maxDay ?? 5);
-  if (day <= settleMax) return { name: 'settle', day, cfg: vc.phases.settle };
-  if (day <= upgradeMax) return { name: 'upgrade', day, cfg: vc.phases.upgrade };
-  return { name: 'expand', day, cfg: vc.phases.expand };
-}
-
-// === PROGRESS_PHASE (replaces calendar phase in Tier 5; getDayPhase kept for compatibility) ===
-export function getProgressPhase(body, world, config = null) {
-  const vc = resolveValuesConfig(config);
-  const donePct = Number(config?.projects?.secureHomeDonePct ?? 0.8);
-  let homeSecured = true;
-  if (body?.memory && world) {
-    const homeMem = body.memory.recall('building', body).find((e) => world.getObject(e.id)?.tags?.includes(TAGS.HOME_BASE));
-    const home = homeMem ? world.getObject(homeMem.id) : null;
-    if (home) {
-      const { fences, gates } = computePerimeterLayout(world, home.id);
-      let built = 0; let total = 0;
-      for (const pt of [...fences, ...gates]) {
-        const objs = world.objectAt(pt.tx, pt.tz);
-        if (objs.some((o) => o.kind === 'fence_segment' && !o.props?.broken)) { built += 1; total += 1; }
-        else if (world.isWalkable(pt.tx, pt.tz) || objs.some((o) => o.kind === 'tree')) total += 1;
-      }
-      const wIds = home.props?.windowIds || [];
-      const bWin = wIds.filter((id) => { const w = world.getObject(id); return w && (w.props?.boarded || w.props?.state === 'barricaded'); }).length;
-      homeSecured = (0.1 + 0.3 * (wIds.length ? bWin / wIds.length : 1) + 0.6 * (total ? built / total : 1)) >= donePct;
-    }
-  }
-  if (!homeSecured) return { name: 'settle', essential: 'secureHome', cfg: vc.phases.settle };
-  if (!hasUsableWeapon(body, config)) return { name: 'weapon', essential: 'weapon', cfg: vc.phases.settle };
-  const hRate = Math.max(0.5, Number(config?.needs?.hungerPerGameHour ?? 2)) * 24;
-  const tRate = Math.max(0.5, Number(config?.needs?.thirstPerGameHour ?? 6)) * 24;
-  const foodDays = ((body?.countItem?.('food') || 0) * 35 + Number(body?.hunger ?? 50)) / hRate;
-  const waterDays = ((body?.countItem?.('water_bottle') || 0) * 40 + Number(body?.thirst ?? 50)) / tRate;
-  if (foodDays < 1.0 || waterDays < 0.75) return { name: 'stock', essential: 'stock', cfg: vc.phases.upgrade };
-  if (bestWeaponValue(body, config) < 6) return { name: 'upgrade', essential: 'gearUpgrade', cfg: vc.phases.upgrade };
-  return { name: 'expand', essential: 'explore', cfg: vc.phases.expand };
 }
 
 function hasAmmoForGun(body, gunId, config, ctx = null) {
@@ -180,16 +120,13 @@ function getOwnMult(body, itemId, config, ctx) {
   return Number(table[Math.min(idx, table.length - 1)] ?? 0.3);
 }
 
-function getPhaseMult() { return 1.0; }
-
 // === VALUE_NOW ===
 export function valueNow(body, itemId, ctx = {}) {
   const config = ctx?.config || null;
   return round2(
     getItemBaseValue(body, itemId, config, ctx) *
     getNeedMult(body, itemId, config, ctx) *
-    getOwnMult(body, itemId, config, ctx) *
-    getPhaseMult(itemId, config, ctx)
+    getOwnMult(body, itemId, config, ctx)
   );
 }
 

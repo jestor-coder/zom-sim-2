@@ -143,11 +143,11 @@ export function checkL3GardenHarvestAndGuard(options = {}) {
   const pickedHarvest = Boolean(lp && lp.tier === 2 && lp.name === 'eatFood' && lp.plan === 'harvest_garden');
   const gainedFood = bot.countItem('food') === gCfg.yield;
 
-  // 2. Guarded plot (zombie remembered within guardedTargetM & <= guardedGraceSec) -> skipped
+  // 2. Guarded plot (zombie remembered within guardedTargetM inside danger.clockSec) -> skipped
   world.updateGardenPlot(plot.id, { state: 'ripe', readyAtGameSec: nowSec - 60, contents: [{ item: 'food', qty: gCfg.yield }] }, { silent: true });
   const bGuard = createBotBody({ id: 'b_g53g', x: startPos.x, z: startPos.z, hp: 100, hunger: 5, thirst: 90, energy: 90, fear: 0, config });
   bGuard.memory.seed({ id: plot.id, kind: 'garden_plot', x: plot.pose.x, z: plot.pose.z, state: 'ripe', readyAtGameSec: nowSec - 60, seenAt: nowSec });
-  // Zombie remembered 60s ago (> threatFreshSec 30s so T1 does not trigger, <= guardedGraceSec 120s so plot is guarded!)
+  // Zombie remembered 60s ago inside danger.clockSec -> plot is guarded and skipped
   bGuard.memory.seed({ id: 'z_guard53', kind: 'zombie', x: plot.pose.x + 3, z: plot.pose.z, state: 'WANDER', seenAt: nowSec - 60 });
   const brG = createNeedsBrain(1);
   brG.tick(bGuard, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: nowSec, gameSec: 18 });

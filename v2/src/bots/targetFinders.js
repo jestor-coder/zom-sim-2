@@ -1,83 +1,74 @@
 // === TARGET_FINDERS ===
-// Pure memory-only target lookup helpers for goalLadder.js, needsBrain.js & aiGoalResolve.js.
-// NEVER calls world.getObjects() or world.objectsWith() — only reads body.memory
-// and single-ID lookups for objects the bot already remembers. Zero Three.js/DOM/window.
+// Pure memory-only target lookup helpers for goalLadder.js, needsBrain.js & projects.js.
+// Uses per-bot picks (N4 pickForBot), one avoid list & guarded check (N2), and one danger clock (N1).
+// NEVER calls world.getObjects() or world.objectsWith(). Zero Three.js/DOM/window.
 
 import { TAGS, isClosedDoor, resolveGardenConfig } from '../world/worldIndex.js';
+import { COMBAT_LOOT_ITEMS } from './equip.js';
 import { resolveValuesConfig } from './itemValue.js';
 import { getFoodRepForObject, findFoodPlaceTarget } from './placeRep.js';
+import { resolveDangerConfig, getFreshZombies, getFreshZombieNoises } from './dangerModel.js';
+import { isAvoided, isGuardedByZombie } from './avoidList.js';
 
 const GEAR_PRIORITY_HINTS = ['weapon_locker', 'weapon_rack', 'ammo_crate', 'police', 'army', 'armoury', 'barracks', 'hardware', 'garage', 'locker'];
+const COMBAT_LOOT_SET = new Set(COMBAT_LOOT_ITEMS);
+
+// === N4: PER-BOT PLACE PICK (top K = min(4, len), index = botIndex % K) ===
+export function getBotIndex(body) {
+  if (Number.isFinite(body?.botIndex)) return Math.max(0, Math.floor(body.botIndex));
+  const m = String(body?.id || '').match(/(\d+)$/);
+  return m ? Math.max(0, Number(m[1]) - 1) : 0;
+}
+export function pickForBot(sortedList, body) {
+  if (!Array.isArray(sortedList) || !sortedList.length) return null;
+  return sortedList[getBotIndex(body) % Math.min(4, sortedList.length)];
+}
 export function getTargetIp(world, id, uses) {
-  for (const use of uses) {
-    const ip = world.interactionPoint(id, use);
-    if (ip && world.isWalkable(ip.tx, ip.tz)) return { tx: ip.tx, tz: ip.tz };
-  }
+  for (const use of uses) { const ip = world.interactionPoint(id, use); if (ip && world.isWalkable(ip.tx, ip.tz)) return { tx: ip.tx, tz: ip.tz }; }
   return null;
 }
 export function isReachable(world, fromTile, ip) {
   if (!ip || !world.isWalkable(ip.tx, ip.tz)) return false;
   if (fromTile.tx === ip.tx && fromTile.tz === ip.tz) return true;
-  const p = world.findPath(fromTile, ip);
-  return Boolean(p && p.length > 0);
+  const p = world.findPath(fromTile, ip); return Boolean(p && p.length > 0);
 }
+export const isTargetGuarded = (body, world, ip, nowSec, config = null) => isGuardedByZombie(body, world, ip, nowSec, config).guarded;
+const isEntryAvoided = (state, id, nowSec, isBlk) => Boolean(isAvoided(state, id, nowSec) || (typeof isBlk === 'function' && isBlk(id)));
 
-// === TARGET_GUARDED_CHECK (FIX 2a: remembers danger AT THE TARGET for guardedMemorySec) ===
-export function getTargetGuardInfo(body, world, ip, nowSec, lc = null) {
-  if (!body?.memory || !ip) return { guarded: false, minDist: Infinity, newestSeenAge: Infinity };
-  const guardM = Math.max(2, Number(lc?.guardedTargetM ?? 12));
-  const memSec = Math.max(30, Number(lc?.guardedMemorySec ?? 600));
-  const pt = (Number.isFinite(ip.x) && Number.isFinite(ip.z))
-    ? { x: ip.x, z: ip.z } : (world ? world.tileToWorldCenter(ip.tx, ip.tz) : { x: ip.tx * 2 + 1, z: ip.tz * 2 + 1 });
-  let guarded = false; let minDist = Infinity; let newestAge = Infinity;
-  for (const z of body.memory.recall('zombie', body)) {
-    if (z.state === 'DEAD') continue;
-    const age = Number.isFinite(nowSec) ? Math.max(0, nowSec - z.seenAt) : 0;
-    if (age > memSec) continue;
-    const d = Math.hypot(z.x - pt.x, z.z - pt.z);
-    if (d <= guardM) { guarded = true; if (d < minDist) minDist = d; if (age < newestAge) newestAge = age; }
-  }
-  return { guarded, minDist, newestSeenAge: newestAge };
-}
-export const isTargetGuarded = (body, world, ip, nowSec, lc = null) => getTargetGuardInfo(body, world, ip, nowSec, lc).guarded;
-
-function pickUnguardedOrGrace(cands, body, world, curTile, nowSec, lc, allowGrace) {
-  const graceSec = Math.max(10, Number(lc?.guardedGraceSec ?? 120));
-  const guardedCands = [];
+// Shared N2 filter: skips guarded & avoided; T2 critical falls back to avoided if not guarded
+function collectValidTargets(cands, state, body, world, curTile, nowSec, config, { isCritical = false, isBlacklisted = null, limit = 12 } = {}) {
+  const normal = []; const avoidedOk = [];
   for (const c of cands) {
-    const gi = getTargetGuardInfo(body, world, c.ip, nowSec, lc);
-    if (!gi.guarded) { if (isReachable(world, curTile, c.ip)) return c; continue; }
-    if (allowGrace && gi.newestSeenAge > graceSec) guardedCands.push({ c, gi });
+    if (normal.length >= limit) break;
+    if (isGuardedByZombie(body, world, c.ip, nowSec, config).guarded) continue;
+    if (isEntryAvoided(state, c.id, nowSec, isBlacklisted)) {
+      if (isCritical && avoidedOk.length < limit && isReachable(world, curTile, c.ip)) avoidedOk.push(c);
+      continue;
+    }
+    if (isReachable(world, curTile, c.ip)) normal.push(c);
   }
-  if (allowGrace && guardedCands.length) {
-    guardedCands.sort((a, b) => (b.gi.newestSeenAge - a.gi.newestSeenAge) || (b.gi.minDist - a.gi.minDist));
-    for (const g of guardedCands) if (isReachable(world, curTile, g.c.ip)) return g.c;
-  }
-  return null;
-}
-export function findWaterTarget(body, world, curTile, isBlacklisted, config = null, state = null, opts = null) {
-  if (!body.memory) return null;
-  const vc = resolveValuesConfig(config); const lc = config?.brain?.ladder || {};
-  const routeAgeSec = Math.max(30, Number(lc.memoryRouteSec ?? 600));
-  const unsafeM = vc.waterZombieSafeTiles * Math.max(1, Number(world.getMapInfo?.()?.tileSizeM ?? 2));
-  const nowSec = state?.gameTimeSec;
-  const liveZ = body.memory.recall('zombie', body).filter((z) => z.state !== 'DEAD' && (!Number.isFinite(nowSec) || (nowSec - z.seenAt) <= routeAgeSec));
-  const cands = [];
-  for (const entry of body.memory.recall('water_source', body)) {
-    if (isBlacklisted(entry.id)) continue;
-    const ip = getTargetIp(world, entry.id, ['use', 'access']);
-    if (ip) cands.push({ id: entry.id, ip, unsafe: liveZ.some((z) => Math.hypot(z.x - entry.x, z.z - entry.z) <= unsafeM), dist: Math.hypot(entry.x - body.x, entry.z - body.z) });
-  }
-  cands.sort((a, b) => (a.unsafe !== b.unsafe ? (a.unsafe ? 1 : -1) : a.dist - b.dist));
-  const picked = pickUnguardedOrGrace(cands, body, world, curTile, nowSec, lc, Boolean(opts?.isCritical));
-  return picked ? { id: picked.id, ip: picked.ip } : null;
+  return normal.length ? normal : (isCritical ? avoidedOk : []);
 }
 
+// === WATER (A10 / N2 / P37: nearest-safe, shared guarded check + T2 grace) ===
+export function findWaterTarget(body, world, curTile, isBlacklisted, config = null, state = null, opts = null) {
+  if (!body?.memory) return null;
+  const cands = [];
+  for (const e of body.memory.recall('water_source', body)) {
+    const ip = getTargetIp(world, e.id, ['use', 'access']);
+    if (ip) cands.push({ id: e.id, ip, dist: Math.hypot(e.x - body.x, e.z - body.z) });
+  }
+  cands.sort((a, b) => a.dist - b.dist);
+  const valid = collectValidTargets(cands, state, body, world, curTile, state?.gameTimeSec, config, { isCritical: Boolean(opts?.isCritical), isBlacklisted, limit: 4 });
+  return valid.length ? { id: valid[0].id, ip: valid[0].ip } : null;
+}
+
+// === FOOD & WATER CONTAINERS (A9 / N2 / N4: per-bot pick + T2 critical grace) ===
 function findLootContainerForNeed(body, world, curTile, isBlacklisted, config, state, indoorsBuildingId, opts, isFood) {
-  if (!body.memory) return null;
-  const vc = resolveValuesConfig(config); const lc = config?.brain?.ladder || {}; const nowSec = state?.gameTimeSec; const cands = [];
+  if (!body?.memory) return null;
+  const vc = resolveValuesConfig(config); const nowSec = state?.gameTimeSec; const isCritical = Boolean(opts?.isCritical); const cands = [];
   for (const entry of body.memory.recall(null, body)) {
-    if (isBlacklisted(entry.id) || entry.state === 'empty' || entry.state === 'broken' || entry.state === 'locked' || (isFood && entry.state === 'nofood')) continue;
+    if (entry.state === 'empty' || entry.state === 'broken' || entry.state === 'locked' || (isFood && entry.state === 'nofood')) continue;
     if (entry.searched && Array.isArray(entry.contents)) {
       const ok = isFood ? entry.contents.some((c) => c.item === 'food' && c.qty > 0) : entry.contents.some((c) => (c.item === 'water_bottle' || c.item === 'empty_bottle') && c.qty > 0);
       if (!ok) continue;
@@ -89,170 +80,160 @@ function findLootContainerForNeed(body, world, curTile, isBlacklisted, config, s
     cands.push({ id: entry.id, ip, plan: isFood ? 'search_eat' : 'search_drink', dist, searched: Boolean(entry.searched), rank: (getFoodRepForObject(obj, config) * (isFood ? vc.foodRepWeight : 1) + (entry.searched ? 0 : 1)) / (dist + 6) });
   }
   cands.sort((a, b) => b.rank - a.rank);
-  const picked = pickUnguardedOrGrace(cands.slice(0, isFood ? 12 : 10), body, world, curTile, nowSec, lc, Boolean(opts?.isCritical));
+  const picked = pickForBot(collectValidTargets(cands.slice(0, 18), state, body, world, curTile, nowSec, config, { isCritical, isBlacklisted, limit: 8 }), body);
   if (picked) return { id: picked.id, ip: picked.ip, plan: picked.plan, dist: picked.dist, searched: picked.searched };
-  return findFoodPlaceTarget(body, world, curTile, config, isBlacklisted, state, { isReachable, indoorsBuildingId, isGuarded: (ip) => isTargetGuarded(body, world, ip, nowSec, lc) });
+  return findFoodPlaceTarget(body, world, curTile, config, isBlacklisted, state, { isReachable, indoorsBuildingId, isCritical, isGuarded: (ip) => isGuardedByZombie(body, world, ip, nowSec, config).guarded });
 }
 export const findFoodContainerTarget = (b, w, ct, bl, cfg = null, st = null, ind = null, opts = null) => findLootContainerForNeed(b, w, ct, bl, cfg, st, ind, opts, true);
 export const findWaterContainerTarget = (b, w, ct, bl, cfg = null, st = null, ind = null, opts = null) => findLootContainerForNeed(b, w, ct, bl, cfg, st, ind, opts, false);
 
-// === FIND_GARDEN_TARGET (known plot, predicted ripe, reachable, not guarded) ===
-export function findGardenTarget(body, world, curTile, isBlacklisted, nowSec, config = null, opts = null) {
+// === GARDENS & BANDAGES (B29 / N2) ===
+export function findGardenTarget(body, world, curTile, isBlacklisted, nowSec, config = null, opts = null, state = null) {
   if (!body?.memory) return null;
-  const lc = config?.brain?.ladder || {}; const gCfg = resolveGardenConfig(config);
-  const firstCheckAt = 28800 + gCfg.firstRipeDays * 86400;
+  const gCfg = resolveGardenConfig(config); const firstCheckAt = 28800 + gCfg.firstRipeDays * 86400;
   const clockNow = Number.isFinite(nowSec) ? nowSec : (typeof world.getGameTimeSec === 'function' ? world.getGameTimeSec() : 0);
   const cands = [];
-  for (const entry of body.memory.recall('garden_plot', body)) {
-    if (isBlacklisted(entry.id)) continue;
-    const predRipe = entry.state === 'ripe' || (Number.isFinite(entry.readyAtGameSec) && clockNow >= entry.readyAtGameSec) || (entry.state === 'unknown' && clockNow >= firstCheckAt);
-    if (!predRipe) continue;
-    const ip = getTargetIp(world, entry.id, ['search']);
-    if (ip) cands.push({ id: entry.id, ip, plan: 'harvest_garden', dist: Math.hypot(entry.x - body.x, entry.z - body.z) });
+  for (const e of body.memory.recall('garden_plot', body)) {
+    const predRipe = e.state === 'ripe' || (Number.isFinite(e.readyAtGameSec) && clockNow >= e.readyAtGameSec) || (e.state === 'unknown' && clockNow >= firstCheckAt);
+    const ip = predRipe ? getTargetIp(world, e.id, ['search']) : null;
+    if (ip) cands.push({ id: e.id, ip, plan: 'harvest_garden', dist: Math.hypot(e.x - body.x, e.z - body.z) });
   }
   cands.sort((a, b) => a.dist - b.dist);
-  const picked = pickUnguardedOrGrace(cands, body, world, curTile, nowSec, lc, Boolean(opts?.isCritical));
-  return picked ? { id: picked.id, ip: picked.ip, plan: 'harvest_garden', dist: picked.dist } : null;
+  const valid = collectValidTargets(cands, state, body, world, curTile, clockNow, config, { isCritical: Boolean(opts?.isCritical), isBlacklisted, limit: 4 });
+  return valid.length ? { id: valid[0].id, ip: valid[0].ip, plan: 'harvest_garden', dist: valid[0].dist } : null;
 }
 
-// === FIND_TEND_GARDEN_TARGET (nearest known non-ripe plot, reachable, not guarded) ===
-export function findTendGardenTarget(body, world, curTile, isBlacklisted, nowSec, config = null) {
+export function findTendGardenTarget(body, world, curTile, isBlacklisted, nowSec, config = null, state = null) {
   if (!body?.memory) return null;
-  const lc = config?.brain?.ladder || {}; const gCfg = resolveGardenConfig(config);
+  const gCfg = resolveGardenConfig(config);
   const clockNow = Number.isFinite(nowSec) ? nowSec : (typeof world.getGameTimeSec === 'function' ? world.getGameTimeSec() : 0);
   const cands = [];
-  for (const entry of body.memory.recall('garden_plot', body)) {
-    if (isBlacklisted(entry.id) || entry.state === 'ripe' || (Number.isFinite(entry.readyAtGameSec) && clockNow >= entry.readyAtGameSec)) continue;
-    const obj = world.getObject(entry.id);
-    if (!obj || obj.kind !== 'garden_plot') continue;
-    if (Number.isFinite(obj.props?.lastTendedAtGameSec) && (clockNow - obj.props.lastTendedAtGameSec) < gCfg.tendCooldownSec) continue;
-    const ip = getTargetIp(world, entry.id, ['search']);
-    if (ip && !isTargetGuarded(body, world, ip, nowSec, lc)) cands.push({ id: entry.id, ip, plan: 'tend_garden', dist: Math.hypot(entry.x - body.x, entry.z - body.z) });
+  for (const e of body.memory.recall('garden_plot', body)) {
+    if (isEntryAvoided(state, e.id, clockNow, isBlacklisted) || e.state === 'ripe' || (Number.isFinite(e.readyAtGameSec) && clockNow >= e.readyAtGameSec)) continue;
+    const obj = world.getObject(e.id);
+    if (!obj || obj.kind !== 'garden_plot' || (Number.isFinite(obj.props?.lastTendedAtGameSec) && (clockNow - obj.props.lastTendedAtGameSec) < gCfg.tendCooldownSec)) continue;
+    const ip = getTargetIp(world, e.id, ['search']);
+    if (ip && !isGuardedByZombie(body, world, ip, clockNow, config).guarded) cands.push({ id: e.id, ip, plan: 'tend_garden', dist: Math.hypot(e.x - body.x, e.z - body.z) });
   }
   cands.sort((a, b) => a.dist - b.dist);
   for (const c of cands) if (isReachable(world, curTile, c.ip)) return c;
   return null;
 }
+
 export function findBandageContainerTarget(body, world, curTile, isBlacklisted, config = null, state = null) {
-  if (!body.memory) return null;
-  const lc = config?.brain?.ladder || {}; const nowSec = state?.gameTimeSec;
-  for (const entry of body.memory.recall(null, body)) {
-    if (isBlacklisted(entry.id) || entry.state === 'empty' || entry.state === 'broken' || entry.state === 'locked') continue;
-    if (!Array.isArray(entry.contents) || !entry.contents.some((c) => c.item === 'bandage' && c.qty > 0)) continue;
-    const obj = world.getObject(entry.id);
+  if (!body?.memory) return null;
+  const nowSec = state?.gameTimeSec;
+  for (const e of body.memory.recall(null, body)) {
+    if (isEntryAvoided(state, e.id, nowSec, isBlacklisted) || e.state === 'empty' || e.state === 'broken' || e.state === 'locked') continue;
+    if (!Array.isArray(e.contents) || !e.contents.some((c) => c.item === 'bandage' && c.qty > 0)) continue;
+    const obj = world.getObject(e.id);
     if (!obj || !obj.tags.includes(TAGS.LOOTABLE) || obj.props?.locked === true) continue;
-    const ip = getTargetIp(world, entry.id, ['search']);
-    if (ip && !isTargetGuarded(body, world, ip, nowSec, lc) && isReachable(world, curTile, ip)) return { id: entry.id, ip, plan: 'search_heal' };
+    const ip = getTargetIp(world, e.id, ['search']);
+    if (ip && !isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) return { id: e.id, ip, plan: 'search_heal' };
   }
   return null;
 }
 
+// === GEAR / LOCAL WEAPON (A7 / P21 / N2 / N4: memory contents + per-bot pick) ===
 const isPoliceOrArmyRef = (id, obj) => /(?:police|army|armoury|barracks|watchtower)/i.test(`${id || ''} ${obj?.props?.buildingId || ''} ${obj?.props?.category || ''} ${(obj?.tags || []).join(' ')}`);
 const isPriorityGearRef = (id, obj) => GEAR_PRIORITY_HINTS.some((h) => `${id || ''} ${obj?.props?.buildingId || ''} ${obj?.props?.category || ''} ${(obj?.tags || []).join(' ')}`.toLowerCase().includes(h));
-export function findGearContainerTarget(body, world, curTile, isBlacklisted, visitedSet = null, isGearSearched = null, state = null, indoorsBuildingId = null, config = null, opts = null) {
-  if (!body.memory) return null;
-  const localOnly = Boolean(opts?.localOnly);
-  const lc = config?.brain?.ladder || {}; const nowSec = state?.gameTimeSec; const containers = [];
-  for (const entry of body.memory.recall(null, body)) {
-    if (isBlacklisted(entry.id) || (isGearSearched && isGearSearched(entry.id)) || entry.state === 'empty' || entry.state === 'broken' || entry.state === 'locked') continue;
-    const obj = world.getObject(entry.id);
-    if (!obj || !obj.tags.includes(TAGS.LOOTABLE) || obj.props?.locked === true) continue;
-    if (localOnly && isPoliceOrArmyRef(entry.id, obj)) continue;
-    const ip = getTargetIp(world, entry.id, ['search']);
-    if (ip && !isTargetGuarded(body, world, ip, nowSec, lc) && isReachable(world, curTile, ip)) {
-      containers.push({ id: entry.id, ip, plan: 'gear_search', prio: isPriorityGearRef(entry.id, obj) ? 0 : 1, dist: Math.hypot(entry.x - body.x, entry.z - body.z) });
+const hasNoWeaponInMemory = (e) => Boolean(e?.searched && (!Array.isArray(e.contents) || !e.contents.some((c) => c && COMBAT_LOOT_SET.has(c.item) && c.qty > 0)));
+
+export function findGearContainerTarget(body, world, curTile, isBlacklisted, visitedSet = null, state = null, indoorsBuildingId = null, config = null, opts = null) {
+  if (!body?.memory) return null;
+  const localOnly = Boolean(opts?.localOnly); const nowSec = state?.gameTimeSec; const containers = [];
+  for (const e of body.memory.recall(null, body)) {
+    if (isEntryAvoided(state, e.id, nowSec, isBlacklisted) || hasNoWeaponInMemory(e) || e.state === 'empty' || e.state === 'broken' || e.state === 'locked') continue;
+    const obj = world.getObject(e.id);
+    if (!obj || !obj.tags.includes(TAGS.LOOTABLE) || obj.props?.locked === true || (localOnly && isPoliceOrArmyRef(e.id, obj))) continue;
+    const ip = getTargetIp(world, e.id, ['search']);
+    if (ip && !isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) {
+      containers.push({ id: e.id, ip, plan: 'gear_search', prio: isPriorityGearRef(e.id, obj) ? 0 : 1, dist: Math.hypot(e.x - body.x, e.z - body.z) });
     }
   }
   containers.sort((a, b) => (a.prio !== b.prio ? a.prio - b.prio : a.dist - b.dist));
-  if (containers.length) return containers[0];
-  for (const bEntry of body.memory.recall('building', body)) {
-    if ((indoorsBuildingId && bEntry.id === indoorsBuildingId) || isBlacklisted(bEntry.id) || bEntry.swept || bEntry.state === 'swept' || state?.sweptBuildings?.[bEntry.id]) continue;
-    const bObj = world.getObject(bEntry.id);
-    if (!bObj || bObj.props?.locked === true || !isPriorityGearRef(bEntry.id, bObj)) continue;
-    if (localOnly && isPoliceOrArmyRef(bEntry.id, bObj)) continue;
+  if (containers.length) return pickForBot(containers, body);
+  const bldgCands = [];
+  for (const bE of body.memory.recall('building', body)) {
+    if ((indoorsBuildingId && bE.id === indoorsBuildingId) || isEntryAvoided(state, bE.id, nowSec, isBlacklisted) || bE.swept || bE.state === 'swept' || state?.sweptBuildings?.[bE.id]) continue;
+    const bObj = world.getObject(bE.id);
+    if (!bObj || bObj.props?.locked === true || !isPriorityGearRef(bE.id, bObj) || (localOnly && isPoliceOrArmyRef(bE.id, bObj))) continue;
     for (const d of (bObj.props?.doors || [])) {
       if (d.locked || !d.insideTile || (visitedSet && visitedSet.has(`${d.insideTile.tx},${d.insideTile.tz}`))) continue;
       const ip = { tx: d.insideTile.tx, tz: d.insideTile.tz };
-      if (!isTargetGuarded(body, world, ip, nowSec, lc) && isReachable(world, curTile, ip)) return { id: bEntry.id, ip, plan: 'gear_enter', prio: 0 };
+      if (!isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) {
+        bldgCands.push({ id: bE.id, ip, plan: 'gear_enter', prio: 0, dist: Math.hypot(bE.x - body.x, bE.z - body.z) });
+        break;
+      }
     }
   }
-  return null;
+  bldgCands.sort((a, b) => a.dist - b.dist);
+  return pickForBot(bldgCands, body);
 }
+
 export function findTreeTarget(body, world, curTile, isBlacklisted, config = null, state = null) {
-  const lc = config?.brain?.ladder || {}; const nowSec = state?.gameTimeSec;
-  for (const entry of (body.memory ? body.memory.recall('tree', body) : [])) {
-    if (entry.state !== 'intact' || isBlacklisted(entry.id)) continue;
-    const ip = getTargetIp(world, entry.id, ['chop']);
-    if (ip && !isTargetGuarded(body, world, ip, nowSec, lc) && isReachable(world, curTile, ip)) return { id: entry.id, ip };
+  const nowSec = state?.gameTimeSec;
+  for (const e of (body?.memory ? body.memory.recall('tree', body) : [])) {
+    if (e.state !== 'intact' || isEntryAvoided(state, e.id, nowSec, isBlacklisted)) continue;
+    const ip = getTargetIp(world, e.id, ['chop']);
+    if (ip && !isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) return { id: e.id, ip };
   }
   return null;
 }
+
 export function findIndoorsBuilding(body, world, curTile) {
-  if (!body.memory) return null;
-  for (const entry of body.memory.recall('building', body)) {
-    const obj = world.getObject(entry.id); const fp = obj?.footprint;
-    if (fp && curTile.tx > fp.tx && curTile.tx < fp.tx + fp.w - 1 && curTile.tz > fp.tz && curTile.tz < fp.tz + fp.d - 1) return { id: entry.id, obj };
+  if (!body?.memory) return null;
+  for (const e of body.memory.recall('building', body)) {
+    const obj = world.getObject(e.id); const fp = obj?.footprint;
+    if (fp && curTile.tx > fp.tx && curTile.tx < fp.tx + fp.w - 1 && curTile.tz > fp.tz && curTile.tz < fp.tz + fp.d - 1) return { id: e.id, obj };
   }
-  for (const dEntry of body.memory.recall('door', body)) {
-    const bId = world.getObject(dEntry.id)?.props?.buildingId; const bObj = bId ? world.getObject(bId) : null; const fp = bObj?.footprint;
-    if (fp && curTile.tx > fp.tx && curTile.tx < fp.tx + fp.w - 1 && curTile.tz > fp.tz && curTile.tz < fp.tz + fp.d - 1) return { id: dEntry.id, obj: bObj, doorId: dEntry.id };
+  for (const dE of body.memory.recall('door', body)) {
+    const bId = world.getObject(dE.id)?.props?.buildingId; const bObj = bId ? world.getObject(bId) : null; const fp = bObj?.footprint;
+    if (fp && curTile.tx > fp.tx && curTile.tx < fp.tx + fp.w - 1 && curTile.tz > fp.tz && curTile.tz < fp.tz + fp.d - 1) return { id: dE.id, obj: bObj, doorId: dE.id };
   }
   return null;
 }
+
 export function getBuildingDoors(world, bldgObj) {
   const out = [];
   for (const dId of (bldgObj?.props?.doorIds || [])) { const d = world.getObject(dId); if (d && d.kind === 'door') out.push(d); }
   return out;
 }
-export function getNearbyRememberedZombies(body, maxDistM, gameTimeSec, maxAgeSec = 30) {
-  if (!body?.memory) return [];
-  const capAge = Math.max(1, Number(maxAgeSec ?? 30)); const out = [];
-  for (const z of body.memory.recall('zombie', body)) {
-    if (z.state === 'DEAD' || (Number.isFinite(gameTimeSec) && (gameTimeSec - z.seenAt) > capAge)) continue;
-    const dist = Math.hypot(z.x - body.x, z.z - body.z);
-    if (dist <= maxDistM) out.push({ ...z, dist });
-  }
-  return out;
-}
-export function getRecentZombieDanger(body, maxDistM, gameTimeSec, maxAgeSec = 30) {
-  if (!body?.memory) return { detected: false, latestAt: null, nearest: null };
-  const zs = getNearbyRememberedZombies(body, maxDistM, gameTimeSec, maxAgeSec);
-  let latestAt = null;
+
+// Thin N1 clock delegates (one clock = danger.clockSec = 300 everywhere)
+export const getNearbyRememberedZombies = (body, maxDistM, gameTimeSec, clockSec = 300) => getFreshZombies(body, maxDistM, gameTimeSec, clockSec);
+export const findNearestThreatZombie = (body, maxDistM, gameTimeSec, clockSec = 300) => getFreshZombies(body, maxDistM, gameTimeSec, clockSec)[0] || null;
+export function getRecentZombieDanger(body, maxDistM, gameTimeSec, clockSec = 300) {
+  const zs = getFreshZombies(body, maxDistM, gameTimeSec, clockSec);
+  const nz = getFreshZombieNoises(body, maxDistM, gameTimeSec, clockSec);
+  let latestAt = nz.latestAt;
   for (const z of zs) if (Number.isFinite(z.seenAt) && (latestAt === null || z.seenAt > latestAt)) latestAt = z.seenAt;
-  for (const n of (typeof body.memory.getNoises === 'function' ? body.memory.getNoises() : [])) {
-    if (!n) continue;
-    const src = String(n.source || '');
-    const isZ = src.startsWith('zombie') || src.startsWith('z_') || body.memory.get(src)?.kind === 'zombie';
-    if (!isZ || (Number.isFinite(gameTimeSec) && (gameTimeSec - n.heardAt) > maxAgeSec)) continue;
-    if (Math.hypot(n.x - body.x, n.z - body.z) <= maxDistM && (latestAt === null || n.heardAt > latestAt)) latestAt = n.heardAt;
-  }
   return { detected: latestAt !== null || zs.length > 0, latestAt, nearest: zs.length ? zs[0] : null };
 }
+
 export function isHideSafeToBreak(body, world, cfg, gameTimeSec, config = null) {
   if (!body?.memory) return true;
   const safeM = Math.max(1, Number(cfg?.hideBreakSafeM ?? config?.brain?.hideBreakSafeM ?? 12));
-  const recentSec = Math.max(10, Number(cfg?.hideBreakRecentSec ?? config?.brain?.hideBreakRecentSec ?? 120));
   const sightMaxM = Number(config?.perception?.survivor?.dayM ?? 40);
-  const freshSec = Math.max(35, Number(cfg?.ladder?.threatFreshSec ?? config?.brain?.ladder?.threatFreshSec ?? 30));
-  for (const z of body.memory.recall('zombie', body)) {
-    if (z.state === 'DEAD') continue;
-    const age = Number.isFinite(gameTimeSec) ? Math.max(0, gameTimeSec - z.seenAt) : 0;
-    const dist = Math.hypot(z.x - body.x, z.z - body.z);
-    if ((age <= recentSec && dist <= safeM) || (age <= freshSec && dist <= sightMaxM && world?.hasLineOfSight?.({ x: body.x, z: body.z }, { x: z.x, z: z.z }))) return false;
+  const clockSec = resolveDangerConfig(config).clockSec;
+  for (const z of getFreshZombies(body, sightMaxM, gameTimeSec, clockSec)) {
+    if (z.dist <= safeM || world?.hasLineOfSight?.({ x: body.x, z: body.z }, { x: z.x, z: z.z })) return false;
   }
   return true;
 }
-export const findNearestThreatZombie = (body, fleeDistM, gameTimeSec, maxAgeSec = 30) => getNearbyRememberedZombies(body, fleeDistM, gameTimeSec, maxAgeSec)[0] || null;
+
 export const isSecuredSafeRoom = (world, bObj) => Boolean(world && bObj && [...(bObj.props?.windowIds || []), ...(bObj.props?.doorIds || [])].some((id) => { const o = world.getObject(id); return o && (o.props?.boarded || o.props?.state === 'barricaded'); }));
 
-// === CAN_CLOSE_DOOR (single door-close eligibility check shared by T1/T3/T5) ===
+// === CAN_CLOSE_DOOR (KEEP 4: checks doorCloseWaitUntil) ===
 export function canCloseDoor(body, world, doorId) {
   const d = (body && world && doorId) ? world.getObject(doorId) : null;
   if (!d || d.kind !== 'door' || isClosedDoor(d) || d.props?.locked || d.props?.state !== 'intact') return false;
   const t = world.getTime?.(); return !(t && (body.doorCloseWaitUntil?.[doorId] ?? 0) > t.day * 24 + t.hourFloat);
 }
+
+// === FIND_REST_TARGET (A12 / N4 / P41: home base wins if reachable; per-bot pick on non-home) ===
 export function findRestTarget(body, world, curTile, isBlacklisted, state = null, config = null) {
-  if (!body.memory) return null;
+  if (!body?.memory) return null;
   const inside = findIndoorsBuilding(body, world, curTile);
   if (inside) {
     const doors = getBuildingDoors(world, inside.obj);
@@ -261,27 +242,32 @@ export function findRestTarget(body, world, curTile, isBlacklisted, state = null
     const canClose = Boolean(openIp && isReachable(world, curTile, openIp));
     return { id: inside.id, doorId: canClose ? openDoor.id : (doors[0]?.id || null), ip: canClose ? openIp : null, insideNow: !canClose };
   }
-  const lc = config?.brain?.ladder || {}; const nowSec = state?.gameTimeSec; const cands = []; const seen = new Set();
+  const nowSec = state?.gameTimeSec; const homeCands = []; const otherCands = []; const seen = new Set();
   const addC = (id, doorId, bObj, ip) => {
-    if (!ip || seen.has(doorId || id) || (Number.isFinite(nowSec) && isTargetGuarded(body, world, ip, nowSec, lc))) return;
+    if (!ip || seen.has(doorId || id) || (Number.isFinite(nowSec) && isGuardedByZombie(body, world, ip, nowSec, config).guarded)) return;
     seen.add(doorId || id); const wPos = world.tileToWorldCenter(ip.tx, ip.tz);
-    cands.push({ id, doorId, ip, secured: isSecuredSafeRoom(world, bObj), dist: Math.hypot(wPos.x - body.x, wPos.z - body.z) });
+    const rec = { id, doorId, ip, secured: isSecuredSafeRoom(world, bObj), dist: Math.hypot(wPos.x - body.x, wPos.z - body.z) };
+    (bObj?.tags?.includes(TAGS.HOME_BASE) ? homeCands : otherCands).push(rec);
   };
   for (const e of body.memory.recall('building', body).slice(0, 10)) {
-    const bObj = isBlacklisted(e.id) ? null : world.getObject(e.id);
+    const bObj = isEntryAvoided(state, e.id, nowSec, isBlacklisted) ? null : world.getObject(e.id);
     if (!bObj || bObj.props?.locked === true) continue;
     for (const d of (bObj.props?.doors || [])) { const dO = d.id ? world.getObject(d.id) : null; if (!d.locked && d.insideTile && !(dO && (dO.props?.state === 'barricaded' || dO.props?.boarded))) addC(e.id, d.id, bObj, { tx: d.insideTile.tx, tz: d.insideTile.tz }); }
   }
   for (const e of body.memory.recall('door', body)) {
-    if (isBlacklisted(e.id) || e.state === 'locked' || e.state === 'barricaded') continue;
+    if (isEntryAvoided(state, e.id, nowSec, isBlacklisted) || e.state === 'locked' || e.state === 'barricaded') continue;
     const dO = world.getObject(e.id); addC(e.id, e.id, dO?.props?.buildingId ? world.getObject(dO.props.buildingId) : null, getTargetIp(world, e.id, ['exit']));
   }
-  cands.sort((a, b) => (a.dist - (a.secured ? 16 : 0)) - (b.dist - (b.secured ? 16 : 0)));
-  for (const c of cands) if (isReachable(world, curTile, c.ip)) return { id: c.id, doorId: c.doorId, ip: c.ip, insideNow: false };
-  return null;
+  homeCands.sort((a, b) => a.dist - b.dist);
+  for (const c of homeCands) if (isReachable(world, curTile, c.ip)) return { id: c.id, doorId: c.doorId, ip: c.ip, insideNow: false };
+  otherCands.sort((a, b) => (a.dist - (a.secured ? 16 : 0)) - (b.dist - (b.secured ? 16 : 0)));
+  const reachableOther = [];
+  for (const c of otherCands) { if (isReachable(world, curTile, c.ip)) { reachableOther.push(c); if (reachableOther.length >= 4) break; } }
+  const picked = pickForBot(reachableOther, body);
+  return picked ? { id: picked.id, doorId: picked.doorId, ip: picked.ip, insideNow: false } : null;
 }
 
-// === FLEE_SPOT_OK ===
+// === FLEE_SPOT_OK & FLEE SHELTER (P13 / KEEP 19 / N2) ===
 export function isFleeSpotOk(body, world, threat, ip) {
   const p = world.tileToWorldCenter(ip.tx, ip.tz); const vx = p.x - body.x, vz = p.z - body.z;
   if (Math.hypot(vx, vz) < 1.5) return false;
@@ -292,31 +278,30 @@ export function isFleeSpotOk(body, world, threat, ip) {
   const t = Math.min(1, t0);
   return Math.hypot(body.x + vx * t - threat.x, body.z + vz * t - threat.z) >= 1.5;
 }
+
 export function findFleeShelterTarget(body, world, curTile, threat, isBlacklisted, state = null, config = null) {
-  if (!body.memory) return null;
-  const candidates = []; const seenDoorIds = new Set();
+  if (!body?.memory) return null;
+  const nowSec = state?.gameTimeSec; const candidates = []; const seenDoorIds = new Set();
   const considerDoor = (memId, doorObj) => {
     if (!doorObj || seenDoorIds.has(doorObj.id)) return;
     seenDoorIds.add(doorObj.id);
-    if (isBlacklisted(memId) || isBlacklisted(doorObj.id) || doorObj.props?.locked || doorObj.props?.state === 'barricaded' || doorObj.props?.boarded) return;
+    if (isEntryAvoided(state, memId, nowSec, isBlacklisted) || isEntryAvoided(state, doorObj.id, nowSec, isBlacklisted) || doorObj.props?.locked || doorObj.props?.state === 'barricaded' || doorObj.props?.boarded) return;
     const ip = getTargetIp(world, doorObj.id, ['exit']);
     if (!ip || !isFleeSpotOk(body, world, threat, ip) || !isReachable(world, curTile, ip)) return;
     const inW = world.tileToWorldCenter(ip.tx, ip.tz);
     const distThreat = threat ? Math.hypot(inW.x - threat.x, inW.z - threat.z) : 50;
     const selfDistThreat = threat ? Math.hypot(body.x - threat.x, body.z - threat.z) : 0;
     const bObj = doorObj.props?.buildingId ? world.getObject(doorObj.props.buildingId) : null;
-    const guarded = Number.isFinite(state?.gameTimeSec) ? isTargetGuarded(body, world, ip, state.gameTimeSec, config?.brain?.ladder) : false;
+    const guarded = Number.isFinite(nowSec) ? isGuardedByZombie(body, world, ip, nowSec, config).guarded : false;
     candidates.push({ id: memId, doorId: doorObj.id, ip, guarded, secured: isSecuredSafeRoom(world, bObj), distSelf: Math.hypot(inW.x - body.x, inW.z - body.z), away: distThreat >= selfDistThreat - 1.5 });
   };
-  for (const entry of body.memory.recall('door', body)) considerDoor(entry.id, world.getObject(entry.id));
-  for (const entry of body.memory.recall('building', body).slice(0, 8)) { const bObj = world.getObject(entry.id); if (bObj && bObj.props?.locked !== true) for (const d of getBuildingDoors(world, bObj)) considerDoor(entry.id, d); }
+  for (const e of body.memory.recall('door', body)) considerDoor(e.id, world.getObject(e.id));
+  for (const e of body.memory.recall('building', body).slice(0, 8)) { const bObj = world.getObject(e.id); if (bObj && bObj.props?.locked !== true) for (const d of getBuildingDoors(world, bObj)) considerDoor(e.id, d); }
   const valid = candidates.filter((c) => c && c.ip && Number.isFinite(c.distSelf));
   if (!valid.length) return null;
   valid.sort((a, b) => {
-    const ga = Boolean(a?.guarded), gb = Boolean(b?.guarded);
-    if (ga !== gb) return ga ? 1 : -1;
-    const aa = Boolean(a?.away), ab = Boolean(b?.away);
-    if (aa !== ab) return aa ? -1 : 1;
+    const ga = Boolean(a?.guarded), gb = Boolean(b?.guarded); if (ga !== gb) return ga ? 1 : -1;
+    const aa = Boolean(a?.away), ab = Boolean(b?.away); if (aa !== ab) return aa ? -1 : 1;
     const da = (Number.isFinite(a?.distSelf) ? a.distSelf : Infinity) - (a?.secured ? 4 : 0);
     const db = (Number.isFinite(b?.distSelf) ? b.distSelf : Infinity) - (b?.secured ? 4 : 0);
     return (Number.isFinite(da) && Number.isFinite(db)) ? (da - db) : (Number.isFinite(da) ? -1 : (Number.isFinite(db) ? 1 : 0));
@@ -324,7 +309,6 @@ export function findFleeShelterTarget(body, world, curTile, threat, isBlackliste
   return valid[0];
 }
 
-// === FARTHEST_TILE ===
 export function pickFarthestTile(body, world, threat) {
   const cur = body.getTile(world); const spots = [];
   for (let dz = -10; dz <= 10; dz += 1) for (let dx = -10; dx <= 10; dx += 1) {
@@ -335,6 +319,7 @@ export function pickFarthestTile(body, world, threat) {
   for (const sp of spots.slice(0, 12)) if (isReachable(world, cur, sp.tile)) return sp.tile;
   return null;
 }
+
 export function pickFleeAwayTile(body, world, threat, radiusM = 24) {
   const curTile = body.getTile(world); const { size, tileSizeM } = world.getMapInfo();
   const dx = threat ? (body.x - threat.x) : 1; const dz = threat ? (body.z - threat.z) : 0;
@@ -350,42 +335,50 @@ export function pickFleeAwayTile(body, world, threat, radiusM = 24) {
   }
   return pickFarthestTile(body, world, threat);
 }
-export function pickExploreTile(body, world, rng, cfg, visitedSet, isBlacklisted, preferBuildings, state = null) {
+
+// === EXPLORE TILE (A16 / N4 / P42: seeded by botIndex so bots fan out) ===
+export function pickExploreTile(body, world, rng, cfg, visitedSet, isBlacklisted, preferBuildings, state = null, config = null) {
   const curTile = body.getTile(world); const { size, tileSizeM } = world.getMapInfo();
   const rTiles = Math.max(4, Math.floor((cfg?.exploreRadiusM ?? 60) / Math.max(1, tileSizeM)));
   const minTiles = Math.max(1, Math.min(rTiles, Math.floor(Number(cfg?.exploreMinTiles ?? 4))));
-  const lc = cfg?.ladder || {}; const nowSec = state?.gameTimeSec;
+  const nowSec = state?.gameTimeSec; const botIdx = getBotIndex(body);
   if (body.memory && (preferBuildings || (rng && rng.next() < 0.35))) {
+    const doorCands = [];
     for (const d of body.memory.recall('door', body)) {
-      if (isBlacklisted(d.id) || d.state === 'locked' || d.state === 'barricaded') continue;
+      if (isEntryAvoided(state, d.id, nowSec, isBlacklisted) || d.state === 'locked' || d.state === 'barricaded') continue;
       const inside = getTargetIp(world, d.id, ['exit']);
-      if (!inside || visitedSet.has(`${inside.tx},${inside.tz}`) || isTargetGuarded(body, world, inside, nowSec, lc)) continue;
+      if (!inside || visitedSet.has(`${inside.tx},${inside.tz}`) || isGuardedByZombie(body, world, inside, nowSec, config).guarded) continue;
       const dist = Math.hypot(inside.tx - curTile.tx, inside.tz - curTile.tz);
-      if (dist >= minTiles && dist <= rTiles && isReachable(world, curTile, inside)) return inside;
+      if (dist >= minTiles && dist <= rTiles && isReachable(world, curTile, inside)) { doorCands.push(inside); if (doorCands.length >= 4) break; }
     }
+    if (doorCands.length) return pickForBot(doorCands, body);
   }
-  const randInt = (lo, hi) => (rng ? rng.int(lo, hi) : lo + Math.floor((hi - lo) * 0.5));
-  let fallback = null;
-  for (let i = 0; i < 32; i += 1) {
-    const tx = Math.max(1, Math.min(size - 2, curTile.tx + randInt(-rTiles, rTiles)));
-    const tz = Math.max(1, Math.min(size - 2, curTile.tz + randInt(-rTiles, rTiles)));
+  const baseAng = botIdx * Math.PI * 0.5; const freshPicks = []; let fallback = null;
+  for (let i = 0; i < 36; i += 1) {
+    const jitter = rng ? (rng.next() - 0.5) * (i < 16 ? Math.PI * 0.75 : Math.PI * 2) : ((i * 0.618) % 1) * Math.PI * 2;
+    const rad = minTiles + (rng ? rng.next() : ((i % 7) / 7)) * Math.max(1, rTiles - minTiles);
+    const tx = Math.max(1, Math.min(size - 2, Math.round(curTile.tx + Math.cos(baseAng + jitter) * rad)));
+    const tz = Math.max(1, Math.min(size - 2, Math.round(curTile.tz + Math.sin(baseAng + jitter) * rad)));
     const dist = Math.hypot(tx - curTile.tx, tz - curTile.tz);
-    if (dist < minTiles || dist > rTiles || !world.isWalkable(tx, tz) || isTargetGuarded(body, world, { tx, tz }, nowSec, lc)) continue;
+    if (dist < minTiles || dist > rTiles || !world.isWalkable(tx, tz) || isGuardedByZombie(body, world, { tx, tz }, nowSec, config).guarded) continue;
     const fresh = !visitedSet.has(`${tx},${tz}`);
-    if (!fresh && i < 22) continue;
-    if (isReachable(world, curTile, { tx, tz })) { if (fresh) return { tx, tz }; fallback = { tx, tz }; }
+    if (!fresh && i < 24) continue;
+    if (isReachable(world, curTile, { tx, tz })) { if (fresh) { freshPicks.push({ tx, tz }); if (freshPicks.length >= 4) break; } else if (!fallback) fallback = { tx, tz }; }
   }
+  if (freshPicks.length) return pickForBot(freshPicks, body);
   if (fallback) return fallback;
+  const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1]];
   for (const r of [minTiles, minTiles + 2, minTiles + 4]) {
-    for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [-r, r], [r, -r], [-r, -r]]) {
-      const cand = { tx: Math.max(1, Math.min(size - 2, curTile.tx + dx)), tz: Math.max(1, Math.min(size - 2, curTile.tz + dz)) };
-      if (Math.hypot(cand.tx - curTile.tx, cand.tz - curTile.tz) >= minTiles && world.isWalkable(cand.tx, cand.tz) && !isTargetGuarded(body, world, cand, nowSec, lc) && isReachable(world, curTile, cand)) return cand;
+    for (let k = 0; k < dirs.length; k += 1) {
+      const [dx, dz] = dirs[(k + botIdx * 2) % dirs.length];
+      const cand = { tx: Math.max(1, Math.min(size - 2, curTile.tx + dx * r)), tz: Math.max(1, Math.min(size - 2, curTile.tz + dz * r)) };
+      if (Math.hypot(cand.tx - curTile.tx, cand.tz - curTile.tz) >= minTiles && world.isWalkable(cand.tx, cand.tz) && !isGuardedByZombie(body, world, cand, nowSec, config).guarded && isReachable(world, curTile, cand)) return cand;
     }
   }
   return null;
 }
 
-// === BREAK_OUT ===
+// === BREAK_OUT (P32) ===
 export function breakOutGoal(world, curTile, indoors, need, needVal, score, tier = 5) {
   const door = indoors ? getBuildingDoors(world, indoors.obj).find((d) => d.props?.state === 'barricaded' || d.props?.boarded) : null;
   const ip = door ? getTargetIp(world, door.id, ['exit']) : null;

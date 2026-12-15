@@ -1,17 +1,16 @@
 // === REPLAY ===
-// Pure deterministic ?replay= driver: feeds logged AI goals at their recorded gameTimeSec
-// through the same AI_GOAL_HOOK (brain.setAiGoal) with ZERO API calls and ZERO key reads.
-// Works at any clock speed (1x / 2x / 4x). Zero Three.js, zero DOM, zero window.
+// Pure deterministic ?replay= driver: feeds logged AI projectPlan decisions at their recorded
+// gameTimeSec with ZERO API calls and ZERO key reads. Works at any clock speed (1x / 2x / 4x).
+// Old logs with legacy goal entries load cleanly and are safely ignored. Zero Three/DOM/window.
 
 import { validateReplayLog } from './decisionLog.js';
 
 // === CREATE_REPLAY_DRIVER ===
-export function createReplayDriver(rawLog, { config = null } = {}) {
+export function createReplayDriver(rawLog) {
   const chk = validateReplayLog(rawLog);
   if (!chk.ok) return null;
 
   const log = chk.log;
-  const goalTtlSec = Math.max(30, Number(config?.ai?.goalTtlGameSec ?? 600));
   const queue = log.entries
     .filter((e) => e.source === 'ai' && e.goal)
     .map((e) => ({ ...e }))
@@ -45,14 +44,10 @@ export function createReplayDriver(rawLog, { config = null } = {}) {
       if (entry.goal === 'projectPlan' && entry.targetId && brain && typeof brain.setAiProjectPlan === 'function') {
         const ids = String(entry.targetId).split('>').map((s) => s.trim()).filter(Boolean);
         if (ids.length) {
-          brain.setAiProjectPlan(ids, null, entry.note || null);
+          brain.setAiProjectPlan(ids, Math.floor(Number(entry.gameTimeSec || 0) / 86400) + 1, entry.note || null);
           appliedCount += 1;
           appliedNow += 1;
         }
-      } else if (brain && typeof brain.setAiGoal === 'function') {
-        brain.setAiGoal({ goal: entry.goal, targetId: entry.targetId, expiresGameSec: nowSec + goalTtlSec });
-        appliedCount += 1;
-        appliedNow += 1;
       }
     }
     return appliedNow;
@@ -85,7 +80,6 @@ export async function loadReplaySource(replayParam, { runSaveStore = null, fetch
     return validateReplayLog(saved.decisionLog);
   }
 
-  // Only allow relative paths (never external hosts or provider URLs)
   if (/^[a-z]+:/i.test(param) || param.startsWith('//')) {
     return { ok: false, reason: 'replay_url_must_be_relative', log: null };
   }

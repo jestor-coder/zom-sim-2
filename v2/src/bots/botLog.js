@@ -133,6 +133,10 @@ export function createBotLog(maxEntries = 1000, config = null) {
       line = `[review] ${botId} ${targetStr}`;
     } else if (action === 'wave') {
       line = `[wave] ${targetStr}`;
+    } else if (action === 'danger') {
+      line = `[danger] ${botId} ${targetStr}`;
+    } else if (action === 'avoid') {
+      line = `[avoid] ${botId} ${targetStr}`;
     } else if (action === 'moveTo' && !ok) {
       const tId = String(result?.targetId || targetStr);
       const fromStr = result?.fromTile ? `(${result.fromTile.tx},${result.fromTile.tz})` : '';
@@ -158,7 +162,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
     }
 
     if (action === 'plan' || action === 'review' || action === 'replan') { planHistory.push(line); if (planHistory.length > 24) planHistory.shift(); }
-    if (action !== 'need' && action !== 'goal' && action !== 'zombie' && action !== 'bite' && action !== 'plan' && action !== 'plan_skip' && action !== 'commit' && action !== 'replan' && action !== 'review' && action !== 'wave' &&
+    if (action !== 'need' && action !== 'goal' && action !== 'zombie' && action !== 'bite' && action !== 'plan' && action !== 'plan_skip' && action !== 'commit' && action !== 'replan' && action !== 'review' && action !== 'wave' && action !== 'danger' && action !== 'avoid' &&
         action !== 'death' && action !== 'noise' && action !== 'kill' && action !== 'equip' && action !== 'cam' && action !== 'stuck' && action !== 'pinDiag') {
       if (!counts[action]) counts[action] = { pass: 0, fail: 0 };
       if (ok) counts[action].pass += 1;
@@ -166,7 +170,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
     }
 
     const moveTargetKey = (action === 'moveTo' && !ok) ? String(result?.targetId || targetStr) : null;
-    if (!ok && action !== 'need' && action !== 'goal' && action !== 'zombie' && action !== 'noise' && action !== 'stuck' && action !== 'pinDiag' && action !== 'plan' && action !== 'plan_skip' && action !== 'commit' && action !== 'replan' && action !== 'review' && action !== 'wave') {
+    if (!ok && action !== 'need' && action !== 'goal' && action !== 'zombie' && action !== 'noise' && action !== 'stuck' && action !== 'pinDiag' && action !== 'plan' && action !== 'plan_skip' && action !== 'commit' && action !== 'replan' && action !== 'review' && action !== 'wave' && action !== 'danger' && action !== 'avoid') {
       if (!actionFailStats[action]) actionFailStats[action] = { byReason: {}, byTarget: {} };
       const tKey = String(result?.targetId || targetStr);
       actionFailStats[action].byReason[reason] = (actionFailStats[action].byReason[reason] || 0) + 1;
@@ -242,7 +246,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
   }
 
   function formatDownloadLog(meta = {}) {
-    const version = meta.version || 'v2.L3.14.2';
+    const version = meta.version || 'v2.L3.15.0';
     const seed = meta.seed ?? '-';
     const mapId = meta.mapId || 'town';
     const date = meta.date || new Date().toISOString();

@@ -11,8 +11,8 @@ import { valueNow, keepOrGive } from '../bots/itemValue.js';
 import { seedLocalTownKnowledge } from '../bots/placeRep.js';
 import { createAnimTrackState, decideBotAnim } from '../bots/animState.js';
 import { createZombieBody } from '../zombies/zombieBody.js';
-import { buildObservation } from '../ai/observe.js';
-import { buildGoalMenu } from '../ai/goals.js';
+import { executeBuildingEnterArrival } from '../bots/lookAround.js';
+import { getTargetIp, isReachable } from '../bots/targetFinders.js';
 import { makeL3Sandbox } from './worldCheckL3Step2Heavy.js';
 import { checkL3ValueMultiDayRun } from './worldCheckL3ValueHeavy.js';
 
@@ -144,7 +144,7 @@ export function checkL3UpgradeByPhase(options = {}) {
   };
 }
 
-// === WC-L3-30: LOOK-AROUND SWEEPS UNSWEPT BUILDING WHEN SAFE; SKIPS IF ZOMBIE <= 8M ===
+// === WC-L3-30: ARRIVAL SWEEP (P23/N3) SWEEPS <= CAP ON GEAR_ENTER; THREAT CANCELS & MARKS SWEPT ===
 export function checkL3LookAroundSweep(options = {}) {
   const sb = makeL3Sandbox(options, 1330);
   if (!sb) return { pass: false, details: 'rawMap missing' };
@@ -155,39 +155,40 @@ export function checkL3LookAroundSweep(options = {}) {
   if (!pol || !door?.props?.insideTile) return { pass: false, details: 'missing police_station door' };
   const inW = world.tileToWorldCenter(door.props.insideTile.tx, door.props.insideTile.tz);
 
-  // 1. Safe sweep inside unswept police_station
+  // 1. Arrival on gear_enter sweeps containers up to gearTripMaxContainers and marks building swept
   const bot = createBotBody({ id: 'b_sweep', x: inW.x, z: inW.z, hp: 100, hunger: 95, thirst: 95, energy: 95, fear: 0, config, botLog: bots.botLog });
   seedLocalTownKnowledge(bot, world, config);
   bot.addItem('fire_axe', 1); equipBest(bot, config);
-  bot.facePoint(pol.pose.x, pol.pose.z);
-  bot.memory.scan(bot, world, world, 0, config, { force: true });
-
   const brain = createNeedsBrain(0);
+  brain.setAiProjectPlan(['gearUpgrade'], 1);
   for (let i = 0; i < 320; i += 1) {
     const tSec = (i + 1) * 18;
     brain.tick(bot, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: tSec, gameSec: 18 });
-    const polMem = bot.memory.get(pol.id);
-    if (polMem && polMem.swept) break;
+    if (bot.memory.get(pol.id)?.swept) break;
   }
   const searchedEntries = bot.memory.recall(null, bot).filter((e) => e.searched && e.buildingId === pol.id);
-  const cap = Number(config?.values?.lookAroundMaxContainers ?? 4);
+  const cap = Number(config?.values?.gearTripMaxContainers ?? 6);
   const safeSweepOk = searchedEntries.length >= 1 && searchedEntries.length <= cap && Boolean(bot.memory.get(pol.id)?.swept);
 
-  // 2. With a zombie within 8 m -> must NOT sweep
-  const bThreat = createBotBody({ id: 'b_thr', x: inW.x, z: inW.z, hp: 100, hunger: 95, thirst: 95, energy: 95, fear: 40, config });
+  // 2. Arrival with a zombie within 8 m cancels sweep AND marks building swept (KEEP fix 3 / P23)
+  const bThreat = createBotBody({ id: 'b_thr', x: inW.x, z: inW.z, hp: 100, hunger: 95, thirst: 95, energy: 95, fear: 0, config });
   seedLocalTownKnowledge(bThreat, world, config);
   const zNear = createZombieBody({ id: 'z_near_sw', x: inW.x + 5.0, z: inW.z, config });
-  bThreat.memory.seed({ id: zNear.id, kind: 'zombie', x: zNear.x, z: zNear.z, state: 'CHASE', seenAt: 0 });
-  const brThr = createNeedsBrain(1);
-  brThr.tick(bThreat, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 18, gameSec: 18, zombies: [zNear] });
-  const noSweepWithThreat = brThr.getGoal()?.name !== 'lookAround';
+  bThreat.memory.seed({ id: zNear.id, kind: 'zombie', x: zNear.x, z: zNear.z, state: 'CHASE', seenAt: 18 });
+  const stThr = { gameTimeSec: 18, goal: { tier: 5, name: 'upgradeGear', targetId: pol.id, plan: 'gear_enter' }, sweptBuildings: {}, sweep: null };
+  let cleared = false;
+  executeBuildingEnterArrival(stThr, bThreat, world, bots.botLog, config, { criticalAt: 10, ladder: { hpCriticalAt: 25 } }, {
+    clearGoal: () => { cleared = true; stThr.goal = null; },
+    getTargetIp, isReachable, isBlacklisted: () => false,
+  }, { isGearTrip: true });
+  const threatCancelledAndMarked = cleared && Boolean(stThr.sweptBuildings[pol.id]) && Boolean(bThreat.memory.get(pol.id)?.swept);
 
-  const pass = safeSweepOk && noSweepWithThreat;
+  const pass = safeSweepOk && threatCancelledAndMarked;
   return {
     pass,
     details: pass
-      ? `swept ${searchedEntries.length}<=${cap} containers in ${pol.id} & remembered contents; zombie<=8m skipped sweep`
-      : `searched=${searchedEntries.length} swept=${bot.memory.get(pol.id)?.swept} noThr=${noSweepWithThreat}(${brThr.getGoal()?.name})`,
+      ? `gear_enter swept ${searchedEntries.length}<=${cap} containers in ${pol.id}; zombie<=8m cancelled & marked swept`
+      : `searched=${searchedEntries.length} swept=${bot.memory.get(pol.id)?.swept} thrCancel=${threatCancelledAndMarked}`,
   };
 }
 
@@ -225,18 +226,12 @@ export function checkL3HungrySearchTargetsUnsearched(options = {}) {
   const goal = brain.getGoal();
   const pickedFurn = Boolean(goal && goal.name === 'eatFood' && (goal.targetId === furns[0].id || goal.targetId === furns[1].id));
 
-  // Verify AI menu also offers the unsearched furniture containers, NOT the emptied car
-  const obs = buildObservation(bot, world, clock, config, { currentGoal: goal });
-  const menu = buildGoalMenu(obs, config);
-  const menuEatIds = menu.filter((m) => m.goal === 'eatFood' && m.targetId).map((m) => m.targetId);
-  const menuOk = menuEatIds.includes(furns[0].id) && !menuEatIds.includes(car.id);
-
-  const pass = pickedFurn && menuOk;
+  const pass = pickedFurn;
   return {
     pass,
     details: pass
-      ? `hungry bot targeted ${goal.targetId} (not ${car.id}); AI menu=[${menuEatIds.join(',')}]`
-      : `goal=${goal?.name}/${goal?.targetId} menu=[${menuEatIds.join(',')}]`,
+      ? `hungry bot targeted ${goal.targetId} (not ${car.id})`
+      : `goal=${goal?.name}/${goal?.targetId}`,
   };
 }
 
@@ -284,7 +279,7 @@ export function checkL3AnimRecoveryAndLog(options = {}) {
   const bLog = createBotLog();
   bLog.setAnimInfo('bot1', 'Characters_Matt', 12);
   bLog.setAnimState('bot1', curAnim, inOneShot);
-  const logTxt = bLog.formatDownloadLog({ version: 'v2.L3.14.0', seed: 1332 });
+  const logTxt = bLog.formatDownloadLog({ version: 'v2.L3.15.0', seed: 1332 });
   const logHasAnim = logTxt.includes('--- Animations ---') && logTxt.includes(`anim=${curAnim}`) && logTxt.includes('oneShot=no');
 
   const liveProbe = options.l3ValueAnimProbe?.live ? options.l3ValueAnimProbe : null;
@@ -302,8 +297,8 @@ export function runL3ValueChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-27', 'L3: valueNow (hunger/copies/no-ammo) & keepOrGive trade math', () => checkL3ItemValues(options)));
   results.push(runCheck('WC-L3-28', 'L3: spawn knows police_station location+rep but 0 container contents', () => checkL3PlaceRepAtSpawn(options)));
   results.push(runCheck('WC-L3-29', 'L3: upgrade phase targets police_station; settle skips; unarmed uses gearUp', () => checkL3UpgradeByPhase(options)));
-  results.push(runCheck('WC-L3-30', 'L3: safe indoor look-around sweeps <=cap; zombie <=8m skips sweep', () => checkL3LookAroundSweep(options)));
-  results.push(runCheck('WC-L3-31', 'L3: hungry bot & AI menu target unsearched furniture over emptied car', () => checkL3HungrySearchTargetsUnsearched(options)));
+  results.push(runCheck('WC-L3-30', 'L3: gear_enter arrival sweeps <=cap; zombie <=8m cancels & marks swept', () => checkL3LookAroundSweep(options)));
+  results.push(runCheck('WC-L3-31', 'L3: hungry bot targets unsearched furniture over emptied car', () => checkL3HungrySearchTargetsUnsearched(options)));
   results.push(runCheck('WC-L3-32', 'L3: moving bot plays walk/run <=1s after vault & attack; log shows anim+oneShot', () => checkL3AnimRecoveryAndLog(options)));
   results.push(runCheck('WC-L3-33', 'L3: 5d headless run (AI off) visits police_station, 0 unneeded starve deaths', () => checkL3ValueMultiDayRun(options)));
 }

@@ -1,11 +1,10 @@
 // === WORLD_CHECK_L3_STEP1 ===
-// Pure Layer 3 Step 1 verification checks (all light on startup, NO network calls):
+// Pure Layer 3 Step 1 verification checks (light on startup, NO network calls):
 // WC-L3-01: buildObservation uses only needs, inventory & perceived/remembered objects.
-// WC-L3-02: buildGoalMenu lists only observed targetIds; tree -> gatherWood; chopped/forgotten absent.
-// WC-L3-03: validateGoalReply accepts valid menu JSON & rejects invalid JSON/goal/target without throwing.
-// WC-L3-04: buildPrompt contains menu + observation, no key-like text; getAiSettings defaults enabled:false.
+// (WC-L3-02 & WC-L3-03 removed in v2.L3.15.0 — legacy per-goal AI menu removed in L5.)
+// WC-L3-04: buildProjectPlanPrompt has neutral sections, no key-like text; getAiSettings defaults enabled:false.
 // WC-L3-05: enabled:true vs enabled:false produces identical 1h headless bot goals & positions.
-// WC-L3-06: flee/hide hysteresis keeps flee or hide >= 20 game-seconds while threat stays.
+// WC-L3-06: N1 dangerModel enters <=12m, holds indoors <=20m inside clockSec, clears past clockSec.
 // WC-L3-07: forced-fail sample produces FAIL TRACE with hourly samples & last logs under cap, no keys.
 
 import { createRng } from '../core/rng.js';
@@ -17,8 +16,9 @@ import { createBotManager } from '../bots/botManager.js';
 import { createNeedsBrain } from '../bots/needsBrain.js';
 import { createZombieBody } from '../zombies/zombieBody.js';
 import { buildObservation } from '../ai/observe.js';
-import { buildGoalMenu, validateGoalReply } from '../ai/goals.js';
-import { buildPrompt } from '../ai/prompt.js';
+import { buildProjectPlanPrompt } from '../ai/prompt.js';
+import { PROJECT_IDS } from '../bots/projects.js';
+import { resolveDangerConfig } from '../bots/dangerModel.js';
 import { getAiSettings, saveAiSettings, clearAiSettings, hasAiStorage, hasSavedAiSettings } from '../ui/aiModal.js';
 import { createFailTraceCollector, formatFailTracesFromReport } from './failTrace.js';
 
@@ -83,76 +83,7 @@ export function checkL3ObservationMemoryOnly(options = {}) {
   };
 }
 
-// === WC-L3-02: GOAL MENU LISTS ONLY OBSERVED TARGETS; CHOPPED/FORGOTTEN TREE DROPPED ===
-export function checkL3GoalMenuValidity(options = {}) {
-  const sb = makeSandbox(options, 1302);
-  if (!sb) return { pass: false, details: 'rawMap missing' };
-  const { world, bots, clock, config } = sb;
-
-  const tree = world.objectsWith(TAGS.CHOPPABLE).find((t) => t.props?.alive !== false && t.interactionPoints?.chop);
-  if (!tree) return { pass: false, details: 'no choppable tree found' };
-
-  const bot = bots.spawn()[0];
-  const ip = tree.interactionPoints.chop;
-  const pos = world.tileToWorldCenter(ip.tx, ip.tz);
-  bot.x = pos.x; bot.z = pos.z; bot.clearPath();
-  bot.facePoint(tree.pose.x, tree.pose.z);
-  bot.memory.clear();
-  bot.memory.scan(bot, world, world, 0, config, { force: true });
-
-  const obs1 = buildObservation(bot, world, clock, config);
-  const menu1 = buildGoalMenu(obs1, config);
-  const remIds1 = new Set(obs1.remembered.map((r) => r.id));
-  const onlyObsTargets = menu1.every((m) => m.targetId === null || remIds1.has(m.targetId));
-  const hasTreeGoal = menu1.some((m) => m.goal === 'gatherWood' && m.targetId === tree.id);
-
-  world.setTreeAlive(tree.id, false, { silent: true });
-  bot.memory.scan(bot, world, world, 60, config, { force: true });
-  const menuChopped = buildGoalMenu(buildObservation(bot, world, clock, config), config);
-  const choppedGone = !menuChopped.some((m) => m.goal === 'gatherWood' && m.targetId === tree.id);
-
-  bot.memory.update(tree.id, null);
-  const menuForgotten = buildGoalMenu(buildObservation(bot, world, clock, config), config);
-  const forgottenGone = !menuForgotten.some((m) => m.targetId === tree.id);
-
-  const pass = onlyObsTargets && hasTreeGoal && choppedGone && forgottenGone;
-  return {
-    pass,
-    details: pass
-      ? `menu(${menu1.length}) targets subset of obs; ${tree.id} listed->chopped/forgotten removed`
-      : `subset=${onlyObsTargets} tree=${hasTreeGoal} chop=${choppedGone} forget=${forgottenGone}`,
-  };
-}
-
-// === WC-L3-03: VALIDATE_GOAL_REPLY ACCEPTS VALID & REJECTS INVALID WITHOUT THROWING ===
-export function checkL3ValidateGoalReply() {
-  const menu = [
-    { goal: 'gatherWood', targetId: 'tree_01' },
-    { goal: 'explore', targetId: null },
-  ];
-  const rOk = validateGoalReply(JSON.stringify({ goal: 'gatherWood', targetId: 'tree_01' }), menu);
-  const rOkNull = validateGoalReply(JSON.stringify({ goal: 'explore', targetId: null }), menu);
-  const rBadJson = validateGoalReply('{not valid json', menu);
-  const rBadGoal = validateGoalReply(JSON.stringify({ goal: 'flyToMars', targetId: null }), menu);
-  const rBadTarget = validateGoalReply(JSON.stringify({ goal: 'gatherWood', targetId: 'tree_999' }), menu);
-  const rMissTarget = validateGoalReply(JSON.stringify({ goal: 'gatherWood', targetId: null }), menu);
-
-  const pass =
-    rOk.ok && rOk.goal === 'gatherWood' && rOk.targetId === 'tree_01' &&
-    rOkNull.ok && rOkNull.goal === 'explore' && rOkNull.targetId === null &&
-    !rBadJson.ok && Boolean(rBadJson.reason) &&
-    !rBadGoal.ok && Boolean(rBadGoal.reason) &&
-    !rBadTarget.ok && Boolean(rBadTarget.reason) &&
-    !rMissTarget.ok && Boolean(rMissTarget.reason);
-  return {
-    pass,
-    details: pass
-      ? 'valid accepted; invalid JSON, unknown goal, bad/missing target rejected with reasons'
-      : `ok=${rOk.ok}/${rOkNull.ok} bad=${rBadJson.reason}|${rBadGoal.reason}|${rBadTarget.reason}|${rMissTarget.reason}`,
-  };
-}
-
-// === WC-L3-04: PROMPT CONTAINS MENU + OBSERVATION, NO KEY-LIKE TEXT; SETTINGS DEFAULT DISABLED ===
+// === WC-L3-04: DAWN PROMPT HAS 8 NEUTRAL SECTIONS, NO KEY-LIKE TEXT; DEFAULTS DISABLED ===
 export function checkL3PromptAndDefaults(options = {}) {
   const sb = makeSandbox(options, 1304);
   if (!sb) return { pass: false, details: 'rawMap missing' };
@@ -160,12 +91,12 @@ export function checkL3PromptAndDefaults(options = {}) {
 
   const bot = bots.spawn()[0];
   bot.memory.scan(bot, world, world, 0, config, { force: true });
-  const obs = buildObservation(bot, world, clock, config, { currentGoal: bots.getBotGoal(bot.id) });
-  const menu = buildGoalMenu(obs, config);
-  const prompt = buildPrompt(obs, menu);
+  const br = bots.getBotBrain(bot.id);
+  const brainState = typeof br?.serialize === 'function' ? br.serialize() : null;
+  const prompt = buildProjectPlanPrompt({ body: bot, world, clock, brainState, config }, PROJECT_IDS);
 
-  const hasObs = prompt.includes('OBSERVATION:') && prompt.includes(obs.botId) && prompt.includes('hunger:');
-  const hasMenu = prompt.includes('MENU') && prompt.includes('"explore"');
+  const hasSections = ['RULES:', 'SCHEDULE:', 'RUNWAY:', 'STATE:', 'PLACES:', 'PROJECTS:', 'YESTERDAY:', 'YOUR_LAST_NOTE:'].every((s) => prompt.includes(s));
+  const hasBot = prompt.includes(`bot=${bot.id}`) && prompt.includes('hunger=');
   const noKeys = !KEY_LIKE_RE.test(prompt);
 
   const defCheck = withPreservedAiStorage(config, (hasStore) => {
@@ -174,16 +105,16 @@ export function checkL3PromptAndDefaults(options = {}) {
     return { ok: s.enabled === false, hasStore };
   });
 
-  const pass = hasObs && hasMenu && noKeys && defCheck.ok;
+  const pass = hasSections && hasBot && noKeys && defCheck.ok;
   return {
     pass,
     details: pass
-      ? `prompt(${prompt.length}c) has obs+menu, no keys; default enabled=false (${defCheck.hasStore ? 'storage' : 'headless'})`
-      : `obs=${hasObs} menu=${hasMenu} noKeys=${noKeys} def=${defCheck.ok}`,
+      ? `dawn prompt(${prompt.length}c) has 8 sections, no keys; default enabled=false (${defCheck.hasStore ? 'storage' : 'headless'})`
+      : `sec=${hasSections} bot=${hasBot} noKeys=${noKeys} def=${defCheck.ok}`,
   };
 }
 
-// === WC-L3-05: SAVED AI ENABLED=TRUE CHANGES ZERO BEHAVIOUR IN STEP 1 (1 GAME HOUR) ===
+// === WC-L3-05: SAVED AI ENABLED=TRUE WITHOUT FETCH CHANGES ZERO BEHAVIOUR (1 GAME HOUR) ===
 export function checkL3NoBehaviourChange(options = {}) {
   const runOneHour = () => {
     const sb = makeSandbox(options, 1305);
@@ -224,8 +155,8 @@ export function checkL3NoBehaviourChange(options = {}) {
   };
 }
 
-// === WC-L3-06: FLEE/HIDE HYSTERESIS HOLDS >= 20 GAME-SECONDS WHILE THREAT STAYS ===
-export function checkL3FleeHideHysteresis(options = {}) {
+// === WC-L3-06: N1 DANGER MODEL HOLDS T1 WITHIN danger.clockSec & EXITS CLEANLY ON CLEAR ===
+export function checkL3DangerModelClockHold(options = {}) {
   const sb = makeSandbox(options, 1306);
   if (!sb) return { pass: false, details: 'rawMap missing' };
   const { world, bots, rng, config } = sb;
@@ -234,75 +165,46 @@ export function checkL3FleeHideHysteresis(options = {}) {
   const door = home?.props?.doorIds?.[0] ? world.getObject(home.props.doorIds[0]) : null;
   if (!home || !door?.props?.insideTile) return { pass: false, details: 'missing home_base/door' };
 
-  const inTile = door.props.insideTile;
-  const fp = home.footprint;
-  let startTile = inTile;
-  let bestDist = -1;
-  for (let z = fp.tz + 1; z < fp.tz + fp.d - 1; z += 1) {
-    for (let x = fp.tx + 1; x < fp.tx + fp.w - 1; x += 1) {
-      if (!world.isWalkable(x, z)) continue;
-      const d = Math.abs(x - inTile.tx) + Math.abs(z - inTile.tz);
-      if (d > bestDist && world.findPath({ tx: x, tz: z }, inTile)) {
-        bestDist = d;
-        startTile = { tx: x, tz: z };
-      }
-    }
-  }
-
-  const startW = world.tileToWorldCenter(startTile.tx, startTile.tz);
-  const bot = createBotBody({ id: 'bot3', x: startW.x, z: startW.z, hp: 100, hunger: 90, thirst: 90, energy: 90, fear: 100, config });
+  const inW = world.tileToWorldCenter(door.props.insideTile.tx, door.props.insideTile.tz);
+  const bot = createBotBody({ id: 'bot3', x: inW.x, z: inW.z, hp: 100, hunger: 90, thirst: 90, energy: 90, fear: 0, config });
   while (bot.hasItem('wood', 1)) bot.removeItem('wood', 1);
   world.setTag(door.id, 'door_open', false, { silent: true });
   world.setTag(door.id, TAGS.BLOCKS_MOVE, true, { silent: true });
 
-  const dirX = home.pose.x >= startW.x ? 1 : -1;
-  const zThreat = createZombieBody({ id: 'z_hyst', x: startW.x + dirX * 5.0, z: startW.z, config });
+  const dCfg = resolveDangerConfig(config);
+  const zNear = createZombieBody({ id: 'z_dng', x: inW.x + 3.0, z: inW.z, config });
   bot.memory.restore({
-    lastScanAt: 0,
-    lastOriginX: startW.x,
-    lastOriginZ: startW.z,
+    lastScanAt: 0, lastOriginX: inW.x, lastOriginZ: inW.z,
     objects: [
-      { id: home.id, kind: 'building', x: home.pose.x, z: home.pose.z, state: 'intact', seenAt: 0 },
+      { id: home.id, kind: 'building', x: home.pose.x, z: home.pose.z, state: 'swept', swept: true, seenAt: 0 },
       { id: door.id, kind: 'door', x: door.pose.x, z: door.pose.z, state: 'closed', seenAt: 0 },
-      { id: zThreat.id, kind: 'zombie', x: startW.x + dirX * 5.0, z: startW.z, state: 'CHASE', seenAt: 0 },
+      { id: zNear.id, kind: 'zombie', x: zNear.x, z: zNear.z, state: 'CHASE', seenAt: 10 },
     ],
     noises: [],
   });
 
-  const holdSec = Number(config?.brain?.fleeHideHoldSec ?? 180);
-  const stepSec = Math.max(4, Math.floor(holdSec / 10));
-  const fastCfg = { ...(config || {}), brain: { ...(config?.brain || {}), rethinkEveryGameSec: stepSec, fleeHideHoldSec: holdSec } };
   const brain = createNeedsBrain(2);
+  // 1. Enter T1 at t=10 (3m <= escapeDoorThreatM)
+  brain.tick(bot, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 10, gameSec: 10, zombies: [zNear] });
+  const enteredT1 = brain.getGoal()?.tier === 1;
 
-  let prevGoal = null;
-  const switchTimes = [];
-  let tSec = 0;
-  for (let step = 0; step < 26; step += 1) {
-    tSec += stepSec;
-    bot.fear = 100;
-    const wantFlee = prevGoal === 'hide';
-    const zDist = step === 0 ? 5.0 : (wantFlee ? 2.5 : 5.0);
-    bot.memory.update(zThreat.id, { x: bot.x + dirX * zDist, z: bot.z }, tSec);
-    brain.tick(bot, world, 0.05, { rng, botLog: bots.botLog, config: fastCfg, gameTimeSec: tSec, gameSec: stepSec, zombies: [zThreat] });
-    const g = brain.getGoal()?.name || null;
-    if ((prevGoal === 'flee' && g === 'hide') || (prevGoal === 'hide' && g === 'flee')) {
-      switchTimes.push(tSec);
-    }
-    if (g === 'flee' || g === 'hide') prevGoal = g;
-  }
+  // 2. Zombie moves back to 10m (inside indoorKeepM=20) & stays within clockSec -> T1 holds
+  bot.memory.update(zNear.id, { x: inW.x + 10.0, z: inW.z }, 10);
+  brain.tick(bot, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 10 + Math.floor(dCfg.clockSec * 0.5), gameSec: 10 });
+  const heldT1 = brain.getGoal()?.tier === 1;
 
-  let minGap = Infinity;
-  for (let i = 1; i < switchTimes.length; i += 1) {
-    minGap = Math.min(minGap, switchTimes[i] - switchTimes[i - 1]);
-  }
-  const firstSwitchOk = switchTimes.length >= 1 && switchTimes[0] >= stepSec + holdSec;
-  const gapsOk = minGap >= holdSec;
-  const pass = Boolean(prevGoal) && firstSwitchOk && gapsOk;
+  // 3. Past clockSec with no fresh zombie -> T1 exits cleanly & logs [danger] end
+  brain.tick(bot, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 10 + dCfg.clockSec + 20, gameSec: 10 });
+  const exitedT1 = brain.getGoal()?.tier !== 1;
+  const dLogs = bots.botLog.getBotEntries('bot3', 20).filter((e) => e.action === 'danger');
+  const loggedStartEnd = dLogs.some((e) => e.line.includes('[danger] bot3 start')) && dLogs.some((e) => e.line.includes('[danger] bot3 end'));
+
+  const pass = enteredT1 && heldT1 && exitedT1 && loggedStartEnd;
   return {
     pass,
     details: pass
-      ? `fear=100 hold>=${holdSec}s: switches=${switchTimes.length} at [${switchTimes.join(',')}]`
-      : `prev=${prevGoal} switches=[${switchTimes.join(',')}] minGap=${minGap}`,
+      ? `N1 danger entered, held inside ${dCfg.clockSec}s clock, cleared past clockSec, [danger] start/end logged`
+      : `enter=${enteredT1} hold=${heldT1} exit=${exitedT1} log=${loggedStartEnd}`,
   };
 }
 
@@ -362,10 +264,8 @@ export function checkL3FailTraceSample(options = {}) {
 
 export function runL3Step1Checks(results, runCheck, options) {
   results.push(runCheck('WC-L3-01', 'L3: observe has needs/inv/remembered & excludes unseen objects', () => checkL3ObservationMemoryOnly(options)));
-  results.push(runCheck('WC-L3-02', 'L3: goal menu targets subset of obs; tree listed, chopped/forgotten absent', () => checkL3GoalMenuValidity(options)));
-  results.push(runCheck('WC-L3-03', 'L3: validateGoalReply accepts valid & rejects invalid JSON/goal/target', () => checkL3ValidateGoalReply()));
-  results.push(runCheck('WC-L3-04', 'L3: prompt has obs+menu, no keys; getAiSettings defaults enabled:false', () => checkL3PromptAndDefaults(options)));
+  results.push(runCheck('WC-L3-04', 'L3: dawn prompt has 8 neutral sections, no keys; getAiSettings defaults enabled:false', () => checkL3PromptAndDefaults(options)));
   results.push(runCheck('WC-L3-05', 'L3: AI enabled vs disabled gives identical 1h headless bot state', () => checkL3NoBehaviourChange(options)));
-  results.push(runCheck('WC-L3-06', 'L3: flee/hide hysteresis holds >= 20 game-sec while threat stays', () => checkL3FleeHideHysteresis(options)));
+  results.push(runCheck('WC-L3-06', 'L3: N1 dangerModel enters <=12m, holds inside danger.clockSec & clears cleanly', () => checkL3DangerModelClockHold(options)));
   results.push(runCheck('WC-L3-07', 'L3: forced-fail sample produces capped FAIL TRACE w/ hourly+logs, no keys', () => checkL3FailTraceSample(options)));
 }

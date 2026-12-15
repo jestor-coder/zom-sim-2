@@ -1,9 +1,9 @@
 // === NEEDS_TARGETS (COMPATIBILITY BARREL) ===
 // Re-exports pure target pickers from targetFinders.js and the 5-tier priority ladder
-// from goalLadder.js so every existing import path stays intact. Zero Three.js/DOM/window.
+// from goalLadder.js so existing import paths stay intact. Zero Three.js/DOM/window.
 
 export {
-  getTargetIp, isReachable, getTargetGuardInfo, isTargetGuarded,
+  getBotIndex, pickForBot, getTargetIp, isReachable, isTargetGuarded,
   findWaterTarget, findFoodContainerTarget, findWaterContainerTarget,
   findGardenTarget, findTendGardenTarget, findBandageContainerTarget,
   findGearContainerTarget, findTreeTarget, findIndoorsBuilding,

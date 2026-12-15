@@ -92,12 +92,12 @@ export function checkL3ProjectPauseAndResume(options = {}) {
   bot.memory.seed({ id: z.id, kind: 'zombie', x: z.x, z: z.z, state: 'CHASE', seenAt: 30 });
   br.tick(bot, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 36, gameSec: 18, zombies: [z] });
   const t1Hit = br.getGoal()?.tier === 1;
-  const pausedDuring = br.getProjectsState().pausedId;
+  const pausedDuring = br.serialize().resumableStep?.projectId || null;
 
-  // 3. Danger clears (> dangerClearSec + fleeCalmSec) -> same project resumes
+  // 3. Danger clears (> brain.danger.clockSec) -> same project resumes
   bot.memory.update(z.id, null);
   bot.fear = 0;
-  const clearAt = 36 + Number(config?.brain?.fleeCalmSec ?? 600) + Number(config?.brain?.ladder?.dangerClearSec ?? 300) + 60;
+  const clearAt = 36 + Number(config?.brain?.danger?.clockSec ?? 300) + 60;
   br.tick(bot, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: clearAt, gameSec: 18 });
   const resumedId = br.getProjectsState().activeId;
   const resumedGoal = br.getGoal();
@@ -111,7 +111,7 @@ export function checkL3ProjectPauseAndResume(options = {}) {
   };
 }
 
-// === WC-L3-58: WOOD GATHERING CONTINUES PAST woodTarget UNTIL PROJECT NEED COVERED ===
+// === WC-L3-58: WOOD GATHERING CONTINUES UNTIL woodBatchTarget IS REACHED ===
 export function checkL3ProjectWoodBatching(options = {}) {
   const sb = makeL3Sandbox(options, 1358);
   if (!sb) return { pass: false, details: 'rawMap missing' };
@@ -123,15 +123,15 @@ export function checkL3ProjectWoodBatching(options = {}) {
   // Barricade home windows so secureHome moves directly to wood + fence steps
   for (const wid of (home.props?.windowIds || [])) world.barricade(wid, { silent: true });
 
-  const woodTarget = Number(config?.brain?.woodTarget ?? 6);
   const batchTarget = Number(config?.projects?.woodBatchTarget ?? 10);
+  const midWood = Math.max(2, batchTarget - 3);
 
-  // 1. Carrying wood > woodTarget (7) but < batchTarget (10) -> still picks gatherWood
+  // 1. Carrying wood below woodBatchTarget (7 < 10) -> still picks gatherWood
   const b1 = createBotBody({ id: 'b_w58a', x: pos.x, z: pos.z, hp: 100, hunger: 95, thirst: 95, energy: 95, fear: 0, config });
   b1.addItem('fire_axe', 1); equipBest(b1, config);
   seedLocalTownKnowledge(b1, world, config);
   b1.memory.seed({ id: tree.id, kind: 'tree', x: tree.pose.x, z: tree.pose.z, state: 'intact', seenAt: 0 });
-  b1.addItem('wood', woodTarget + 1);
+  b1.addItem('wood', midWood);
   const br1 = createNeedsBrain(0);
   br1.tick(b1, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 18, gameSec: 18 });
   const g1 = br1.getLastPick();
@@ -152,8 +152,8 @@ export function checkL3ProjectWoodBatching(options = {}) {
   return {
     pass,
     details: pass
-      ? `wood=${woodTarget + 1}(>${woodTarget})->gatherWood; wood=${batchTarget}->buildFence`
-      : `w${woodTarget + 1}=${g1?.name}/${g1?.plan} w${batchTarget}=${g2?.name}/${g2?.plan}`,
+      ? `wood=${midWood}(<${batchTarget})->gatherWood; wood=${batchTarget}->buildFence`
+      : `w${midWood}=${g1?.name}/${g1?.plan} w${batchTarget}=${g2?.name}/${g2?.plan}`,
   };
 }
 
@@ -273,7 +273,7 @@ export function checkL3PlanReviewAndDownloadLog(options = {}) {
   // Sync brain project state for Download Log
   brain.tick(bot, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: st.gameTimeSec, gameSec: 18 });
   const txt = bots.botLog.formatDownloadLog({
-    version: 'v2.L3.14.2', seed: 1361, mapId: world.getMapInfo().id, config,
+    version: 'v2.L3.15.0', seed: 1361, mapId: world.getMapInfo().id, config,
     zombieStats: zombies.getStats(),
     projectsLines: bots.getProjectsLogLines(),
   });
@@ -362,7 +362,7 @@ export function checkL3AiProjectPlanMock(options = {}) {
 export function runL3BrainChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-56', 'L3: project progress measured from world state & reopens when broken', () => checkL3ProjectWorldProgress(options)));
   results.push(runCheck('WC-L3-57', 'L3: interrupted project pauses on T1 danger & resumes after clear', () => checkL3ProjectPauseAndResume(options)));
-  results.push(runCheck('WC-L3-58', 'L3: wood gathering continues past woodTarget until fence need covered', () => checkL3ProjectWoodBatching(options)));
+  results.push(runCheck('WC-L3-58', 'L3: wood gathering continues until woodBatchTarget is reached', () => checkL3ProjectWoodBatching(options)));
   results.push(runCheck('WC-L3-59', 'L3: progress phase follows base state, not calendar day (armed & unarmed)', () => checkL3ProgressPhaseNotDay(options)));
   results.push(runCheck('WC-L3-60', 'L3: night waves spawn from N3 when alive<=2, week sizes, cap 12, 1x/night', () => checkL3NightWavesRules(options)));
   results.push(runCheck('WC-L3-61', 'L3: [plan]/[review] formats + --- Projects --- & extended --- Zombies --- log', () => checkL3PlanReviewAndDownloadLog(options)));

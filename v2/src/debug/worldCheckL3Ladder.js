@@ -149,7 +149,7 @@ export function checkL3LadderFearAloneLeavesT1(options = {}) {
   world.setTag(door.id, TAGS.BLOCKS_MOVE, true, { silent: true });
   const inW = world.tileToWorldCenter(door.props.insideTile.tx, door.props.insideTile.tz);
 
-  const clearSec = Math.max(5, Number(config?.brain?.ladder?.dangerClearSec ?? 300));
+  const clearSec = Math.max(5, Number(config?.brain?.danger?.clockSec ?? 300));
   const clearAt = 30 + clearSec + 10;
   const bClear = createBotBody({ id: 'b_c46', x: inW.x, z: inW.z, hp: 100, hunger: 90, thirst: 90, energy: 25, fear: 90, config });
   bClear.memory.seed({ id: home.id, kind: 'building', x: home.pose.x, z: home.pose.z, state: 'swept', swept: true, seenAt: 0 });
@@ -181,7 +181,7 @@ export function checkL3LadderThreatFreshness(options = {}) {
   const startW = findReachableOutdoorTile(world);
   if (!startW) return { pass: false, details: 'no reachable outdoor tile' };
 
-  const freshSec = Math.max(5, Number(config?.brain?.ladder?.threatFreshSec ?? 300));
+  const freshSec = Math.max(5, Number(config?.brain?.danger?.clockSec ?? 300));
   const staleAt = 100 + freshSec + 15;
   const bStale = createBotBody({ id: 'b_st47', x: startW.x, z: startW.z, hp: 100, hunger: 90, thirst: 90, energy: 90, fear: 0, config });
   bStale.memory.seed({ id: 'z_st47', kind: 'zombie', x: startW.x + 6, z: startW.z, state: 'CHASE', seenAt: 100 });

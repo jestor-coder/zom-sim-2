@@ -4,7 +4,8 @@
 // Zero Three.js, zero DOM, zero window. Never touches localStorage directly.
 
 import { formatClockStamp } from '../bots/botLog.js';
-import { findNearestThreatZombie } from '../bots/needsTargets.js';
+import { findNearestThreatZombie } from '../bots/targetFinders.js';
+import { resolveDangerConfig } from '../bots/dangerModel.js';
 import { buildObservation } from './observe.js';
 import { validateProjectPlanReply } from './goals.js';
 import { buildProjectPlanPrompt } from './prompt.js';
@@ -70,7 +71,7 @@ export function createAiController({
   const backoffMaxSec = Math.max(backoffBaseSec, Number(aiCfg.backoffMaxSec ?? 300));
   const decisionLogMax = Math.max(10, Math.floor(Number(aiCfg.decisionLogMax ?? 200)));
   const maxPlanCallsPerDay = Math.max(1, Math.floor(Number(config?.projects?.aiPlanCallsPerDay ?? 3)));
-  const maxPlanLen = Math.max(1, Math.min(4, Math.floor(Number(config?.projects?.planSize ?? 4))));
+  const maxPlanLen = 4;
   const replanCooldownSec = Math.max(60, Number(aiCfg.replanCooldownGameSec ?? config?.projects?.replanCooldownGameSec ?? 7200));
   const triggerIdCooldownSec = 14400;
   const stats = createAiStats(config);
@@ -192,9 +193,7 @@ export function createAiController({
     if (typeof fetchImpl !== 'function') { stats.setStatus('off'); return { asked: false, reason: 'no_fetch' }; }
     const curHour = Number.isFinite(tNow.hourFloat) ? tNow.hourFloat : Number(tNow.hour ?? 8);
     const dawnH = Number(config?.time?.dawn ?? 6);
-    const dayStartH = Number(config?.time?.dayStart ?? 8);
-    const fleeDistM = Number(config?.brain?.fleeDistM ?? 20);
-    const freshSec = Number(config?.brain?.ladder?.threatFreshSec ?? 30);
+    const dCfg = resolveDangerConfig(config);
     const criticalAt = Number(config?.needs?.criticalAt ?? 10);
     const now = clockNow();
 
@@ -220,15 +219,16 @@ export function createAiController({
 
       if (bs.planCallsDay !== curDay) { bs.planCallsDay = curDay; bs.planCallsToday = 0; }
       const curGoal = typeof botManager?.getBotGoal === 'function' ? botManager.getBotGoal(body.id) : null;
-      const threatNearby = Boolean(findNearestThreatZombie(body, fleeDistM, curGameSec, freshSec));
+      const threatNearby = Boolean(findNearestThreatZombie(body, dCfg.chaseEnterM, curGameSec, dCfg.clockSec));
       const reflexActive = Boolean(
         (curGoal && Number.isFinite(curGoal.tier) && curGoal.tier >= 1 && curGoal.tier <= 4) ||
         threatNearby ||
-        body.hunger < criticalAt || body.thirst < criticalAt
+        body.hunger <= criticalAt || body.thirst <= criticalAt || body.energy <= criticalAt
       );
       if (reflexActive) { lastReason = 'reflex_active'; continue; }
 
-      const isDawnPlanDue = curHour >= dawnH && curHour < dayStartH && bs.lastDawnPlanDay !== curDay;
+      // N3 / L9: dawn call is pending from 06:00 and fires on the first free tick (no 08:00 give-up)
+      const isDawnPlanDue = curHour >= dawnH && bs.lastDawnPlanDay !== curDay;
       const trigger = forceProjectPlan ? 'dawn_plan' : (bs.pendingBigEvent || (isDawnPlanDue ? 'dawn_plan' : null));
       if (!trigger) continue;
       if (bs.planCallsToday >= maxPlanCallsPerDay) {
