@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.16.0',
+  version: 'v2.L3.17.0',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -281,6 +281,14 @@ export const DEFAULT_SETTINGS = Object.freeze({
     threatMemoryHours: 6, aiEventCallsPerDay: 2, secureHomeWeights: { home: 0.1, barricade: 0.3, fence: 0.6 },
   },
   waves: { enabled: true, firstNight: 3, maxAliveToSpawn: 2, sizeByWeek: [3, 4, 5, 6], maxAlive: 12, edgeMarginTiles: 6 },
+  social: {
+    aiCallsPerDayCap: 40, chatDistM: 5, chatAlertM: 12, chatPairCooldownGameSec: 7200, chatMaxPerDay: 6, chatTurnGameSec: 60, chatMaxWords: 40,
+    meetingDistM: 15, meetingMaxPerDay: 3, meetingPostponeGameSec: 7200, shoutCooldownGameSec: 1800, diaryHour: 21, diaryMaxWords: 60,
+    promiseDefaultHours: 12, smallEventFadeDays: 3, saveRadiusM: 10, chatLogMaxLines: 1500,
+    bubbleRealSec: 4.5, spotlightBubbleRealSec: 8.0, spotlightFollowRealSec: 10.0, spotlightIdleRealSec: 10.0, spotlightMinScore: 5,
+    trust: { gave: 8, keptPromise: 10, saved: 25, refused: -8, tookLast: -10, abandoned: -30, brokePromise: -15, brokePromiseDanger: -30 },
+    drama: { death: 10, betrayal: 8, savedLife: 7, refusedAntibiotics: 7, goSolo: 6, bigFight: 5, bigPromiseKept: 3 },
+  },
   fence: {
     woodPerSegment: 2,
     upgradeCost: 2,
@@ -370,5 +378,6 @@ function deepMerge(base, override) {
 export function createConfig(rawSettings = {}) {
   return deepMerge(DEFAULT_SETTINGS, rawSettings);
 }
+
 
 

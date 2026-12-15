@@ -7,6 +7,8 @@ import { getWeaponsTable } from './equip.js';
 import { formatClockStamp } from './botLog.js';
 
 const zombieLookupByWorld = new WeakMap();
+const killHookByWorld = new WeakMap();
+export function registerKillHook(world, fn) { if (world && typeof fn === 'function') killHookByWorld.set(world, fn); }
 
 export function registerZombieLookup(world, fn) {
   if (world && typeof fn === 'function') {
@@ -123,6 +125,7 @@ export function attack(body, world, zombieId, config = null, options = {}) {
       zombie.killedBy = `${body.id} (${spec.id})`;
       if (typeof zombie.clearPath === 'function') zombie.clearPath();
       killed = true;
+      const kh = world ? killHookByWorld.get(world) : null; if (kh) kh(body, zombie);
     }
   }
 
@@ -158,3 +161,4 @@ export function attack(body, world, zombieId, config = null, options = {}) {
     zombieHp: zombie.hp,
   };
 }
+

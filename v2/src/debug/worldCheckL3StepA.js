@@ -240,7 +240,7 @@ export function checkL3StepADownloadLog(options = {}) {
   }
 
   const dl = bots.botLog.formatDownloadLog({
-    version: 'v2.L3.16.0', seed: 1337, mapId: world.getMapInfo().id,
+    version: 'v2.L3.17.0', seed: 1337, mapId: world.getMapInfo().id,
     aiDebugText: ctrl.formatDebugText(), config: testCfg,
   });
   const callLines = dl.split('\n').filter((ln) => /^\s+\[D\d+\s+\d{2}:\d{2}\]\s+bot[12]\s+\S+\s+plan=\S+\s+tok=\d+\/\d+\s+\d+ms\s+(?:ok|error:)/.test(ln));
@@ -263,3 +263,4 @@ export function runL3StepAChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-67', 'L3: Step A collectWood raises wood, matches progress/done & unblocks secureHome', () => checkL3StepACollectWood(options)));
   results.push(runCheck('WC-L3-68', 'L3: Step A Download Log lists >13 per-bot AI calls 1-line each with 0 keys', () => checkL3StepADownloadLog(options)));
 }
+

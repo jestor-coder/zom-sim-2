@@ -1,0 +1,319 @@
+// === CHAT_AI ===
+// Compact neutral prompts (~500-700 tokens), JSON reply validators, and code/template
+// fallbacks for turn-based run-in chats (Task 3) and meetings (Task 4).
+// Uses ONLY plain facts (zero hints/urgency/forbidden words). Never exposes keys.
+// Zero Three.js, zero DOM, zero window.
+
+import { hasUsableWeapon } from '../bots/equip.js';
+import { valueNow, keepOrGive } from '../bots/itemValue.js';
+import { PROJECT_IDS, computeForecast } from '../bots/projects.js';
+import { redact } from './aiStats.js';
+
+export const ALLOWED_TRADE_ITEMS = Object.freeze([
+  'water_bottle', 'food', 'bandage', 'antibiotics',
+  'bat', 'fire_axe', 'pistol', 'shotgun', 'rifle',
+  'pistol_ammo', 'shotgun_ammo', 'rifle_ammo',
+]);
+const TRADE_ITEM_SET = new Set(ALLOWED_TRADE_ITEMS);
+const PROJECT_SET = new Set(PROJECT_IDS);
+const FEEL_SET = new Set(['calm', 'worried', 'angry', 'friendly']);
+const ANSWER_SET = new Set(['accept', 'refuse', 'none']);
+const PROPOSAL_KINDS = new Set(['give_antibiotics', 'raid', 'repair_base', 'prepare_horde']);
+const URL_RE = /https?:\/\/\S+|www\.\S+/gi;
+const pad2 = (n) => String(Math.floor(Math.max(0, Number(n) || 0))).padStart(2, '0');
+
+export function stripJsonFence(text) {
+  const t = String(text || '').trim();
+  const m = t.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return m ? m[1].trim() : t;
+}
+
+export function normalizePerBotSettings(raw, config = null) {
+  const aiCfg = config?.ai || {};
+  const defProv = String(aiCfg.defaultProvider || 'groq');
+  const defBotId = String(aiCfg.defaultBotId || 'bot1');
+  const out = {};
+  if (raw && typeof raw === 'object' && raw.bots && typeof raw.bots === 'object') {
+    for (const [id, entry] of Object.entries(raw.bots)) {
+      if (!entry || typeof entry !== 'object') continue;
+      const prov = String(entry.provider || defProv);
+      out[id] = {
+        enabled: Boolean(entry.enabled),
+        provider: prov,
+        model: String(entry.model || aiCfg.providers?.[prov]?.defaultModel || ''),
+        apiKey: typeof entry.apiKey === 'string' ? entry.apiKey.trim() : '',
+      };
+    }
+    return out;
+  }
+  if (raw && typeof raw === 'object') {
+    const id = String(raw.aiBotId || defBotId);
+    const prov = String(raw.provider || defProv);
+    out[id] = {
+      enabled: Boolean(raw.enabled),
+      provider: prov,
+      model: String(raw.model || aiCfg.providers?.[prov]?.defaultModel || ''),
+      apiKey: typeof raw.apiKey === 'string' ? raw.apiKey.trim() : '',
+    };
+  }
+  return out;
+}
+
+export function cleanSpeech(text, maxWords = 40, apiKeys = '') {
+  const scrubbed = redact(String(text || '').replace(URL_RE, ''), apiKeys).replace(/\s+/g, ' ').trim();
+  if (!scrubbed) return '';
+  const words = scrubbed.split(' ');
+  return words.length <= maxWords ? scrubbed : words.slice(0, maxWords).join(' ');
+}
+
+function plainNeedWord(val, lowWord, okWord) {
+  const n = Number(val ?? 100);
+  if (n <= 20) return `very ${lowWord}`;
+  if (n <= 45) return lowWord;
+  return okWord;
+}
+
+function summarizeNotableCarry(body) {
+  if (!body || typeof body.countItem !== 'function') return 'none';
+  const parts = [];
+  for (const id of ALLOWED_TRADE_ITEMS) {
+    const q = body.countItem(id);
+    if (q > 0) parts.push(`${id}x${q}`);
+  }
+  return parts.length ? parts.join(', ') : 'none';
+}
+
+function buildSituationLines(speaker, other, world, clock, config) {
+  const t = clock?.getTime?.() || world?.getTime?.() || { day: 1, hour: 8, minute: 0, phase: 'day' };
+  const fc = world ? computeForecast(speaker, world, { gameTimeSec: 0, visited: [] }, config) : { baseSafetyPct: 0 };
+  const armed = hasUsableWeapon(speaker, config);
+  const hWord = plainNeedWord(speaker.hunger, 'hungry', 'fed');
+  const tWord = plainNeedWord(speaker.thirst, 'thirsty', 'hydrated');
+  const eWord = plainNeedWord(speaker.energy, 'tired', 'rested');
+  const otherArmed = other ? (hasUsableWeapon(other, config) ? 'yes' : 'no') : 'unknown';
+  const otherCarry = other ? summarizeNotableCarry(other) : 'none';
+  return [
+    `TIME: Day ${t.day ?? 1} ${pad2(t.hour ?? 8)}:${pad2(t.minute ?? 0)} (${t.phase || 'day'}) | house safety ${fc.baseSafetyPct ?? 0}%`,
+    `YOU (${speaker.id}): HP ${Math.round(speaker.hp)}/${Math.round(speaker.maxHp ?? 100)}, ${hWord}, ${tWord}, ${eWord}, armed=${armed ? `yes(${speaker.heldItem})` : 'no'}`,
+    `YOUR BAG: ${summarizeNotableCarry(speaker)}`,
+    ...(other ? [`OTHER (${other.id}): HP ${Math.round(other.hp)}/${Math.round(other.maxHp ?? 100)}, armed=${otherArmed}, carries: ${otherCarry}`] : []),
+  ];
+}
+
+// === BUILD_CHAT_PROMPT (Task 3: small, factual, ONLY 1 memory line when history exists) ===
+export function buildChatPrompt({
+  speaker, listener, world, clock, config = null, memoryLine = '',
+  turn = 1, incomingSay = '', incomingAsk = null, places = [],
+}) {
+  const sit = buildSituationLines(speaker, listener, world, clock, config);
+  const placeSample = (Array.isArray(places) ? places : []).slice(0, 6).join(', ');
+  const lines = [
+    ...sit,
+    ...(memoryLine ? [`MEMORY: ${memoryLine}`] : []),
+  ];
+  if (turn === 1) {
+    lines.push(
+      `ITEMS: ${ALLOWED_TRADE_ITEMS.join(', ')}`,
+      `PROJECTS: ${PROJECT_IDS.join(', ')}${placeSample ? ` | PLACES: ${placeSample}` : ''}`,
+      'Reply JSON only: {"say":"<max 40 words>","ask":null|{"type":"give","item":"<id>"}|{"type":"offer","item":"<id>"}|{"type":"plan","project":"<id>","place":"<id or null>","forWho":"me|you"},"feel":"calm|worried|angry|friendly"}',
+    );
+  } else if (turn === 2) {
+    const askDesc = incomingAsk ? JSON.stringify(incomingAsk) : 'none';
+    lines.push(
+      `INCOMING from ${listener.id}: "${incomingSay}" | ask=${askDesc}`,
+      'Reply JSON only: {"say":"<max 40 words>","answer":"accept|refuse|none"}',
+    );
+  } else {
+    lines.push(
+      `REPLY from ${listener.id}: "${incomingSay}"`,
+      'Reply JSON only (short closing line): {"say":"<max 30 words>"}',
+    );
+  }
+  return lines.join('\n');
+}
+
+// === BUILD_MEETING_PROMPT (Task 4: proposer or voter, memory line ONLY when relevant) ===
+export function buildMeetingPrompt({
+  speaker, proposer = null, eventKind = 'repair_base', eventFact = '', proposal = null,
+  attendees = [], world, clock, config = null, memoryLines = [], role = 'vote',
+}) {
+  const sit = buildSituationLines(speaker, proposer && proposer.id !== speaker.id ? proposer : null, world, clock, config);
+  const lines = [
+    ...sit,
+    `MEETING (${eventKind}): ${eventFact} | attendees: ${attendees.map((b) => b.id).join(', ')}`,
+    ...memoryLines.filter(Boolean).map((m) => `MEMORY: ${m}`),
+  ];
+  if (role === 'propose') {
+    lines.push('Reply JSON only: {"say":"<max 40 words>","proposal":{"kind":"give_antibiotics|raid|repair_base|prepare_horde","target":"<botId or place>"}}');
+  } else {
+    lines.push(
+      `PROPOSAL by ${proposer?.id || 'bot1'}: ${JSON.stringify(proposal || {})}`,
+      'Reply JSON only: {"say":"<max 35 words>","vote":"yes|no"}',
+    );
+  }
+  return lines.join('\n');
+}
+
+// === VALIDATORS ===
+function parseJsonObj(raw) {
+  try {
+    if (typeof raw === 'string') {
+      const clean = stripJsonFence(raw);
+      if (!clean) return null;
+      const obj = JSON.parse(clean);
+      return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : null;
+    }
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : null;
+  } catch { return null; }
+}
+
+export function validateChatTurn1(raw, { speaker, listener, places = [], maxWords = 40, apiKeys = '' } = {}) {
+  const obj = parseJsonObj(raw);
+  if (!obj) return { ok: false, reason: 'bad_json' };
+  const say = cleanSpeech(obj.say, maxWords, apiKeys);
+  if (!say) return { ok: false, reason: 'empty_reply' };
+  const feel = FEEL_SET.has(obj.feel) ? obj.feel : 'calm';
+  let ask = null;
+  if (obj.ask !== null && obj.ask !== undefined) {
+    if (typeof obj.ask !== 'object' || Array.isArray(obj.ask)) return { ok: false, reason: 'bad_ask' };
+    const t = String(obj.ask.type || '');
+    if (t === 'give') {
+      const item = String(obj.ask.item || '');
+      if (!TRADE_ITEM_SET.has(item)) return { ok: false, reason: `invalid_item:${item}` };
+      if (listener && typeof listener.hasItem === 'function' && !listener.hasItem(item, 1)) return { ok: false, reason: `listener_lacks:${item}` };
+      ask = { type: 'give', item };
+    } else if (t === 'offer') {
+      const item = String(obj.ask.item || '');
+      if (!TRADE_ITEM_SET.has(item)) return { ok: false, reason: `invalid_item:${item}` };
+      if (speaker && typeof speaker.hasItem === 'function' && !speaker.hasItem(item, 1)) return { ok: false, reason: `speaker_lacks:${item}` };
+      ask = { type: 'offer', item };
+    } else if (t === 'plan') {
+      const project = String(obj.ask.project || '');
+      if (!PROJECT_SET.has(project)) return { ok: false, reason: `invalid_project:${project}` };
+      const placeRaw = obj.ask.place ? String(obj.ask.place) : null;
+      const placeSet = new Set(Array.isArray(places) ? places : []);
+      const place = placeRaw && (!placeSet.size || placeSet.has(placeRaw)) ? placeRaw : null;
+      const forWho = obj.ask.forWho === 'you' ? 'you' : 'me';
+      ask = { type: 'plan', project, place, forWho };
+    } else {
+      return { ok: false, reason: `invalid_ask_type:${t}` };
+    }
+  }
+  return { ok: true, say, ask, feel };
+}
+
+export function validateChatTurn2(raw, { maxWords = 40, apiKeys = '' } = {}) {
+  const obj = parseJsonObj(raw);
+  if (!obj) return { ok: false, reason: 'bad_json' };
+  const say = cleanSpeech(obj.say, maxWords, apiKeys);
+  if (!say) return { ok: false, reason: 'empty_reply' };
+  const answer = ANSWER_SET.has(obj.answer) ? obj.answer : 'none';
+  return { ok: true, say, answer };
+}
+
+export function validateChatTurn3(raw, { maxWords = 30, apiKeys = '' } = {}) {
+  const obj = parseJsonObj(raw);
+  if (!obj) return { ok: false, reason: 'bad_json' };
+  const say = cleanSpeech(obj.say, maxWords, apiKeys);
+  if (!say) return { ok: false, reason: 'empty_reply' };
+  return { ok: true, say };
+}
+
+export function validateMeetingProposal(raw, { maxWords = 40, apiKeys = '' } = {}) {
+  const obj = parseJsonObj(raw);
+  if (!obj || !obj.proposal || typeof obj.proposal !== 'object') return { ok: false, reason: 'bad_json' };
+  const say = cleanSpeech(obj.say, maxWords, apiKeys);
+  const kind = String(obj.proposal.kind || '');
+  const target = String(obj.proposal.target || '').trim();
+  if (!say || !PROPOSAL_KINDS.has(kind)) return { ok: false, reason: 'invalid_proposal' };
+  return { ok: true, say, proposal: { kind, target: target || 'maple_house' } };
+}
+
+export function validateMeetingVote(raw, { maxWords = 35, apiKeys = '' } = {}) {
+  const obj = parseJsonObj(raw);
+  if (!obj) return { ok: false, reason: 'bad_json' };
+  const say = cleanSpeech(obj.say, maxWords, apiKeys);
+  const vote = obj.vote === 'yes' ? 'yes' : (obj.vote === 'no' ? 'no' : null);
+  if (!say || !vote) return { ok: false, reason: 'invalid_vote' };
+  return { ok: true, say, vote };
+}
+
+// === AI-OFF / FALLBACK TEMPLATES (uses keepOrGive with trust as small likeBonus) ===
+export function templateChatTurn1(speaker, listener, { config = null, rng = null } = {}) {
+  if (speaker.hp < 55 && listener.hasItem('antibiotics', 1) && !speaker.hasItem('antibiotics', 1)) {
+    return { say: `Hey ${listener.id}, I am hurt—could you spare antibiotics?`, ask: { type: 'give', item: 'antibiotics' }, feel: 'worried' };
+  }
+  if (speaker.thirst < 55 && !speaker.hasItem('water_bottle', 1) && listener.hasItem('water_bottle', 1)) {
+    return { say: `${listener.id}, I am running dry. Can I get a water bottle?`, ask: { type: 'give', item: 'water_bottle' }, feel: 'worried' };
+  }
+  if (speaker.hunger < 55 && !speaker.hasItem('food', 1) && listener.hasItem('food', 1)) {
+    return { say: `${listener.id}, could you share some food?`, ask: { type: 'give', item: 'food' }, feel: 'worried' };
+  }
+  if (speaker.hp < 70 && !speaker.hasItem('bandage', 1) && listener.hasItem('bandage', 1)) {
+    return { say: `${listener.id}, got a spare bandage?`, ask: { type: 'give', item: 'bandage' }, feel: 'worried' };
+  }
+  if (speaker.countItem('water_bottle') >= 3 && !listener.hasItem('water_bottle', 1)) {
+    return { say: `I have extra water, ${listener.id}. Want a bottle?`, ask: { type: 'offer', item: 'water_bottle' }, feel: 'friendly' };
+  }
+  const lines = [
+    `Stay alert out here, ${listener.id}.`,
+    `Quiet stretch right now, ${listener.id}. Keep moving.`,
+    `Checking in, ${listener.id}—holding up alright?`,
+  ];
+  const idx = rng && typeof rng.int === 'function' ? rng.int(0, lines.length - 1) : 0;
+  return { say: lines[idx], ask: null, feel: 'calm' };
+}
+
+export function templateChatTurn2(responder, starter, ask, { trust = 0, config = null, responderPlan = [] } = {}) {
+  if (!ask) return { say: `Doing alright, ${starter.id}. Watch the corners.`, answer: 'none' };
+  if (ask.type === 'give') {
+    if (!responder.hasItem(ask.item, 1)) return { say: `Sorry ${starter.id}, I don't have ${ask.item}.`, answer: 'refuse' };
+    const askerNeed = valueNow(starter, ask.item, { config, evaluatingCarried: false });
+    const likeBonus = Number(trust || 0) * 0.04;
+    const ok = keepOrGive(responder, ask.item, askerNeed, likeBonus, { config });
+    return ok
+      ? { say: `Here, take this ${ask.item}, ${starter.id}.`, answer: 'accept' }
+      : { say: `I need my ${ask.item} right now, ${starter.id}.`, answer: 'refuse' };
+  }
+  if (ask.type === 'offer') {
+    const fits = responder.canAddItem(ask.item, 1);
+    return fits
+      ? { say: `Thanks ${starter.id}, I'll take the ${ask.item}.`, answer: 'accept' }
+      : { say: `My pack is full, ${starter.id}, keep it.`, answer: 'refuse' };
+  }
+  if (ask.type === 'plan') {
+    const matches = !responderPlan.length || responderPlan.includes(ask.project);
+    return matches && Number(trust || 0) > -25
+      ? { say: `Deal, ${starter.id}. I'm on ${ask.project}.`, answer: 'accept' }
+      : { say: `Can't do ${ask.project} right now, ${starter.id}.`, answer: 'refuse' };
+  }
+  return { say: 'Got it.', answer: 'none' };
+}
+
+export function templateMeetingProposal(proposer, { eventKind = 'repair_base', target = 'maple_house' } = {}) {
+  if (eventKind === 'hurt_antibiotics' || eventKind === 'give_antibiotics') {
+    return { say: `${target} is hurt bad—we should give them antibiotics.`, proposal: { kind: 'give_antibiotics', target } };
+  }
+  if (eventKind === 'raid') {
+    return { say: `Let's raid ${target} for better weapons.`, proposal: { kind: 'raid', target } };
+  }
+  if (eventKind === 'pre_horde' || eventKind === 'prepare_horde') {
+    return { say: `Wave coming soon—everyone fortify the base.`, proposal: { kind: 'prepare_horde', target: 'maple_house' } };
+  }
+  return { say: `Base defenses took damage—let's repair and fortify.`, proposal: { kind: 'repair_base', target: target || 'maple_house' } };
+}
+
+export function templateMeetingVote(voter, proposal, { trust = 0, config = null, targetBody = null } = {}) {
+  const kind = proposal?.kind || 'repair_base';
+  if (kind === 'give_antibiotics') {
+    if (!voter.hasItem('antibiotics', 1)) return { say: 'I agree, help them.', vote: 'yes' };
+    const needVal = targetBody ? valueNow(targetBody, 'antibiotics', { config, sick: true, evaluatingCarried: false }) : 16;
+    const give = keepOrGive(voter, 'antibiotics', needVal, Number(trust || 0) * 0.05, { config });
+    return give ? { say: 'Alright, I will give my antibiotics.', vote: 'yes' } : { say: 'I have to hold onto mine.', vote: 'no' };
+  }
+  if (kind === 'raid') {
+    const ok = hasUsableWeapon(voter, config) && Number(voter.hp) > 60;
+    return ok ? { say: 'I am armed and ready—count me in.', vote: 'yes' } : { say: 'Too risky for me right now.', vote: 'no' };
+  }
+  return { say: 'Agreed, let us lock down the base.', vote: 'yes' };
+}

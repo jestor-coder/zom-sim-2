@@ -13,51 +13,9 @@ import { PROJECT_IDS, computeForecast, evaluateProjects } from '../bots/projects
 import { callProvider, testConnection } from './providers.js';
 import { createAiStats, redact, summarizeObservationNeeds } from './aiStats.js';
 import { createReplanTracker, pollReplanTriggers, computeNightInfo, isBarricadeThrottled } from './replanTriggers.js';
-
+import { normalizePerBotSettings, stripJsonFence } from './chatAi.js';
 const PLAN_SYSTEM_RULES = 'Reply with a single JSON object {"plan":["id1","id2"],"note":"<max 15 words>"} and nothing else.';
-
-function hashStr(s) {
-  let h = 2166136261 >>> 0;
-  for (let i = 0; i < s.length; i += 1) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
-  return h >>> 0;
-}
-
-function stripJsonFence(text) {
-  const t = String(text || '').trim();
-  const m = t.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-  return m ? m[1].trim() : t;
-}
-
-function normalizePerBotSettings(raw, config = null) {
-  const aiCfg = config?.ai || {};
-  const defProv = String(aiCfg.defaultProvider || 'groq');
-  const defBotId = String(aiCfg.defaultBotId || 'bot1');
-  const out = {};
-  if (raw && typeof raw === 'object' && raw.bots && typeof raw.bots === 'object') {
-    for (const [id, entry] of Object.entries(raw.bots)) {
-      if (!entry || typeof entry !== 'object') continue;
-      const prov = String(entry.provider || defProv);
-      out[id] = {
-        enabled: Boolean(entry.enabled),
-        provider: prov,
-        model: String(entry.model || aiCfg.providers?.[prov]?.defaultModel || ''),
-        apiKey: typeof entry.apiKey === 'string' ? entry.apiKey.trim() : '',
-      };
-    }
-    return out;
-  }
-  if (raw && typeof raw === 'object') {
-    const id = String(raw.aiBotId || defBotId);
-    const prov = String(raw.provider || defProv);
-    out[id] = {
-      enabled: Boolean(raw.enabled),
-      provider: prov,
-      model: String(raw.model || aiCfg.providers?.[prov]?.defaultModel || ''),
-      apiKey: typeof raw.apiKey === 'string' ? raw.apiKey.trim() : '',
-    };
-  }
-  return out;
-}
+function hashStr(s) { let h = 2166136261 >>> 0; for (let i = 0; i < s.length; i += 1) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 
 // === CREATE_AI_CONTROLLER ===
 export function createAiController({
@@ -71,7 +29,9 @@ export function createAiController({
   const backoffMaxSec = Math.max(backoffBaseSec, Number(aiCfg.backoffMaxSec ?? 300));
   const decisionLogMax = Math.max(10, Math.floor(Number(aiCfg.decisionLogMax ?? 200)));
   const maxEventCallsPerDay = Math.max(0, Math.floor(Number(config?.projects?.aiEventCallsPerDay ?? config?.projects?.aiPlanCallsPerDay ?? 2)));
+  const teamCallsPerDayCap = Math.max(1, Math.floor(Number(config?.social?.aiCallsPerDayCap ?? 40)));
   const maxPlanLen = 4;
+  let teamCallsDay = 0; let teamCallsToday = 0; let chatCapLoggedDay = 0;
   const replanCooldownSec = Math.max(60, Number(aiCfg.replanCooldownGameSec ?? config?.projects?.replanCooldownGameSec ?? 7200));
   const triggerIdCooldownSec = 14400;
   const stats = createAiStats(config);
@@ -123,8 +83,16 @@ export function createAiController({
     if (decisions.length > decisionLogMax) decisions.shift();
     if (typeof onDecision === 'function') { try { onDecision({ ...entry }); } catch { /* ignore */ } }
   }
-  function resetBotPause(bs) {
-    bs.pausedStatus = null; bs.pausedLogged = false; bs.consecutive429 = 0; bs.backoffUntilRealMs = 0;
+  function resetBotPause(bs) { bs.pausedStatus = null; bs.pausedLogged = false; bs.consecutive429 = 0; bs.backoffUntilRealMs = 0; }
+  function applyErrorState(bs, reason, res, stamp, botId, apiKey) {
+    if (reason === 'rate_limited') {
+      bs.consecutive429 += 1;
+      const expW = Math.min(backoffMaxSec, backoffBaseSec * (2 ** (bs.consecutive429 - 1)));
+      bs.backoffUntilRealMs = clockNow() + Math.max(expW, Number(res?.retryAfterSec) || 0) * 1000;
+    } else if (reason === 'out_of_credits' || reason === 'auth_failed') {
+      bs.pausedStatus = reason === 'out_of_credits' ? 'paused_credits' : 'paused_auth';
+      if (!bs.pausedLogged) { bs.pausedLogged = true; stats.addLog('PAUSED', stamp, botId, reason, apiKey); }
+    }
   }
   const readSettings = () => (typeof getSettings === 'function' ? (getSettings() || {}) : {});
   const makeSig = (s) => `${s.enabled ? 1 : 0}|${s.provider || ''}|${s.model || ''}|${hashStr(String(s.apiKey || ''))}`;
@@ -189,11 +157,10 @@ export function createAiController({
     const list = Array.isArray(bots) ? bots : (botManager ? botManager.getBots() : []);
     const stamp = formatClockStamp(clock?.getTime?.() || world?.getTime?.());
     lastStamp = stamp;
-    const curGameSec = Number.isFinite(gameTimeSec)
-      ? Number(gameTimeSec)
-      : (typeof botManager?.getElapsedGameSec === 'function' ? botManager.getElapsedGameSec() : Number(clock?.getState?.()?.totalGameSeconds ?? 0));
+    const curGameSec = Number.isFinite(gameTimeSec) ? Number(gameTimeSec) : (typeof botManager?.getElapsedGameSec === 'function' ? botManager.getElapsedGameSec() : Number(clock?.getState?.()?.totalGameSeconds ?? 0));
     const tNow = clock?.getTime?.() || world?.getTime?.() || { day: 1, hour: 8 };
     const curDay = Math.max(1, Math.floor(Number(tNow.day ?? 1)));
+    if (teamCallsDay !== curDay) { teamCallsDay = curDay; teamCallsToday = 0; }
     lastGameSec = curGameSec; lastNightInfo = computeNightInfo(tNow, config);
     pollReplanTriggers({
       list, world, botManager, clock, config, botMap, curGameSec, curDay, tNow,
@@ -262,10 +229,12 @@ export function createAiController({
       const fc = computeForecast(body, world, brainState, config);
       const ev = evaluateProjects(body, world, brainState, config, { forecast: fc, checkFeasibility: true });
       const changedFact = trigger === 'dawn_plan' ? '' : String(bs.pendingBigFact || '');
-      const prompt = buildProjectPlanPrompt({ body, world, clock, brainState, config, forecast: fc, projectsEval: ev, bots: list, bittenToday: bs.bittenToday, bittenYesterday: bs.bittenYesterday, yesterday: bs.yesterdaySummary, lastNote: brainState?.projects?.aiNote || '', ...(changedFact ? { changedFact } : {}) }, PROJECT_IDS);
+      const extras = typeof botManager?.getSocialSystem?.()?.getPromptExtras === 'function' ? botManager.getSocialSystem().getPromptExtras(body.id, curDay) : {};
+      const prompt = buildProjectPlanPrompt({ body, world, clock, brainState, config, forecast: fc, projectsEval: ev, bots: list, bittenToday: bs.bittenToday, bittenYesterday: bs.bittenYesterday, yesterday: bs.yesterdaySummary, lastNote: brainState?.projects?.aiNote || '', ...extras, ...(changedFact ? { changedFact } : {}) }, PROJECT_IDS);
       const obs = buildObservation(body, world, clock, config, { currentGoal: curGoal });
       const needsCtx = summarizeObservationNeeds(obs);
       if (isReservedDawn) bs.lastDawnPlanDay = curDay; else bs.eventCallsToday += 1;
+      teamCallsToday += 1;
       if (trigger === 'barricade_broken') { bs.lastBarricadeBrokenSec = curGameSec; if (lastNightInfo.isNightWin) bs.lastBarricadeBrokenNightKey = lastNightInfo.nightKey; }
       if (bs.pendingBigEvent === trigger) { bs.pendingBigEvent = null; bs.pendingBigFact = ''; }
       bs.inFlight = true;
@@ -284,23 +253,14 @@ export function createAiController({
         bs.inFlight = false;
         const replyStamp = formatClockStamp(clock?.getTime?.() || world.getTime?.());
         lastStamp = replyStamp;
-        const replyGameSec = Number.isFinite(gameTimeSec)
-          ? curGameSec
-          : (typeof botManager?.getElapsedGameSec === 'function' ? botManager.getElapsedGameSec() : Number(clock?.getState?.()?.totalGameSeconds ?? curGameSec));
+        const replyGameSec = Number.isFinite(gameTimeSec) ? curGameSec : (typeof botManager?.getElapsedGameSec === 'function' ? botManager.getElapsedGameSec() : Number(clock?.getState?.()?.totalGameSeconds ?? curGameSec));
 
         if (!res || !res.ok) {
           const reason = redact(res?.reason || 'network_error', req.apiKey);
           stats.recordPromptReply(promptRec, `ERROR: ${reason}`, req.apiKey);
           stats.recordFallback(replyStamp, body.id, reason, res, req.apiKey, needsCtx, trigger);
           pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: 'projectPlan', targetId: null, source: 'fallback', reason }, req.apiKey);
-          if (reason === 'rate_limited') {
-            bs.consecutive429 += 1;
-            const expWait = Math.min(backoffMaxSec, backoffBaseSec * (2 ** (bs.consecutive429 - 1)));
-            bs.backoffUntilRealMs = clockNow() + Math.max(expWait, Number(res?.retryAfterSec) || 0) * 1000;
-          } else if (reason === 'out_of_credits' || reason === 'auth_failed') {
-            bs.pausedStatus = reason === 'out_of_credits' ? 'paused_credits' : 'paused_auth';
-            if (!bs.pausedLogged) { bs.pausedLogged = true; stats.addLog('PAUSED', replyStamp, body.id, reason, req.apiKey); }
-          }
+          applyErrorState(bs, reason, res, replyStamp, body.id, req.apiKey);
           refreshAggregateStatus(normalizePerBotSettings(readSettings(), config));
           emitChange();
           return;
@@ -366,18 +326,59 @@ export function createAiController({
     const now = clockNow();
     for (const bs of botStates.values()) { bs.inFlight = false; bs.lastRequestRealMs = now; }
   }
+  // === REQUEST_SOCIAL_CALL (Step B: per-bot chat/meeting/vote/diary under 40/day team cap) ===
+  function requestSocialCall({ botId, kind = 'chat', prompt = '', systemPrompt = '', maxTokens = 110, clock = null, world = null } = {}) {
+    const syncFail = (reason, extra = {}) => ({ then(fn) { return fn({ ok: false, reason, usedAi: false, ...extra }); } });
+    const botMap = normalizePerBotSettings(readSettings(), config);
+    const bSet = botMap[botId];
+    if (!bSet || !bSet.enabled || !bSet.apiKey || typeof fetchImpl !== 'function') return syncFail('ai_off');
+    stats.markEverEnabled();
+    const bs = getBotState(botId); syncBotSig(bs, bSet);
+    const now = clockNow();
+    if (bs.pausedStatus) return syncFail(bs.pausedStatus);
+    if (now < bs.backoffUntilRealMs) return syncFail('backoff');
+    const tNow = clock?.getTime?.() || world?.getTime?.() || { day: 1, hour: 8, minute: 0 };
+    const curDay = Math.max(1, Math.floor(Number(tNow.day ?? 1)));
+    const stamp = formatClockStamp(tNow);
+    if (teamCallsDay !== curDay) { teamCallsDay = curDay; teamCallsToday = 0; }
+    if (teamCallsToday >= teamCallsPerDayCap) {
+      if (chatCapLoggedDay !== curDay) { chatCapLoggedDay = curDay; stats.addLog('SKIPPED', stamp, botId, 'chat_cap', bSet.apiKey); emitChange(); }
+      return syncFail('chat_cap', { capped: true });
+    }
+    teamCallsToday += 1; bs.lastRequestRealMs = now;
+    stats.recordSent(stamp, botId, kind, bSet.apiKey, '');
+    const promptRec = stats.recordPromptSent(stamp, botId, kind, prompt, bSet.apiKey);
+    emitChange();
+    return callProvider({ provider: bSet.provider, model: bSet.model, apiKey: bSet.apiKey, prompt, systemPrompt, maxTokens, config, fetchImpl, nowMs: clockNow, setTimer, clearTimer }).then((res) => {
+      const rStamp = formatClockStamp(clock?.getTime?.() || world?.getTime?.() || tNow);
+      if (!res || !res.ok) {
+        const reason = redact(res?.reason || 'network_error', bSet.apiKey);
+        stats.recordPromptReply(promptRec, `ERROR: ${reason}`, bSet.apiKey);
+        stats.recordFallback(rStamp, botId, reason, res, bSet.apiKey, '', kind);
+        applyErrorState(bs, reason, res, rStamp, botId, bSet.apiKey);
+        refreshAggregateStatus(normalizePerBotSettings(readSettings(), config)); emitChange();
+        return { ok: false, reason, usedAi: true, apiKey: bSet.apiKey };
+      }
+      bs.consecutive429 = 0; bs.backoffUntilRealMs = 0;
+      stats.recordPromptReply(promptRec, res.text || '', bSet.apiKey);
+      let reported = false;
+      return {
+        ok: true, text: res.text || '', usedAi: true, apiKey: bSet.apiKey,
+        reportOk: (label = kind) => { if (reported) return; reported = true; stats.recordOk(rStamp, botId, kind, label, res, bSet.apiKey, '', kind); refreshAggregateStatus(normalizePerBotSettings(readSettings(), config)); emitChange(); },
+        reportValidationFail: (reason = 'bad_json') => { if (reported) return; reported = true; stats.recordFallback(rStamp, botId, reason, res, bSet.apiKey, '', kind); refreshAggregateStatus(normalizePerBotSettings(readSettings(), config)); emitChange(); },
+      };
+    });
+  }
   return {
-    update, notifyBigEvent, runTestConnection, notifySettingsChanged, resetAfterLoad,
+    update, notifyBigEvent, requestSocialCall, runTestConnection, notifySettingsChanged, resetAfterLoad,
+    getTeamCallsToday: () => ({ day: teamCallsDay, count: teamCallsToday, cap: teamCallsPerDayCap }),
     getStats: () => stats.getSnapshot(),
     getChangeSeq: () => stats.getChangeSeq(),
     getDecisionLog: () => decisions.map((d) => ({ ...d })),
     formatDebugText: () => stats.formatAiDebug(readSettings(), config),
     isInFlight: () => [...botStates.values()].some((bs) => bs.inFlight),
-    onChange(fn) {
-      if (typeof fn !== 'function') return () => {};
-      listeners.add(fn);
-      return () => listeners.delete(fn);
-    },
+    onChange(fn) { if (typeof fn !== 'function') return () => {}; listeners.add(fn); return () => listeners.delete(fn); },
   };
 }
+
 

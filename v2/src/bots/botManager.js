@@ -15,6 +15,9 @@ import { tickNeeds } from './needs.js';
 import { createCachedPerception } from './perceptionCache.js';
 import { equipBest } from './equip.js';
 import { seedLocalTownKnowledge } from './placeRep.js';
+import { createSocialSystem } from './socialSystem.js';
+import { registerKillHook } from './combat.js';
+import { registerBiteHook } from '../zombies/zombieVerbs.js';
 
 const DEFAULT_COLORS = ['#ff7a8a', '#68e8b8', '#ffd966', '#7aa7ff'];
 const SECONDS_PER_GAME_DAY = 24 * 60 * 60;
@@ -73,6 +76,8 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
   let spawned = false;
   let elapsedGameSec = clock ? Number(clock.getState().totalGameSeconds || 0) : 0;
   const noiseLogMinute = new Map();
+  const socialSystem = activeBrainType === 'needs' ? createSocialSystem({ world, config, clock, rng: botRng.fork('social'), events }) : null;
+  if (socialSystem) { registerKillHook(world, (k, z) => socialSystem.onZombieKilled(k, z, getBots(), elapsedGameSec)); registerBiteHook(world, (v, z) => socialSystem.onBotBitten(v, z, getBots(), elapsedGameSec)); }
 
   const makeBrain = (type, index) => (type === 'test' ? createTestScript(index * 3) : createNeedsBrain(index));
   function attachDeathCtx(body, botBrain) {
@@ -133,6 +138,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
     unsubWorld = events.on('world:changed', () => { if (cachedPerc) cachedPerc.refresh(); });
     unsubWave = events.on('wave:spawned', (ev) => {
       for (const e of bots) if (e.brain && typeof e.brain.notifyWave === 'function') e.brain.notifyWave(ev);
+      if (socialSystem) socialSystem.onWaveStarted(getBots(), elapsedGameSec);
     });
   }
 
@@ -203,10 +209,12 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
         tickNeeds(entry.body, subGameSec, config, botLog, stamp, { zombiesSeen: entry.lastZombiesSeen });
         if (entry.body.dead) continue;
         if (entry.body.vault) { entry.body.stepMovement(world, clampedDt, { botLog }); continue; }
+        if (socialSystem && socialSystem.isBotInTalk(entry.body.id)) continue;
         entry.brain.tick(entry.body, world, clampedDt, {
           rng: botRng, botLog, config, gameTimeSec: elapsedGameSec, gameSec: subGameSec, zombies, perc,
         });
       }
+      if (socialSystem) socialSystem.tick(elapsedGameSec, { bots: getBots(), zombies });
     }
   }
 
@@ -281,12 +289,13 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
 
   function getSnapshot(zombieManager = null) {
     const snap = {
-      version: config?.version || 'v2.L3.16.0',
+      version: config?.version || 'v2.L3.17.0',
       spawned,
       brainType: activeBrainType,
       elapsedGameSec,
       world: world.getSnapshot(),
       bots: bots.map((e) => ({ brainType: e.brainType, body: e.body.serialize(), brain: e.brain.serialize() })),
+      ...(socialSystem ? { social: socialSystem.serialize() } : {}),
     };
     if (zombieManager && typeof zombieManager.getSnapshot === 'function') snap.zombies = zombieManager.getSnapshot();
     return snap;
@@ -317,6 +326,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
         bots.push({ body, brain: botBrain, brainType: bType, lastZombiesSeen: 0 });
       });
     }
+    if (socialSystem && snap.social) socialSystem.restore(snap.social);
     if (options.zombieManager && snap.zombies) options.zombieManager.loadSnapshot(snap.zombies);
     return true;
   }
@@ -327,6 +337,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
       brainType: activeBrainType,
       elapsedGameSec,
       bots: bots.map((e) => ({ brainType: e.brainType, body: e.body.serialize(), brain: e.brain.serialize() })),
+      ...(socialSystem ? { social: socialSystem.serialize() } : {}),
     };
   }
 
@@ -352,6 +363,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
         bots.push({ body, brain: botBrain, brainType: bType, lastZombiesSeen: 0 });
       });
     }
+    if (socialSystem && data.social) socialSystem.restore(data.social);
     return true;
   }
 
@@ -362,11 +374,14 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
     despawn();
   }
 
-  return {
-    spawn, despawn, toggle, isSpawned: () => spawned, getBrainType: () => activeBrainType,
+  const api = {
+    spawn, despawn, toggle, getSocialSystem: () => socialSystem, isSpawned: () => spawned, getBrainType: () => activeBrainType,
     getBotGoal, getBotBrain, getBotTierSwitches, getBotSwitchJournal, getBotLastPick, getBotProjects, getProjectsLogLines, setFirstThreatHandler, getElapsedGameSec: () => elapsedGameSec, update, handleNoise, sendNearestBotToIp, getBots, getBot, botLog,
     getSnapshot, loadSnapshot, serialize, restore, dispose,
   };
+  if (socialSystem) socialSystem.setBotManager(api);
+  return api;
 }
+
 
 

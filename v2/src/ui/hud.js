@@ -23,6 +23,7 @@ export function createHud(rootElement, options) {
     onToggleBots,
     onCycleCamera,
     onOpenAi,
+    onToggleChat,
     onResumeSave,
     onToggleGrid,
     onToggleScaleCheck,
@@ -106,6 +107,7 @@ export function createHud(rootElement, options) {
     bar.appendChild(camBtn);
   }
   addBtn(bar, '🔑 AI', 'AI settings & prompt preview', onOpenAi);
+  addBtn(bar, '📻', 'Toggle chat & radio log', onToggleChat);
   const resumeBtn = addBtn(bar, 'Resume save', 'Resume last saved run', onResumeSave);
   if (resumeBtn) resumeBtn.hidden = true;
   const aiStatusEl = document.createElement('span');
@@ -195,3 +197,4 @@ export function createHud(rootElement, options) {
 
   return { element: bar, update, setRecordingState, setToggleStates, setCameraButton, setAiStatus, setResumeAvailable };
 }
+

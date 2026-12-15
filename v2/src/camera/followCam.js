@@ -32,6 +32,7 @@ export function createFollowCam(domElement, config, options = {}) {
 
   const activePointers = new Map();
   let lastPinchDist = null;
+  let lastUserInputMs = -Infinity;
 
   function resolveBody() {
     if (!targetId) return null;
@@ -134,6 +135,7 @@ export function createFollowCam(domElement, config, options = {}) {
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     state.dragging = true;
     state.idleSec = 0;
+    lastUserInputMs = performance.now();
     if (activePointers.size === 2) {
       const [p1, p2] = [...activePointers.values()];
       lastPinchDist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
@@ -149,6 +151,7 @@ export function createFollowCam(domElement, config, options = {}) {
     prev.x = e.clientX;
     prev.y = e.clientY;
     state.idleSec = 0;
+    lastUserInputMs = performance.now();
 
     if (activePointers.size === 1) {
       const rotSpeed = Number(config.camera?.rotateSpeed ?? 0.005);
@@ -174,6 +177,7 @@ export function createFollowCam(domElement, config, options = {}) {
   function onWheel(e) {
     if (!active) return;
     e.preventDefault();
+    lastUserInputMs = performance.now();
     const nextBack = state.targetBackM * (1 + e.deltaY * (config.camera?.zoomSpeed ?? 0.0015));
     state.targetBackM = Math.max(cfg.minBackM, Math.min(cfg.maxBackM, nextBack));
   }
@@ -241,6 +245,7 @@ export function createFollowCam(domElement, config, options = {}) {
     resize,
     dispose,
     isActive: () => active,
+    getLastUserInputMs: () => lastUserInputMs,
     getFollowed: () => (active ? { kind: targetKind, id: targetId, body: resolveBody() } : null),
     getTarget: () => {
       const b = resolveBody();
@@ -248,3 +253,4 @@ export function createFollowCam(domElement, config, options = {}) {
     },
   };
 }
+

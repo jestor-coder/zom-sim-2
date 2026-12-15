@@ -229,3 +229,50 @@ Base: `v2.L3.15.4` (commit `24f25bd`).
   - `WC-L3-50` (3d switches/stale T1/daytime wait) & `WC-L3-55` (20d gardens): unaffected in AI-off path unless a bot has no trees remembered during `secureHome`; `collectWood` obeys `isOutdoorPlanStep` and `dangerClock`, so shelter wait caps stay intact.
   - `WC-L3-18` (1d mock-AI): uses the new organized prompt, `aiEventCallsPerDay: 2` (+1 reserved dawn = 3/day), and new `aiStats.js` call log; expected PASS.
 
+---
+
+# L3.17.0 (`v2.L3.17.0` — Step B)
+
+Base: `v2.L3.16.0` (commit `58df90e`).
+**Files to delete:** none.
+
+## 1. Cost Budget & Config Names (`v2/data/settings.json -> social` & `v2/src/core/config.js`)
+- **Per-call estimate:** ~500–700 tokens/chat or vote call (~900 tokens max on deepseek-flash), ~150-token diary input, replies capped at <= 40 words (speech) / <= 60 words (diary).
+- **Daily target (4 AI bots):** dawn 4 + events up to 8 + run-in chats (up to 6 x 2–3) + meetings (up to 3 x (1 + voters)) + diary 4.
+- **Hard team cap:** `social.aiCallsPerDayCap: 40` (all kinds combined; dawn increments `teamCallsToday` but is NEVER refused; calls past 40 fall back to templates with 0 fetch and 1 `chat_cap` log line/day; social calls never touch `projects.aiEventCallsPerDay` or `lastDawnPlanDay`).
+- **Other `social.*` config keys:** `chatDistM` (5), `chatAlertM` (12), `chatPairCooldownGameSec` (7200), `chatMaxPerDay` (6), `chatTurnGameSec` (60), `chatMaxWords` (40), `meetingDistM` (15), `meetingMaxPerDay` (3), `meetingPostponeGameSec` (7200), `shoutCooldownGameSec` (1800), `diaryHour` (21), `diaryMaxWords` (60), `promiseDefaultHours` (12), `smallEventFadeDays` (3), `saveRadiusM` (10), `chatLogMaxLines` (1500), `bubbleRealSec` (4.5), `spotlightBubbleRealSec` (8), `spotlightFollowRealSec` (10), `spotlightIdleRealSec` (10), `spotlightMinScore` (5), `trust.{gave,keptPromise,saved,refused,tookLast,abandoned,brokePromise,brokePromiseDanger}`, `drama.{death,betrayal,savedLife,refusedAntibiotics,goSolo,bigFight,bigPromiseKept}`.
+
+## 2. Changes by Task (File + Function)
+- **Task 1 — Memory Book:** `src/bots/memoryBook.js` (`createMemoryBook`, `recordEvent`, `getTrust`, `getTrustLabel`, `summaryLine`, `getBook`, `onZombieKilled`, `onBotBitten`, `onTookLastShared`, `formatTrustSection`); 2-line hooks in `src/bots/combat.js` (`registerKillHook` in `attack`) and `src/zombies/zombieVerbs.js` (`registerBiteHook` in `biteSurvivor`). Persisted inside `botManager` snapshots & `runSave` via `socialSystem.serialize/restore`.
+- **Task 2 — Promises:** `src/bots/promises.js` (`createPromiseStore`, `addPromise`, `markProgress`, `checkPromises`, `getPromptLineForBot`, `getDayPromises`); `src/ai/prompt.js` (`buildProjectPlanPrompt` appends `promiseLine` under `YESTERDAY` when present).
+- **Task 3 — Run-in Chats:** `src/bots/talk.js` (`createTalkSystem`, `canStartRunIn`, `startRunInChat`, `executeAgreedGive`, `tickActive`, `abortActiveIfDanger`, `formatChatSection`); `src/ai/chatAi.js` (`buildChatPrompt`, `validateChatTurn1..3`, `templateChatTurn1..2`, `normalizePerBotSettings`); `src/ai/aiController.js` (`requestSocialCall`); `src/bots/botManager.js` (owns `socialSystem`, pauses brain tick only while calm in active talk).
+- **Task 4 — Meetings:** `src/bots/meeting.js` (`createMeetingSystem`, `getAttendees`, `startMeeting`, `pollMeetings`, `applyMeetingResult`); `src/ai/chatAi.js` (`buildMeetingPrompt`, `validateMeetingProposal`, `validateMeetingVote`, `templateMeetingProposal`, `templateMeetingVote`).
+- **Task 5 — Free Shouts:** `src/bots/shouts.js` (`createShoutSystem`, `tryShout`, `pollBotShouts`).
+- **Task 6 — Nightly Diary & `goSolo`:** `src/bots/diary.js` (`createDiarySystem`, `writeDiaryForBot`, `pollNightlyDiaries`, `getDawnIntentionLine`, `getGoSoloForDay`, `formatDiarySection`); `src/ai/diaryAi.js` (`buildDaySummary`, `buildDiaryPrompt`, `validateDiaryReply`, `buildTemplateDiary`); `src/ai/prompt.js` (adds `Last night you decided: ...` under `YESTERDAY`).
+- **Task 7 — UI & Download Log:** `src/ui/chatUi.js` (`createChatUi`, `pushBubble`, `pushDiaryCard`, `update`, `togglePanel` — projected DOM bubbles normally, plus lightweight `THREE.Sprite` canvas-texture bubbles while recording so `recorder.js` captures them on the WebGL canvas without touching protected `recorder.js`); `src/ui/hud.js` (`📻` toggle button); `src/ui/botPanel.js` & `src/bots/botLog.js` (`formatDownloadLog` appends `== CHAT ==`, `== TRUST ==`, `== DIARY ==`, `== SPOTLIGHTS ==` right after AI calls, redacted).
+- **Task 8 — Drama Spotlight & Replay:** `src/bots/drama.js` (`createDramaTracker`, `recordMoment`, `noteFightEvent`, `getSpotlightForDay`, `shouldAutoFollow`, `triggerLiveSpotlight`, `tickSpotlight`, `formatSpotlightsSection`); `src/bots/socialSystem.js` (coordinator); `src/camera/followCam.js` (`getLastUserInputMs`); `src/main.js` (wires `socialSystem`, `chatUi`, spotlight auto-follow); `src/save/decisionLog.js` & `src/save/replay.js` (records & replays `social_give`, `social_plan`, `social_meeting`).
+- **Task 9 — Light World Checks:** `src/debug/worldCheckL3StepB.js` (`WC-L3-69`..`WC-L3-80`), registered in `src/debug/worldCheck.js`.
+
+## 3. Replay Handling for Chat Decisions (Task 8)
+- Display-only chat lines, shouts, bubbles, diaries, and spotlights do not affect simulation determinism and are logged/exported only.
+- Gameplay-changing outcomes are appended to `decisionLog.js` with `kind` + `data`: `social_give` (`{ giverId, takerId, item }`), `social_plan` (`goal: 'projectPlan'`), and `social_meeting` (`{ yesIds, projectId, kind, target }`).
+- On `?replay=`, `save/replay.js:step` executes `executeAgreedGive` for `social_give` and applies `setAiProjectPlan` to each recorded `yesIds` bot for `social_meeting` at the exact recorded `gameTimeSec` with zero API calls, keeping replay deterministic.
+
+## 4. Trace: Full Run-In Chat With Give (`bot1` DeepSeek asks `bot2` Groq for `water_bottle`)
+1. `talk.startRunInChat(bot1, bot2, ctx)` verifies `dist <= 5 m`, 0 zombies within 12 m, not fleeing/hiding, pair cooldown >= 2 h, `chatsToday < 6`, `!activeConv`, sets `activeConv`, clears both paths, and faces `bot1 <-> bot2`.
+2. **Turn 1 (`bot1` -> DeepSeek):** `aiController.requestSocialCall({ botId: 'bot1', kind: 'chat', ... })` reads ONLY `bot1`'s DeepSeek key/model, checks `teamCallsToday < 40`, increments `teamCallsToday`, POSTs to `OFFICIAL_ENDPOINTS.deepseek` with `Authorization: Bearer <key1>`; reply `{"say":"Got any spare water?","ask":{"type":"give","item":"water_bottle"},"feel":"worried"}` passes `validateChatTurn1`, logs 1 `chat` call line, adds CHAT line + bubble.
+3. **Turn 2 (`bot2` -> Groq):** `requestSocialCall({ botId: 'bot2', kind: 'chat', ... })` reads ONLY `bot2`'s Groq key/model (zero key crossover), POSTs to `OFFICIAL_ENDPOINTS.groq` with `Authorization: Bearer <key2>`, including `bot2`'s single memory line for `bot1` (if any); reply `{"say":"Sure, take one.","answer":"accept"}` passes `validateChatTurn2`, logs 1 `chat` call line.
+4. **Apply & Cleanup:** `applyTurn2Outcome` runs `executeAgreedGive(bot2, bot1, 'water_bottle')` -> removes 1 from `bot2`, adds 1 to `bot1`, records `gave (+8)` in `memoryBook` for `bot1` about `bot2`, logs `asks: water_bottle -> ACCEPT (given)` in CHAT, pushes `social_give` to `decisionLog`, and `tickActive` clears `activeConv` once `endAtSec` (2 game min) elapses (or immediately if any zombie enters 12 m).
+
+## 5. KEEP Verification (One Word Each)
+- **L3.15.0 edits (1–6):** 1-clock: kept; 2-planVersion: kept; 3-replay-day: kept; 4-night-shelter_wait: kept; 5-6-checkEntryThreat: kept.
+- **16e0f73 fixes (1–8):** 1-dawn-wait: kept; 2-WC64-setup: kept; 3-sweep-cancel: kept; 4-T2-order: kept; 5-runway: kept; 6-400tick-errand: kept; 7-12m-enter: kept; 8-avoidSec1800: kept.
+- **KEEP 1–20 + N3/N4/N5:** 1-ensureWaterSlot: kept; 2-4-doorCloseWait/canCloseDoor: kept; 5-T3ctx/recentWave: kept; 6-fence2/50/0.65: kept; 7-death-line: kept; 8-doors>1: kept; 9-clutter: kept; 10-no-fistfight: kept; 11-WC57/58-axe: kept; 12-FALLBACK_PLAN: kept; 13-plan_skip: kept; 14-setAiGoal-deleted: kept; 15-perBotAI/noKeys: kept; 16-neutral-prompt: kept; 17-strategyHud: kept; 18-deathTag: kept; 19-Part1-body: kept; 20-dangerModel: kept; N3-arrival-sweep: kept; N4-pickForBot: kept; N5-WC-L2-39: kept.
+- **Parts B–E:** L3.15.1-FIX-A/B/C/D: kept; L3.15.2-indoorWait/stallCap/doorstep: kept; L3.15.3-shelter-caps/45m/2h/isOutdoorPlanStep: kept; L3.15.4-botActions-closeDoor: kept (untouched, byte-identical); L3.16.0-StepA-prompt/barricadeThrottle/dawnReserve/collectWood/callLog/WC65-68: kept.
+- **Protected files (`testScript.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`, `botActions.js`):** untouched (byte-identical).
+
+## 6. Existing WCs Updated & Heavy Checks Impact
+- **Updated existing WCs (version string `'v2.L3.16.0'` -> `'v2.L3.17.0'` only, zero assertion changes):** `worldCheckL3Step2.js`, `worldCheckL3Step3.js`, `worldCheckL3Brain.js`, `worldCheckL3Fix3.js`, `worldCheckL3Value.js`, `worldCheckL3StepA.js`.
+- **Heavy checks potentially affected (for user Node run):**
+  - `WC-L3-50` (3d switches/stale T1/daytime wait), `WC-L3-62` (5d base), `WC-L3-63` (10d waves), `WC-L3-55` (20d gardens), `WC-L3-25` (2d weapons), `WC-L2-17` (3d survival): `botManager` now ticks `socialSystem` (templates when AI-off). Run-in chats only start after 3 game min, require calm state (no T1/T2, no critical needs, 0 zombies within 12 m), last <= 2 game min, abort immediately on 12 m threat, and skip `brain.tick` without causing tier switches, `sameTileGameSec` stalls, or `shelter_wait` minutes; item sharing (`keepOrGive`) can slightly help needy bots survive without hurting `WC-L3-62/63/55`.
+

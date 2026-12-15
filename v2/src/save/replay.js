@@ -4,6 +4,7 @@
 // Old logs with legacy goal entries load cleanly and are safely ignored. Zero Three/DOM/window.
 
 import { validateReplayLog } from './decisionLog.js';
+import { executeAgreedGive } from '../bots/talk.js';
 
 // === CREATE_REPLAY_DRIVER ===
 export function createReplayDriver(rawLog) {
@@ -41,10 +42,24 @@ export function createReplayDriver(rawLog) {
       const body = list.find((b) => b && b.id === entry.botId) || list[0];
       if (!body || body.dead) continue;
       const brain = typeof botManager.getBotBrain === 'function' ? botManager.getBotBrain(body.id) : null;
-      if (entry.goal === 'projectPlan' && entry.targetId && brain && typeof brain.setAiProjectPlan === 'function') {
+      const dayNum = Math.floor(Number(entry.gameTimeSec || 0) / 86400) + 1;
+      if (entry.kind === 'social_give' && entry.data) {
+        const g = list.find((b) => b && b.id === entry.data.giverId);
+        const t = list.find((b) => b && b.id === entry.data.takerId);
+        if (g && t && executeAgreedGive(g, t, entry.data.item).ok) { appliedCount += 1; appliedNow += 1; }
+      } else if (entry.kind === 'social_meeting' && entry.data?.projectId && Array.isArray(entry.data.yesIds)) {
+        for (const yid of entry.data.yesIds) {
+          const yb = typeof botManager.getBotBrain === 'function' ? botManager.getBotBrain(yid) : null;
+          if (yb && typeof yb.setAiProjectPlan === 'function') {
+            const cur = yb.getProjectsState?.()?.dailyPlan || [];
+            yb.setAiProjectPlan([entry.data.projectId, ...cur.filter((x) => x !== entry.data.projectId)].slice(0, 4), dayNum, `meeting: ${entry.data.kind || ''}`);
+          }
+        }
+        appliedCount += 1; appliedNow += 1;
+      } else if (entry.goal === 'projectPlan' && entry.targetId && brain && typeof brain.setAiProjectPlan === 'function') {
         const ids = String(entry.targetId).split('>').map((s) => s.trim()).filter(Boolean);
         if (ids.length) {
-          brain.setAiProjectPlan(ids, Math.floor(Number(entry.gameTimeSec || 0) / 86400) + 1, entry.note || null);
+          brain.setAiProjectPlan(ids, dayNum, entry.note || null);
           appliedCount += 1;
           appliedNow += 1;
         }
@@ -98,3 +113,4 @@ export async function loadReplaySource(replayParam, { runSaveStore = null, fetch
     return { ok: false, reason: 'replay_load_failed', log: null };
   }
 }
+

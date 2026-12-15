@@ -183,6 +183,8 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
   const whereLine = buildWhereThingsAre(body, world, hs, config);
   const yesterdayLine = String(ctxOrObs?.yesterday || 'none');
   const lastNote = String(ctxOrObs?.lastNote ?? brainState?.projects?.aiNote ?? '').trim();
+  const diaryIntentionLine = ctxOrObs?.diaryIntentionLine ? String(ctxOrObs.diaryIntentionLine).trim() : '';
+  const promiseLine = ctxOrObs?.promiseLine ? String(ctxOrObs.promiseLine).trim() : '';
   const changedFact = ctxOrObs?.changedFact ? String(ctxOrObs.changedFact).trim() : '';
 
   const lines = [
@@ -197,8 +199,11 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
     ...(whereLine ? [whereLine] : []),
     ...(statusParts.length ? [statusParts.join(' | ')] : []),
     `YESTERDAY: ${yesterdayLine}${lastNote ? ` | last_note: "${lastNote}"` : ''}`,
+    ...(diaryIntentionLine ? [diaryIntentionLine] : []),
+    ...(promiseLine ? [promiseLine] : []),
     ...(changedFact ? [`CHANGED: ${changedFact}`] : []),
     `PICK 1-3 from: ${menuIds.join(', ')}`,
   ];
   return lines.join('\n');
 }
+

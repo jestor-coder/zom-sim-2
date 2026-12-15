@@ -8,6 +8,9 @@ import { getArmourReduction } from '../bots/equip.js';
 import { formatClockStamp } from '../bots/botLog.js';
 import { classifyDeathCause } from '../debug/deathTag.js';
 
+const biteHookByWorld = new WeakMap();
+export function registerBiteHook(world, fn) { if (world && typeof fn === 'function') biteHookByWorld.set(world, fn); }
+
 export function resolveZombieCfg(config) {
   const z = config?.zombies || {};
   return {
@@ -98,6 +101,7 @@ export function biteSurvivor(body, target, world, config = null, botLog = null) 
     target.deathDiagLine = dLine;
     if (botLog) botLog.record(world.getTime(), target.id, 'death', body.id, { ok: true, reason: 'killed_by_zombie', deathDiag: dLine });
   }
+  const bh = world ? biteHookByWorld.get(world) : null; if (bh) bh(target, body);
   return { ok: true, reason: 'bitten', hp: target.hp, damage: dmg };
 }
 
@@ -263,3 +267,4 @@ export function pickWanderTile(body, world, rng, wanderRadiusM) {
   }
   return null;
 }
+

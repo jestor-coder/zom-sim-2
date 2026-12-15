@@ -1,4 +1,16 @@
-# Changelog — Zombie Sim v2 (`v2.L3.16.0`)
+# Changelog — Zombie Sim v2 (`v2.L3.17.0`)
+
+## v2.L3.17.0 — Step B: Personal Memory Book, Promises, Turn-Based Chats, Meetings, Shouts, Diaries, UI & Drama Spotlights
+- **Version bumped** to `v2.L3.17.0` (`src/version.js`, `data/settings.json`, `src/core/config.js`, `src/bots/botLog.js`, `src/bots/botManager.js`, `src/debug/worldCheck.js`, test headers, `save/decisionLog.js`, `save/runSave.js`, `CHANGELOG.md`, `FIX_REPORT.md`).
+- **Per-bot AI only (zero huddle / zero shared calls):** Every `chat`, `meeting`, `vote`, and `diary` call uses that bot's own provider/model/key settings via `aiController.requestSocialCall` under the team daily hard cap `social.aiCallsPerDayCap: 40` (dawn plans increment the count but are never refused; above 40, social calls fall back to templates and log one `chat_cap` line/day).
+- **Task 1 — Personal Memory Book (`src/bots/memoryBook.js`, hooks in `combat.js`, `zombieVerbs.js`, `talk.js`):** Code-only asymmetric per-pair trust (`-100..100`) and event history (`gave`, `refused`, `saved`, `abandoned`, `took_last`, `kept_promise`, `broke_promise`, `broke_promise_danger`); small events fade after `social.smallEventFadeDays: 3`, big events never fade; `summaryLine(botId, otherId)` injects one concise history line ONLY when that bot is involved.
+- **Task 2 — Promises (`src/bots/promises.js`):** Agreed chat/meeting plans create tracked promises (default +12 h) checked hourly; kept/broken (and big broken-in-danger) feed the relying bot's memory book and drama tracker; open promises appear as one line in the promiser's next dawn prompt.
+- **Task 3 — Turn-Based Run-In Chats (`src/bots/talk.js`, `src/ai/chatAi.js`):** Triggered when two calm bots are within `5 m` (no threat within `12 m`, 2 h pair cooldown, 6/day cap, 1 conversation active at a time in the whole game, instant abort on 12 m threat); executes real item transfers (`executeAgreedGive`) with inventory re-check, AI-off `keepOrGive` templates, and capped `== CHAT ==` log (1500 lines).
+- **Task 4 — Meetings (`src/bots/meeting.js`, `src/ai/chatAi.js`):** Triggered on real events (hurt + antibiotics, raid proposal, base breached, pre-horde), capped at 3/day, attendees within `15 m` or same building, postponed up to 2 h if busy/in danger; proposer + per-voter own AI calls or code rules, code majority tally (tie = no), applied to yes-voters only.
+- **Task 5 — Free Shouts (`src/bots/shouts.js`):** Zero-AI seeded template shouts on 7 events with 30-game-min per-bot per-kind cooldown and 1 active bubble/bot.
+- **Task 6 — Nightly Diaries & `goSolo` (`src/bots/diary.js`, `src/ai/diaryAi.js`, `src/ai/prompt.js`):** Once per day at 21:00 or sleep, AI-on bots write a 2–3 sentence diary + validated `tomorrow` (`<projectId>|goSolo:<place>|none`, shown as `"Last night you decided: ..."` in next dawn prompt); `goSolo` blocks low-trust (`<= -25`) run-in requests and meeting joins for that next day only; AI-off bots get template diaries (`tomorrow: none`).
+- **Task 7 & 8 — Chat UI, Download Log, Drama Spotlight & Replay (`src/ui/chatUi.js`, `hud.js`, `botPanel.js`, `bots/drama.js`, `bots/socialSystem.js`, `camera/followCam.js`, `save/decisionLog.js`, `save/replay.js`, `main.js`):** Added projected speech bubbles (plus WebGL sprites while recording so canvas MP4 captures them), `📻` scrollable chat panel, queued nightly diary card, `== CHAT ==`, `== TRUST ==`, `== DIARY ==`, `== SPOTLIGHTS ==` Download Log sections (0 keys), daily drama scoring & non-locking 10 s follow-cam spotlight, and replay playback of `social_give` / `social_plan` / `social_meeting` decisions.
+- **Task 9 — Light World Checks (`src/debug/worldCheckL3StepB.js`, `worldCheck.js`):** Added `WC-L3-69`..`WC-L3-80` (seed 1337, mocked AI only, zero multi-day runs).
 
 ## v2.L3.16.0 — Step A: Organized AI Prompt, Trigger Throttle & Dawn Reserve, `collectWood`, Compact Call Log
 - **Version bumped** to `v2.L3.16.0` (`src/version.js`, `data/settings.json`, `src/core/config.js`, `src/bots/botLog.js`, `src/bots/botManager.js`, `src/debug/worldCheck.js`, test headers, `save/decisionLog.js`, `save/runSave.js`, `CHANGELOG.md`, `FIX_REPORT.md`).
@@ -516,5 +528,6 @@
 | `v2/src/world/worldIndex.js` | `52c4a3149bcebf46` |
 
 - v2.L2.10 fixes: an unarmed survivor near zombies indoors now hides instead of fist-fighting; flee also tries sideways angles near walls; WC-L2-33 now runs headless.
+
 
 

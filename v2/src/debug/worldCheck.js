@@ -39,13 +39,14 @@ import { runL3LadderChecks } from './worldCheckL3Ladder.js';
 import { runL3GardenChecks } from './worldCheckL3Garden.js';
 import { runL3BrainChecks } from './worldCheckL3Brain.js';
 import { runL3StepAChecks } from './worldCheckL3StepA.js';
+import { runL3StepBChecks } from './worldCheckL3StepB.js';
 import { formatFailTracesFromReport } from './failTrace.js';
 import { HEAVY_CHECK_IDS, isHeavyCheck, makeSkippedHeavyResult, runHeavyWorldChecks } from './heavyChecks.js';
 export { HEAVY_CHECK_IDS, runHeavyWorldChecks };
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
-  const version = options.version || 'v2.L3.16.0';
+  const version = options.version || 'v2.L3.17.0';
   const skipHeavy = Boolean(options.skipHeavy);
   const runCheck = (id, title, fn) => {
     if (skipHeavy && isHeavyCheck(id)) return makeSkippedHeavyResult(id, title);
@@ -57,7 +58,6 @@ export function runWorldCheck(world, options = {}) {
   const seed = options.seed ?? world.getSeed();
   const renderedBounds = options.renderedBounds || null;
   const results = [];
-
   results.push(runSafe('WC-01', 'Map size, tileSizeM & grid coverage', () => {
     const grid = world.getTerrainGrid();
     const nav = world.getNavStats();
@@ -65,7 +65,6 @@ export function runWorldCheck(world, options = {}) {
       grid.every((r) => r.length === mapInfo.size) && nav.total === mapInfo.size * mapInfo.size;
     return { pass: ok, details: `map=${mapInfo.id} ${mapInfo.size}x${mapInfo.size}@${mapInfo.tileSizeM}m walkable=${nav.walkable} blocked=${nav.blocked}` };
   }));
-
   results.push(runSafe('WC-02', 'Unique object IDs & required tags', () => {
     const objs = world.getObjects();
     const seen = new Set();
@@ -78,7 +77,6 @@ export function runWorldCheck(world, options = {}) {
     }
     return { pass: objs.length > 0 && fails.length === 0, details: fails.length ? fails.slice(0, 4).join('; ') : `${objs.length} objects verified` };
   }));
-
   results.push(runSafe('WC-03', 'Building entrances have distinct walkable inside & outside tiles', () => {
     const bldgs = world.objectsWith(TAGS.BUILDING);
     const doors = world.objectsWith(TAGS.ENTRANCE).filter((o) => o.kind === 'door');
@@ -101,7 +99,6 @@ export function runWorldCheck(world, options = {}) {
     }
     return { pass: bldgs.length > 0 && fails.length === 0, details: fails.length ? fails.slice(0, 4).join('; ') : `${bldgs.length} buildings, ${doors.length} doors verified` };
   }));
-
   results.push(runSafe('WC-04', 'Windows collinear with IPs & climbable walkability rule', () => {
     const wins = world.objectsWith(TAGS.CLIMBABLE);
     if (!wins.length) return { pass: false, details: 'no climbable windows' };
@@ -375,6 +372,7 @@ export function runWorldCheck(world, options = {}) {
   runL3GardenChecks(results, runCheck, options);
   runL3BrainChecks(results, runCheck, options);
   runL3StepAChecks(results, runCheck, options);
+  runL3StepBChecks(results, runCheck, options);
   const allPass = results.every((r) => r.pass);
   const failTraceMaxLines = Number(options.config?.debug?.failTraceMaxLines ?? 400);
   const failTraceMaxLinesPerCheck = Number(options.config?.debug?.failTraceMaxLinesPerCheck ?? 120);
@@ -394,5 +392,6 @@ export function formatWorldCheckReport(report) {
   if (ft.length) lines.push('', ...ft);
   return lines.join('\n') + '\n';
 }
+
 
 
