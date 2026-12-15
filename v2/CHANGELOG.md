@@ -1,4 +1,7 @@
-# Changelog — Zombie Sim v2 (`v2.L3.15.3`)
+# Changelog — Zombie Sim v2 (`v2.L3.15.4`)
+
+## v2.L3.15.4 — Door-Fight Fix
+- **`src/bots/botActions.js:closeDoor`:** refuses with `body_in_door` also when another living bot within 3 m has the door tile in its remaining path (stops one bot re-closing the door another bot is walking out through; `needsSteps.js` already retries in 0.5 h).
 
 ## v2.L3.15.3 — Shelter-Scoped Danger Wait, Indoor Work & 45-Min Cap
 - **Version bumped** to `v2.L3.15.3` (`src/version.js`, `data/settings.json`, `src/core/config.js`, `src/bots/botLog.js`, `src/bots/botManager.js`, `src/debug/worldCheck.js`, test headers, `CHANGELOG.md`, `FIX_REPORT.md`).

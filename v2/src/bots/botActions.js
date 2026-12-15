@@ -121,6 +121,9 @@ export function closeDoor(body, world, targetId, opts = null) {
     if (!other || other.dead || other.hp <= 0) continue;
     const pad = Math.max(0.15, Number(other.radiusM ?? 0.35)) + margin;
     if (other.x >= minX - pad && other.x <= maxX + pad && other.z >= minZ - pad && other.z <= maxZ + pad) return { ok: false, reason: 'body_in_door' };
+    // L3.15.4: another living bot within 3 m whose remaining path goes through this door tile is about to walk through it
+    if (other !== body && other.wave === undefined && Array.isArray(other.path) && Math.hypot(other.x - obj.pose.x, other.z - obj.pose.z) <= 3 &&
+      other.path.slice(other.pathIndex || 0).some((p) => p.tx === obj.tx && p.tz === obj.tz)) return { ok: false, reason: 'body_in_door' };
   }
 
   body.facePoint(obj.pose.x, obj.pose.z);
