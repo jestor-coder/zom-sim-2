@@ -9,6 +9,8 @@ import { createPromiseStore } from './promises.js';
 import { createDramaTracker } from './drama.js';
 import { createShoutSystem } from './shouts.js';
 import { createTalkSystem } from './talk.js';
+import { createChatLockManager } from './chatLock.js';
+import { createChatResume } from './chatResume.js';
 import { createMeetingSystem } from './meeting.js';
 import { createDiarySystem } from './diary.js';
 import { redact } from '../ai/aiStats.js';
@@ -22,9 +24,12 @@ export function createSocialSystem({
   const promises = createPromiseStore(config);
   const drama = createDramaTracker(config);
   const shouts = createShoutSystem(config);
+  const chatLock = createChatLockManager(config);
   const diary = createDiarySystem({ config, memoryBook, promises, drama });
-  const talk = createTalkSystem({ config, memoryBook, promises, drama, diary });
-  const meeting = createMeetingSystem({ config, talk, memoryBook, promises, diary });
+  let chatResume = null;
+  const talk = createTalkSystem({ config, memoryBook, promises, drama, diary, chatLock, onBroken: (conv, reason, ctx) => { if (chatResume) chatResume.onConversationBroken(conv, reason, ctx); } });
+  const meeting = createMeetingSystem({ config, talk, memoryBook, promises, diary, chatLock });
+  chatResume = createChatResume({ config, talk, meeting, chatLock });
 
   let linkedAi = aiController || null;
   let linkedDecisionLog = decisionLog || null;
@@ -130,8 +135,10 @@ export function createSocialSystem({
     const day = Math.max(1, Math.floor(Number(timeInfo.day ?? 1)));
     resetDailyCountersIfNeeded(day);
 
-    // Always abort active talk immediately if any zombie threat enters 12m!
-    talk.tickActive(gameTimeSec, bots, { botManager: linkedBotManager, zombies });
+    // Always abort active talk immediately if any break rule fires!
+    const liveSocialCtx = { bots, zombies, world, clock, botManager: linkedBotManager, aiController: linkedAi, decisionLog: linkedDecisionLog, rng, gameTimeSec, onBubble: emitBubble };
+    talk.tickActive(gameTimeSec, bots, liveSocialCtx);
+    if (chatResume.isWalking()) chatResume.tickWalking(gameTimeSec, bots, liveSocialCtx);
 
     // Detect bot deaths for Drama score 10
     for (const b of bots) {
@@ -180,14 +187,17 @@ export function createSocialSystem({
     };
     meeting.pollMeetings(socialCtx);
 
+    // 4b. Resume interrupted chat/meeting when possible (once per game minute)
+    chatResume.poll(gameTimeSec, bots, socialCtx);
+
     // 5. Run-in chats (wait 3 game min after spawn so bots fan out cleanly first)
-    if (!talk.isConversationActive() && (gameTimeSec - spawnGameSec) >= 180) {
+    if (!talk.isConversationActive() && !chatResume.isWalking() && (gameTimeSec - spawnGameSec) >= 180) {
       const alive = bots.filter((b) => b && !b.dead);
       for (let i = 0; i < alive.length && !talk.isConversationActive(); i += 1) {
         for (let j = i + 1; j < alive.length && !talk.isConversationActive(); j += 1) {
-          const chk = talk.canStartRunIn(alive[i], alive[j], { botManager: linkedBotManager, zombies, gameTimeSec, day });
+          const chk = talk.canStartRunIn(alive[i], alive[j], { world, bots: alive, botManager: linkedBotManager, zombies, gameTimeSec, day });
           if (chk.ok) {
-            talk.startRunInChat(alive[i], alive[j], socialCtx);
+            talk.startRunInChat(alive[i], alive[j], { ...socialCtx, onChatStarted: (ids) => chatResume.clearForParticipants(ids) });
             break;
           }
         }
@@ -227,6 +237,8 @@ export function createSocialSystem({
       shouts: shouts.serialize(),
       diary: diary.serialize(),
       drama: drama.serialize(),
+      chatLock: chatLock.serialize(),
+      chatResume: chatResume.serialize(),
     };
   }
 
@@ -242,16 +254,28 @@ export function createSocialSystem({
     if (data.shouts) shouts.restore(data.shouts);
     if (data.diary) diary.restore(data.diary);
     if (data.drama) drama.restore(data.drama);
+    if (data.chatLock) chatLock.restore(data.chatLock);
+    if (data.chatResume) chatResume.restore(data.chatResume);
   }
 
   return {
     tick, onZombieKilled, onBotBitten, onWaveStarted, onBaseBreached,
     getPromptExtras, formatDownloadLogSections,
-    isBotInTalk: (botId) => talk.isBotInTalk(botId),
+    isBotInTalk: (botId) => chatLock.isLocked(botId) || talk.isBotInTalk(botId),
+    tickChatLock: (body, dt, { zombies = [], gameTimeSec = 0, gameSec = null } = {}) => chatLock.tickLockedBot(body, world, dt, {
+      bots: linkedBotManager?.getBots?.() || [], botManager: linkedBotManager, botLog: linkedBotManager?.botLog, zombies, gameTimeSec, gameSec,
+      onConversationBroken: (reason) => {
+        const brokenConv = talk.getActiveConversation();
+        talk.setActiveConversation(null);
+        if (brokenConv && reason && reason !== 'end' && reason !== 'timeout') {
+          chatResume.onConversationBroken(brokenConv, reason, { bots: linkedBotManager?.getBots?.() || [], botManager: linkedBotManager, botLog: linkedBotManager?.botLog, world, gameTimeSec });
+        }
+      },
+    }),
     setAiController: (ctrl) => { linkedAi = ctrl || null; },
     setDecisionLog: (dl) => { linkedDecisionLog = dl || null; },
     setBotManager: (bm) => { linkedBotManager = bm || null; },
-    getSubsystems: () => ({ memoryBook, promises, talk, meeting, shouts, diary, drama }),
+    getSubsystems: () => ({ memoryBook, promises, talk, meeting, shouts, diary, drama, chatLock, chatResume }),
     onBubble(fn) { if (typeof fn !== 'function') return () => {}; bubbleListeners.add(fn); return () => bubbleListeners.delete(fn); },
     onSpotlight(fn) { if (typeof fn !== 'function') return () => {}; spotlightListeners.add(fn); return () => spotlightListeners.delete(fn); },
     serialize, restore,

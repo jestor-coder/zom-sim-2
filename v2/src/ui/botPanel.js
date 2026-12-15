@@ -54,7 +54,7 @@ function ensureStyles() {
   document.head.appendChild(style);
 }
 
-export function createBotPanel(rootElement, { botManager, zombieManager = null, world, version, seed, clutterStats = null, onFollowTarget = null, getWorldCheckReport = null, getAiDebugText = null, getSocialLogText = null, config = null }) {
+export function createBotPanel(rootElement, { botManager, zombieManager = null, world, version, seed, clutterStats = null, onFollowTarget = null, getWorldCheckReport = null, getAiDebugText = null, getSocialLogText = null, getStoryCamText = null, config = null }) {
   ensureStyles();
 
   // === PASS/FAIL SUMMARY PANEL ===
@@ -134,6 +134,7 @@ export function createBotPanel(rootElement, { botManager, zombieManager = null, 
       worldCheckReport: typeof getWorldCheckReport === 'function' ? getWorldCheckReport() : null,
       aiDebugText: typeof getAiDebugText === 'function' ? getAiDebugText() : null,
       socialLogText: typeof getSocialLogText === 'function' ? getSocialLogText() : null,
+      storyCamText: typeof getStoryCamText === 'function' ? getStoryCamText() : null,
       config,
     });
     const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
@@ -377,4 +378,5 @@ export function createBotPanel(rootElement, { botManager, zombieManager = null, 
     dispose: () => { panel.remove(); inspect.remove(); zPopup.remove(); },
   };
 }
+
 

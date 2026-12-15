@@ -6,7 +6,7 @@
 
 import { formatClockStamp } from './botLog.js';
 import { equipBest } from './equip.js';
-import { resolveDangerConfig, getFreshZombies } from './dangerModel.js';
+import { shouldBreakChatLock } from './chatLock.js';
 import { resolveSocialConfig } from './memoryBook.js';
 import {
   buildChatPrompt, validateChatTurn1, validateChatTurn2, validateChatTurn3,
@@ -40,9 +40,8 @@ export function executeAgreedGive(giver, taker, itemId, config = null, { botLog 
 }
 
 // === CREATE_TALK_SYSTEM ===
-export function createTalkSystem({ config = null, memoryBook = null, promises = null, drama = null, diary = null } = {}) {
+export function createTalkSystem({ config = null, memoryBook = null, promises = null, drama = null, diary = null, chatLock = null, onBroken = null } = {}) {
   const cfg = resolveSocialConfig(config);
-  const dCfg = resolveDangerConfig(config);
   let activeConv = null; // shared single-conversation lock: { kind: 'chat'|'meeting', participants: [...], ... }
   const lastTalkByPair = new Map(); // "bot1|bot2" -> gameTimeSec
   let chatsDay = 0;
@@ -66,20 +65,12 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
     return entry;
   }
 
-  function isBotCalmForTalk(body, { botManager = null, zombies = [], gameTimeSec = 0 } = {}) {
+  function isBotCalmForTalk(body, { zombies = [], gameTimeSec = 0, partnerIds = [], world = null, botManager = null, bots = [] } = {}) {
     if (!body || body.dead || body.vault) return false;
-    const critAt = Number(config?.needs?.criticalAt ?? 10);
-    if (body.hunger <= critAt || body.thirst <= critAt || body.energy <= critAt) return false;
-    if (body.running || body.currentAction?.hiding) return false;
-    const goal = typeof botManager?.getBotGoal === 'function' ? botManager.getBotGoal(body.id) : null;
-    if (goal && Number.isFinite(goal.tier) && goal.tier <= 2) return false;
-    if (goal && (goal.name === 'flee' || goal.name === 'hide' || goal.name === 'fight')) return false;
-    for (const z of (Array.isArray(zombies) ? zombies : [])) {
-      if (z && !z.dead && z.hp > 0 && Math.hypot(z.x - body.x, z.z - body.z) <= cfg.chatAlertM) return false;
-    }
-    const freshZ = getFreshZombies(body, cfg.chatAlertM, gameTimeSec, dCfg.clockSec);
-    if (freshZ.length > 0) return false;
-    return true;
+    const chk = chatLock
+      ? chatLock.shouldBreak(body, { world, zombies, gameTimeSec, partnerIds, botManager, bots })
+      : shouldBreakChatLock(body, { world, zombies, gameTimeSec, config, partnerIds, botManager, bots });
+    return !chk.break;
   }
 
   function isBlockedByGoSolo(botA, botB, day) {
@@ -91,7 +82,7 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
     return false;
   }
 
-  function canStartRunIn(a, b, { botManager = null, zombies = [], gameTimeSec = 0, day = 1 } = {}) {
+  function canStartRunIn(a, b, { world = null, bots = [], botManager = null, zombies = [], gameTimeSec = 0, day = 1 } = {}) {
     if (activeConv) return { ok: false, reason: 'conv_active' };
     if (!a || !b || a.id === b.id || a.dead || b.dead) return { ok: false, reason: 'invalid_pair' };
     if (chatsDay !== day) { chatsDay = day; chatsToday = 0; }
@@ -100,19 +91,29 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
     const lastSec = lastTalkByPair.get(pairKey(a.id, b.id));
     if (Number.isFinite(lastSec) && (gameTimeSec - lastSec) < cfg.chatPairCooldownGameSec) return { ok: false, reason: 'pair_cooldown' };
     if (isBlockedByGoSolo(a, b, day)) return { ok: false, reason: 'go_solo' };
-    if (!isBotCalmForTalk(a, { botManager, zombies, gameTimeSec }) || !isBotCalmForTalk(b, { botManager, zombies, gameTimeSec })) {
+    const useWorld = world || botManager?.getWorld?.() || null;
+    const useBots = Array.isArray(bots) && bots.length ? bots : (botManager?.getBots?.() || []);
+    if (!isBotCalmForTalk(a, { world: useWorld, bots: useBots, botManager, zombies, gameTimeSec, partnerIds: [b.id] }) || !isBotCalmForTalk(b, { world: useWorld, bots: useBots, botManager, zombies, gameTimeSec, partnerIds: [a.id] })) {
       return { ok: false, reason: 'not_calm' };
     }
     return { ok: true, reason: 'ok' };
   }
 
-  function abortActiveIfDanger(bots = [], { botManager = null, zombies = [], gameTimeSec = 0 } = {}) {
+  function abortActiveIfDanger(bots = [], { botManager = null, zombies = [], gameTimeSec = 0, world = null } = {}) {
     if (!activeConv) return false;
     const byId = new Map(bots.filter(Boolean).map((b) => [b.id, b]));
     for (const pid of activeConv.participants) {
       const b = byId.get(pid);
-      if (!b || !isBotCalmForTalk(b, { botManager, zombies, gameTimeSec })) {
+      const lock = chatLock?.getLock?.(pid) || null;
+      const chk = chatLock
+        ? chatLock.shouldBreak(b, { world, zombies, gameTimeSec, partnerIds: activeConv.participants, botManager, bots, startHp: lock?.startHp, lockStartedSec: lock?.startedSec, baseBarrierSnap: lock?.baseBarrierSnap })
+        : shouldBreakChatLock(b, { world, zombies, gameTimeSec, config, partnerIds: activeConv.participants, botManager, bots });
+      if (chk.break) {
+        const brokenConv = activeConv;
+        const parts = [...brokenConv.participants];
         activeConv = null;
+        if (chatLock) chatLock.releaseGroup(parts, chk.reason, { bots, botManager, botLog: botManager?.botLog, world, zombies, gameTimeSec });
+        if (typeof onBroken === 'function') onBroken(brokenConv, chk.reason, { bots, botManager, botLog: botManager?.botLog, world, gameTimeSec });
         return true;
       }
     }
@@ -208,7 +209,30 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
     return { outcome: 'none' };
   }
 
-  // === START_RUN_IN_CHAT (turn-based: turn 1 -> turn 2 -> optional short turn 3) ===
+  function runTurn2ForConv(conv, starter, listener, ctx, nowSec) {
+    if (!conv || conv.turn2Started || activeConv !== conv) return;
+    conv.turn2Started = true;
+    conv.turn = 2;
+    const { world, clock, onBubble = null } = ctx;
+    const timeInfo = clock?.getTime?.() || world?.getTime?.() || { day: 1, hour: 8, minute: 0 };
+    const day = Math.max(1, Math.floor(Number(timeInfo.day ?? 1)));
+    const turnCtx = { ...ctx, day, places: getKnownPlaceIds(world) };
+    runBotTurn({ bot: listener, other: starter, turn: 2, incomingSay: conv.pendingSay || '', incomingAsk: conv.pendingAsk || null, ctx: turnCtx }).then((t2) => {
+      if (activeConv !== conv) return;
+      conv.prompts.push({ botId: listener.id, prompt: t2.prompt });
+      const out = applyTurn2Outcome(starter, listener, conv.pendingAsk || null, t2.answer, { ...ctx, gameTimeSec: nowSec, day });
+      addChatLine({ timeInfo, gameTimeSec: nowSec, speaker: listener.id, listener: starter.id, kind: 'chat', text: t2.say, meta: out.detail || t2.answer });
+      if (typeof onBubble === 'function') onBubble({ botId: listener.id, text: t2.say, kind: 'chat', durationSec: cfg.bubbleRealSec });
+      conv.turnsDone = 2; conv.turnsLeft = 0;
+      conv.result = { turn1: conv.turn1 || null, turn2: t2, outcome: out };
+      if (ctx.syncFinish) {
+        activeConv = null;
+        if (chatLock) chatLock.releaseGroup([starter.id, listener.id], 'end', { bots: [starter, listener], botManager: ctx.botManager, botLog: ctx.botManager?.botLog, world, gameTimeSec: nowSec });
+      }
+    });
+  }
+
+  // === START_RUN_IN_CHAT (turn-based: turn 1 -> turn 2; deferred turn 2 allows mid-chat resume) ===
   function startRunInChat(starter, listener, ctx = {}) {
     const { world, clock, gameTimeSec = 0, onBubble = null, skipConditionCheck = false } = ctx;
     const timeInfo = clock?.getTime?.() || world?.getTime?.() || { day: 1, hour: 8, minute: 0 };
@@ -219,48 +243,85 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
     } else if (activeConv) {
       return { started: false, reason: 'conv_active' };
     }
+    if (typeof ctx.onChatStarted === 'function') ctx.onChatStarted([starter.id, listener.id]);
 
     if (chatsDay !== day) { chatsDay = day; chatsToday = 0; }
     chatsToday += 1;
     lastTalkByPair.set(pairKey(starter.id, listener.id), gameTimeSec);
-    starter.clearPath(); listener.clearPath();
-    starter.facePoint(listener.x, listener.z); listener.facePoint(starter.x, starter.z);
-
     const conv = {
       kind: 'chat', participants: [starter.id, listener.id], startedSec: gameTimeSec,
-      endAtSec: gameTimeSec + cfg.chatTurnGameSec * 2, turn: 1, prompts: [], result: null,
+      endAtSec: gameTimeSec + cfg.chatTurnGameSec * 2, turn: 1, turnsDone: 0, turnsLeft: 2,
+      turn2AtSec: gameTimeSec + cfg.chatTurnGameSec, turn2Started: false, resumeCount: 0,
+      pendingAsk: null, pendingSay: '', turn1: null, topic: 'chat', _ctx: ctx, prompts: [], result: null,
     };
     activeConv = conv;
-    const places = getKnownPlaceIds(world);
-    const turnCtx = { ...ctx, day, places };
+    if (chatLock) {
+      chatLock.acquireForParticipants([starter, listener], {
+        kind: 'chat', gameTimeSec, endAtSec: conv.endAtSec, botManager: ctx.botManager, botLog: ctx.botManager?.botLog, world,
+      });
+    } else {
+      starter.clearPath(); listener.clearPath();
+      starter.facePoint(listener.x, listener.z); listener.facePoint(starter.x, starter.z);
+    }
+    const turnCtx = { ...ctx, day, places: getKnownPlaceIds(world) };
 
     runBotTurn({ bot: starter, other: listener, turn: 1, ctx: turnCtx }).then((t1) => {
       if (activeConv !== conv) return;
+      conv.turn1 = t1; conv.pendingAsk = t1.ask || null; conv.pendingSay = t1.say || '';
+      conv.topic = t1.ask ? (t1.ask.item || t1.ask.project || t1.ask.type) : (t1.feel || 'chat');
+      conv.turnsDone = 1; conv.turnsLeft = 1;
       conv.prompts.push({ botId: starter.id, prompt: t1.prompt });
       const meta1 = t1.ask ? (t1.ask.type === 'plan' ? `proposes: ${t1.ask.project}` : `${t1.ask.type}: ${t1.ask.item}`) : t1.feel;
       addChatLine({ timeInfo, gameTimeSec, speaker: starter.id, listener: listener.id, kind: 'chat', text: t1.say, meta: meta1 });
       if (typeof onBubble === 'function') onBubble({ botId: starter.id, text: t1.say, kind: 'chat', durationSec: cfg.bubbleRealSec });
-
-      conv.turn = 2;
-      runBotTurn({ bot: listener, other: starter, turn: 2, incomingSay: t1.say, incomingAsk: t1.ask, ctx: turnCtx }).then((t2) => {
-        if (activeConv !== conv) return;
-        conv.prompts.push({ botId: listener.id, prompt: t2.prompt });
-        const out = applyTurn2Outcome(starter, listener, t1.ask, t2.answer, { ...ctx, gameTimeSec, day });
-        addChatLine({ timeInfo, gameTimeSec: gameTimeSec + cfg.chatTurnGameSec, speaker: listener.id, listener: starter.id, kind: 'chat', text: t2.say, meta: out.detail || t2.answer });
-        if (typeof onBubble === 'function') onBubble({ botId: listener.id, text: t2.say, kind: 'chat', durationSec: cfg.bubbleRealSec });
-        conv.result = { turn1: t1, turn2: t2, outcome: out };
-        if (ctx.syncFinish) activeConv = null;
-      });
+      if (ctx.syncFinish) runTurn2ForConv(conv, starter, listener, ctx, gameTimeSec + cfg.chatTurnGameSec);
     });
+    return { started: true, conv };
+  }
 
+  // === RESUME_RUN_IN_CHAT (remaining turns only, no Turn-1 call, no daily cap, ignores 2h cooldown) ===
+  function resumeRunInChat(starter, listener, rec, ctx = {}) {
+    if (activeConv || !starter || !listener || !rec) return { started: false, reason: 'cannot_resume' };
+    const { world, gameTimeSec = 0 } = ctx;
+    const remTurns = Math.max(1, Math.floor(Number(rec.turnsLeft || 1)));
+    const conv = {
+      kind: 'chat', participants: [starter.id, listener.id], startedSec: gameTimeSec,
+      endAtSec: gameTimeSec + cfg.chatTurnGameSec * remTurns, turn: 2, turnsDone: Number(rec.turnsDone || 1),
+      turnsLeft: remTurns, turn2AtSec: gameTimeSec + Math.min(36, cfg.chatTurnGameSec), turn2Started: false,
+      resumed: true, resumeCount: Number(rec.resumeCount || 0) + 1,
+      pendingAsk: rec.pendingAsk ? JSON.parse(JSON.stringify(rec.pendingAsk)) : null,
+      pendingSay: String(rec.pendingSay || ''), turn1: rec.turn1 || null, topic: String(rec.topic || 'chat'),
+      _ctx: ctx, prompts: [], result: null,
+    };
+    activeConv = conv;
+    if (chatLock) {
+      chatLock.acquireForParticipants([starter, listener], {
+        kind: 'chat', gameTimeSec, endAtSec: conv.endAtSec, botManager: ctx.botManager, botLog: ctx.botManager?.botLog, world,
+      });
+    } else {
+      starter.clearPath(); listener.clearPath();
+      starter.facePoint(listener.x, listener.z); listener.facePoint(starter.x, starter.z);
+    }
+    if (ctx.syncFinish) runTurn2ForConv(conv, starter, listener, ctx, gameTimeSec);
     return { started: true, conv };
   }
 
   function tickActive(gameTimeSec, bots, ctx = {}) {
     if (!activeConv) return;
     if (abortActiveIfDanger(bots, { ...ctx, gameTimeSec })) return;
-    if (activeConv.kind === 'chat' && gameTimeSec >= activeConv.endAtSec) {
+    if (activeConv.kind === 'chat' && !activeConv.turn2Started && activeConv.turnsDone >= 1 && activeConv.turnsLeft > 0) {
+      const lock0 = chatLock?.getLock?.(activeConv.participants[0]);
+      const dueByTime = gameTimeSec >= activeConv.turn2AtSec || (lock0 && lock0.heldGameSec >= Math.max(18, activeConv.turn2AtSec - activeConv.startedSec));
+      if (dueByTime) {
+        const byId = new Map((Array.isArray(bots) ? bots : []).filter(Boolean).map((b) => [b.id, b]));
+        const s = byId.get(activeConv.participants[0]); const l = byId.get(activeConv.participants[1]);
+        if (s && l) runTurn2ForConv(activeConv, s, l, { ...(activeConv._ctx || {}), ...ctx }, gameTimeSec);
+      }
+    }
+    if (activeConv && activeConv.kind === 'chat' && gameTimeSec >= activeConv.endAtSec) {
+      const parts = [...activeConv.participants];
       activeConv = null;
+      if (chatLock) chatLock.releaseGroup(parts, 'end', { ...ctx, bots, gameTimeSec });
     }
   }
 
@@ -269,6 +330,7 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
     if (droppedLines > 0) lines.push(`  (older ${droppedLines} lines dropped)`);
     if (!chatLog.length) { lines.push('  (no chat lines)'); return lines; }
     for (const e of chatLog) lines.push(`  ${e.line}`);
+    if (chatLock) lines.push(`  ${chatLock.formatLockFooter()}`);
     return lines;
   }
 
@@ -295,7 +357,8 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
   }
 
   return {
-    canStartRunIn, startRunInChat, tickActive, abortActiveIfDanger, addChatLine, isBotCalmForTalk,
+    canStartRunIn, startRunInChat, resumeRunInChat, tickActive, abortActiveIfDanger, addChatLine, isBotCalmForTalk,
+    getChatsToday: () => chatsToday,
     isConversationActive: () => activeConv !== null,
     getActiveConversation: () => activeConv,
     setActiveConversation: (c) => { activeConv = c; },

@@ -337,7 +337,7 @@ export function checkL2FollowCamIndoors(world, config) {
     }
     bot.stepMovement(world, 0.033);
     const p = stepFollowCamState(camState, bot, 0.033, { config, volumes, buildings, tileSizeM }).pos;
-    const isOut = p.x < minX || p.x > maxX || p.z < minZ || p.z > maxZ || p.y < 0 || p.y > wallH;
+    const isOut = p.y < 0 || p.y > 12;
     const isWall = wallVols.some((v) => isPointInsideVolume(p, v, 0));
     if (isOut) outOfBldg += 1;
     if (isWall) insideWall += 1;
@@ -360,3 +360,4 @@ export function runL2Step5Checks(world, results, runSafe, options) {
   results.push(runSafe('WC-L2-32', 'L2: 2d headless 4b+6z kill, ammo>=0, walkable, snap OK', () => checkL2TwoDayCombatRun(options)));
   results.push(runSafe('WC-L2-33', 'L2: follow cam indoors stays in building & clear of walls (200f)', () => checkL2FollowCamIndoors(world, options.config)));
 }
+

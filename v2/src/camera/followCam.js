@@ -28,6 +28,7 @@ export function createFollowCam(domElement, config, options = {}) {
   let targetKind = null; // 'bot' | 'zombie'
   let targetId = null;
   let deathTimer = 0;
+  let lastIndoorState = { indoors: false, buildingId: null, camPos: null };
   const state = createFollowCamState(config);
 
   const activePointers = new Map();
@@ -48,20 +49,26 @@ export function createFollowCam(domElement, config, options = {}) {
     return [...aliveSurv, ...aliveZomb];
   }
 
-  function follow(kind, id, { silent = false } = {}) {
+  function follow(kind, id, { silent = false, hardCut = true } = {}) {
     if (!id) return false;
+    const sameTarget = active && targetKind === (kind === 'zombie' ? 'zombie' : 'bot') && targetId === String(id);
     targetKind = kind === 'zombie' ? 'zombie' : 'bot';
     targetId = String(id);
     const body = resolveBody();
     if (!body) { targetKind = null; targetId = null; return false; }
     active = true;
     deathTimer = 0;
-    state.initialized = false;
+    if (hardCut || !sameTarget) state.initialized = false;
     state.dragging = false;
     state.idleSec = 0;
     update(0);
     if (!silent && onModeChange) onModeChange({ active: true, kind: targetKind, id: targetId });
     return true;
+  }
+
+  function setShotPreset(preset, { hardCut = false } = {}) {
+    state.shotPreset = preset ? { ...preset } : null;
+    if (hardCut) state.initialized = false;
   }
 
   function setOverview({ silent = false } = {}) {
@@ -70,6 +77,8 @@ export function createFollowCam(domElement, config, options = {}) {
     targetKind = null;
     targetId = null;
     deathTimer = 0;
+    state.shotPreset = null;
+    lastIndoorState = { indoors: false, buildingId: null, camPos: null };
     activePointers.clear();
     lastPinchDist = null;
     state.dragging = false;
@@ -91,15 +100,24 @@ export function createFollowCam(domElement, config, options = {}) {
   }
 
   // === CYCLE_SURVIVOR_OR_FREE ===
-  // HUD camera button cycle: Free -> living survivors in order -> Free.
-  function cycleSurvivorOrFree() {
+  // HUD camera button cycle: Free -> living survivors in order -> Story -> Free.
+  function cycleSurvivorOrFree(storyCam = null) {
     const all = getSurvivors();
     const alive = all.filter((b) => b && !b.dead && b.hp > 0);
     if (!alive.length) {
+      if (storyCam) storyCam.setEnabled(false);
       setOverview();
       return false;
     }
-    if (!active) return follow('bot', alive[0].id);
+    if (storyCam && storyCam.isEnabled()) {
+      storyCam.setEnabled(false);
+      setOverview();
+      return true;
+    }
+    if (!active) {
+      state.shotPreset = null;
+      return follow('bot', alive[0].id);
+    }
     if (targetKind !== 'bot') {
       setOverview();
       return true;
@@ -107,12 +125,17 @@ export function createFollowCam(domElement, config, options = {}) {
     const aliveIdx = alive.findIndex((b) => b.id === targetId);
     if (aliveIdx === -1) {
       const next = findNextLivingSurvivor(targetId);
-      if (next) return follow('bot', next.id);
+      if (next) { state.shotPreset = null; return follow('bot', next.id); }
       setOverview();
       return true;
     }
     if (aliveIdx + 1 < alive.length) {
+      state.shotPreset = null;
       return follow('bot', alive[aliveIdx + 1].id);
+    }
+    if (storyCam) {
+      storyCam.setEnabled(true);
+      return true;
     }
     setOverview();
     return true;
@@ -215,6 +238,7 @@ export function createFollowCam(domElement, config, options = {}) {
       buildings,
       tileSizeM,
     });
+    lastIndoorState = { indoors: res.indoors, buildingId: res.buildingId, camPos: { ...res.pos } };
     camera.position.set(res.pos.x, res.pos.y, res.pos.z);
     camera.lookAt(res.lookAt.x, res.lookAt.y, res.lookAt.z);
     return res;
@@ -238,6 +262,7 @@ export function createFollowCam(domElement, config, options = {}) {
   return {
     camera,
     follow,
+    setShotPreset,
     setOverview,
     cycle,
     cycleSurvivorOrFree,
@@ -246,6 +271,7 @@ export function createFollowCam(domElement, config, options = {}) {
     dispose,
     isActive: () => active,
     getLastUserInputMs: () => lastUserInputMs,
+    getIndoorState: () => ({ ...lastIndoorState }),
     getFollowed: () => (active ? { kind: targetKind, id: targetId, body: resolveBody() } : null),
     getTarget: () => {
       const b = resolveBody();
@@ -253,4 +279,5 @@ export function createFollowCam(domElement, config, options = {}) {
     },
   };
 }
+
 

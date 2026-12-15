@@ -40,13 +40,14 @@ import { runL3GardenChecks } from './worldCheckL3Garden.js';
 import { runL3BrainChecks } from './worldCheckL3Brain.js';
 import { runL3StepAChecks } from './worldCheckL3StepA.js';
 import { runL3StepBChecks } from './worldCheckL3StepB.js';
+import { runL3StepCChecks } from './worldCheckL3StepC.js';
 import { formatFailTracesFromReport } from './failTrace.js';
 import { HEAVY_CHECK_IDS, isHeavyCheck, makeSkippedHeavyResult, runHeavyWorldChecks } from './heavyChecks.js';
 export { HEAVY_CHECK_IDS, runHeavyWorldChecks };
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
-  const version = options.version || 'v2.L3.17.0';
+  const version = options.version || 'v2.L3.18.3';
   const skipHeavy = Boolean(options.skipHeavy);
   const runCheck = (id, title, fn) => {
     if (skipHeavy && isHeavyCheck(id)) return makeSkippedHeavyResult(id, title);
@@ -125,7 +126,6 @@ export function runWorldCheck(world, options = {}) {
     if (!ruleOk) fails.push('climbable rule failed');
     return { pass: fails.length === 0, details: fails.length ? fails.slice(0, 4).join('; ') : `${wins.length} windows collinear & rule verified` };
   }));
-
   results.push(runSafe('WC-05', 'Choppable trees have reachable stand-beside IPs', () => {
     const start = findHomeStartTile(world);
     const trees = world.objectsWith(TAGS.CHOPPABLE);
@@ -140,7 +140,6 @@ export function runWorldCheck(world, options = {}) {
     if (!p || validatePathSteps(world, p)) fails.push('samplePath');
     return { pass: fails.length === 0, details: fails.length ? fails.slice(0, 4).join('; ') : `${trees.length} choppable trees reachable` };
   }));
-
   results.push(runSafe('WC-06', 'Loot containers have search IPs, tables/contents & 7 antibiotics', () => checkLootAndAntibiotics(world)));
 
   results.push(runSafe('WC-06B', 'All loot tables, drops & containers use ONLY the 22 v2 item IDs', () => checkItemChartAllowlist(world, options.config, options.lootTables)));
@@ -373,6 +372,7 @@ export function runWorldCheck(world, options = {}) {
   runL3BrainChecks(results, runCheck, options);
   runL3StepAChecks(results, runCheck, options);
   runL3StepBChecks(results, runCheck, options);
+  runL3StepCChecks(results, runCheck, options);
   const allPass = results.every((r) => r.pass);
   const failTraceMaxLines = Number(options.config?.debug?.failTraceMaxLines ?? 400);
   const failTraceMaxLinesPerCheck = Number(options.config?.debug?.failTraceMaxLinesPerCheck ?? 120);
@@ -392,6 +392,3 @@ export function formatWorldCheckReport(report) {
   if (ft.length) lines.push('', ...ft);
   return lines.join('\n') + '\n';
 }
-
-
-

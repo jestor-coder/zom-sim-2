@@ -28,6 +28,8 @@ import { createBotRenderer, buildL3AnimLiveProbe } from './render/botRenderer.js
 import { createZombieRenderer, buildL2Step4LiveProbe } from './render/zombieRenderer.js';
 import { createCameraRig } from './camera/cameraRig.js';
 import { createFollowCam } from './camera/followCam.js';
+import { createStoryCam } from './camera/storyCam.js';
+import { createIndoorViewController } from './camera/indoorView.js';
 import { buildL2Step5LiveProbe } from './debug/worldCheckL2Step5.js';
 import { createRecorder } from './record/recorder.js';
 import { createBotManager } from './bots/botManager.js';
@@ -49,11 +51,7 @@ import { createSaveController, showNoticeToast } from './save/saveWiring.js';
 
 function readUrlParams() {
   const params = new URLSearchParams(window.location.search);
-  const parseNum = (key) => {
-    if (!params.has(key)) return undefined;
-    const n = Number(params.get(key));
-    return Number.isFinite(n) ? n : undefined;
-  };
+  const parseNum = (key) => (params.has(key) && Number.isFinite(Number(params.get(key))) ? Number(params.get(key)) : undefined);
   return {
     day: parseNum('day'),
     hour: parseNum('hour'),
@@ -164,18 +162,21 @@ async function boot() {
   botManager.setFirstThreatHandler((bId, zId, st, d) => zombieManager.recordFirstThreat(bId, zId, st, d));
   const zombieRenderer = createZombieRenderer(worldRenderer.scene, gltfCache, { config, log });
   let followCam = null;
+  let storyCam = null;
+  const indoorView = createIndoorViewController(config);
   const decisionLog = createDecisionLog({ version: V2_VERSION, seed: rng.getSeed(), mapId: mapInfo.id, startDay: startDay ?? config.time.startDay, startHour: startHour ?? config.time.startHour, aiBotId: config.ai?.defaultBotId || 'bot1', maxEntries: config.ai?.decisionLogMax });
   let saveCtrl = null;
   const aiController = createAiController({ config, getSettings: () => getAiSettings(config), fetchImpl: replayDriver ? null : (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null), onDecision: (rec) => { decisionLog.record(rec, collectAllApiKeys(getAiSettings(config))); if (!replayDriver && saveCtrl) saveCtrl.triggerAutoSave(); } });
   const socialSys = botManager.getSocialSystem?.() || null;
   if (socialSys) { socialSys.setAiController(aiController); socialSys.setDecisionLog(decisionLog); }
-  events.on('wave:spawned', () => aiController.notifyBigEvent('wave_arrived'));
-  events.on('world:changed', (ev) => { const isBarKind = ev?.kind === 'door' || ev?.kind === 'window' || ev?.kind === 'fence_segment'; if ((ev?.type === 'breakObject' && isBarKind) || (ev?.type === 'setBoarded' && ev?.boarded === false)) { aiController.notifyBigEvent('barricade_broken', null, `${ev.kind || 'barricade'} broken (${ev.id || ''})`); if (socialSys) socialSys.onBaseBreached(ev, botManager.getBots(), botManager.getElapsedGameSec()); } });
+  events.on('wave:spawned', () => { aiController.notifyBigEvent('wave_arrived'); if (storyCam) storyCam.notifyBigEvent({ kind: 'wave', reason: 'wave_started' }, performance.now()); });
+  events.on('world:changed', (ev) => { const isBarKind = ev?.kind === 'door' || ev?.kind === 'window' || ev?.kind === 'fence_segment'; if ((ev?.type === 'breakObject' && isBarKind) || (ev?.type === 'setBoarded' && ev?.boarded === false)) { aiController.notifyBigEvent('barricade_broken', null, `${ev.kind || 'barricade'} broken (${ev.id || ''})`); if (storyCam) storyCam.notifyBigEvent({ kind: 'base_break', reason: `breach:${ev.kind || 'wall'}` }, performance.now()); if (socialSys) socialSys.onBaseBreached(ev, botManager.getBots(), botManager.getElapsedGameSec()); } });
   saveCtrl = createSaveController({ version: V2_VERSION, seed: rng.getSeed(), config, world, botManager, zombieManager, clock, decisionLog, runSaveStore, aiController, onStateRestored: () => { if (hud) hud.setResumeAvailable(false); syncDebugUi(); syncAiHud(); } });
   const botPanel = createBotPanel(hudRoot, {
     botManager, zombieManager, world, version: V2_VERSION, seed: rng.getSeed(), clutterStats: clutterPass.stats, config,
     getWorldCheckReport: () => worldCheckReport, getAiDebugText: () => aiController.formatDebugText(), getSocialLogText: () => socialSys ? socialSys.formatDownloadLogSections(botManager.getBots().map((b) => b.id), collectAllApiKeys(getAiSettings(config))) : '',
-    onFollowTarget: (kind, id) => { if (followCam) followCam.follow(kind, id); },
+    getStoryCamText: () => storyCam ? storyCam.formatStoryCamSection() : '',
+    onFollowTarget: (kind, id) => { if (storyCam) storyCam.setEnabled(false); if (followCam) followCam.follow(kind, id); },
   });
 
   followCam = createFollowCam(worldRenderer.domElement, config, {
@@ -185,6 +186,7 @@ async function boot() {
     getZombies: () => zombieManager.getZombies(),
     onModeChange: ({ active, id }) => {
       cameraRig.setEnabled(!active);
+      if (!active) { if (storyCam) storyCam.setEnabled(false); indoorView.reset(); mapRenderer.setDollhouseState({ buildingId: null, fadedSides: [] }); }
       botManager.botLog.record(clock.getTime(), 'cam', 'cam', active ? `follow ${id}` : 'overview', { ok: true, reason: active ? 'follow' : 'overview' });
       syncCamButton();
     },
@@ -243,14 +245,11 @@ async function boot() {
   }
   function syncCamButton() {
     if (!hud) return;
-    if (!botManager.isSpawned()) { hud.setCameraButton({ following: false, name: 'Free' }); return; }
+    if (!botManager.isSpawned()) { hud.setCameraButton({ following: false, story: false, name: 'Free' }); return; }
+    if (storyCam && storyCam.isEnabled()) { hud.setCameraButton({ following: true, story: true, name: 'Story' }); return; }
     const followed = followCam.getFollowed();
-    if (followed && followed.body) {
-      const labelName = followed.kind === 'zombie' ? followed.body.id : (followed.body.name || followed.body.id);
-      hud.setCameraButton({ following: true, name: labelName });
-    } else {
-      hud.setCameraButton({ following: false, name: 'Free' });
-    }
+    if (followed?.body) hud.setCameraButton({ following: true, story: false, name: followed.kind === 'zombie' ? followed.body.id : (followed.body.name || followed.body.id) });
+    else hud.setCameraButton({ following: false, story: false, name: 'Free' });
   }
   const debugPanel = createDebugPanel(hudRoot, {
     version: V2_VERSION,
@@ -291,10 +290,10 @@ async function boot() {
     speeds: config.time.speeds,
     showDebugControls: initialDebugOn,
     onSpeedChange: (spd) => { clock.setSpeed(spd); hud.update(clock.getTime()); },
-    onHome: () => { followCam.setOverview(); cameraRig.home(); },
+    onHome: () => { if (storyCam) storyCam.setEnabled(false); followCam.setOverview(); cameraRig.home(); },
     onRecordToggle: () => recorder.toggle(),
-    onToggleBots: () => { const on = botManager.toggle(); if (on) zombieManager.spawn(botManager.getBots()); else { followCam.setOverview(); zombieManager.despawn(); } syncDebugUi(); },
-    onCycleCamera: () => { if (!botManager.isSpawned()) return; followCam.cycleSurvivorOrFree(); syncCamButton(); },
+    onToggleBots: () => { const on = botManager.toggle(); if (on) zombieManager.spawn(botManager.getBots()); else { if (storyCam) storyCam.setEnabled(false); followCam.setOverview(); zombieManager.despawn(); } syncDebugUi(); },
+    onCycleCamera: () => { if (!botManager.isSpawned()) return; followCam.cycleSurvivorOrFree(storyCam); syncCamButton(); },
     onOpenAi: () => aiModal.open(), onToggleChat: () => chatUi.togglePanel(), onResumeSave: () => { saveCtrl.resumeLastSave(); },
     onToggleGrid: () => { overlays.toggleGrid(); syncDebugUi(); },
     onToggleScaleCheck: () => { scaleCheck.toggle(); syncDebugUi(); },
@@ -306,7 +305,7 @@ async function boot() {
 
   window.addEventListener('keydown', (e) => {
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
-    if (e.key === 'Escape' && followCam.isActive()) { followCam.setOverview(); }
+    if (e.key === 'Escape' && (followCam.isActive() || storyCam?.isEnabled())) { if (storyCam) storyCam.setEnabled(false); followCam.setOverview(); }
     else if (e.key === '[') { if (botManager.isSpawned()) followCam.cycle(-1); }
     else if (e.key === ']') { if (botManager.isSpawned()) followCam.cycle(1); }
     else if (e.key === 'f' || e.key === 'F') {
@@ -319,7 +318,8 @@ async function boot() {
 
   strategyHud = createStrategyHud(hudRoot, { botManager, isRecording: () => recorder.isRecording() });
   const chatUi = createChatUi(hudRoot, { scene: worldRenderer.scene, socialSystem: socialSys, isRecording: () => recorder.isRecording() });
-  if (socialSys) socialSys.onSpotlight((m) => { const dr = socialSys.getSubsystems().drama; const now = performance.now(); if (m.botIds?.[0] && dr.shouldAutoFollow({ lastUserInputMs: followCam.getLastUserInputMs(), nowMs: now, isRecording: recorder.isRecording() })) { dr.triggerLiveSpotlight(m, now); followCam.follow('bot', m.botIds[0]); } });
+  storyCam = createStoryCam({ config, followCam, clock });
+  if (socialSys) socialSys.onSpotlight((m) => { const now = performance.now(); if (storyCam.isEnabled()) { storyCam.notifySpotlight(m, now); return; } const dr = socialSys.getSubsystems().drama; if (m.botIds?.[0] && dr.shouldAutoFollow({ lastUserInputMs: followCam.getLastUserInputMs(), nowMs: now, isRecording: recorder.isRecording() })) { dr.triggerLiveSpotlight(m, now); followCam.follow('bot', m.botIds[0]); } });
   lighting.update(clock.getTime()); lampMood.update(clock.getTime()); hud.update(clock.getTime()); strategyHud.update(clock.getTime(), true); syncAiHud(); syncDebugUi();
   if (replayNotice) showNoticeToast(hudRoot, replayNotice);
   if (!replayDriver) runSaveStore.hasSave().then((has) => { if (has && !botManager.isSpawned()) hud.setResumeAvailable(true); });
@@ -357,11 +357,14 @@ async function boot() {
 
     lighting.update(timeInfo);
     lampMood.update(timeInfo);
+    if (storyCam.isEnabled()) storyCam.update({ nowMs: nowTs, bots: botManager.getBots(), zombies: liveZombies, botManager, socialSystem: socialSys, isDialogueSpeaking: chatUi.hasActiveBubble(), timeInfo });
     if (followCam.isActive()) {
       followCam.update(rawDt);
+      mapRenderer.setDollhouseState(indoorView.update(rawDt, { followCam, volumes: world.getRuleVolumes(), buildings: world.objectsWith(TAGS.BUILDING), tileSizeM: mapInfo.tileSizeM }));
       mapRenderer.update(followCam.getTarget());
       worldRenderer.render(followCam.camera);
     } else {
+      mapRenderer.setDollhouseState(indoorView.update(rawDt, {}));
       cameraRig.update(rawDt);
       mapRenderer.update(cameraRig.getTarget());
       worldRenderer.render(cameraRig.camera);
@@ -370,7 +373,7 @@ async function boot() {
     hud.update(timeInfo);
     if (strategyHud) strategyHud.update(timeInfo);
     chatUi.update(rawDt, { bots: botManager.getBots(), camera: activeCam(), domElement: worldRenderer.domElement });
-    if (socialSys) socialSys.getSubsystems().drama.tickSpotlight({ nowMs: nowTs, followCam, isRecording: recorder.isRecording() });
+    if (socialSys && !storyCam.isEnabled()) socialSys.getSubsystems().drama.tickSpotlight({ nowMs: nowTs, followCam, isRecording: recorder.isRecording() });
     if (recorder.isRecording()) hud.setRecordingState(true, recorder.getElapsedLabel());
 
     fpsFrames += 1;
@@ -386,5 +389,6 @@ async function boot() {
 boot().catch((err) => {
   console.error('[v2] Boot failed:', err);
 });
+
 
 

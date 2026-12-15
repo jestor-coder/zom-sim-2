@@ -213,6 +213,7 @@ export function createChatUi(rootElement, { scene = null, socialSystem = null, i
 
   return {
     pushBubble, pushDiaryCard, update,
+    hasActiveBubble: () => activeBubbleByBot.size > 0 || [...queuesByBot.values()].some((q) => q.length > 0),
     togglePanel: () => { panel.hidden = !panel.hidden; return !panel.hidden; },
     isPanelOpen: () => !panel.hidden,
     dispose: () => {
@@ -222,3 +223,4 @@ export function createChatUi(rootElement, { scene = null, socialSystem = null, i
     },
   };
 }
+

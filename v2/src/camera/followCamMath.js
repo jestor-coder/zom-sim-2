@@ -5,9 +5,9 @@
 import {
   stepCriticallyDamped,
   clampCameraPosition,
-  isPointInsideVolume,
   isCameraBlockingVolume,
 } from './cameraClamp.js';
+import { resolveIndoorDollhouseCfg } from './indoorView.js';
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -120,6 +120,9 @@ export function createFollowCamState(config) {
     initialized: false,
     idleSec: 0,
     dragging: false,
+    shotPreset: null,
+    wasIndoors: false,
+    indoorBlendSec: 0,
   };
 }
 
@@ -162,99 +165,98 @@ export function stepFollowCamState(st, body, dt, { config = null, volumes = [], 
   }
 
   const indoors = findContainingBuilding(body, buildings, tileSizeM);
-  const desiredBack = indoors ? Math.min(st.targetBackM, cfg.indoorMaxBackM) : st.targetBackM;
-  const nb = stepCriticallyDamped(st.backM, st.backVel, clamp(desiredBack, cfg.minBackM, cfg.maxBackM), cfg.smoothTime, safeDt);
+  const isIndoorsNow = Boolean(indoors);
+  if (isIndoorsNow !== st.wasIndoors) {
+    st.wasIndoors = isIndoorsNow;
+    st.indoorBlendSec = 0.65;
+  }
+  if (st.indoorBlendSec > 0) st.indoorBlendSec = Math.max(0, st.indoorBlendSec - safeDt);
+
+  const dh = resolveIndoorDollhouseCfg(config);
+  const preset = !indoors ? st.shotPreset : null;
+  const moveSmooth = (indoors || st.indoorBlendSec > 0) ? 0.22 : cfg.smoothTime;
+  const targetBack = indoors ? dh.backM : (preset ? Number(preset.backM ?? cfg.backM) : st.targetBackM);
+  const nb = stepCriticallyDamped(st.backM, st.backVel, clamp(targetBack, cfg.minBackM, cfg.maxBackM), moveSmooth, safeDt);
   st.backM = nb.value; st.backVel = nb.velocity;
 
   const effYaw = st.yaw + st.orbitYaw;
-  const effPitch = clamp(st.orbitPitch, cfg.minPitch, cfg.maxPitch);
+  const basePitch = preset && Number.isFinite(preset.pitch) ? Number(preset.pitch) : 0.14;
+  const effPitch = clamp(st.orbitPitch + (basePitch - 0.14), cfg.minPitch, cfg.maxPitch);
   const fwdX = Math.sin(effYaw);
   const fwdZ = Math.cos(effYaw);
   const rightX = -Math.cos(effYaw);
   const rightZ = Math.sin(effYaw);
 
-  const roofMinY = indoors ? findBuildingRoofMinY(indoors.id, volumes, cfg.wallHeightM) : Infinity;
-  const maxIndoorY = indoors ? Math.max(cfg.minY + 0.2, roofMinY - cfg.indoorCeilingClearM) : Infinity;
-  const anchorY = indoors ? Math.min(cfg.upM, maxIndoorY - 0.1) : cfg.upM;
-
-  const horiz = st.backM * Math.cos(effPitch);
-  const vert = st.backM * Math.sin(effPitch);
-  let desX = body.x - fwdX * horiz + rightX * cfg.sideM;
-  let desY = clamp(anchorY + vert, cfg.minY, maxIndoorY);
-  let desZ = body.z - fwdZ * horiz + rightZ * cfg.sideM;
-
-  // Keep inside building interior bounds when following indoors
-  if (indoors) {
-    const pad = cfg.wallThicknessM + cfg.margin + 0.05;
-    desX = clamp(desX, indoors.minX + pad, indoors.maxX - pad);
-    desZ = clamp(desZ, indoors.minZ + pad, indoors.maxZ - pad);
-  }
-
-  // Pull camera closer along segment from body anchor if any wall, tree, or roof sits in between
-  const ax = body.x; const ay = anchorY; const az = body.z;
-  const dx = desX - ax; const dy = desY - ay; const dz = desZ - az;
   const rayMargin = Math.min(cfg.margin, 0.25);
-  let bestT = 1.0;
+  let desX; let desY; let desZ;
 
-  for (let i = 0; i < volumes.length; i += 1) {
-    const v = volumes[i];
-    if (!isObstacleVolume(v, !indoors)) continue;
-    const hitT = segmentHitsBox3D(ax, ay, az, dx, dy, dz, v, rayMargin);
-    if (hitT !== null && hitT < bestT) bestT = hitT;
+  if (indoors) {
+    const pitchRad = (dh.pitchDeg * Math.PI) / 180;
+    const horiz = st.backM * Math.cos(pitchRad * 0.45);
+    desX = body.x - fwdX * horiz;
+    desY = Math.max(cfg.minY, dh.heightM);
+    desZ = body.z - fwdZ * horiz;
+  } else {
+    const anchorY = preset && Number.isFinite(preset.heightM) ? Number(preset.heightM) : cfg.upM;
+    const sideOffset = preset && Number.isFinite(preset.sideM) ? Number(preset.sideM) : cfg.sideM;
+    const horiz = st.backM * Math.cos(effPitch);
+    const vert = st.backM * Math.sin(effPitch);
+    desX = body.x - fwdX * horiz + rightX * sideOffset;
+    desY = Math.max(cfg.minY, anchorY + vert);
+    desZ = body.z - fwdZ * horiz + rightZ * sideOffset;
+
+    const ax = body.x; const ay = Math.min(anchorY, 1.7); const az = body.z;
+    const dx = desX - ax; const dy = desY - ay; const dz = desZ - az;
+    let bestT = 1.0;
+    for (let i = 0; i < volumes.length; i += 1) {
+      const v = volumes[i];
+      if (!isObstacleVolume(v, true)) continue;
+      const hitT = segmentHitsBox3D(ax, ay, az, dx, dy, dz, v, rayMargin);
+      if (hitT !== null && hitT < bestT) bestT = hitT;
+    }
+    if (bestT < 1.0) {
+      const safeT = Math.max(0.05, bestT - 0.05);
+      desX = ax + dx * safeT;
+      desY = Math.max(cfg.minY, ay + dy * safeT);
+      desZ = az + dz * safeT;
+    }
   }
 
-  if (bestT < 1.0) {
-    const safeT = Math.max(0.05, bestT - 0.05);
-    desX = ax + dx * safeT;
-    desY = clamp(ay + dy * safeT, cfg.minY, maxIndoorY);
-    desZ = az + dz * safeT;
-  }
-
-  // Smooth camera position critically damped
   if (!st.initialized) {
     st.x = desX; st.y = desY; st.z = desZ;
     st.xVel = st.yVel = st.zVel = 0;
     st.initialized = true;
   } else {
-    const nx = stepCriticallyDamped(st.x, st.xVel, desX, cfg.smoothTime, safeDt);
-    const ny = stepCriticallyDamped(st.y, st.yVel, desY, cfg.smoothTime, safeDt);
-    const nz = stepCriticallyDamped(st.z, st.zVel, desZ, cfg.smoothTime, safeDt);
+    const nx = stepCriticallyDamped(st.x, st.xVel, desX, moveSmooth, safeDt);
+    const ny = stepCriticallyDamped(st.y, st.yVel, desY, moveSmooth, safeDt);
+    const nz = stepCriticallyDamped(st.z, st.zVel, desZ, moveSmooth, safeDt);
     st.x = nx.value; st.xVel = nx.velocity;
     st.y = ny.value; st.yVel = ny.velocity;
     st.z = nz.value; st.zVel = nz.velocity;
   }
 
-  // Final hard safety clamp so smoothed position NEVER clips inside a wall, tree, or roof
-  let fx = st.x;
-  let fy = clamp(st.y, cfg.minY, maxIndoorY);
-  let fz = st.z;
+  const obsVols = volumes.filter((v) => {
+    if (indoors && v.objectId === indoors.id) return false;
+    return isObstacleVolume(v, true);
+  });
+  const safe = clampCameraPosition({ x: st.x, y: st.y, z: st.z }, body, obsVols, { margin: rayMargin, minY: cfg.minY });
+  st.x = safe.x; st.y = safe.y; st.z = safe.z;
 
   if (indoors) {
-    const pad = cfg.wallThicknessM + cfg.margin + 0.05;
-    fx = clamp(fx, indoors.minX + pad, indoors.maxX - pad);
-    fz = clamp(fz, indoors.minZ + pad, indoors.maxZ - pad);
-    // Re-check any wall/tree volume at final indoor point; pull toward body anchor if hit
-    for (let p = 0; p < 5; p += 1) {
-      const hitWall = volumes.some((v) => isObstacleVolume(v, false) && isPointInsideVolume({ x: fx, y: fy, z: fz }, v, rayMargin * 0.5));
-      if (!hitWall) break;
-      fx = ax + (fx - ax) * 0.5;
-      fz = az + (fz - az) * 0.5;
-    }
+    st.lookX = body.x;
+    st.lookY = 1.0;
+    st.lookZ = body.z;
   } else {
-    const obsVols = volumes.filter((v) => isObstacleVolume(v, true));
-    const safe = clampCameraPosition({ x: fx, y: fy, z: fz }, body, obsVols, { margin: rayMargin, minY: cfg.minY });
-    fx = safe.x; fy = safe.y; fz = safe.z;
+    st.lookX = body.x + fwdX * cfg.lookAheadM;
+    st.lookY = Math.min(cfg.upM, 1.55);
+    st.lookZ = body.z + fwdZ * cfg.lookAheadM;
   }
 
-  st.x = fx; st.y = fy; st.z = fz;
-  st.lookX = body.x + fwdX * cfg.lookAheadM;
-  st.lookY = Math.min(anchorY, 1.55);
-  st.lookZ = body.z + fwdZ * cfg.lookAheadM;
-
   return {
-    pos: { x: fx, y: fy, z: fz },
+    pos: { x: st.x, y: st.y, z: st.z },
     lookAt: { x: st.lookX, y: st.lookY, z: st.lookZ },
     indoors: Boolean(indoors),
     buildingId: indoors ? indoors.id : null,
   };
 }
+

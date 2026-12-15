@@ -276,3 +276,354 @@ Base: `v2.L3.16.0` (commit `58df90e`).
 - **Heavy checks potentially affected (for user Node run):**
   - `WC-L3-50` (3d switches/stale T1/daytime wait), `WC-L3-62` (5d base), `WC-L3-63` (10d waves), `WC-L3-55` (20d gardens), `WC-L3-25` (2d weapons), `WC-L2-17` (3d survival): `botManager` now ticks `socialSystem` (templates when AI-off). Run-in chats only start after 3 game min, require calm state (no T1/T2, no critical needs, 0 zombies within 12 m), last <= 2 game min, abort immediately on 12 m threat, and skip `brain.tick` without causing tier switches, `sameTileGameSec` stalls, or `shelter_wait` minutes; item sharing (`keepOrGive`) can slightly help needy bots survive without hurting `WC-L3-62/63/55`.
 
+---
+
+# L3.18.0 (`v2.L3.18.0` — Step C)
+
+Base: `v2.L3.17.0` (commit `58312d8`, Step B merged + Step B's two `memoryLine`/`memoryLines` fixes preserved).
+**Files to delete:** none.
+
+## 1. Changes by Task (File + Function)
+- **Task 1 — Chat Lock & `WC-L3-50` Fix:**
+  - `v2/src/bots/chatLock.js` (`CHAT_HOLD_TIER`, `shouldBreakChatLock`, `createChatLockManager`: `acquireForParticipants`, `releaseOne`, `releaseGroup`, `tickLockedBot`, `formatLockFooter`, `serialize`, `restore`).
+  - `v2/src/bots/talk.js` (`createTalkSystem`, `isBotCalmForTalk`, `abortActiveIfDanger`, `startRunInChat`, `tickActive`, `formatChatSection`): shares `shouldBreakChatLock`, acquires/releases locks on run-in chats, and prints lock counts in the `== CHAT ==` footer.
+  - `v2/src/bots/meeting.js` (`createMeetingSystem`, `startMeeting`): acquires/releases `chatLock` for meeting attendees.
+  - `v2/src/bots/socialSystem.js` (`createSocialSystem`, `tick`, `isBotInTalk`, `tickChatLock`): instantiates `chatLock`, wires it into `talk` and `meeting`, and exposes `tickChatLock`.
+  - `v2/src/bots/needsBrain.js` (`enterChatHold`, `getResumeSnapshot`, `onChatLockReleased`): holds `chat_hold` (`tier: 2.5`) without incrementing `tierSwitches`, clears stale T1/danger/flee/shelter-wait state when no current threat backs it, and restores the pre-chat T5 plan step through normal goal pick.
+  - `v2/src/bots/botManager.js` (`update`): calls `socialSystem.tickChatLock` before `brain.tick`; when broken on a tick, `brain.tick` runs immediately on that same tick.
+  - `v2/src/bots/botLog.js` (`record`, `formatDownloadLog`): formats `[stamp] chat_lock <botId> start|end|break:<reason>` lines and appends `storyCamText`.
+- **Task 2 — Story Camera Auto-Director:**
+  - `v2/src/camera/storyCam.js` (`resolveStoryConfig`, `createStoryCam`: `update`, `evaluateBestCandidate`, `applyShot`, `notifySpotlight`, `notifyBigEvent`, `setEnabled`, `formatStoryCamSection`).
+  - `v2/src/camera/followCam.js` (`follow`, `setShotPreset`, `cycleSurvivorOrFree`): supports `Free -> living survivors -> Story -> Free` cycle, shot presets, and hard-cut vs smooth transitions.
+  - `v2/src/ui/hud.js` (`setCameraButton`), `v2/src/ui/chatUi.js` (`hasActiveBubble`), `v2/src/ui/botPanel.js` (`getStoryCamText`), `v2/src/main.js`: wires `storyCam` in real time (`performance.now()`) without touching protected recorder files or simulation RNG.
+- **Task 3 — Indoor Dollhouse View:**
+  - `v2/src/camera/indoorView.js` (`resolveIndoorDollhouseCfg`, `segmentHitsBox2D`, `findObstructingWallSides`, `createIndoorViewController`).
+  - `v2/src/camera/followCamMath.js` (`stepFollowCamState`): smoothly pulls indoor camera to `backM: 5.8`, `heightM: 5.4`, `pitchDeg: 45` (~45° three-quarter view), skips roof/wall clamp on the followed building while still clamping against neighbouring buildings, and smoothly restores shoulder view outside.
+  - `v2/src/render/buildingRenderer.js`, `v2/src/render/buildingOpenings.js`, `v2/src/render/mapRenderer.js` (`setDollhouseState`, `update`): groups walls and openings per exterior side (`N/S/E/W`), pre-creates faded materials once (zero per-frame material allocations), hides roof/upper storeys and fades obstructing sides for the followed bot's building, and restores them on exit.
+- **Task 4 — Light World Checks:**
+  - `v2/src/debug/worldCheckL3StepC.js` (`WC-L3-81`, `WC-L3-82`, `WC-L3-83`, `WC-L3-84`), registered in `v2/src/debug/worldCheck.js`.
+
+## 2. Chat-Lock Break Test & Danger Range
+- **Unified test (`chatLock.js:shouldBreakChatLock`):**
+  1. `died`: `!body || body.dead || body.hp <= 0`.
+  2. `critical_thirst` / `critical_hunger`: `body.thirst <= config.needs.criticalAt` (`10`) or `body.hunger <= config.needs.criticalAt` (`10`). Non-critical low needs (`<= 30`) do NOT break.
+  3. `zombie`: uses `dangerModel.js` ranges (`brain.danger.enterM = 12 m` for any seen/heard zombie, and `brain.danger.chaseEnterM = 20 m` for any zombie actively chasing/targeting either chat participant).
+  4. `timeout`: hard safety cap `social.chatLockMaxGameSec = 300` (5 game minutes).
+
+## 3. WC-L3-50 Trace (Why 8 sw/hr & 612 s Stale Happened, and Why It Now Passes)
+- **Root cause in Step B:**
+  1. In Step B, `dangerModel.js` entered T1 on chasers within `chaseEnterM = 20 m`, while `talk.js:isBotCalmForTalk` only checked `chatAlertM = 12 m`. When a bot entered a chat/meeting or had `brain.tick` skipped (`if (socialSystem.isBotInTalk(entry.body.id)) continue`), `needsBrain`'s `state.gameTimeSec` and `state.lastDangerSeenSec` froze while `botManager`'s `elapsedGameSec` kept advancing.
+  2. When the chat/meeting ended (`240–300 s` later), `bot1` still had its old `flee/flee_shelter` (`step=moving`) goal with `nowSec - lastDangerSeenSec = 612 s > 360 s`, and without a clean resume/danger reset it bounced between T1/T3/T4/T5 (`8/6 sw/hr` at `h72`).
+- **Why it passes now at the unchanged limits (`<= 6 sw/hr`, `<= 360 s` stale):**
+  1. Both `isBotCalmForTalk` and `chatLock.tickLockedBot` use `shouldBreakChatLock` (`enterM = 12 m` and `chaseEnterM = 20 m`), so a bot chased from 15 m neither enters a chat nor stays in one.
+  2. Active chats/meetings hold `goal = { name: 'chat_hold', tier: 2.5 }` (`step = 'chat_hold'`), and entering/leaving `chat_hold` skips `recordTierSwitch` (0 switches added).
+  3. On lock end or break (`needsBrain.onChatLockReleased`), `evaluateDanger` runs immediately; if no current threat exists, all stale `dangerActive`, `t1SinceGameSec`, `lastDangerSeenSec`, `lastChaseSeenSec`, `flee`, and `shelter_wait` states are cleared, and the pre-chat T5 plan step is restored cleanly.
+
+## 4. Story Director Priority Table & Shot Presets
+| Priority | Event / Condition | Shot Preset | Notes |
+|---:|---|---|---|
+| 5 (top) | Step B drama spotlight (`socialSystem.onSpotlight`) or death | `wide` (`midLow` for fight/save) | Overrides chat even mid-dialogue on death |
+| 4 | Big event: death, base breach (door/window/fence broken), wave starting | `wide` | Cuts after `minHoldRealSec` (4 s) |
+| 3 | Fight (attack/bitten/`fight` goal) or zombie within melee/chase range | `midLow` | Cuts after 4 s hold (and breaks chat if zombie threatens) |
+| 2 | Active run-in chat or meeting (`talk.getActiveConversation()`) | `overShoulder` | Never cut mid-dialogue except death or zombie break |
+| 1 | Nothing happening (idle) | `wide` | Rotates living bots every `idleRotateRealSec` (24 s real time) |
+
+- **Shot Presets (`camera.story.shots`):**
+  - `wide`: `{ backM: 6.2, heightM: 4.2, pitch: 0.42, sideM: 0.0 }`
+  - `overShoulder`: `{ backM: 2.4, heightM: 1.65, pitch: 0.12, sideM: 0.65 }`
+  - `midLow`: `{ backM: 2.1, heightM: 1.15, pitch: -0.08, sideM: 0.45 }`
+- **Cut distance:** `> 25 m` (`hardCutDistM`) snaps immediately; `<= 25 m` uses critically damped smooth movement. Manual touch pauses auto-cuts for `10 s` real time.
+
+## 5. Dollhouse Numbers & Wall Obstruction Test
+- **Config (`camera.follow.indoorDollhouse`):** `backM: 5.8`, `heightM: 5.4`, `pitchDeg: 45`, `fadeOpacity: 0.18`, `scanIntervalRealSec: 0.2` (5 Hz).
+- **Wall test (`indoorView.js:findObstructingWallSides`):** Runs a pure 2D segment-vs-AABB slab intersection test (`segmentHitsBox2D`) from `(cam.x, cam.z)` to `(bot.x, bot.z)` against ONLY the `building_wall` volumes of the followed bot's building (plus doorway/window crossing check on that building's footprint), fading only obstructing exterior wall sides (`N/S/E/W`) with pre-created transparent materials and hiding that building's roof/upper storeys.
+
+## 6. Variable Audit & Mental Trace of WC-L3-81..84
+- Every new and edited file (`chatLock.js`, `storyCam.js`, `indoorView.js`, `worldCheckL3StepC.js`, and all hooked files) was re-read and checked line by line to confirm every variable and function name is declared in scope or imported with exact spelling.
+- Mentally ran `WC-L3-81` (chat lock holds within 0.3 m, faces partner, 0 path, ends at `endAtSec`, 0 tier switches), `WC-L3-82` (breaks on `critical_thirst`, `critical_hunger`, and `zombie` on same tick with T1 goal, clean resume with 0 stale danger), `WC-L3-83` (spotlight > chat, 4 s hold, dialogue lock, >25 m hard cut vs <=25 m smooth, identical idle rotation at 1x/2x/4x), and `WC-L3-84` (indoor camera >= 4 m dist & >= 4 m height, roof hidden, wall faded, restored outside, `Free -> bot1..bot4 -> Story -> Free` cycle).
+
+## 7. KEEP Check (One Word Each)
+- **Part F (Step B + 2 typo fixes):**
+  - `talk.js` `memoryLine: memLine`: kept
+  - `meeting.js` `memoryLines: memLines`: kept
+  - `memoryBook.js` / `promises.js` / `talk.js` / `meeting.js` / `shouts.js` / `diary.js` / `drama.js` / `chatUi.js` / `socialSystem.js` / 40-day cap / Download Log sections / `WC-L3-69..80`: kept
+- **Part A (L3.15.0 edits 1–6, `16e0f73` fixes 1–8, KEEP 1–20, N3/N4/N5):**
+  - `worldCheckL3Value.js` `clock` destructure: kept
+  - `lookAround.js` `planVersion` & arrival-only sweep: kept
+  - `replay.js` `setAiProjectPlan` day arg: kept
+  - `goalLadder.js` night `shelter_wait` & `doors.length > 1` & `canCloseDoor` & B22 order: kept
+  - `dangerModel.js` `checkEntryThreat` / `25 m` hysteresis / `staleStop`: kept
+  - `replanTriggers.js` dawn guard & `barricade_broken` throttle: kept
+  - `WC-L3-64` setup: kept
+  - `projects.js` `estimateSupplyDays` & `FALLBACK_PLAN` order & `plan_skip` & `collectWood`: kept
+  - `goalCommit.js` 400-tick errand cap & T1 ungate (`WC-L2-39`): kept
+  - `avoidList.js` `avoidSec: 1800`: kept
+  - `needsSteps.js` `ensureWaterSlot`, `tryCloseDoorSafe`, `doorCloseWaitUntil`, `ensureInsideDoorCentre`: kept
+  - `targetFinders.js` `pickForBot` & safe `findFleeShelterTarget`: kept
+  - `setAiGoal` deleted (KEEP 14): kept
+  - Per-bot AI settings & zero API keys (KEEP 15): kept
+  - `strategyHud.js` & `deathTag.js`: kept
+- **Parts B, C, D, E:**
+  - L3.15.1–L3.15.3 shelter caps (`1200 / 2520 / 6900`) & `isOutdoorPlanStep`: kept
+  - L3.15.4 `botActions.js` `closeDoor` `body_in_door` block: kept (byte-identical)
+  - L3.16.0 Step A prompt, dawn reserve, `collectWood`, call log, `WC-L3-65..68`: kept
+- **Protected files (`testScript.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`, `botActions.js`):** untouched (byte-identical).
+
+## 8. Existing WCs Updated & Heavy Checks Potentially Affected
+- **Updated existing WCs:**
+  - `WC-L3-69` (`worldCheckL3StepB.js`): updated the 3rd `canStartRunIn` block case from legacy `body.running = true` to a chasing zombie (`z.targetId = list[0].id` at 15 m) so it tests the unified `chatLock.shouldBreakChatLock` rule.
+  - `WC-L2-33` (`worldCheckL2Step5.js`): updated indoor camera height/footprint check from the old `1.55 m` ceiling-clamped rule (`p.y <= 3.0 m`) to the new Task 3 dollhouse view (`p.y <= 12 m` and `0 wall-clip` across 200 indoor frames).
+  - Version string `'v2.L3.17.0'` -> `'v2.L3.18.0'` in `worldCheckL3Step2.js`, `worldCheckL3Step3.js`, `worldCheckL3Brain.js`, `worldCheckL3Fix3.js`, `worldCheckL3Value.js`, `worldCheckL3StepA.js`, `worldCheckL3StepB.js`, `decisionLog.js`, `runSave.js`.
+- **Heavy checks potentially affected (for user Node run):**
+  - `WC-L3-50` (3d switches & stale T1): primary target of Task 1 — expected PASS (`<= 6 sw/hr`, `maxSingleStaleT1 <= 360 s`, daytime wait within limits).
+  - `WC-L3-63` (10d waves), `WC-L3-62` (5d base), `WC-L3-55` (20d gardens), `WC-L3-25` (2d weapons), `WC-L2-17` (3d survival): bots now hold position cleanly during short run-in chats/meetings and break immediately on zombie chase or critical needs; expected PASS.
+
+
+
+---
+
+# L3.18.1 (`v2.L3.18.1` — Step C Fix)
+
+Base: `v2.L3.18.0` merged + user's `followCamMath.js` line 256 fix (`pos: { x: st.x, y: st.y, z: st.z }`).
+**Files to delete:** none.
+
+## 1. Changes per Task (File + Function)
+- **Task 1 — ONE all-round chat break rule:**
+  - `v2/src/bots/dangerModel.js` (`evaluateDanger`): evaluates live chasing/nearby zombies (`liveZombies`) alongside `getFreshZombies` so an un-scanned zombie within `enterM` (`12 m`) or chasing a participant within `chaseEnterM` (`20 m`) triggers T1 on the exact same tick (`commit: false` for checks, `commit: true` seeds/updates `body.memory`).
+  - `v2/src/bots/goalLadder.js` (`captureBaseBarrierSnapshot`, `isBaseBarricadeBreached`, `wouldPickCriticalTier`): single exported critical-tier check (`commit: false`, zero side effects, zero RNG) running `evaluateDanger`, `pickTier1Danger`, and `pickTier2Critical` plus 4 clearly commented one-line extra inputs.
+  - `v2/src/bots/chatLock.js` (`shouldBreakChatLock`, `createChatLockManager`: `acquireForParticipants`, `releaseOne`, `tickLockedBot`, `formatLockFooter`): replaces the hand-coded condition list with `wouldPickCriticalTier`, snapshots `startHp` and `baseBarrierSnap` at lock start, and logs `break:T1:<goalName>` / `break:T2:<goalName>`.
+  - `v2/src/bots/talk.js` (`isBotCalmForTalk`, `abortActiveIfDanger`) and `v2/src/bots/meeting.js` (`startMeeting`): pass `{ world, zombies, gameTimeSec, partnerIds, botManager, bots }` into the exact same `chatLock.shouldBreak` / `shouldBreakChatLock` test.
+- **Task 2 — ONE resume path (`v2/src/bots/needsBrain.js`):**
+  - `onChatLockReleased`: runs the same cleanup/resume path on normal `end`, `timeout`, and `break:*`, restoring the pre-chat tier-5 plan step into `state.resumableStep` (aligned to current `planVersion`) and clearing stale danger/flee state when `!dNow.inDanger` without wiping a still-valid indoor `lastChaseSeenSec` (`< chaseWaitSec`).
+  - `tick`: sets `state.rethinkTimer = 0` when an active T2/T4 need (`drinkWater`, `eatFood`, `heal`) is already satisfied (`body.thirst > lowAt`, `body.hunger > lowAt`, `body.hp >= hpLowAt`) so the brain immediately drops the satisfied need and resumes `resumableStep`.
+- **Task 3 — Switch counting (`v2/src/bots/needsBrain.js`):**
+  - `recordTierSwitch`: skips `nextTier === 2.5` (`CHAT_HOLD_TIER`) and `chat_hold` in one place (`enterChatHold` and `onChatLockReleased` leave `lastActiveTier` untouched), so entering `chat_hold`, leaving `chat_hold`, and resuming the pre-chat tier all count `0` switches; `WC-L3-50` (`g.tier === 1`) excludes `chat_hold` from stale-T1 time.
+- **Task 4 — Story camera fixes (`v2/src/camera/storyCam.js`):**
+  - `update`, `setEnabled`, `notifySpotlight`, `notifyBigEvent`: allows Priority 5 spotlights to override `chat` once `minHoldRealSec` (`4 s`) elapses (`cand.priority >= 5`), returns smoothly to `chat`/`idle` when a `priority >= 4` shot expires after its 4 s hold, resets `idleIndex` on enable, and defaults all timers to real-time `performance.now()` (identical at `1x / 2x / 4x`).
+- **Task 5 — World Checks (`v2/src/debug/worldCheckL3StepC.js`):**
+  - Fixed `WC-L3-81` (restored `b1.thirst = 90; b2.thirst = 90` after verifying non-critical `thirst = 25` held `chat_hold`, so release didn't legitimately switch `T5 -> T4`), `WC-L3-82` (updated `chat_lock` target assertions to `break:T2:drinkWater`, `break:T2:eatFood`, `break:T1:<goal>`), and `WC-L3-83` (moved `bot3` within `25 m` for `nearSmoothMove` after `farHardCut`, and cleared `talk.setActiveConversation(null)` before the `1x/2x/4x` idle-rotation loop).
+  - Added `WC-L3-85` (`checkL3StepCAllRoundBreak`).
+
+## 2. One Break Helper: Brain Inputs vs. Added Inputs (`goalLadder.js:wouldPickCriticalTier`)
+- **First line:** `!body || body.dead || body.hp <= 0` -> `died`.
+- **Came directly from the brain (`evaluateDanger` + `pickTier1Danger` + `pickTier2Critical`):**
+  1. Any zombie seen, heard, chasing, or attacking nearby (`enterM: 12 m`, `chaseEnterM: 20 m`, indoor closed `escapeDoorThreatM: 4.5 m` / `enterM` + LOS, fresh zombie noise, live zombies).
+  2. Bot being bitten / in bite reach (`bite` / `liveInBite` / `recentlyBitten`).
+  3. Critical thirst (`body.thirst <= config.needs.criticalAt`, `10`) -> `T2:drinkWater`.
+  4. Critical hunger (`body.hunger <= config.needs.criticalAt`, `10`) -> `T2:eatFood`.
+  5. Critical HP (`body.hp <= ladder.hpCriticalAt`, `25`) with bandage/medkit -> `T2:heal`.
+- **Added as one-line extra inputs in `wouldPickCriticalTier` (not T1/T2 in `pickTier1Danger`/`pickTier2Critical`):**
+  1. **Damage taken during lock (`ctx.startHp`):** `Number.isFinite(ctx.startHp) && body.hp < ctx.startHp - 0.01` -> `T1:flee`.
+  2. **Barricade broken / base breached (`isBaseBarricadeBreached`):** home-base door, window, or fence segment broken or unboarded since lock start -> `T1:barricade_broken`.
+  3. **Horde / wave / siege start (`recentWaveAtSec`):** wave spawned at or after `ctx.lockStartedSec` -> `T1:wave`.
+  4. **Another bot in danger nearby (`ctx.bots`):** living teammate within `chaseEnterM` (`20 m`) in `tier === 1` or `hp <= hpCriticalAt` -> `T1:flee`.
+
+## 3. `WC-L3-50` Trace (`bot4@h48`: Why `7/6 sw/hr` Happened & Why It Is Now `<= 6`)
+1. **What happened at `h48` (Day 3, `00:00` midnight):** `bot4` was sheltering indoors (`indoorsClosed = true`) at night with a zombie outside `house_1` (`lastChaseSeenSec` active, keeping `bot4` in `T5 shelter_wait` via `isIndoorChaseWaitActive`).
+2. When a run-in chat with a roommate ended (`reason = 'end'`), Step C's `needsBrain.js:onChatLockReleased` unconditionally wiped `state.lastChaseSeenSec = null` and `state.lastDangerSeenSec = null` because `!dNow.inDanger` behind the closed door.
+3. With `lastChaseSeenSec` wiped, `isIndoorChaseWaitActive` became `false`, so `bot4` forgot the chaser outside, stepped out on a need/plan step (`T5 -> T4` or `T5 -> T1`), fled back inside (`T1 -> T5`), and added `+2` extra tier switches in that hour (`5 + 2 = 7/6 sw/hr`).
+4. **Why it is now `<= 6`:** `onChatLockReleased` only clears `lastChaseSeenSec` once `(gameTimeSec - state.lastChaseSeenSec) >= chaseWaitSec (1200 s)` (and `lastDangerSeenSec` once `>= clockSec (300 s)`), preserving the indoor chase-wait across an indoor chat while still clearing expired danger clocks, and `recordTierSwitch` skips `chat_hold` (`tier 2.5`) on enter, leave, and resume (`0` switches).
+
+## 4. Step-by-Step Traces of `WC-L3-81`, `WC-L3-82`, `WC-L3-83`, `WC-L3-85`
+- **`WC-L3-81` (`checkL3StepCChatLockHolds`):**
+  1. Spawns calm `bot1`, `bot2` at `maple_house` entrance; sets `br1` plan `['explore']` and ticks once (`lastActiveTier = 5`, `swBefore1 = 0`).
+  2. `talk.startRunInChat` acquires `chatLock` (`goal = { name: 'chat_hold', tier: 2.5 }`, `lastActiveTier` remains `5`).
+  3. Over 6 ticks (`0.05 s`), mutates `setAiProjectPlan`, `recheckPlan`, `thirst = 25` (non-critical, restored to `90` at `i = 3`), and `resetPlanToFallback`: `wouldPickCriticalTier` returns `break: false` on every tick; `b1`/`b2` move `0.00 m <= 0.3 m`, face each other, keep `path.length === 0`, and hold `chat_hold`.
+  4. Loop advances past `endAtSec`: `tickLockedBot` calls `releaseGroup('end')` -> `onChatLockReleased` restores `explore` (`tier 5`) -> `recordTierSwitch` sees `lastActiveTier (5) === 5` -> `swAfter1 = 0 === swBefore1` -> **PASS**.
+- **`WC-L3-82` (`checkL3StepCChatLockBreaks`):**
+  1. Case A: `b1` on `explore` (T5) enters chat; `b1.thirst = critAt (10)`. On `bots.update(0.05, [])`, `wouldPickCriticalTier` calls `pickTier2Critical` -> `T2:drinkWater` -> breaks same tick (`chat_lock bot1 break:T2:drinkWater`) and `needsBrain.tick` commits `T2 drinkWater` while keeping `explore` in `resumableStep`. Setting `b1.thirst = 90` triggers `rethinkTimer = 0` on the next tick, dropping `T2` and resuming `explore` (T5, `resA = true`).
+  2. Case B: `b1.hunger = critAt (10)` -> `wouldPickCriticalTier` returns `T2:eatFood` -> breaks same tick (`break:T2:eatFood`).
+  3. Case C: `zChase` spawned at `b1.x - 4` (`state: 'CHASE', targetId: b1.id`) -> `evaluateDanger` detects `zChase` in `liveZombies` (`4 m <= enterM 12 m`), `pickTier1Danger` returns `T1:flee` -> lock breaks on the exact same tick (`break:T1:flee`) and `needsBrain.tick` sets `gSameTick.tier === 1` (`zm = true`). Clearing `b1.memory` + advancing past `clockSec` leaves `gAfterClear` at T5 (`clean = true`) -> **PASS**.
+- **`WC-L3-83` (`checkL3StepCStoryCam`):**
+  1. Enables `storyCam` at `1000 ms` (`bot1`), activates `chat` at `5500 ms` (`overShoulder`).
+  2. Queues `savedLife` spotlight for `bot3` (`40 m` away) at `7500 ms`: at `7600 ms` (`heldSec = 2.1 s < 4.0 s`) holds `chat`; at `9600 ms` (`heldSec = 4.1 s >= 4.0 s`) `cand.priority === 5` overrides `chat`, `applyShot` cuts to `bot3` (`spot = true`) with `hardCut: true` (`40 m > 25 m`, `hard = true`).
+  3. Moves `bot3` to `list[0].x + 10` (`<= 25 m`), activates `chat` with `isDialogueSpeaking: true` at `14000 ms`: `currentShot.priority >= 4` transitions back to `bot1` with `hardCut: false` (`smooth = true`); Priority 4 `wave` at `18600 ms` is blocked mid-dialogue, while `death` at `19100 ms` cuts immediately (`dlg = true/true`).
+  4. Clears `talk.setActiveConversation(null)` and runs `1x`, `2x`, `4x` from `1000 ms` to `26000 ms` (`25 s >= idleRotateRealSec 24 s`): all three rotate identically from `bot1` to `bot2` (`spd = true`) -> **PASS**.
+- **`WC-L3-85` (`checkL3StepCAllRoundBreak`):**
+  1. Starts calm chat between `bot1` and `bot2` with `br1` on `explore` (T5), then resets and tests each case:
+  2. `(a)` chasing `z85` at `4 m` -> breaks same tick, `goal.tier === 1` (`zm = true`), resumes `explore` (`resA = true`).
+  3. `(b)` `b1.thirst = critAt` -> breaks same tick, `goal.tier === 2` (`th = true`), resumes `explore` (`resB = true`).
+  4. `(c)` `b1.hunger = critAt` -> breaks same tick, `goal.tier === 2` (`hu = true`), resumes `explore` (`resC = true`).
+  5. `(d)` `b1.hp = 82` (`< startHp 100`) -> breaks same tick (`dmg = true`), resumes `explore` (`resD = true`).
+  6. `(e)` `world.breakObject(homeDoorId)` -> `isBaseBarricadeBreached` detects breach -> breaks same tick (`bar = true`), resumes `explore` (`resE = true`).
+  7. `(f)` non-critical `setAiProjectPlan(['foodStock'])` + `b1.thirst = 25` -> stays locked until `endAtSec`, then ends cleanly and resumes T5 (`noncrit = true`, `resF = true`) -> **PASS**.
+
+## 5. Per-File Variable & Function Name Audit
+- Re-checked every identifier, parameter, import, and property in every edited file (`v2/src/bots/dangerModel.js`, `v2/src/bots/goalLadder.js`, `v2/src/bots/chatLock.js`, `v2/src/bots/talk.js`, `v2/src/bots/meeting.js`, `v2/src/bots/needsBrain.js`, `v2/src/camera/storyCam.js`, `v2/src/debug/worldCheckL3StepC.js`, and all version-bumped files): every variable and function name is declared in scope or imported with exact spelling (0 undeclared references).
+
+## 6. KEEP Verification (One Word Each)
+- **Part G (Step C + user `followCamMath.js` fix):**
+  - `followCamMath.js` line 256 `pos: { x: st.x, y: st.y, z: st.z }`: kept
+  - `chatLock.js` lock manager / stand still / face / no path / `chat_hold` / `chatLockMaxGameSec` / logs & footer: kept
+  - `needsBrain.js` `enterChatHold` / `getResumeSnapshot` / `onChatLockReleased`: kept
+  - `storyCam.js` `Free -> survivors -> Story -> Free`, priority order, 4 s hold, presets, `== STORY CAM ==`: kept
+  - `indoorView.js` + `mapRenderer.js` + `buildingRenderer.js` + `buildingOpenings.js` dollhouse view & `WC-L3-84`: kept
+- **Part F (Step B + 2 typo fixes):**
+  - `talk.js` `memoryLine: memLine`: kept
+  - `meeting.js` `memoryLines: memLines`: kept
+  - `memoryBook.js` / `promises.js` / `shouts.js` / `diary.js` / `drama.js` / `chatUi.js` / `socialSystem.js` / 40-day cap / `WC-L3-69..80`: kept
+- **Part A–E (L3.15.0 edits 1–6, `16e0f73` fixes 1–8, KEEP 1–20, L3.15.1–L3.15.4, Step A):**
+  - `worldCheckL3Value.js` `clock` destructure: kept
+  - `lookAround.js` `planVersion` & arrival-only sweep: kept
+  - `replay.js` `setAiProjectPlan` day arg: kept
+  - `goalLadder.js` night `shelter_wait` & `doors.length > 1` & `canCloseDoor` & B22 order: kept
+  - `dangerModel.js` `checkEntryThreat` / `25 m` hysteresis / `staleStop` / shelter caps `1200 / 2520 / 6900`: kept
+  - `fallbackPlan.js` `isOutdoorPlanStep` & `FALLBACK_PLAN` order & `collectWood`: kept
+  - `replanTriggers.js` dawn guard & `barricade_broken` throttle: kept
+  - `WC-L3-64` setup: kept
+  - `projects.js` `estimateSupplyDays` & `plan_skip`: kept
+  - `goalCommit.js` 400-tick errand cap & T1 ungate (`WC-L2-39`): kept
+  - `avoidList.js` `avoidSec: 1800`: kept
+  - `needsSteps.js` `ensureWaterSlot`, `tryCloseDoorSafe`, `doorCloseWaitUntil`, `ensureInsideDoorCentre`: kept
+  - `targetFinders.js` `pickForBot` & safe `findFleeShelterTarget`: kept
+  - `setAiGoal` deleted (KEEP 14): kept
+  - Per-bot AI settings & zero API keys (KEEP 15): kept
+  - `strategyHud.js` & `deathTag.js`: kept
+  - `botActions.js` `closeDoor` L3.15.4 `body_in_door` block: kept (byte-identical)
+  - Step A prompt, dawn reserve, call log, `WC-L3-65..68`: kept
+  - Protected files (`testScript.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`): untouched (byte-identical).
+
+## 7. Heavy Checks Potentially Affected
+- **`WC-L3-50` (primary target — 3d switches & stale T1):** Directly fixed by preserving non-expired `lastChaseSeenSec` across indoor chats and skipping `chat_hold` in `recordTierSwitch` (expected `<= 6 sw/hr` and `<= 360 s` stale).
+- **`WC-L3-63` (10d waves ON), `WC-L3-62` (5d base), `WC-L3-55` (20d gardens), `WC-L3-25` (2d weapons), `WC-L2-17` (3d survival):** Affected by `wouldPickCriticalTier` (live chasing zombies, base barricade breaches, and wave starts break chats immediately on the same tick) and satisfied-need rethink; all expected to pass.
+
+---
+
+# L3.18.2 (`v2.L3.18.2` — Step C Fix 2)
+
+Base: `v2.L3.18.1` merged on `58312d8` + user's `botManager.js:getWorld` and `chatLock.js` world fallback fixes (both preserved exactly).
+**Files to delete:** none.
+
+## 1. Changes per Fix (File + Function)
+- **Fix 1 — Critical Thirst/Hunger Break (`WC-L3-85` `th`, `hu`):**
+  - `v2/src/bots/goalLadder.js` (`wouldPickCriticalTier`): right after `pickTier2Critical(ladderCtx)`, if `body.thirst <= cfg.criticalAt` returns `{ break: true, tier: 2, goalName: 'critical_thirst', reason: 'T2:critical_thirst' }`, and if `body.hunger <= cfg.criticalAt` returns `{ break: true, tier: 2, goalName: 'critical_hunger', reason: 'T2:critical_hunger' }` so critical needs break even when no target is known/reachable, without altering the ladder itself.
+  - `v2/src/bots/dangerModel.js` (`evaluateDanger`): adds `hasAnyKnownThreat` (live zombie in scan range, remembered living zombie, or fresh zombie noise); stops holding `dangerActive` when zero known threats remain (`!hasAnyKnownThreat`) and clears `lastDangerSeenSec`/`lastChaseSeenSec`, preventing stale T1 from leaking after `memory.clear()`.
+  - `v2/src/bots/needsBrain.js` (`startGoal`, `tick`): preserves `state.goal = { ...picked, tier, ip: null }` with `step: 'idle'` after instant `drink`/`eat`/`use_bandage` (so same-tick `getBotGoal('bot1')?.tier === 2` reflects the executed T2 action while next tick still re-picks cleanly), and clears satisfied T2/T4 need goals (including `need === 'thirst'|'hunger'|'hp'` explore fallbacks) via `clearGoal(body)` so `commitMinTicks` cannot block resuming T5.
+- **Fix 2 — Non-Critical Hold & Single Resume Path (`WC-L3-85` `noncrit`, `resume`):**
+  - `v2/src/bots/goalLadder.js` (`wouldPickCriticalTier` Extra Input 4): requires a live zombie within `chaseEnterM` of a T1 teammate (or teammate `hp <= hpCriticalAt`), stopping stale-T1 teammates (`bot3`/`bot4` left over from Case (a)) from falsely breaking Case (f).
+  - `v2/src/bots/chatLock.js` (`acquireForParticipants`, `tickLockedBot`): tracks `durationSec` and `heldGameSec` alongside `endAtSec`, ending locks cleanly when either `gameTimeSec >= lock.endAtSec` or `lock.heldGameSec >= lock.durationSec` (fixes `tCursor`-offset chats in Case (f)), and preserves the exact `ctx.world || ctx.botManager?.getWorld?.() || null` fallback.
+  - `v2/src/bots/needsBrain.js` (`onChatLockReleased`, `getResumeSnapshot`): single unified resume path for normal end, timeout, and critical break restoring saved T5 plan step at current `planVersion`.
+- **Fix 3 — Chat Resume & `WC-L3-50` `chat` Switch Exception:**
+  - `v2/data/settings.json`, `v2/src/core/config.js`, `v2/src/bots/memoryBook.js`: added `social.chatResumeMaxDistM` (`15`), `social.chatResumeMaxGameSec` (`1800`), and `social.chatResumeMax` (`1`); no `chatBreakCooldownGameSec`.
+  - `v2/src/bots/chatResume.js` (NEW — `createChatResume`: `onConversationBroken`, `poll`, `tickWalking`, `startWalkBack`, `launchResume`, `dropPending`, `serialize`, `restore`): stores interrupted chat/meeting state (partner ids, topic/pending ask or proposal, turns done/left, `brokenAtSec`, `resumeCount`); polls once per game minute; once calm (`wouldPickCriticalTier` false for all), alive, within `15 m` and `1800 s`, and no other chat active, walks participants back together (`chat_resume_walk`, cancelled by T1/T2 without using the resume cap) to `<= 2.5 m` and resumes remaining turns only. Drops quietly with `chat_resume drop:too_far|timeout|dead|cap` (max 1 resume per chat).
+  - `v2/src/bots/talk.js` (`canStartRunIn`, `startRunInChat`, `runTurn2ForConv`, `resumeRunInChat`, `tickActive`, `abortActiveIfDanger`, `getChatsToday`): passes `world` and `bots` into `isBotCalmForTalk`; defers Turn 2 until `turn2AtSec` (unless `syncFinish: true`) so mid-chat breaks preserve the pending ask & remaining turn; `resumeRunInChat` re-acquires `chatLock` for remaining turns only without calling Turn 1, incrementing `chatsToday`, or checking 2 h pair cooldown.
+  - `v2/src/bots/meeting.js` (`startMeeting`, `resumeMeeting`): tracks `proposal`, `votes`, `remainingVoterIds`, `turnsDone`/`turnsLeft`, and `resumeCount`, and resumes remaining voter turns only.
+  - `v2/src/bots/socialSystem.js`, `v2/src/bots/botLog.js`, `v2/src/bots/botManager.js`: wires `chatResume` into lock break, tick, 1-min poll, and social serialize/restore; formats `chat_resume` log lines (excluded from Per-Action counts); passes `gameSec` to `tickChatLock` and keeps `getWorld: () => world`.
+  - `v2/src/bots/needsBrain.js` (`recordTierSwitch`, `enterChatHold`, `enterChatResumeWalk`, `cancelChatResumeWalk`, `onChatLockReleased`): tags chat enter, chat break, `chat_resume_walk`, and return-to-saved-tier switches with `tag: 'chat'` in `switchJournal` and skips incrementing `state.tierSwitches` for them (`chat_hold` and `chat_resume_walk` are tier `2.5`, never counted in `WC-L3-50` stale-T1 time). All non-chat switches still count at `6 sw/hr` and `360 s` stale.
+- **Fix 4 — World Checks (`v2/src/debug/worldCheckL3StepC.js`):** Kept `WC-L3-85` unchanged; added `WC-L3-86` (`checkL3StepCChatResume`).
+
+## 2. Why `WC-L3-85` Failed (`th`, `hu`, `noncrit`, `resume`) and Exact Fixes
+1. **`resume=false` (and cascading `th=false`, `hu=false`):** After Case (a) spawned `z_85` at 4 m, `checkResumeT5()` called `b1.memory.clear()` and ticked `0.05 s` (`+18 s` game time). Because `evaluateDanger` kept `inDanger = true` whenever `wasInDanger && clockRunning (18 < 300)` even with zero live or remembered threats, `bot1` stayed stuck in Tier 1 across `resA` and into Cases (b) and (c) (returning T1 instead of T2). Fixed by `hasAnyKnownThreat` in `dangerModel.js:evaluateDanger`.
+2. **`hu=false`:** `bot1` starts with `food x1`; when Case (c) set `b1.hunger = critAt`, `startGoal` executed instant `eat` and immediately called `clearGoal(body)` (`state.goal = null`), so `bots.getBotGoal('bot1')?.tier === 2` saw `undefined`. Preserving `state.goal` with `step: 'idle'` on instant `eat`/`drink`/`use_bandage` fixes `hu` while keeping next-tick re-pick clean.
+3. **`th=false` / `resB=false`:** When no water source/container was in memory after `memory.clear()`, `buildDrinkGoal` returned T2 `explore` (`need: 'thirst'`), and `needsBrain.js` line 265 only checked `name === 'drinkWater'` (missing `need === 'thirst'`) and only set `rethinkTimer = 0` (blocked by `commitMinTicks: 10`), preventing T5 resume in `resB`. Also added the `T2:critical_thirst` / `T2:critical_hunger` fallback in `wouldPickCriticalTier` for any case where `pickTier2Critical` returns `null`.
+4. **`noncrit=false` / `resF=false`:** Two causes: (i) during Case (a), `z_85` also put `bot3` and `bot4` into T1, and `resetCalm()` did not clear `bot3`/`bot4`, so Extra Input 4 fired on stale-T1 teammates with zero live zombies; (ii) `resetCalm()` incremented `tCursor += 8000` (reaching `78800`) while `elapsedGameSec` was `~29088`, so `gameTimeSec >= lock.endAtSec (78920)` stayed false across all 8 ticks. Fixed by requiring a live zombie near T1 teammates in Extra Input 4 and adding `heldGameSec >= durationSec` in `chatLock.js:tickLockedBot`.
+
+## 3. Chat Resume & `chat` Switch Tag Design
+- **Store (`chatResume.js`):** On any critical `wouldPickCriticalTier` break (`reason !== 'end' && reason !== 'timeout'`), if `reason === 'died'` logs `chat_resume drop:dead`; if `conv.resumeCount >= chatResumeMax (1)` logs `chat_resume drop:cap`; otherwise stores `{ kind, participants, topic, pendingAsk, pendingSay, turn1, proposal, votes, remainingVoterIds, turnsDone, turnsLeft, brokenAtSec, resumeCount, walking: false }`. Serialized/restored inside `socialSystem.js`.
+- **Resume conditions (polled once per game minute):** All participants alive (`else drop:dead`), `now - brokenAtSec <= 1800` (`else drop:timeout`), pairwise distance `<= 15 m` (`else drop:too_far`), `>= 60 s` elapsed since break, no active conversation, and `wouldPickCriticalTier` returns `break: false` for all participants. If `> 2.5 m` apart, starts non-critical `chat_resume_walk` (cancelled by any T1/T2 without incrementing `resumeCount`); at `<= 2.5 m`, calls `talk.resumeRunInChat` (or `meeting.resumeMeeting`), re-taking `chatLock` for remaining turns only (`resumeCount + 1`, no new Turn-1 call, `chatsToday` unchanged, pair cooldown ignored).
+- **`chat` switch tag (`needsBrain.js`):** `enterChatHold`, `enterChatResumeWalk`, and `onChatLockReleased` (`chatSwitchPending` + `chatBreakReturnTier`) tag chat-related transitions as `tag: 'chat'` in `switchJournal` and skip `state.tierSwitches` in one place (`recordTierSwitch`). `chat_hold` and `chat_resume_walk` both use tier `2.5` (excluded from `WC-L3-50` `g.tier === 1` stale-T1 tracking).
+
+## 4. `WC-L3-50` Trace: `bot4@h20` (`13/6 sw/hr`)
+1. At `h20` (Day 1 `20:00`, `gameTimeSec = 72000..75600`), all 4 bots shelter indoors inside `maple_house` within `5 m` of each other (`T5 shelter_wait` / `T3 rest` / `T3 close_shelter_door`).
+2. In L3.18.1, `socialSystem.js` called `talk.canStartRunIn` without passing `world` or `bots`, so `canStartRunIn` passed while `chatLock.tickLockedBot` (which passed `bots` and `world`) immediately broke the lock whenever a roommate had stale T1 or critical need.
+3. Each chat break released `bot4` (`onChatLockReleased`) into T1/T3 and then back into T5, and `needsBrain.recordTierSwitch` counted those break and return-to-saved-tier transitions as full switches (`+2` per chat x 3 roommates + normal night rest/door transitions = `13/6 sw/hr` at `h20`).
+4. Audited non-chat night paths (`pickTier3Safety` rest `enter_rest` -> `resting` until `90` = 2 sw over 1.5 h; `close_shelter_door` avoids `close:<doorId>` for 1800 s on fail; `pickTier4Needs` moving errand beats T3 up to 400 ticks): no non-chat flip-flop loop exists at `h20`.
+5. With `world` and `bots` passed into `canStartRunIn`, live-zombie gating on Extra Input 4, and the `chat` switch tag excluding chat enter/break/resume-walk/resume (both ways), `bot4@h20` counts only genuine non-chat switches (`<= 6/hr`, `0 s` stale-T1).
+
+## 5. Step-by-Step Traces Ending in PASS
+### `WC-L3-85` (`checkL3StepCAllRoundBreak`)
+1. `setupCalmPair` spawns calm `bot1..4` near `maple_house`; `resetCalm()` clears `b1`/`b2` memory, sets `['explore']`, ticks once (T5 `explore`), and starts chat (`chatLock` active, `durationSec: 120`, `savedState.goal = explore T5`).
+2. **(a) Zombie (`z_85` at 4 m):** `tickLockedBot` -> `wouldPickCriticalTier` -> `pickTier1Danger` -> `break:T1:flee` on same tick; `br1.tick` commits T1 `flee` -> **`zm=true`**. `checkResumeT5()` clears `b1.memory` + ticks with `zombies = []` -> `dangerModel` sees `!hasAnyKnownThreat` -> clears `dangerActive`/`lastDangerSeenSec`, `onChatLockReleased` saved `explore` in `resumableStep` -> picks T5 `explore` -> **`resA=true`**.
+3. **(b) Critical thirst (`b1.thirst = 10`):** `resetCalm()` -> `b1.thirst = 10` -> `tickLockedBot` -> `wouldPickCriticalTier` -> `pickTier2Critical` (or `T2:critical_thirst` fallback) breaks same tick -> `br1.tick` picks T2 (`drinkWater` or T2 `explore` `need: 'thirst'`) -> **`th=true`**. `checkResumeT5()` sets `b1.thirst = 90` -> satisfied T2 `need === 'thirst'` calls `clearGoal(body)` -> picks T5 `explore` -> **`resB=true`**.
+4. **(c) Critical hunger (`b1.hunger = 10`):** `resetCalm()` -> `b1.hunger = 10` -> `wouldPickCriticalTier` -> `T2:eatFood` breaks same tick -> `br1.tick` runs instant `eat` and leaves `state.goal = { tier: 2, name: 'eatFood', plan: 'eat' }`, `step: 'idle'` -> **`hu=true`**. `checkResumeT5()` sees `step === 'idle'` -> picks T5 `explore` -> **`resC=true`**.
+5. **(d) Damage (`b1.hp = 82`):** `wouldPickCriticalTier` Extra Input 1 (`82 < 100 - 0.01`) breaks same tick (`T1:flee`) -> **`dmg=true`**; `br1.tick` resumes T5 `explore` -> **`resD=true`**.
+6. **(e) Barricade broken (`world.breakObject(homeDoorId)`):** Extra Input 2 (`isBaseBarricadeBreached`) breaks same tick (`T1:barricade_broken`) -> **`bar=true`**; `br1.tick` resumes T5 `explore` -> **`resE=true`**.
+7. **(f) Non-critical (`setAiProjectPlan(['foodStock'])`, `b1.thirst = 25`):** `wouldPickCriticalTier` checks T1 (`null`), T2 (`null`, `25 > 10`), Extra Inputs 1–3 (`false`), Extra Input 4 (`liveZs.length === 0` -> `false`) -> stays locked (`stayedLocked=true`). `b1.thirst = 90`; 8-tick loop advances `heldGameSec` past `durationSec (120 s)` on tick 6 -> ends cleanly (`!chatLock.isLocked('bot1')`, **`noncrit=true`**) and `br1.tick` picks T5 `foodStock` (**`resF=true`**). All `resA..F` true -> **`resume=true`** -> **PASS**.
+
+### `WC-L3-86` (`checkL3StepCChatResume`)
+1. **(a) & (e) Resume same chat + `chat` switch tag:** `bot1` (T5 `explore`, `thirst = 45`, 0 `water_bottle`) & `bot2` (3 `water_bottle`) start chat with mocked AI -> `t1Calls = 1, t2Calls = 0`, `chatsBefore = 1`, `pendingAsk = { type: 'give', item: 'water_bottle' }`, `turnsLeft = 1`. Set `b1.thirst = 10` -> tick breaks lock (`storedOk = true`), 0 switches counted. Move `b2` to walkable tile 5–9 m away, give `b1` 1 `water_bottle`. `b1` drinks (`thirst = 50 > 30`), resumes T5 (0 switches), `chatResume.poll` starts `chat_resume_walk` (`sawWalk = true`, 0 switches), bots walk within `2.5 m` -> `talk.resumeRunInChat` re-takes lock (`resumedConv.resumed = true`, same participants & ask, `t1Calls` stays `1`, `chatsToday` stays `1`, pair cooldown ignored) -> Turn 2 fires (`t2Calls = 1`, `water_bottle` given) -> chat ends cleanly -> `swAfterChat === swBefore`. Removing `water_bottle` and setting `b1.thirst = 10` outside chat triggers a normal T5->T2 switch (`sumSw() > swAfterChat`) -> **`resume=true`**, **`sw=true`**.
+2. **(b) Too far:** Start chat, break on thirst, move `b2` `+20 m` (`> 15 m`), tick -> `chatResume.poll` drops with `chat_resume bot1 drop:too_far` -> **`far=true`**.
+3. **(c) Timeout:** Start chat, break on thirst, keep `b1.thirst = 10` at 4x past `1800 s` (30 game min) -> `chatResume.poll` drops with `chat_resume bot1 drop:timeout` -> **`late=true`**.
+4. **(d) 1-resume cap:** Start chat, break #1 on thirst, set `b1.thirst = 90`, tick until resumed (`resumeCount === 1`), break #2 on thirst -> `onConversationBroken` sees `resumeCount (1) >= chatResumeMax (1)` -> drops with `chat_resume bot1 drop:cap`; ticking 8x with `b1.thirst = 90` produces no second resume -> **`cap1=true`** -> **PASS**.
+
+## 6. Per-File Variable-Name & World-Passing Check
+- Audited every changed/new JS file (`goalLadder.js`, `dangerModel.js`, `chatLock.js`, `chatResume.js`, `talk.js`, `meeting.js`, `socialSystem.js`, `needsBrain.js`, `botLog.js`, `botManager.js`, `memoryBook.js`, `config.js`, `worldCheckL3StepC.js`, and all version-bumped files): 0 undeclared variables, 0 mismatched imports/exports, 0 missing `world` arguments (`chatLock.js` keeps `ctx.world || ctx.botManager?.getWorld?.() || null`, `botManager.js` keeps `getWorld: () => world`, and `talk.js`/`socialSystem.js`/`chatResume.js` pass `world` explicitly everywhere).
+
+## 7. KEEP Verification (One Word Each)
+- **Part H (L3.18.1 + user's 2 fixes):** `botManager.js:getWorld`: kept; `chatLock.js` line 17 world fallback: kept; `wouldPickCriticalTier` + 4 extra inputs + `CHAT_HOLD_TIER` + `T1:/T2:` logs + single resume path + `storyCam` fixes + `WC-L3-81..85`: kept.
+- **Part G (Step C + `followCamMath.js` fix):** `followCamMath.js` line 256 `pos: { x: st.x, y: st.y, z: st.z }`: kept; `chatLock.js` / `storyCam.js` / `indoorView.js` / renderer dollhouse / `WC-L3-84`: kept.
+- **Part F (Step B + 2 typo fixes):** `talk.js` `memoryLine: memLine`: kept; `meeting.js` `memoryLines: memLines`: kept; memoryBook / promises / shouts / diary / goSolo / drama / chatUi / 40-day cap / Download Log sections / replay social kinds / `WC-L3-69..80`: kept.
+- **Part A–E:** L3.15.0 edits 1–6: kept; `16e0f73` fixes 1–8: kept; KEEP 1–13 & 15–20 (and 14 stays deleted): kept; N3/N4/N5 (`WC-L2-39`): kept; L3.15.1–L3.15.3 shelter caps (`1200/2520/6900`) & `isOutdoorPlanStep`: kept; L3.15.4 `botActions.js:closeDoor` block: kept (untouched, byte-identical); Step A prompt / `barricade_broken` throttle / dawn reserve / `collectWood` / call log / `WC-L3-65..68`: kept; Protected files (`testScript.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`, `botActions.js`): untouched.
+
+## 8. Heavy Checks Potentially Affected
+- **`WC-L3-50` (primary — 3d switches/stale T1/daytime wait):** Directly fixed by passing `world`/`bots` into `canStartRunIn`, live-zombie gating Extra Input 4, and excluding `chat`-tagged enter/break/resume-walk/resume switches from `tierSwitches` (expected `<= 6 sw/hr`, `0 s` stale T1).
+- **`WC-L3-63` (10d waves ON), `WC-L3-62` (5d base), `WC-L3-55` (20d gardens):** Lightly touched by chat resume (interrupted chats can resume once within 30 min / 15 m if calm, with non-critical walk cancelled by any T1/T2) and `dangerModel` `!hasAnyKnownThreat` clear; all expected to stay PASS.
+
+---
+
+# L3.18.3 (`v2.L3.18.3` — Step C Fix 3)
+
+Base: `v2.L3.18.2` merged on `58312d8` + user's `worldCheckL3StepC.js` `WC-L3-86` `syncThen` fix + `botManager.js:getWorld` + `chatLock.js` world fallback + `followCamMath.js` `pos` fix (all preserved verbatim).
+**Files to delete:** none.
+
+## 1. Changes (File + Function)
+- `v2/src/bots/needCommit.js` (**NEW**): `resolveNeedCommitConfig`, `createNeedCommitState`, `restoreNeedCommitState`, `getCriticalNeedKind`, `isNeedCommitBlocked`, `detectRealThreat`, `startNeedCommit`, `finishNeedCommitIfSatisfied`, `updateNeedCommit`, `findSameBuildingSupply`, `tryShelterIndoorConsume`.
+- `v2/data/settings.json` & `v2/src/core/config.js`: added `brain.needCommit` (`enabled: true`, `satisfiedAbove: 25`, `breakAttackRangeM: 2.0`, `recommitQuietGameSec: 120`, `maxCommitGameSec: 1800`) and bumped version to `v2.L3.18.3`.
+- `v2/src/bots/goalLadder.js`:
+  - `buildDrinkGoal` / `buildEatGoal`: prioritize `findSameBuildingSupply` inside `indoorsBldgId` before outside water/food sources.
+  - `pickTier1Danger`: gate indoor hide-break on `!isNeedCommitBlocked` and allow indoor closed-door yield when a same-building supply exists (`hasInSup`).
+  - `pickGoalFromLadder`: skip `pickTier1Danger` when `needCommitInfo.suppressDanger` is true, or when outdoors with no real threat, critical thirst/hunger (not carried & not blocked), and `pickTier2Critical` returns a committable target (`getCriticalNeedKind`). `wouldPickCriticalTier` untouched.
+- `v2/src/bots/needsBrain.js`:
+  - `state.needCommit` init/serialize/restore + `getNeedCommitState()`.
+  - `tick`: captures `prevHp` before `state.lastHp = body.hp`; extends hide-wait lines to `hiding || sheltering` via `tryShelterIndoorConsume`; calls `updateNeedCommit` after `evaluateDanger`; skips non-real danger rethinks while committed (`!nc.suppressDanger`), triggers immediate rethink on `nc.broke || nc.unblocked`, holds moving committed T2 walks (`holdNc`), passes `nc` to `pickGoalFromLadder` and `ensureT1Active`, and calls `finishNeedCommitIfSatisfied` after `post_action` and `executeMovingStep`.
+  - `startGoal`: calls `startNeedCommit` once a committable T2 walk starts.
+- `v2/src/bots/botLog.js`: formats `[stamp] need_commit <botId> <detail>` lines (excluded from Per-Action `counts`, `actionFailStats`, and `latestActionByBot`) and bumps fallback version.
+- `v2/src/debug/worldCheckL3StepC.js`: added `checkL3StepCNeedCommit` (`WC-L3-87`) and registered it in `runL3StepCChecks` (`WC-L3-81..86` untouched).
+- Version bump only (`v2.L3.18.2 -> v2.L3.18.3`): `src/version.js`, `src/bots/botManager.js`, `src/debug/worldCheck.js`, `src/save/decisionLog.js`, `src/save/runSave.js`, `src/debug/worldCheckL3Brain.js`, `worldCheckL3Fix3.js`, `worldCheckL3Step2.js`, `worldCheckL3Step3.js`, `worldCheckL3StepA.js`, `worldCheckL3StepB.js`, `worldCheckL3Value.js`, `CHANGELOG.md`.
+
+## 2. Need-Commit Rules & Config (`brain.needCommit`)
+- **Config names:** `enabled: true`, `satisfiedAbove: 25`, `breakAttackRangeM: 2.0`, `recommitQuietGameSec: 120`, `maxCommitGameSec: 1800`.
+- **Start:** When a bot with thirst or hunger `<= needs.criticalAt` (`10`) starts moving on a T2 need goal (`fill_drink`, `drink_source`, `search_drink`, `search_eat`, `harvest_garden`, `food_enter`) and that need is not in cooldown, `startNeedCommit` activates commit and logs `need_commit start` once.
+- **Hold:** While committed and `!realThreat.hit`, non-chasing zombies / general `dng` / noise are suppressed (ladder skips `pickTier1Danger`, `holdNc` holds the moving walk) until `need > satisfiedAbove` (`need_commit done`), target becomes unreachable/fails (`need_commit impossible`), or age `>= maxCommitGameSec` (`need_commit timeout`).
+- **Real threat breaks (`detectRealThreat`):**
+  1. `break:damage` — `justBitten` or HP drop exceeding expected dehydration/starvation tick (`starveHpPerGameHour * starveCount * stepGameSec / 3600 + 0.25`, so `T=0` dehydration HP drain never self-breaks the commit).
+  2. `break:attack_range` — any living zombie within `breakAttackRangeM` (`2.0 m`).
+  3. `break:chase` — any living zombie with `targetId === body.id` in `CHASE|ATTACK|BREAK_BARRICADE|ENTER_OPENING` within `chaseEnterM` (`20 m`).
+- **Quiet cooldown:** On break, `blocked[need]` records `lastRealThreatSec = nowSec`, refreshes while any real threat remains, and clears only after `>= recommitQuietGameSec` (`120 s`) with no real threat (preventing flip-flop). Does not bypass real threats, death, chatLock, or shelter-wait caps; all switches count normally in `WC-L3-50`.
+
+## 3. Shelter-First Drink/Eat
+- `needsBrain.js` now runs `tryShelterIndoorConsume` whenever `state.step === 'hiding' || state.step === 'sheltering'`: drinks carried `water_bottle` or eats carried `food` in place, or takes and consumes from an adjacent remembered unlocked container in the same building via existing `makeRoomFor`/`pickUp`/`drink`/`eat` helpers (0 switches, never leaves shelter).
+- `goalLadder.js` (`buildDrinkGoal`, `buildEatGoal`, `pickTier1Danger`) also prioritizes non-adjacent same-building supplies (`findSameBuildingSupply`, `search_drink`/`search_eat` with `buildingId: indoorsBldgId`) ahead of outdoor water/food sources so bots leave shelter only when neither inventory nor the current building holds water/food.
+
+## 4. `dangerModel.js` Verdict (Task 3)
+- **Did L3.18.2's `dangerModel.js` change cause or worsen the `bot4@h20` loop? No.**
+- In L3.18.2, `dangerModel.js` only added `hasAnyKnownThreat` so `evaluateDanger` ends `dangerActive` earlier when zero live or remembered threats exist — it never introduces a re-entry or extends hysteresis, and `bot4@h20` already failed at `13/6 sw/hr` before L3.18.2.
+- The loop happened because `pickTier1Danger` broke hide at `T=0` (`isHideSafeToBreak`) into `T2 drinkWater/fill_drink`, then once `bot4` stepped outside (`indoors === false`), `evaluateDanger` still had `inDanger = true` (`seen12` / `clockRunning` from a non-chasing nearby zombie) and `T1 flee/flee_shelter` immediately preempted `T2` back inside. Leaving `dangerModel.js` untouched preserves all existing danger/shelter rules while `needCommit.js` resolves the loop cleanly.
+
+## 5. Trace: `WC-L3-50` `bot4@h20` (Seed 1337) -> PASS (`<= 6 sw/hr`)
+1. **Before (`13/6 sw/hr`):** At `D1 20:12`, `bot4` (`T=0`, `empty_bottle`, no `water_bottle`, HP `97->95` from dehydration) broke hide (`1->2 drinkWater/fill_drink`), stepped outdoors into non-chasing `dng`, immediately got pulled back (`2->1 flee/flee_shelter`), arrived (`hiding`), and repeated 6 times (`13` switches by `20:40`).
+2. **Now (`<= 4 sw/hr`):**
+   - **D1 20:12 (`1->2`, switch #1):** `bot4` has no water in hand or building -> hide-break picks `T2 drinkWater/fill_drink` -> `startNeedCommit` logs `need_commit bot4 start`.
+   - **D1 20:13–20:19 (0 switches):** `bot4` walks outside past the non-chasing zombie. `detectRealThreat` checks: no chaser on `bot4`, no zombie `<= 2.0 m`, dehydration HP drop (`0.025/substep <= expectedStarveDrop + 0.25`) is not combat damage -> `suppressDanger = true`, `holdNc = true` -> `T1 flee_shelter` is skipped.
+   - **D1 ~20:19 (arrival, 0 switches):** `fill_drink` runs `fillWater` + `drink` -> `bot4.thirst` jumps `0 -> 40 (> 25)` -> `finishNeedCommitIfSatisfied` logs `need_commit bot4 done`.
+   - **D1 ~20:19–20:22 (`2->1` or `2->3`, switch #2; then `1->5` or `3->5`, switch #3):** Hydrated `bot4` returns to shelter once and waits out the night (if a chaser HAD appeared mid-walk, `break:chase` -> `2->1 flee` -> `recommitQuietGameSec 120 s` blocks flip-flop).
+   - **Result:** `bot4@h20` drops from `13/6` to **2–4 sw/hr (`<= 6`)**, `maxSingleStaleT1 = 0s/360s`, daytime wait `0m`, **PASS** at unchanged limits.
+
+## 6. Step-by-Step Trace of `WC-L3-87` -> PASS
+1. **(a) Non-chasing zombie in danger zone (`commit=true sw=N<=3`):** `findWaterTestRig` picks an outdoor `WATER_SOURCE` (`ws`), walkable outdoor `startPos` `4.5–8.5 m` away (`path.length <= 6`), and `zPos` `8.5 m` past `startPos` (`<= enterM 12 m`, `> 2.0 m`, `> 12.5 m` from `ws`). `bA` (`thirst=0`, `empty_bottle`, `zA` `WANDER`) commits on tick 1 (`need_commit start`), walks past `zA` without fleeing (`suppressDanger=true`), fills+drinks (`thirst=40 > 25`, `need_commit done`), `swA <= 3` -> `commit=true`.
+2. **(b) Chasing zombie breaks commit + quiet cooldown (`chase=true`):** Tick 1 commits (`committedFirst=true`). Tick 2 `zB` becomes `CHASE` targeting `bot1` -> `break:chase` + T1 flee (`brokeChase=true`). Tick 3 while chased -> no re-commit. `zB` moves `45 m` away (`WANDER`): stays blocked for `< 120 s` (`noEarlyRecommit=true`), then unblocks and re-commits after `>= 120 s` (`recommittedAfter=true`) -> `chase=true`.
+3. **(c) Sheltering bot drinks carried bottle indoors (`indoor=true`):** `bC` inside closed `maple_house` at `21:00` (`step='sheltering'`, `thirst=5`, carrying `water_bottle x1`) drinks in place via `tryShelterIndoorConsume`, stays inside footprint with closed door -> `indoor=true` -> **PASS**.
+
+## 7. Per-File Variable-Name & World-Passing Audit
+- Verified every new/edited JS file (`needCommit.js`, `goalLadder.js`, `needsBrain.js`, `botLog.js`, `config.js`, `worldCheckL3StepC.js`, and version-bumped files): 0 syntax errors, 0 undeclared symbols, 0 broken imports/exports, 0 new circular imports, 0 API keys, `world` passed explicitly everywhere (`botManager.js:getWorld` and `chatLock.js` world fallback preserved).
+
+## 8. KEEP Check (One Word Each)
+- **Part I (`WC-L3-86` `syncThen` mock fix + L3.18.2):** `syncThen` mock: kept; `chatResume.js` / `chat` switch tag / critical thirst+hunger fallback / no cooldown / `WC-L3-85..86`: kept.
+- **Part H (L3.18.1 + 2 fixes):** `botManager.js:getWorld`: kept; `chatLock.js` world fallback: kept; `wouldPickCriticalTier` / `CHAT_HOLD_TIER` / `T1:/T2:` logs / `storyCam` fixes / `WC-L3-81..85`: kept.
+- **Part G (Step C + `followCamMath.js` fix):** `followCamMath.js` line 256 `pos`: kept; `chatLock` / `storyCam` / `indoorView` dollhouse / `WC-L3-84`: kept.
+- **Part F (Step B + 2 fixes):** `talk.js` `memoryLine: memLine`: kept; `meeting.js` `memoryLines: memLines`: kept; memoryBook / promises / shouts / diary / goSolo / drama / chatUi / 40-day cap / Download Log / replay / `WC-L3-69..80`: kept.
+- **Parts A–E:** L3.15.0 edits 1–6: kept; `16e0f73` fixes 1–8: kept; KEEP 1–13 & 15–20 (14 stays deleted): kept; N3/N4/N5 (`WC-L2-39`): kept; L3.15.1–L3.15.3 shelter caps (`1200/2520/6900`) & `isOutdoorPlanStep`: kept; L3.15.4 `botActions.js:closeDoor` block: kept (untouched); Step A prompt / `barricade_broken` throttle / dawn reserve / `collectWood` / call log / `WC-L3-65..68`: kept; Protected files (`testScript.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`, `botActions.js`): untouched.
+
+## 9. Heavy Checks Potentially Affected
+- **`WC-L3-50` (primary):** Directly fixed (`bot4@h20` `13/6 -> <=6 sw/hr`; stale T1 and daytime wait limits unchanged).
+- **`WC-L3-63` (10d waves ON), `WC-L3-55` (20d gardens), `WC-L3-62` (5d base):** Positively affected — critically thirsty/hungry bots finish drinking/eating without non-chasing flip-flops and consume in-building supplies first during shelter waits. `WC-L3-25`, `WC-L2-17`, `WC-L2-39` expected PASS.

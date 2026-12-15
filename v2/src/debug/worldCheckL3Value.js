@@ -288,7 +288,7 @@ export function checkL3AnimRecoveryAndLog(options = {}) {
   const bLog = createBotLog();
   bLog.setAnimInfo('bot1', 'Characters_Matt', 12);
   bLog.setAnimState('bot1', curAnim, inOneShot);
-  const logTxt = bLog.formatDownloadLog({ version: 'v2.L3.17.0', seed: 1332 });
+  const logTxt = bLog.formatDownloadLog({ version: 'v2.L3.18.3', seed: 1332 });
   const logHasAnim = logTxt.includes('--- Animations ---') && logTxt.includes(`anim=${curAnim}`) && logTxt.includes('oneShot=no');
 
   const liveProbe = options.l3ValueAnimProbe?.live ? options.l3ValueAnimProbe : null;
@@ -311,6 +311,3 @@ export function runL3ValueChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-32', 'L3: moving bot plays walk/run <=1s after vault & attack; log shows anim+oneShot', () => checkL3AnimRecoveryAndLog(options)));
   results.push(runCheck('WC-L3-33', 'L3: 5d headless run (AI off): 0 unneeded starve deaths & clean anomalies', () => checkL3ValueMultiDayRun(options)));
 }
-
-
-

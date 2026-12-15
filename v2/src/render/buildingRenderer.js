@@ -212,15 +212,18 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
       ...Array.from({ length: Math.max(0, d - 2) }, (_, i) => ({ wx: tx + w - 1, wz: tz + 1 + i, side: 'E' })),
     ];
 
-    const bldgWalls = [];
-    const bldgCorners = [];
-    const bldgFbWalls = [];
+    const sideGroups = { N: new THREE.Group(), S: new THREE.Group(), E: new THREE.Group(), W: new THREE.Group() };
+    const sideOpeningsGroups = { N: new THREE.Group(), S: new THREE.Group(), E: new THREE.Group(), W: new THREE.Group() };
+    group.add(sideGroups.N, sideGroups.S, sideGroups.E, sideGroups.W);
+    const wallsBySide = { N: [], S: [], E: [], W: [] };
+    const cornersBySide = { N: [], S: [], E: [], W: [] };
+    const fbWallsBySide = { N: [], S: [], E: [], W: [] };
 
     for (const { wx, wz, side } of wallTileCoords) {
       if (openingKeys.has(`${wx},${wz}`)) continue;
       const isCorner = (wx === tx || wx === tx + w - 1) && (wz === tz || wz === tz + d - 1);
       if (isCorner && hasModCorner) {
-        bldgCorners.push({
+        cornersBySide[side].push({
           x: (wx + 0.5) * tileSizeM, y: 0, z: (wz + 0.5) * tileSizeM,
           rotY: computeCornerRotY(cornerQuad, wx === tx ? -1 : 1, wz === tz ? -1 : 1),
         });
@@ -228,23 +231,26 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
         const isNS = side === 'N' || side === 'S';
         const px = side === 'W' ? minX + wallT * 0.5 : (side === 'E' ? maxX - wallT * 0.5 : (wx + 0.5) * tileSizeM);
         const pz = side === 'N' ? minZ + wallT * 0.5 : (side === 'S' ? maxZ - wallT * 0.5 : (wz + 0.5) * tileSizeM);
-        bldgWalls.push({ x: px, y: 0, z: pz, rotY: isNS ? 0 : Math.PI * 0.5 });
+        wallsBySide[side].push({ x: px, y: 0, z: pz, rotY: isNS ? 0 : Math.PI * 0.5 });
       }
     }
 
     for (const v of wallVolsByBldg.get(b.id) || []) {
       renderedWalls.push({ id: v.id, objectId: b.id, minX: v.minX, maxX: v.maxX, minY: v.minY, maxY: v.maxY, minZ: v.minZ, maxZ: v.maxZ });
       if (!hasModWall) {
-        bldgFbWalls.push({
+        const sKey = fbWallsBySide[v.side] ? v.side : 'N';
+        fbWallsBySide[sKey].push({
           x: (v.minX + v.maxX) * 0.5, y: (v.minY + v.maxY) * 0.5, z: (v.minZ + v.maxZ) * 0.5,
           sx: v.maxX - v.minX, sy: v.maxY - v.minY, sz: v.maxZ - v.minZ,
         });
       }
     }
 
-    if (bldgWalls.length) gltfCache.addInstancedAsset(group, 'mod_wall', bldgWalls, disposables, { tintHex: style.wallColor });
-    if (bldgCorners.length) gltfCache.addInstancedAsset(group, 'mod_wallCorner', bldgCorners, disposables, { tintHex: style.wallColor });
-    addBoxes(group, bldgFbWalls, style.wallColor, disposables);
+    for (const sKey of ['N', 'S', 'E', 'W']) {
+      if (wallsBySide[sKey].length) gltfCache.addInstancedAsset(sideGroups[sKey], 'mod_wall', wallsBySide[sKey], disposables, { tintHex: style.wallColor });
+      if (cornersBySide[sKey].length) gltfCache.addInstancedAsset(sideGroups[sKey], 'mod_wallCorner', cornersBySide[sKey], disposables, { tintHex: style.wallColor });
+      addBoxes(sideGroups[sKey], fbWallsBySide[sKey], style.wallColor, disposables);
+    }
 
     // Hospital ground-floor red stripe band
     if (style.stripeColor) {
@@ -268,11 +274,12 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
 
     const openingsGroup = new THREE.Group();
     const furnitureGroup = new THREE.Group();
+    openingsGroup.add(sideOpeningsGroups.N, sideOpeningsGroups.S, sideOpeningsGroups.E, sideOpeningsGroups.W);
     group.add(openingsGroup, furnitureGroup);
 
     const rec = {
       id: b.id, bldg: b, style, minX, maxX, minZ, maxZ, centerX: b.pose.x, centerZ: b.pose.z,
-      upperGroup, roofGroup, openingsGroup, furnitureGroup,
+      upperGroup, roofGroup, openingsGroup, furnitureGroup, sideGroups, sideOpeningsGroups, fadedSides: new Set(),
     };
     records.push(rec);
     recordById.set(b.id, rec);
@@ -305,3 +312,4 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
     renderedOpeningFrames,
   };
 }
+

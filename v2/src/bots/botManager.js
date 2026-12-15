@@ -209,7 +209,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
         tickNeeds(entry.body, subGameSec, config, botLog, stamp, { zombiesSeen: entry.lastZombiesSeen });
         if (entry.body.dead) continue;
         if (entry.body.vault) { entry.body.stepMovement(world, clampedDt, { botLog }); continue; }
-        if (socialSystem && socialSystem.isBotInTalk(entry.body.id)) continue;
+        if (socialSystem && socialSystem.tickChatLock(entry.body, clampedDt, { zombies, gameTimeSec: elapsedGameSec, gameSec: subGameSec })) continue;
         entry.brain.tick(entry.body, world, clampedDt, {
           rng: botRng, botLog, config, gameTimeSec: elapsedGameSec, gameSec: subGameSec, zombies, perc,
         });
@@ -289,7 +289,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
 
   function getSnapshot(zombieManager = null) {
     const snap = {
-      version: config?.version || 'v2.L3.17.0',
+      version: config?.version || 'v2.L3.18.3',
       spawned,
       brainType: activeBrainType,
       elapsedGameSec,
@@ -375,6 +375,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
   }
 
   const api = {
+    getWorld: () => world,
     spawn, despawn, toggle, getSocialSystem: () => socialSystem, isSpawned: () => spawned, getBrainType: () => activeBrainType,
     getBotGoal, getBotBrain, getBotTierSwitches, getBotSwitchJournal, getBotLastPick, getBotProjects, getProjectsLogLines, setFirstThreatHandler, getElapsedGameSec: () => elapsedGameSec, update, handleNoise, sendNearestBotToIp, getBots, getBot, botLog,
     getSnapshot, loadSnapshot, serialize, restore, dispose,
@@ -382,6 +383,3 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
   if (socialSystem) socialSystem.setBotManager(api);
   return api;
 }
-
-
-

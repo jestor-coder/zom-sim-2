@@ -2,7 +2,6 @@
 // Clean 3-owner survivor brain: BODY (T1-T4 + physical steps), AI (dailyPlan), BACKUP (fallbackPlan).
 // Single danger owner (dangerModel.js), single avoid list (avoidList.js), simplified commit gate (goalCommit.js),
 // single dailyPlan with holding T5 steps (N3), and N7 starvation bug tracking. Zero Three/DOM/window.
-
 import { moveTo, eat, drink, useBandage } from './botActions.js';
 import { formatClockStamp } from './botLog.js';
 import { executeBotAction } from './testScript.js';
@@ -17,10 +16,9 @@ import { executeLookAroundScan, cancelBuildingSweep } from './lookAround.js';
 import { createProjectState, normalizeProjectState, updateProjectPlanning, buildProjectsSummary } from './projects.js';
 import { evaluateDanger, checkFleeProgress, isDangerClockRunning, isIndoorChaseWaitActive, updateShelterStay } from './dangerModel.js';
 import { createAvoidState, pruneAvoid, avoid, recordFail, isAvoided, clear as clearAvoid, serializeAvoidState, restoreAvoidState } from './avoidList.js';
-
+import { createNeedCommitState, restoreNeedCommitState, updateNeedCommit, startNeedCommit, finishNeedCommitIfSatisfied, tryShelterIndoorConsume } from './needCommit.js';
 const SECONDS_PER_GAME_DAY = 24 * 60 * 60;
 const INSTANT_PLANS = new Set(['drink', 'eat', 'use_bandage', 'look_around_scan']);
-
 function resolveBrainConfig(config) {
   const b = config?.brain || {}; const n = config?.needs || {};
   const dayReal = Number(config?.time?.dayRealSeconds) || 240;
@@ -41,7 +39,6 @@ function resolveBrainConfig(config) {
     gameSecPerRealSec: SECONDS_PER_GAME_DAY / dayReal,
   };
 }
-
 function inferGoalTier(goal) {
   if (!goal) return null;
   if (Number.isFinite(goal.tier)) return Number(goal.tier);
@@ -50,7 +47,6 @@ function inferGoalTier(goal) {
   if (goal.name === 'drinkWater' || goal.name === 'eatFood' || goal.name === 'heal') return 4;
   return 5;
 }
-
 export function createNeedsBrain(botIndex = 0) {
   const state = {
     botIndex: Math.max(0, Math.floor(Number(botIndex) || 0)),
@@ -61,14 +57,13 @@ export function createNeedsBrain(botIndex = 0) {
     sweptBuildings: {}, sweep: null, stepWalkSec: 0, resumableStep: null,
     lastHp: null, lastBittenGameSec: null, lastFleeGameSec: null, lastDangerSeenSec: null, lastChaseSeenSec: null, doorStallSec: 0,
     shelterStayBldgId: null, shelterStayStartSec: null, shelterStayCapped: false, shelterCapPending: false, dayWaitDay: null, dayWaitSec: 0, corneredAtSec: null, corneredBldgId: null,
-    t1SinceGameSec: null, lastPathFailGameSec: null, lastActiveTier: null, tierSwitches: {},
+    t1SinceGameSec: null, lastPathFailGameSec: null, lastActiveTier: null, tierSwitches: {}, chatSwitchPending: false, chatBreakReturnTier: null,
     criticalSinceSec: null, lastEatDrinkHarvestSec: null,
-    tickCount: 0, goalStartTick: null, commitLogTick: -1, projects: createProjectState(),
+    tickCount: 0, goalStartTick: null, commitLogTick: -1, needCommit: createNeedCommitState(), projects: createProjectState(),
   };
   let visitedSet = new Set();
   const markVisited = (tx, tz) => { const k = `${tx},${tz}`; if (visitedSet.has(k)) return; visitedSet.add(k); state.visited.push(k); if (state.visited.length > 800) visitedSet.delete(state.visited.shift()); };
   const isBlacklisted = (id) => isAvoided(state, id, state.gameTimeSec);
-
   function recordFailure(body, world, targetId, reason, cfg, config, terminal = false, goalTier = null) {
     if (targetId && body.memory) {
       if (reason === 'already_chopped' || reason === 'not_choppable_tree') body.memory.update(targetId, { kind: 'stump', state: 'chopped' }, state.gameTimeSec);
@@ -87,18 +82,22 @@ export function createNeedsBrain(botIndex = 0) {
     if (body) { body.running = false; body.clearPath(); body.currentAction = null; }
   }
   const helpers = { clearGoal, recordFailure, recordSuccess, getTargetIp, isReachable, isBlacklisted };
-
+  function pushJournal(world, fromT, toT, picked, why, tag = null) { state.switchJournal.push({ time: formatClockStamp(world?.getTime?.()), from: fromT, to: toT, name: picked?.name || 'idle', plan: picked?.plan || '-', why: String(why || ''), ...(tag ? { tag } : {}) }); if (state.switchJournal.length > 30) state.switchJournal.shift(); }
   function recordTierSwitch(nextTier, world, picked, why) {
     if (!Number.isFinite(nextTier) || (picked && INSTANT_PLANS.has(picked.plan))) return;
+    const isChatGoal = nextTier === 2.5 || Boolean(picked && (picked.plan === 'chat_hold' || picked.name === 'chat_hold' || picked.plan === 'chat_resume_walk' || picked.name === 'chat_resume_walk'));
+    if (isChatGoal) { pushJournal(world, state.lastActiveTier, nextTier, picked, why || 'chat', 'chat'); return; }
+    const usedPending = Boolean(state.chatSwitchPending);
+    const usedReturn = !usedPending && state.chatBreakReturnTier !== null && state.chatBreakReturnTier === nextTier;
+    const isChatTagged = usedPending || usedReturn;
+    state.chatSwitchPending = false;
+    if (!usedPending && state.chatBreakReturnTier !== null) state.chatBreakReturnTier = null;
     if (Number.isFinite(state.lastActiveTier) && state.lastActiveTier !== nextTier) {
-      const hourKey = String(Math.floor(Math.max(0, state.gameTimeSec) / 3600));
-      state.tierSwitches[hourKey] = (state.tierSwitches[hourKey] || 0) + 1;
-      state.switchJournal.push({ time: formatClockStamp(world?.getTime?.()), from: state.lastActiveTier, to: nextTier, name: picked?.name || 'idle', plan: picked?.plan || '-', why: String(why || '') });
-      if (state.switchJournal.length > 30) state.switchJournal.shift();
+      if (!isChatTagged) { const hk = String(Math.floor(Math.max(0, state.gameTimeSec) / 3600)); state.tierSwitches[hk] = (state.tierSwitches[hk] || 0) + 1; }
+      pushJournal(world, state.lastActiveTier, nextTier, picked, why, isChatTagged ? 'chat' : null);
     }
     state.lastActiveTier = nextTier;
   }
-
   function startGoal(body, world, rng, botLog, config, cfg, picked, switchWhy = '') {
     if (!picked) return;
     const tier = inferGoalTier(picked);
@@ -125,9 +124,9 @@ export function createNeedsBrain(botIndex = 0) {
     if (picked.plan === 'drink' || picked.plan === 'eat' || picked.plan === 'use_bandage') {
       const v = picked.plan === 'use_bandage' ? 'useBandage' : picked.plan;
       const res = v === 'drink' ? drink(body, world, config) : (v === 'eat' ? eat(body, world, config) : useBandage(body, world, config));
-      if (res.ok && (v === 'drink' || v === 'eat')) state.lastEatDrinkHarvestSec = state.gameTimeSec;
+      if (res.ok && (v === 'drink' || v === 'eat')) { state.lastEatDrinkHarvestSec = state.gameTimeSec; finishNeedCommitIfSatisfied(state, body, world, botLog, config); }
       if (botLog) botLog.record(world.getTime(), body.id, v, 'self', res);
-      clearGoal(body); return;
+      clearGoal(body); state.goal = { ...picked, tier, ip: null }; return;
     }
     if (picked.plan === 'fight') { recordTierSwitch(tier, world, picked, switchWhy); equipBest(body, config, { botLog, world }); state.step = 'fighting'; body.currentAction = { type: 'fight', targetId: picked.targetId }; return; }
     if (picked.plan === 'rest_here') { recordTierSwitch(tier, world, picked, switchWhy); state.step = 'resting'; body.currentAction = { type: 'idle', resting: true, targetId: picked.targetId }; return; }
@@ -142,9 +141,8 @@ export function createNeedsBrain(botIndex = 0) {
     if (!mv.ok) state.lastPathFailGameSec = state.gameTimeSec;
     if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', `${destIp.tx},${destIp.tz}`, mv.ok ? mv : { ...mv, targetId: mvTarget, fromTile: cur, toTile: destIp, goal: picked.name, tier, step: 'moving', gameTimeSec: state.gameTimeSec });
     if (!mv.ok) { recordFailure(body, world, picked.targetId, mv.reason, cfg, config, true, tier); state.lastActiveTier = prevActiveTier; clearGoal(body, { keepDanger: tier === 1 }); return; }
-    recordTierSwitch(tier, world, picked, switchWhy); state.step = 'moving';
+    recordTierSwitch(tier, world, picked, switchWhy); state.step = 'moving'; startNeedCommit(state, body, picked, world, botLog, config);
   }
-
   function setAiProjectPlan(ids, day = null, note = null) {
     if (!Array.isArray(ids) || !ids.length) return false;
     state.projects ||= createProjectState();
@@ -164,7 +162,6 @@ export function createNeedsBrain(botIndex = 0) {
   }
   function notifyWave() { state.projects ||= createProjectState(); state.projects.recentWaveAtSec = state.gameTimeSec; state.projects.lastForecastHour = null; }
   function queueOverride(task) { state.overrideTask = task ? JSON.parse(JSON.stringify(task)) : null; state.overrideMoving = false; state.goal = null; state.step = 'idle'; state.nextVerb = null; }
-
   function tickOverride(body, world, dt, botLog, config) {
     const task = state.overrideTask; if (!task) return false;
     const runTask = () => {
@@ -185,17 +182,15 @@ export function createNeedsBrain(botIndex = 0) {
     if (!mv.ok) { state.overrideTask = null; return true; }
     body.currentAction = { type: task.action, targetId: task.targetId || null, targetIp: task.ip }; state.overrideMoving = true; return true;
   }
-
-  function ensureT1Active(body, world, rng, botLog, config, cfg, danger) {
-    if (!danger.inDanger || body.dead || body.vault || (state.goal && state.step !== 'idle')) return;
-    const p1 = pickGoalFromLadder(body, world, rng, cfg, state, isBlacklisted, config, visitedSet, botLog, danger);
+  function ensureT1Active(body, world, rng, botLog, config, cfg, danger, nc = null) {
+    if (!danger.inDanger || nc?.suppressDanger || body.dead || body.vault || (state.goal && state.step !== 'idle')) return;
+    const p1 = pickGoalFromLadder(body, world, rng, cfg, state, isBlacklisted, config, visitedSet, botLog, danger, nc);
     if (p1 && inferGoalTier(p1) === 1) startGoal(body, world, rng, botLog, config, cfg, p1, 't1_hold');
     if (!state.goal || state.step === 'idle') {
       state.goal = { tier: 1, name: 'hide', score: 50, need: 'danger', needVal: 0, targetId: null, ip: null, plan: 'hide_here' };
       state.step = 'hiding'; body.running = false; body.currentAction = { type: 'idle', hiding: true, targetId: null };
     }
   }
-
   function tick(body, world, dt, ctx = {}) {
     if (!body || body.dead) return;
     const { rng = null, botLog = null, config = null, gameTimeSec = null, gameSec = null } = ctx;
@@ -205,13 +200,12 @@ export function createNeedsBrain(botIndex = 0) {
     state.tickCount += 1; state.gameTimeSec = Number.isFinite(gameTimeSec) ? Number(gameTimeSec) : (state.gameTimeSec + stepGameSec);
     pruneAvoid(state, state.gameTimeSec);
     if (body.hunger <= cfg.criticalAt || body.thirst <= cfg.criticalAt) { if (!Number.isFinite(state.criticalSinceSec)) state.criticalSinceSec = state.gameTimeSec; } else state.criticalSinceSec = null;
-
     const safeDt = Math.max(0, Math.min(Number(dt) || 0, 0.1));
     const cur = body.getTile(world); markVisited(cur.tx, cur.tz);
     const tileKey = `${cur.tx},${cur.tz}`; const tileChanged = tileKey !== state.lastTileKey;
     if (tileChanged) { state.lastTileKey = tileKey; state.sameTileGameSec = 0; } else if (state.step === 'moving') state.sameTileGameSec += stepGameSec;
     if (tickOverride(body, world, dt, botLog, config)) return;
-    if (state.goal?.targetId && body.memory && !body.memory.knows(state.goal.targetId)) clearGoal(body);
+    if (state.step !== 'chat_resume_walk' && state.goal?.targetId && body.memory && !body.memory.knows(state.goal.targetId)) clearGoal(body);
     if (state.step === 'moving' && state.sameTileGameSec >= 1800) {
       if (botLog) botLog.record(world.getTime(), body.id, 'stuck', `${cur.tx},${cur.tz}`, { ok: false, reason: 'stuck_30m', goal: state.goal?.name || 'idle', tier: state.goal?.tier ?? null, step: state.step, gameTimeSec: state.gameTimeSec });
       const sOpts = { config, botLog, botId: body.id, world };
@@ -219,8 +213,8 @@ export function createNeedsBrain(botIndex = 0) {
       if (state.goal?.doorId) avoid(state, state.goal.doorId, 'stuck', state.gameTimeSec, sOpts);
       clearGoal(body);
     }
-
-    const hpDropped = state.lastHp !== null && body.hp < state.lastHp - 0.01; state.lastHp = body.hp;
+    const prevHp = state.lastHp;
+    const hpDropped = prevHp !== null && body.hp < prevHp - 0.01; state.lastHp = body.hp;
     const bitingZ = hpDropped && Array.isArray(ctx.zombies) ? ctx.zombies.find((z) => z && !z.dead && Math.hypot(z.x - body.x, z.z - body.z) <= lc.gunCloseKeepFightM) : null;
     const justBitten = Boolean(hpDropped && bitingZ);
     if (justBitten) {
@@ -228,22 +222,17 @@ export function createNeedsBrain(botIndex = 0) {
       if (body.memory && !body.memory.update(bitingZ.id, { x: bitingZ.x, z: bitingZ.z, state: 'ATTACK' }, state.gameTimeSec)) body.memory.seed({ id: bitingZ.id, kind: 'zombie', x: bitingZ.x, z: bitingZ.z, state: 'ATTACK', seenAt: state.gameTimeSec });
     }
     state._justBittenThisTick = justBitten;
-
-    if (state.step === 'hiding') {
-      if (body.thirst <= cfg.hideBreakNeedAt && body.hasItem('water_bottle', 1)) { const r = drink(body, world, config); if (r.ok) state.lastEatDrinkHarvestSec = state.gameTimeSec; if (botLog) botLog.record(world.getTime(), body.id, 'drink', 'self', r); return; }
-      if (body.hunger <= cfg.hideBreakNeedAt && body.hasItem('food', 1)) { const r = eat(body, world, config); if (r.ok) state.lastEatDrinkHarvestSec = state.gameTimeSec; if (botLog) botLog.record(world.getTime(), body.id, 'eat', 'self', r); return; }
-    }
-
-    // === N1: SINGLE DANGER MODEL ===
     const indoorsRec = findIndoorsBuilding(body, world, cur);
     const indoorsBldgId = indoorsRec?.obj?.id || null;
+    if ((state.step === 'hiding' || state.step === 'sheltering') && tryShelterIndoorConsume(state, body, world, cur, indoorsBldgId, cfg, botLog, config)) return;
+    // === N1: SINGLE DANGER MODEL + NEED COMMIT ===
     const indoorsClosed = isIndoorsDoorClosed(world, indoorsRec);
     const gunArmed = hasGunWithAmmo(body, config);
     const effFightDistM = gunArmed ? Math.max(cfg.fightDistM, Number(getWeaponsTable(config)[getBestWeaponId(body, config)]?.rangeM ?? cfg.fightDistM)) : cfg.fightDistM;
     const danger = evaluateDanger(body, world, state, { nowSec: state.gameTimeSec, indoorsClosed, justBitten, liveZombies: ctx.zombies, effFightDistM, botLog, commit: true }, config);
+    const nc = updateNeedCommit(state, body, world, cur, { nowSec: state.gameTimeSec, stepGameSec, prevHp, justBitten, zombies: ctx.zombies, botLog }, config);
     const stay = updateShelterStay(state, state.gameTimeSec, stepGameSec, indoorsBldgId, indoorsClosed, world.getTime?.(), config);
     if (stay.capJustHit && (state.step === 'sheltering' || state.step === 'idle')) { if (state.step === 'sheltering') clearGoal(body); state.rethinkTimer = 0; }
-
     if (checkFleeProgress(state, body, safeDt, tileChanged, danger.threat, world).stuck) {
       const aOpts = { config, botLog, botId: body.id, world };
       if (state.goal?.doorId) avoid(state, state.goal.doorId, 'stuck', state.gameTimeSec, aOpts);
@@ -258,11 +247,14 @@ export function createNeedsBrain(botIndex = 0) {
       }
       if (inferGoalTier(state.goal) === 1) clearGoal(body);
     }
-
     const curTier = inferGoalTier(state.goal);
-    if (danger.inDanger && (curTier === null || curTier > 1 || (state.goal?.name === 'flee' && hasUsableWeapon(body, config)))) state.rethinkTimer = 0;
+    if ((danger.inDanger && !nc.suppressDanger && (curTier === null || curTier > 1 || (state.goal?.name === 'flee' && hasUsableWeapon(body, config)))) || nc.broke || nc.unblocked) state.rethinkTimer = 0;
     else if (curTier === 5 && (body.hunger <= cfg.criticalAt || body.thirst <= cfg.criticalAt || (body.hp <= lc.hpCriticalAt && body.hasItem('bandage', 1)))) state.rethinkTimer = 0;
-
+    else if ((curTier === 2 || curTier === 4) && (((state.goal?.name === 'drinkWater' || state.goal?.need === 'thirst') && body.thirst > cfg.lowAt) || ((state.goal?.name === 'eatFood' || state.goal?.need === 'hunger') && body.hunger > cfg.lowAt) || ((state.goal?.name === 'heal' || state.goal?.need === 'hp') && body.hp >= lc.hpLowAt))) clearGoal(body);
+    if (state.step === 'chat_resume_walk' && state.goal?.plan === 'chat_resume_walk') {
+      if (danger.inDanger || body.hunger <= cfg.criticalAt || body.thirst <= cfg.criticalAt || (body.hp <= lc.hpCriticalAt && (body.hasItem('bandage', 1) || body.hasItem('medkit', 1)))) { clearGoal(body); }
+      else { body.running = false; const stWalk = body.stepMovement(world, dt, { botLog }); if (stWalk.arrived || stWalk.blocked) clearGoal(body); return; }
+    }
     if (state.step === 'post_action' && state.nextVerb) {
       const v = state.nextVerb;
       const res = v === 'drink' ? drink(body, world, config) : (v === 'useBandage' ? useBandage(body, world, config) : eat(body, world, config));
@@ -277,12 +269,12 @@ export function createNeedsBrain(botIndex = 0) {
       if (!keepWait) clearGoal(body);
     }
     updateProjectPlanning(body, world, state, botLog, config, { isBlacklisted });
-
     // === LADDER GATE ===
     state.rethinkTimer -= stepGameSec;
-    if (!state.goal || state.step === 'idle' || state.rethinkTimer <= 0) {
+    const holdNc = Boolean(nc.active && !nc.realThreat.hit && state.step === 'moving' && curTier === 2 && state.goal?.ip && isReachable(world, cur, state.goal.ip));
+    if (!holdNc && (!state.goal || state.step === 'idle' || state.rethinkTimer <= 0)) {
       state.rethinkTimer = cfg.rethinkEveryGameSec;
-      const picked = pickGoalFromLadder(body, world, rng, cfg, state, isBlacklisted, config, visitedSet, botLog, danger);
+      const picked = pickGoalFromLadder(body, world, rng, cfg, state, isBlacklisted, config, visitedSet, botLog, danger, nc);
       const pickedTier = inferGoalTier(picked); const activeTier = inferGoalTier(state.goal);
       const wantsSwitch = !state.goal || state.step === 'idle' || pickedTier !== activeTier || picked.name !== state.goal.name || picked.plan !== state.goal.plan || (picked.targetId && picked.targetId !== state.goal.targetId);
       const blockedByCommit = Boolean(wantsSwitch && isCommitted(state, body, cfg) && !canInterrupt(state.goal, picked));
@@ -294,12 +286,11 @@ export function createNeedsBrain(botIndex = 0) {
         const why = `${danger.inDanger ? 'dng ' : ''}${justBitten ? 'bit ' : ''}H=${Math.round(body.hunger)} T=${Math.round(body.thirst)} E=${Math.round(body.energy)} HP=${Math.round(body.hp)} st=${state.step}`;
         if (state.step === 'resting' && state.goal?.name === 'rest' && picked.name !== 'rest' && botLog) botLog.record(world.getTime(), body.id, 'rest', state.goal.targetId || 'shelter', { ok: true, reason: 'interrupted' });
         startGoal(body, world, rng, botLog, config, cfg, picked, why);
-        ensureT1Active(body, world, rng, botLog, config, cfg, danger);
+        ensureT1Active(body, world, rng, botLog, config, cfg, danger, nc);
         return;
       }
       if (state.goal) { state.goal.tier = pickedTier; state.goal.score = picked.score; state.goal.needVal = picked.needVal; }
     }
-
     if (state.step === 'fighting') executeFightStep(state, body, world, dt, ctx, cfg, helpers);
     else if (state.step === 'building') executeBuildingStep(state, body, world, stepGameSec, ctx, cfg, helpers);
     else if (state.step === 'hiding') executeHidingStep(state, body, world, cur, botLog, config, cfg);
@@ -308,10 +299,9 @@ export function createNeedsBrain(botIndex = 0) {
       body.running = false; body.currentAction = { type: 'idle', resting: true, targetId: state.goal?.targetId || null };
       const res = rest(body, stepGameSec, config);
       if (res.done || !res.ok) { if (botLog) botLog.record(world.getTime(), body.id, 'rest', state.goal?.targetId || 'shelter', res); clearGoal(body); }
-    } else if (state.step === 'moving') executeMovingStep(state, body, world, dt, stepGameSec, botLog, config, cfg, helpers);
-    ensureT1Active(body, world, rng, botLog, config, cfg, danger);
+    } else if (state.step === 'moving') { executeMovingStep(state, body, world, dt, stepGameSec, botLog, config, cfg, helpers); finishNeedCommitIfSatisfied(state, body, world, botLog, config); }
+    ensureT1Active(body, world, rng, botLog, config, cfg, danger, nc);
   }
-
   function getGoal() { return state.goal ? { tier: inferGoalTier(state.goal), name: state.goal.name, plan: state.goal.plan || null, score: Math.round(state.goal.score), targetId: state.goal.targetId || null, need: state.goal.need, needVal: state.goal.needVal } : null; }
   const serialize = () => { const c = JSON.parse(JSON.stringify(state)); c.avoidList = serializeAvoidState(state); delete c._justBittenThisTick; return c; };
   function restore(data) {
@@ -341,22 +331,55 @@ export function createNeedsBrain(botIndex = 0) {
     state.shelterStayBldgId = data.shelterStayBldgId ? String(data.shelterStayBldgId) : null; state.shelterStayCapped = Boolean(data.shelterStayCapped); state.shelterCapPending = Boolean(data.shelterCapPending); state.corneredBldgId = data.corneredBldgId ? String(data.corneredBldgId) : null; state.dayWaitSec = Number.isFinite(data.dayWaitSec) ? Number(data.dayWaitSec) : 0;
     for (const k of ['lastHp', 'lastBittenGameSec', 'lastFleeGameSec', 'lastDangerSeenSec', 'lastChaseSeenSec', 'shelterStayStartSec', 'dayWaitDay', 'corneredAtSec', 't1SinceGameSec', 'lastPathFailGameSec', 'criticalSinceSec', 'lastEatDrinkHarvestSec']) state[k] = Number.isFinite(data[k]) ? Number(data[k]) : null;
     state.lastActiveTier = Number.isFinite(data.lastActiveTier) ? Number(data.lastActiveTier) : (state.goal ? state.goal.tier : null);
+    state.chatSwitchPending = Boolean(data.chatSwitchPending); state.chatBreakReturnTier = Number.isFinite(data.chatBreakReturnTier) ? Number(data.chatBreakReturnTier) : null;
+    state.needCommit = restoreNeedCommitState(data.needCommit);
     state.projects = normalizeProjectState(data.projects);
+  }
+  function enterChatHold(holdGoal, world = null) { pushJournal(world, state.lastActiveTier, 2.5, holdGoal || { name: 'chat_hold', plan: 'chat_hold' }, 'chat_enter', 'chat'); state.goal = holdGoal ? { ...holdGoal } : null; state.step = 'chat_hold'; state.nextVerb = null; state.rethinkTimer = 0; }
+  function enterChatResumeWalk(walkGoal, body, world) {
+    if (!walkGoal || !walkGoal.ip || !body || !world) return false;
+    const prevT = inferGoalTier(state.goal);
+    if (prevT === 5 && state.goal && state.goal.plan !== 'shelter_wait') state.resumableStep = { ...state.goal };
+    const mv = moveTo(body, world, walkGoal.ip, { adjacent: true, targetId: walkGoal.targetId });
+    if (!mv.ok) return false;
+    pushJournal(world, state.lastActiveTier, 2.5, walkGoal, 'chat_resume_walk', 'chat');
+    body.running = false; state.goal = { ...walkGoal, tier: 2.5 }; state.step = 'chat_resume_walk'; state.nextVerb = null; state.rethinkTimer = 0;
+    return true;
+  }
+  function cancelChatResumeWalk(body) { if (state.step === 'chat_resume_walk') clearGoal(body); }
+  function getResumeSnapshot() { return { goal: state.goal ? JSON.parse(JSON.stringify(state.goal)) : null, step: state.step, resumableStep: state.resumableStep ? JSON.parse(JSON.stringify(state.resumableStep)) : null }; }
+  function onChatLockReleased(savedState, reason, { body = null, world = null, zombies = [], gameTimeSec = 0, config = null } = {}) {
+    state.goal = null; state.step = 'idle'; state.nextVerb = null; state.rethinkTimer = 0;
+    state.goalStartTick = null; state.commitLogTick = -1;
+    state.chatSwitchPending = true;
+    state.chatBreakReturnTier = (reason && reason !== 'end' && Number.isFinite(state.lastActiveTier)) ? state.lastActiveTier : null;
+    const indoorsRec = body && world ? findIndoorsBuilding(body, world, body.getTile(world)) : null;
+    const indoorsClosed = isIndoorsDoorClosed(world, indoorsRec);
+    const dNow = body && world ? evaluateDanger(body, world, state, { nowSec: gameTimeSec, indoorsClosed, justBitten: false, liveZombies: zombies, commit: false }, config) : { inDanger: false };
+    if (!dNow.inDanger) {
+      const clockSec = Math.max(5, Number(config?.brain?.danger?.clockSec ?? 300));
+      const chaseWaitSec = Math.max(clockSec, Number(config?.brain?.danger?.chaseWaitSec ?? clockSec * 4));
+      state.dangerActive = false; state.t1SinceGameSec = null;
+      if (!Number.isFinite(state.lastDangerSeenSec) || (gameTimeSec - state.lastDangerSeenSec) >= clockSec) state.lastDangerSeenSec = null;
+      if (!Number.isFinite(state.lastChaseSeenSec) || (gameTimeSec - state.lastChaseSeenSec) >= chaseWaitSec) {
+        state.lastChaseSeenSec = null; state.shelterStayStartSec = null; state.shelterStayCapped = false; state.shelterCapPending = false;
+      }
+      state.fleeMoveRealSec = 0; state.fleeSameTileRealSec = 0; state.fleeBestDist = null; state.fleeBestGoalDist = null;
+    }
+    const curVer = Number(state.projects?.planVersion ?? 0);
+    const prevGoal = savedState?.goal; const prevRes = savedState?.resumableStep;
+    const cand = (prevGoal && prevGoal.tier === 5 && prevGoal.plan !== 'shelter_wait' && prevGoal.plan !== 'chat_hold') ? prevGoal : prevRes;
+    if (cand && cand.tier === 5 && cand.plan !== 'shelter_wait' && cand.plan !== 'chat_hold') state.resumableStep = { ...cand, planVersion: curVer };
   }
   return {
     type: 'needs', tick, queueOverride, setAiProjectPlan, recheckPlan, resetPlanToFallback: recheckPlan, notifyWave,
-    getStep: () => state.step, getGoal, getLastPick: () => (state.lastPick ? { ...state.lastPick } : null),
+    enterChatHold, enterChatResumeWalk, cancelChatResumeWalk, getResumeSnapshot, onChatLockReleased,
+    getStep: () => state.step, getGoal, getLastPick: () => (state.lastPick ? { ...state.lastPick } : null), getNeedCommitState: () => JSON.parse(JSON.stringify(state.needCommit || createNeedCommitState())),
     getProjectsState: () => JSON.parse(JSON.stringify(state.projects || createProjectState())),
     getProjectsSummary: (b, w, c) => buildProjectsSummary(b, w, state, c),
     getTierSwitches: () => ({ ...state.tierSwitches }), getSwitchJournal: () => state.switchJournal.map((j) => ({ ...j })),
     getLastDangerSeenSec: () => state.lastDangerSeenSec, getT1SinceSec: () => state.t1SinceGameSec,
-    getDiagnostics: () => ({
-      step: state.step, sameTileGameSec: state.sameTileGameSec,
-      t1HeldSec: (inferGoalTier(state.goal) === 1 && Number.isFinite(state.t1SinceGameSec)) ? (state.gameTimeSec - state.t1SinceGameSec) : 0,
-      lastPathFailGameSec: state.lastPathFailGameSec,
-      criticalSinceSec: state.criticalSinceSec, lastEatDrinkHarvestSec: state.lastEatDrinkHarvestSec,
-    }),
+    getDiagnostics: () => ({ step: state.step, sameTileGameSec: state.sameTileGameSec, t1HeldSec: (inferGoalTier(state.goal) === 1 && Number.isFinite(state.t1SinceGameSec)) ? (state.gameTimeSec - state.t1SinceGameSec) : 0, lastPathFailGameSec: state.lastPathFailGameSec, criticalSinceSec: state.criticalSinceSec, lastEatDrinkHarvestSec: state.lastEatDrinkHarvestSec }),
     serialize, restore,
   };
 }
-

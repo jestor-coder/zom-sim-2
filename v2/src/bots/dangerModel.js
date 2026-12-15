@@ -160,6 +160,19 @@ export function evaluateDanger(body, world, state, ctx = {}, config = null) {
 
   const scanDistM = Math.max(dCfg.exitM, dCfg.chaseEnterM, Number(ctx.effFightDistM || 0));
   const allFresh = getFreshZombies(body, scanDistM, nowSec, dCfg.clockSec);
+  const watchIds = new Set([body.id, ...(Array.isArray(ctx.partnerIds) ? ctx.partnerIds : [])]);
+  for (const lz of liveZombies) {
+    if (!lz || lz.dead || lz.hp <= 0) continue;
+    const dist = Math.hypot(lz.x - body.x, lz.z - body.z);
+    if (dist > scanDistM) continue;
+    const liveChasing = dist <= dCfg.chaseEnterM && watchIds.has(lz.targetId) && CHASE_STATES.has(String(lz.state || ''));
+    const liveNear = indoorsClosed ? isIndoorNearThreat(body, world, { x: lz.x, z: lz.z, dist }, dCfg) : (dist <= dCfg.enterM || liveChasing);
+    if (!liveNear) continue;
+    const idx = allFresh.findIndex((m) => m.id === lz.id);
+    const rec = { id: lz.id, kind: 'zombie', x: lz.x, z: lz.z, state: String(lz.state || 'CHASE'), targetId: lz.targetId || null, seenAt: nowSec, dist };
+    if (idx >= 0) allFresh[idx] = rec; else allFresh.push(rec);
+    if (commit && body?.memory && !body.memory.update(lz.id, { x: lz.x, z: lz.z, state: rec.state }, nowSec)) body.memory.seed(rec);
+  }
   const noiseEnter = getFreshZombieNoises(body, indoorsClosed ? dCfg.escapeDoorThreatM : dCfg.enterM, nowSec, dCfg.clockSec);
   const noiseExit = getFreshZombieNoises(body, indoorsClosed ? dCfg.escapeDoorThreatM : dCfg.exitM, nowSec, dCfg.clockSec);
 
@@ -191,6 +204,8 @@ export function evaluateDanger(body, world, state, ctx = {}, config = null) {
     }
   }
 
+  const hasAnyKnownThreat = liveZombies.some((z) => z && !z.dead && z.hp > 0 && Math.hypot(z.x - body.x, z.z - body.z) <= scanDistM) ||
+    (body?.memory ? body.memory.recall('zombie', body).some((z) => z.state !== 'DEAD') : false) || noiseExit.heard;
   const clockRunning = isDangerClockRunning(state, nowSec, config);
   const t1HeldSec = (wasInDanger && Number.isFinite(state?.t1SinceGameSec)) ? Math.max(0, nowSec - state.t1SinceGameSec) : 0;
   const quietSec = Number.isFinite(state?.lastDangerSeenSec) ? Math.max(0, nowSec - state.lastDangerSeenSec) : t1HeldSec;
@@ -210,7 +225,7 @@ export function evaluateDanger(body, world, state, ctx = {}, config = null) {
     inDanger = true;
     started = !wasInDanger;
     reason = entry.reason;
-  } else if (wasInDanger && clockRunning) {
+  } else if (wasInDanger && clockRunning && hasAnyKnownThreat) {
     inDanger = true;
   } else if (wasInDanger) {
     inDanger = false;
@@ -220,6 +235,7 @@ export function evaluateDanger(body, world, state, ctx = {}, config = null) {
 
   if (commit && state) {
     if (staleStop) state.lastDangerSeenSec = null;
+    if (ended && !hasAnyKnownThreat) { state.lastDangerSeenSec = null; state.lastChaseSeenSec = null; }
     if (started) {
       state.dangerActive = true;
       if (!Number.isFinite(state.t1SinceGameSec)) state.t1SinceGameSec = nowSec;
@@ -243,7 +259,7 @@ export function evaluateDanger(body, world, state, ctx = {}, config = null) {
     reason,
     enterReason: entry.reason,
     bite,
-    clockRunning: staleStop ? false : isDangerClockRunning(state, nowSec, config),
+    clockRunning: (staleStop || (ended && !hasAnyKnownThreat)) ? false : isDangerClockRunning(state, nowSec, config),
     threat,
     nearbyZombies: entry.threats,
     allFresh,

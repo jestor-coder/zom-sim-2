@@ -22,7 +22,7 @@ function proposalToProjectId(kind) {
 }
 
 // === CREATE_MEETING_SYSTEM ===
-export function createMeetingSystem({ config = null, talk = null, memoryBook = null, promises = null, diary = null } = {}) {
+export function createMeetingSystem({ config = null, talk = null, memoryBook = null, promises = null, diary = null, chatLock = null } = {}) {
   const cfg = resolveSocialConfig(config);
   let meetingsDay = 0;
   let meetingsToday = 0;
@@ -153,7 +153,7 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
 
     const busyOrDanger = Boolean(
       (talk && talk.isConversationActive()) ||
-      attendees.some((b) => talk && !talk.isBotCalmForTalk(b, { ...ctx, zombies, gameTimeSec }))
+      attendees.some((b) => talk && !talk.isBotCalmForTalk(b, { ...ctx, zombies, gameTimeSec, partnerIds: attendees.map((a) => a.id) }))
     );
     if (busyOrDanger) {
       if (!ctx._fromPostponed) postponed.push({ eventKind, proposerId: proposer.id, target, fact, createdSec: gameTimeSec, day });
@@ -161,13 +161,20 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
     }
 
     meetingsToday += 1;
-    for (const b of attendees) { b.clearPath(); if (b.id !== proposer.id) b.facePoint(proposer.x, proposer.z); }
-    const conv = { kind: 'meeting', participants: attendees.map((b) => b.id), startedSec: gameTimeSec, endAtSec: gameTimeSec + cfg.chatTurnGameSec * (attendees.length + 1), result: null };
+    const conv = { kind: 'meeting', participants: attendees.map((b) => b.id), eventKind, eventFact: fact || eventKind, proposal: null, votes: [], remainingVoterIds: attendees.slice(1).map((b) => b.id), turnsDone: 1, turnsLeft: Math.max(1, attendees.length - 1), resumeCount: 0, startedSec: gameTimeSec, endAtSec: gameTimeSec + cfg.chatTurnGameSec * (attendees.length + 1), result: null };
     if (talk) talk.setActiveConversation(conv);
+    if (chatLock) {
+      chatLock.acquireForParticipants(attendees, {
+        kind: 'meeting', gameTimeSec, endAtSec: conv.endAtSec, botManager: ctx.botManager, botLog: ctx.botManager?.botLog, world,
+      });
+    } else {
+      for (const b of attendees) { b.clearPath(); if (b.id !== proposer.id) b.facePoint(proposer.x, proposer.z); }
+    }
 
     const runCtx = { ...ctx, day, target, bots: alive };
     callMeetingRole({ bot: proposer, proposer, role: 'propose', eventKind, eventFact: fact || eventKind, proposal: null, attendees, ctx: runCtx }).then((propRes) => {
       if (talk && talk.getActiveConversation() !== conv) return;
+      conv.proposal = propRes.proposal;
       if (talk) talk.addChatLine({ timeInfo, gameTimeSec, speaker: proposer.id, listener: 'meeting', kind: 'meeting', text: propRes.say, meta: `${propRes.proposal.kind}:${propRes.proposal.target}` });
       if (typeof onBubble === 'function') onBubble({ botId: proposer.id, text: propRes.say, kind: 'meeting', durationSec: cfg.bubbleRealSec });
 
@@ -179,12 +186,13 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
         if (idx >= voters.length) {
           conv.result = { proposal: propRes.proposal, attendees: attendees.map((b) => b.id), votes, tally: applyMeetingResult(proposer, propRes.proposal, attendees, votes, { ...runCtx, gameTimeSec }) };
           if (talk) talk.setActiveConversation(null);
+          if (chatLock) chatLock.releaseGroup(attendees.map((b) => b.id), 'end', { bots: alive, botManager: ctx.botManager, botLog: ctx.botManager?.botLog, world, zombies, gameTimeSec });
           return;
         }
         const voter = voters[idx++];
         callMeetingRole({ bot: voter, proposer, role: 'vote', eventKind, eventFact: fact || eventKind, proposal: propRes.proposal, attendees, ctx: runCtx }).then((vRes) => {
           if (talk && talk.getActiveConversation() !== conv) return;
-          votes.push({ botId: voter.id, vote: vRes.vote, say: vRes.say });
+          votes.push({ botId: voter.id, vote: vRes.vote, say: vRes.say }); conv.votes = votes; conv.remainingVoterIds = voters.slice(idx).map((b) => b.id); conv.turnsDone += 1; conv.turnsLeft = Math.max(0, voters.length - idx);
           if (talk) talk.addChatLine({ timeInfo, gameTimeSec: gameTimeSec + idx * cfg.chatTurnGameSec, speaker: voter.id, listener: 'meeting', kind: 'vote', text: vRes.say, meta: `vote:${vRes.vote}` });
           if (typeof onBubble === 'function') onBubble({ botId: voter.id, text: vRes.say, kind: 'vote', durationSec: cfg.bubbleRealSec });
           stepVoter();
@@ -239,5 +247,42 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
     if (Array.isArray(data.preHordeDays)) for (const d of data.preHordeDays) preHordeDays.add(Number(d));
   }
 
-  return { startMeeting, pollMeetings, getAttendees, serialize, restore };
+  function resumeMeeting(rec, ctx = {}) {
+    const { bots = [], world, clock, zombies = [], gameTimeSec = 0, onBubble = null } = ctx;
+    if (!rec || !rec.proposal || (talk && talk.isConversationActive())) return { started: false, reason: 'cannot_resume' };
+    const alive = bots.filter((b) => b && !b.dead);
+    const attendees = rec.participants.map((id) => alive.find((b) => b.id === id)).filter(Boolean);
+    if (attendees.length < 2) return { started: false, reason: 'not_enough_attendees' };
+    const proposer = attendees[0];
+    const timeInfo = clock?.getTime?.() || world?.getTime?.() || { day: 1, hour: 8, minute: 0 };
+    const day = Math.max(1, Math.floor(Number(timeInfo.day ?? 1)));
+    const remVoters = (rec.remainingVoterIds || []).map((id) => attendees.find((b) => b.id === id)).filter(Boolean);
+    const votes = Array.isArray(rec.votes) ? rec.votes.map((v) => ({ ...v })) : [];
+    const conv = { kind: 'meeting', participants: attendees.map((b) => b.id), eventKind: rec.eventKind || 'repair_base', eventFact: rec.eventFact || '', proposal: rec.proposal, votes, remainingVoterIds: remVoters.map((b) => b.id), turnsDone: Number(rec.turnsDone || 1), turnsLeft: remVoters.length, resumed: true, resumeCount: Number(rec.resumeCount || 0) + 1, startedSec: gameTimeSec, endAtSec: gameTimeSec + cfg.chatTurnGameSec * Math.max(1, remVoters.length), result: null };
+    if (talk) talk.setActiveConversation(conv);
+    if (chatLock) chatLock.acquireForParticipants(attendees, { kind: 'meeting', gameTimeSec, endAtSec: conv.endAtSec, botManager: ctx.botManager, botLog: ctx.botManager?.botLog, world });
+    const runCtx = { ...ctx, day, target: rec.proposal.target || 'maple_house', bots: alive };
+    let idx = 0;
+    const stepVoter = () => {
+      if (talk && talk.getActiveConversation() !== conv) return;
+      if (idx >= remVoters.length) {
+        conv.result = { proposal: rec.proposal, attendees: attendees.map((b) => b.id), votes, tally: applyMeetingResult(proposer, rec.proposal, attendees, votes, { ...runCtx, gameTimeSec }) };
+        if (talk) talk.setActiveConversation(null);
+        if (chatLock) chatLock.releaseGroup(attendees.map((b) => b.id), 'end', { bots: alive, botManager: ctx.botManager, botLog: ctx.botManager?.botLog, world, zombies, gameTimeSec });
+        return;
+      }
+      const voter = remVoters[idx++];
+      callMeetingRole({ bot: voter, proposer, role: 'vote', eventKind: conv.eventKind, eventFact: conv.eventFact, proposal: rec.proposal, attendees, ctx: runCtx }).then((vRes) => {
+        if (talk && talk.getActiveConversation() !== conv) return;
+        votes.push({ botId: voter.id, vote: vRes.vote, say: vRes.say }); conv.votes = votes; conv.remainingVoterIds = remVoters.slice(idx).map((b) => b.id); conv.turnsLeft = Math.max(0, remVoters.length - idx);
+        if (talk) talk.addChatLine({ timeInfo, gameTimeSec, speaker: voter.id, listener: 'meeting', kind: 'vote', text: vRes.say, meta: `vote:${vRes.vote}` });
+        if (typeof onBubble === 'function') onBubble({ botId: voter.id, text: vRes.say, kind: 'vote', durationSec: cfg.bubbleRealSec });
+        stepVoter();
+      });
+    };
+    stepVoter();
+    return { started: true, attendees: attendees.map((b) => b.id), conv };
+  }
+
+  return { startMeeting, resumeMeeting, pollMeetings, getAttendees, serialize, restore };
 }

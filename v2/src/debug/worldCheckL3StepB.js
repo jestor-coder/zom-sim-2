@@ -29,9 +29,8 @@ export function checkL3StepBRunInRules(options = {}) {
   list[1].x = list[0].x + 2;
   const nearZ = createZombieBody({ id: 'z_69', x: list[0].x + 6, z: list[0].z, config });
   const zBlk = !talk.canStartRunIn(list[0], list[1], { botManager: bots, zombies: [nearZ], gameTimeSec: baseSec, day: 1 }).ok;
-  list[0].running = true;
-  const fleeBlk = !talk.canStartRunIn(list[0], list[1], { botManager: bots, zombies: [], gameTimeSec: baseSec, day: 1 }).ok;
-  list[0].running = false;
+  const chaseZ = createZombieBody({ id: 'z_69c', x: list[0].x + 15, z: list[0].z, state: 'CHASE', targetId: list[0].id, config });
+  const fleeBlk = !talk.canStartRunIn(list[0], list[1], { botManager: bots, zombies: [chaseZ], gameTimeSec: baseSec, day: 1 }).ok;
 
   const r1 = talk.startRunInChat(list[0], list[1], { world, clock, botManager: bots, gameTimeSec: baseSec });
   const activeBlk = !talk.canStartRunIn(list[2], list[3], { botManager: bots, zombies: [], gameTimeSec: baseSec + 10, day: 1 }).ok;
@@ -305,7 +304,7 @@ export function checkL3StepBDownloadLog(options = {}) {
   drama.recordMoment({ day: 1, gameTimeSec: 200, timeInfo: clock.getTime(), kind: 'savedLife', botIds: ['bot1', 'bot2'], fact: 'bot2 saved bot1' });
 
   const dl = bots.botLog.formatDownloadLog({
-    version: 'v2.L3.17.0', seed: 1337, mapId: world.getMapInfo().id, config,
+    version: 'v2.L3.18.3', seed: 1337, mapId: world.getMapInfo().id, config,
     socialLogText: social.formatDownloadLogSections(list.map((b) => b.id), [fakeKey1, fakeKey2]),
   });
   const hasSecs = ['== CHAT ==', '== TRUST ==', '== DIARY ==', '== SPOTLIGHTS =='].every((h) => dl.includes(h));

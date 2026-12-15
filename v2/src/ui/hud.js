@@ -87,7 +87,7 @@ export function createHud(rootElement, options) {
     camBtn.className = 'hud-btn';
     camBtn.style.touchAction = 'manipulation';
     camBtn.textContent = '🎥 Free';
-    camBtn.title = 'Cycle camera: Free -> survivors -> Free';
+    camBtn.title = 'Cycle camera: Free -> survivors -> Story -> Free';
     let lastTapTs = 0;
     const triggerCycle = (e) => {
       const now = performance.now();
@@ -171,14 +171,15 @@ export function createHud(rootElement, options) {
   }
 
   let lastCamKey = '';
-  function setCameraButton({ following = false, name = 'Free' } = {}) {
+  function setCameraButton({ following = false, story = false, name = 'Free' } = {}) {
     if (!camBtn) return;
-    const label = following ? `🎥 ${shortCamName(name)}` : '🎥 Free';
-    const key = `${following}|${label}`;
+    const active = Boolean(story || following);
+    const label = story ? '🎥 Story' : (following ? `🎥 ${shortCamName(name)}` : '🎥 Free');
+    const key = `${active}|${label}`;
     if (key === lastCamKey) return;
     lastCamKey = key;
     camBtn.textContent = label;
-    camBtn.classList.toggle('is-active', Boolean(following));
+    camBtn.classList.toggle('is-active', active);
   }
 
   let lastAiKey = '';
@@ -197,4 +198,5 @@ export function createHud(rootElement, options) {
 
   return { element: bar, update, setRecordingState, setToggleStates, setCameraButton, setAiStatus, setResumeAvailable };
 }
+
 

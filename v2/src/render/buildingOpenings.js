@@ -108,24 +108,22 @@ export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
   } = ctx;
   const winSpec = getWindowSpec(config);
 
-  clearGroup(rec.openingsGroup);
+  if (rec.sideOpeningsGroups) {
+    for (const s of ['N', 'S', 'E', 'W']) clearGroup(rec.sideOpeningsGroups[s]);
+  } else {
+    clearGroup(rec.openingsGroup);
+  }
   clearGroup(rec.furnitureGroup);
 
   const style = rec.style;
   const localDisposables = [];
   const objs = world.getObjects().filter((o) => o.props?.buildingId === rec.id);
 
-  const wallDoorwayTrs = [];
-  const doorClosedTrs = [];
-  const doorOpenTrs = [];
-  const glassPaneBoxes = [];
-  const shardBoxes = [];
-  const trimBoxes = [];
-  const winFrameBoxes = [];
-  const barricadeBoxes = [];
-  const openDoorPanels = [];
-  const fbDoorWallBoxes = [];
-  const codeWinWallBoxes = [];
+  const mkSideBuckets = () => ({
+    wallDoorwayTrs: [], doorClosedTrs: [], doorOpenTrs: [], glassPaneBoxes: [], shardBoxes: [],
+    trimBoxes: [], winFrameBoxes: [], barricadeBoxes: [], openDoorPanels: [], fbDoorWallBoxes: [], codeWinWallBoxes: [],
+  });
+  const bySide = { N: mkSideBuckets(), S: mkSideBuckets(), E: mkSideBuckets(), W: mkSideBuckets() };
   const dropBoxes = [];
 
   const doorwayEntry = gltfCache?.getEntry('mod_wallDoorway') || null;
@@ -137,32 +135,27 @@ export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
   const hasModDoorOpen = Boolean(doorOpenEntry);
 
   const doorHole = doorwayEntry?.holeBounds || DEFAULT_DOOR_HOLE;
-  const winBuckets = {
-    wallBoxes: codeWinWallBoxes,
-    frameBoxes: winFrameBoxes,
-    glassBoxes: glassPaneBoxes,
-    shardBoxes,
-    barricadeBoxes,
-  };
 
   const furnGlb = new Map();
   const furnFb = new Map();
 
   for (const obj of objs) {
-    const isNS = obj.facing === 'N' || obj.facing === 'S';
+    const faceKey = ['N', 'S', 'E', 'W'].includes(String(obj.facing || '').toUpperCase()) ? String(obj.facing).toUpperCase() : 'N';
+    const sb = bySide[faceKey];
+    const isNS = faceKey === 'N' || faceKey === 'S';
     const rotWall = isNS ? 0 : Math.PI * 0.5;
     const state = obj.props?.state || 'intact';
 
     if (obj.kind === 'door') {
       const tr = { x: obj.pose.x, y: 0, z: obj.pose.z, rotY: rotWall };
       const wh = transformHoleToWorld(doorHole, obj.pose, 0, rotWall, wallT);
-      if (hasModDoorwayWall) wallDoorwayTrs.push(tr);
+      if (hasModDoorwayWall) sb.wallDoorwayTrs.push(tr);
       else {
         const topH = Math.max(0.25, wallHeightM - wh.maxY);
-        fbDoorWallBoxes.push({ x: obj.pose.x, y: wh.maxY + topH * 0.5, z: obj.pose.z, sx: isNS ? tileSizeM : wallT, sy: topH, sz: isNS ? wallT : tileSizeM });
+        sb.fbDoorWallBoxes.push({ x: obj.pose.x, y: wh.maxY + topH * 0.5, z: obj.pose.z, sx: isNS ? tileSizeM : wallT, sy: topH, sz: isNS ? wallT : tileSizeM });
       }
 
-      const frameBox = pushDoorFrameTrim(trimBoxes, wh, wallT);
+      const frameBox = pushDoorFrameTrim(sb.trimBoxes, wh, wallT);
 
       // Open (walk-through) doors draw the open doorway; locked or blocksMove doors draw closed
       const doorIsOpen = !obj.props?.locked && !(Array.isArray(obj.tags) && obj.tags.includes('blocksMove'));
@@ -170,7 +163,7 @@ export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
         if (hasModDoorOpen) {
           const sx = wh.width / Math.max(doorOpenEntry.measured.width, 0.1);
           const sy = wh.height / Math.max(doorOpenEntry.measured.height, 0.1);
-          doorOpenTrs.push({ x: wh.cx, y: wh.minY, z: wh.cz, rotY: rotWall, sx, sy, sz: 1 });
+          sb.doorOpenTrs.push({ x: wh.cx, y: wh.minY, z: wh.cz, rotY: rotWall, sx, sy, sz: 1 });
         }
         // === OPEN DOOR PANEL: door swung 90 deg inward on its hinge (not for broken doors) ===
         if (state !== 'broken') {
@@ -180,22 +173,22 @@ export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
           const pw = wh.width * 0.88;
           const ph = wh.height * 0.97;
           const hinge = -wh.width * 0.5 + 0.04;
-          openDoorPanels.push(isNS
+          sb.openDoorPanels.push(isNS
             ? { x: wh.cx + hinge, y: wh.minY + ph * 0.5, z: wh.cz + inSign * pw * 0.5, sx: 0.06, sy: ph, sz: pw }
             : { x: wh.cx + inSign * pw * 0.5, y: wh.minY + ph * 0.5, z: wh.cz + hinge, sx: pw, sy: ph, sz: 0.06 });
         }
       } else if (hasModDoor) {
         const sx = wh.width / Math.max(doorClosedEntry.measured.width, 0.1);
         const sy = wh.height / Math.max(doorClosedEntry.measured.height, 0.1);
-        doorClosedTrs.push({ x: wh.cx, y: wh.minY, z: wh.cz, rotY: rotWall, sx, sy, sz: 1 });
+        sb.doorClosedTrs.push({ x: wh.cx, y: wh.minY, z: wh.cz, rotY: rotWall, sx, sy, sz: 1 });
       } else if (obj.props?.locked) {
-        barricadeBoxes.push({ x: wh.cx, y: wh.cy, z: wh.cz, sx: isNS ? wh.width : 0.24, sy: 0.2, sz: isNS ? 0.24 : wh.width });
+        sb.barricadeBoxes.push({ x: wh.cx, y: wh.cy, z: wh.cz, sx: isNS ? wh.width : 0.24, sy: 0.2, sz: isNS ? 0.24 : wh.width });
       }
 
       if (state === 'barricaded' || obj.props?.boarded) {
         const plankW = wh.width + 0.12;
         const plankT = wallT + 0.12;
-        barricadeBoxes.push(
+        sb.barricadeBoxes.push(
           { x: wh.cx, y: wh.minY + wh.height * 0.34, z: wh.cz, sx: isNS ? plankW : plankT, sy: 0.2, sz: isNS ? plankT : plankW },
           { x: wh.cx, y: wh.minY + wh.height * 0.68, z: wh.cz, sx: isNS ? plankW : plankT, sy: 0.2, sz: isNS ? plankT : plankW }
         );
@@ -219,7 +212,7 @@ export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
         }
       }
     } else if (obj.kind === 'window') {
-      const { openingBox, frameBox } = appendCodeWindow(winBuckets, {
+      const { openingBox, frameBox } = appendCodeWindow({ wallBoxes: sb.codeWinWallBoxes, frameBoxes: sb.winFrameBoxes, glassBoxes: sb.glassPaneBoxes, shardBoxes: sb.shardBoxes, barricadeBoxes: sb.barricadeBoxes }, {
         cx: obj.pose.x,
         cz: obj.pose.z,
         yBase: 0,
@@ -280,19 +273,24 @@ export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
     }
   }
 
-  if (wallDoorwayTrs.length) gltfCache.addInstancedAsset(rec.openingsGroup, 'mod_wallDoorway', wallDoorwayTrs, localDisposables, { tintHex: style.wallColor });
-  if (doorClosedTrs.length) gltfCache.addInstancedAsset(rec.openingsGroup, 'mod_doorway', doorClosedTrs, localDisposables, { tintHex: style.trimColor });
-  if (doorOpenTrs.length) gltfCache.addInstancedAsset(rec.openingsGroup, 'mod_doorwayOpen', doorOpenTrs, localDisposables, { tintHex: style.trimColor });
-  addBoxes(rec.openingsGroup, fbDoorWallBoxes, style.wallColor, localDisposables);
-  addBoxes(rec.openingsGroup, codeWinWallBoxes, style.wallColor, localDisposables);
-  addBoxes(rec.openingsGroup, trimBoxes, style.trimColor, localDisposables);
-  addBoxes(rec.openingsGroup, winFrameBoxes, WINDOW_FRAME_COLOR, localDisposables);
-  addBoxes(rec.openingsGroup, glassPaneBoxes, colors.objects.windowGlass || '#63b3ed', localDisposables, { transparent: true, opacity: 0.45 });
-  addBoxes(rec.openingsGroup, shardBoxes, WINDOW_SHARD_COLOR, localDisposables, { transparent: true, opacity: 0.72 });
-  addBoxes(rec.openingsGroup, barricadeBoxes, '#8b5a2b', localDisposables);
-  addBoxes(rec.openingsGroup, openDoorPanels, '#6b4226', localDisposables);
+  for (const sKey of ['N', 'S', 'E', 'W']) {
+    const sb = bySide[sKey];
+    const targetGrp = rec.sideOpeningsGroups ? rec.sideOpeningsGroups[sKey] : rec.openingsGroup;
+    if (sb.wallDoorwayTrs.length) gltfCache.addInstancedAsset(targetGrp, 'mod_wallDoorway', sb.wallDoorwayTrs, localDisposables, { tintHex: style.wallColor });
+    if (sb.doorClosedTrs.length) gltfCache.addInstancedAsset(targetGrp, 'mod_doorway', sb.doorClosedTrs, localDisposables, { tintHex: style.trimColor });
+    if (sb.doorOpenTrs.length) gltfCache.addInstancedAsset(targetGrp, 'mod_doorwayOpen', sb.doorOpenTrs, localDisposables, { tintHex: style.trimColor });
+    addBoxes(targetGrp, sb.fbDoorWallBoxes, style.wallColor, localDisposables);
+    addBoxes(targetGrp, sb.codeWinWallBoxes, style.wallColor, localDisposables);
+    addBoxes(targetGrp, sb.trimBoxes, style.trimColor, localDisposables);
+    addBoxes(targetGrp, sb.winFrameBoxes, WINDOW_FRAME_COLOR, localDisposables);
+    addBoxes(targetGrp, sb.glassPaneBoxes, colors.objects.windowGlass || '#63b3ed', localDisposables, { transparent: true, opacity: 0.45 });
+    addBoxes(targetGrp, sb.shardBoxes, WINDOW_SHARD_COLOR, localDisposables, { transparent: true, opacity: 0.72 });
+    addBoxes(targetGrp, sb.barricadeBoxes, '#8b5a2b', localDisposables);
+    addBoxes(targetGrp, sb.openDoorPanels, '#6b4226', localDisposables);
+  }
 
   for (const [aKey, list] of furnGlb.entries()) gltfCache.addInstancedAsset(rec.furnitureGroup, aKey, list, localDisposables);
   for (const [hex, list] of furnFb.entries()) addBoxes(rec.furnitureGroup, list, hex, localDisposables);
   addBoxes(rec.furnitureGroup, dropBoxes, '#d69e2e', localDisposables);
 }
+

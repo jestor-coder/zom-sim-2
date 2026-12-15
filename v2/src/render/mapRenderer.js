@@ -283,6 +283,55 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
   }
 
   let forceCutaway = false;
+  let dollhouse = { buildingId: null, fadedSides: [] };
+  const fadedMatCache = new Map();
+
+  function getFadedMat(origMat, opacity = 0.18) {
+    if (!origMat) return origMat;
+    if (Array.isArray(origMat)) return origMat.map((m) => getFadedMat(m, opacity));
+    const key = `${origMat.uuid}|${opacity}`;
+    if (fadedMatCache.has(key)) return fadedMatCache.get(key);
+    const cloned = origMat.clone();
+    cloned.transparent = true;
+    cloned.opacity = opacity;
+    cloned.depthWrite = false;
+    cloned.needsUpdate = true;
+    fadedMatCache.set(key, cloned);
+    disposables.push(cloned);
+    return cloned;
+  }
+
+  function applySideFade(rec, sideKey, fade, opacity) {
+    const groups = [rec.sideGroups?.[sideKey], rec.sideOpeningsGroups?.[sideKey]];
+    for (const grp of groups) {
+      if (!grp) continue;
+      grp.traverse((c) => {
+        if (!c.isMesh && !c.isInstancedMesh) return;
+        if (!c.userData.origMat) c.userData.origMat = c.material;
+        c.material = fade ? getFadedMat(c.userData.origMat, opacity) : c.userData.origMat;
+      });
+    }
+  }
+
+  function setDollhouseState(next) {
+    const bId = next?.buildingId || null;
+    const sides = Array.isArray(next?.fadedSides) ? [...next.fadedSides].sort() : [];
+    const op = Number(next?.fadeOpacity ?? 0.18);
+    if (dollhouse.buildingId === bId && dollhouse.fadedSides.join(',') === sides.join(',')) return;
+    dollhouse = { buildingId: bId, fadedSides: sides };
+    const nextSet = new Set(sides);
+    for (const rec of buildingRecords) {
+      const activeRec = rec.id === bId;
+      for (const sKey of ['N', 'S', 'E', 'W']) {
+        const wantFade = activeRec && nextSet.has(sKey);
+        const hasFade = rec.fadedSides.has(sKey);
+        if (wantFade !== hasFade) {
+          applySideFade(rec, sKey, wantFade, op);
+          if (wantFade) rec.fadedSides.add(sKey); else rec.fadedSides.delete(sKey);
+        }
+      }
+    }
+  }
 
   function setCutawayRoofs(enabled) {
     forceCutaway = Boolean(enabled);
@@ -295,7 +344,7 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
     const cz = cameraTarget.z;
     const cullDistSq = cullDistM * cullDistM;
     for (const rec of buildingRecords) {
-      const inside = cx >= rec.minX && cx <= rec.maxX && cz >= rec.minZ && cz <= rec.maxZ;
+      const inside = (cx >= rec.minX && cx <= rec.maxX && cz >= rec.minZ && cz <= rec.maxZ) || rec.id === dollhouse.buildingId;
       const hideTop = forceCutaway || inside;
       rec.roofGroup.visible = !hideTop;
       if (rec.upperGroup) rec.upperGroup.visible = !hideTop;
@@ -315,6 +364,7 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
   return {
     root,
     update,
+    setDollhouseState,
     setCutawayRoofs,
     isCutawayRoofs: () => forceCutaway,
     getGroundInfo: () => ({ y: groundMesh.position.y, polygonOffset: Boolean(groundMat.polygonOffset) }),
@@ -330,3 +380,4 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
     dispose,
   };
 }
+

@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.17.0",
+  "version": "v2.L3.18.3",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -2411,7 +2411,42 @@
       "maxPitch": 0.85,
       "indoorMaxBackM": 1.55,
       "indoorCeilingClearM": 0.35,
-      "deathHoldSec": 3
+      "deathHoldSec": 3,
+      "indoorDollhouse": {
+        "backM": 5.8,
+        "heightM": 5.4,
+        "pitchDeg": 45,
+        "fadeOpacity": 0.18,
+        "scanIntervalRealSec": 0.2
+      }
+    },
+    "story": {
+      "evalIntervalRealSec": 0.5,
+      "minHoldRealSec": 4.0,
+      "manualPauseRealSec": 10.0,
+      "idleRotateRealSec": 24.0,
+      "hardCutDistM": 25.0,
+      "logMaxLines": 300,
+      "shots": {
+        "wide": {
+          "backM": 6.2,
+          "heightM": 4.2,
+          "pitch": 0.42,
+          "sideM": 0.0
+        },
+        "overShoulder": {
+          "backM": 2.4,
+          "heightM": 1.65,
+          "pitch": 0.12,
+          "sideM": 0.65
+        },
+        "midLow": {
+          "backM": 2.1,
+          "heightM": 1.15,
+          "pitch": -0.08,
+          "sideM": 0.45
+        }
+      }
     }
   },
   "bots": {
@@ -2520,6 +2555,13 @@
       "maxTierSwitchesPerHour": 6,
       "guardedTargetM": 12,
       "commitMinTicks": 10
+    },
+    "needCommit": {
+      "enabled": true,
+      "satisfiedAbove": 25,
+      "breakAttackRangeM": 2.0,
+      "recommitQuietGameSec": 120,
+      "maxCommitGameSec": 1800
     }
   },
   "world": {
@@ -3045,6 +3087,10 @@
       "goSolo": 6,
       "bigFight": 5,
       "bigPromiseKept": 3
-    }
+    },
+    "chatLockMaxGameSec": 300,
+    "chatResumeMaxDistM": 15,
+    "chatResumeMaxGameSec": 1800,
+    "chatResumeMax": 1
   }
 }

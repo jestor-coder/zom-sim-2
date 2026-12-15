@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.17.0',
+  version: 'v2.L3.18.3',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -164,6 +164,15 @@ export const DEFAULT_SETTINGS = Object.freeze({
       backM: 2.6, upM: 1.7, sideM: 0.5, lookAheadM: 2, smoothTime: 0.12, fov: 60,
       minBackM: 1.2, maxBackM: 8, recenterSec: 2, minPitch: -0.35, maxPitch: 0.85,
       indoorMaxBackM: 1.55, indoorCeilingClearM: 0.35, deathHoldSec: 3,
+      indoorDollhouse: { backM: 5.8, heightM: 5.4, pitchDeg: 45, fadeOpacity: 0.18, scanIntervalRealSec: 0.2 },
+    },
+    story: {
+      evalIntervalRealSec: 0.5, minHoldRealSec: 4.0, manualPauseRealSec: 10.0, idleRotateRealSec: 24.0, hardCutDistM: 25.0, logMaxLines: 300,
+      shots: {
+        wide: { backM: 6.2, heightM: 4.2, pitch: 0.42, sideM: 0.0 },
+        overShoulder: { backM: 2.4, heightM: 1.65, pitch: 0.12, sideM: 0.65 },
+        midLow: { backM: 2.1, heightM: 1.15, pitch: -0.08, sideM: 0.45 },
+      },
     },
   },
   world: {
@@ -215,6 +224,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
       hpCriticalAt: 25, hpLowAt: 60, shelterHour: 19, shelterLeadHours: 1,
       maxTierSwitchesPerHour: 6, guardedTargetM: 12, commitMinTicks: 10,
     },
+    needCommit: { enabled: true, satisfiedAbove: 25, breakAttackRangeM: 2.0, recommitQuietGameSec: 120, maxCommitGameSec: 1800 },
   },
   ai: {
     storageKey: 'zombieSim_aiSettings_v1',
@@ -282,7 +292,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   },
   waves: { enabled: true, firstNight: 3, maxAliveToSpawn: 2, sizeByWeek: [3, 4, 5, 6], maxAlive: 12, edgeMarginTiles: 6 },
   social: {
-    aiCallsPerDayCap: 40, chatDistM: 5, chatAlertM: 12, chatPairCooldownGameSec: 7200, chatMaxPerDay: 6, chatTurnGameSec: 60, chatMaxWords: 40,
+    aiCallsPerDayCap: 40, chatDistM: 5, chatAlertM: 12, chatPairCooldownGameSec: 7200, chatMaxPerDay: 6, chatTurnGameSec: 60, chatLockMaxGameSec: 300, chatResumeMaxDistM: 15, chatResumeMaxGameSec: 1800, chatResumeMax: 1, chatMaxWords: 40,
     meetingDistM: 15, meetingMaxPerDay: 3, meetingPostponeGameSec: 7200, shoutCooldownGameSec: 1800, diaryHour: 21, diaryMaxWords: 60,
     promiseDefaultHours: 12, smallEventFadeDays: 3, saveRadiusM: 10, chatLogMaxLines: 1500,
     bubbleRealSec: 4.5, spotlightBubbleRealSec: 8.0, spotlightFollowRealSec: 10.0, spotlightIdleRealSec: 10.0, spotlightMinScore: 5,
@@ -378,6 +388,3 @@ function deepMerge(base, override) {
 export function createConfig(rawSettings = {}) {
   return deepMerge(DEFAULT_SETTINGS, rawSettings);
 }
-
-
-
