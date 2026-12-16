@@ -215,12 +215,13 @@ export function checkL3Fix4WeaponChoice(options = {}) {
   fc.advance(30000);
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 36000, zombies: [zChase] });
   const p1 = prompts[1] || '';
+  const dangerLine1 = p1.split('\n').find((l) => l.startsWith('DANGER NOW:')) || '';
   const fact1Ok = dawnClean && prompts.length === 2 &&
     p1.includes('chased now: zombie') &&
     p1.includes('fleeing/hiding in shelters:') &&
     p1.includes('nearest shelter:') &&
     p1.includes('nearest likely weapon place: police_station') &&
-    !/army|armoury/i.test(p1.split('nearest likely weapon place:')[1] || '');
+    !/army|armoury/i.test(dangerLine1.split('nearest likely weapon place:')[1] || '');
 
   // Check before 8 game hours (36000 + 14400 = 50400, 4h later) -> NO repeat (0 new calls)
   fc.advance(30000);
@@ -274,3 +275,4 @@ export function runL3Fix4Checks(results, runCheck, options) {
   results.push(runCheck('WC-L3-89', 'L3: Fix 4 need shouts/lines/bubbles fire only at <= criticalAt (not 30) & hold cooldown', () => checkL3Fix4CriticalNeedShouts(options)));
   results.push(runCheck('WC-L3-90', 'L3: Fix 4 weapon choice (chased_unarmed fact, police/no-army, get_weapon travel+search, 8h flee repeat, AI-off safe)', () => checkL3Fix4WeaponChoice(options)));
 }
+

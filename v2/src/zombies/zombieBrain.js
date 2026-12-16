@@ -142,9 +142,9 @@ export function createZombieBrain() {
     const perception = perc || world;
     const isNight = Boolean(world.getTime?.()?.isNight);
     tickOpeningGuards(safeDt);
-    if (body.headsToBase && !body.baseReachedLogged) checkHordeBaseReached(body, world, curTile, botLog);
     body.stateTimeSec[body.state] = (body.stateTimeSec[body.state] || 0) + safeDt;
     const curTile = body.getTile(world);
+    if (body.headsToBase && !body.baseReachedLogged) checkHordeBaseReached(body, world, curTile, botLog);
     const tileKey = `${curTile.tx},${curTile.tz}`;
     if (tileKey !== st.lastTileKey) { st.lastTileKey = tileKey; st.sameTileSec = 0; }
     else st.sameTileSec += safeDt;
