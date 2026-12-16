@@ -343,7 +343,8 @@ export function createAiController({
   }
   // === REQUEST_SOCIAL_CALL (Step B: per-bot chat/meeting/vote/diary under 40/day team cap) ===
   function requestSocialCall({ botId, kind = 'chat', prompt = '', systemPrompt = '', maxTokens = 110, clock = null, world = null } = {}) {
-    const syncFail = (reason, extra = {}) => ({ then(fn) { return fn({ ok: false, reason, usedAi: false, ...extra }); } });
+    const syncThen = (v) => ({ then(fn) { const r = typeof fn === 'function' ? fn(v) : v; return (r && typeof r.then === 'function') ? r : syncThen(r); } });
+    const syncFail = (reason, extra = {}) => syncThen({ ok: false, reason, usedAi: false, ...extra });
     const botMap = normalizePerBotSettings(readSettings(), config);
     const bSet = botMap[botId];
     if (!bSet || !bSet.enabled || !bSet.apiKey || typeof fetchImpl !== 'function') return syncFail('ai_off');

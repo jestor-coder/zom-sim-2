@@ -135,9 +135,8 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
       return { say: 'Alright, stay safe.', usedAi: false, prompt };
     };
 
-    if (!aiController || typeof aiController.requestSocialCall !== 'function') {
-      return { then(fn) { return fn(makeFallback()); } };
-    }
+    const syncThen = (v) => ({ then(fn) { const r = typeof fn === 'function' ? fn(v) : v; return (r && typeof r.then === 'function') ? r : syncThen(r); } });
+    if (!aiController || typeof aiController.requestSocialCall !== 'function') return syncThen(makeFallback());
     const callP = aiController.requestSocialCall({
       botId: bot.id, kind: 'chat', prompt, systemPrompt: CHAT_SYS_PROMPT, maxTokens: 110, clock, world,
     });

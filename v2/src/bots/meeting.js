@@ -69,9 +69,8 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
       ? { ...templateMeetingProposal(bot, { eventKind, target: ctx.target || 'maple_house' }), usedAi: false, prompt }
       : { ...templateMeetingVote(bot, proposal, { trust, config, targetBody }), usedAi: false, prompt });
 
-    if (!aiController || typeof aiController.requestSocialCall !== 'function') {
-      return { then(fn) { return fn(fallback()); } };
-    }
+    const syncThen = (v) => ({ then(fn) { const r = typeof fn === 'function' ? fn(v) : v; return (r && typeof r.then === 'function') ? r : syncThen(r); } });
+    if (!aiController || typeof aiController.requestSocialCall !== 'function') return syncThen(fallback());
     const kind = role === 'propose' ? 'meeting' : 'vote';
     return aiController.requestSocialCall({
       botId: bot.id, kind, prompt, systemPrompt: MEETING_SYS_PROMPT, maxTokens: 100, clock, world,
