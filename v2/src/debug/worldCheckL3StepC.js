@@ -546,33 +546,51 @@ export function checkL3StepCNeedCommit(options = {}) {
   }
   const indoorOk = stayedInside && bC.thirst > critAt && bC.countItem('water_bottle') === 0 && isClosedDoor(sbC.world.getObject(doorC.id));
 
-  // (d) Fix 3 hide case: indoor bot (open door) with thirst 0 & non-chasing zombie in danger zone -> commits drink, NOT replaced by hide/hide_close
+  // (d) Fix 3 hide case: indoor bot (open door, no indoor water) with thirst 0 & non-chasing zombie in danger zone -> commits drink, NOT replaced by hide/hide_close
   const sbD = mkSb(options); if (!sbD) return { pass: false, details: 'rawMap missing' };
   const homeD = sbD.world.objectsWith(TAGS.HOME_BASE)[0] || sbD.world.objectsWith(TAGS.BUILDING)[0];
   const doorD = homeD?.props?.doorIds?.[0] ? sbD.world.getObject(homeD.props.doorIds[0]) : null;
-  const wsD = sbD.world.objectsWith(TAGS.WATER_SOURCE).find((o) => !o.props?.buildingId && (o.interactionPoints?.use || o.interactionPoints?.access));
   let hideCaseOk = false;
-  if (homeD && doorD?.props?.insideTile && doorD?.props?.outsideTile && wsD) {
+  if (homeD && doorD?.props?.insideTile && doorD?.props?.outsideTile) {
     sbD.world.setTag(doorD.id, 'door_open', true, { silent: true });
     sbD.world.setTag(doorD.id, TAGS.BLOCKS_MOVE, false, { silent: true });
-    const listD = sbD.bots.spawn(); parkOthers(listD);
-    const bD = listD[0];
+    for (const o of sbD.world.objectsWith(TAGS.LOOTABLE)) {
+      if (o.props?.buildingId === homeD.id) sbD.world.takeFromContainer(o.id, 'water_bottle', 99, { silent: true });
+    }
     const inPosD = sbD.world.tileToWorldCenter(doorD.props.insideTile.tx, doorD.props.insideTile.tz);
     const outPosD = sbD.world.tileToWorldCenter(doorD.props.outsideTile.tx, doorD.props.outsideTile.tz);
-    sbD.clock.setTime({ day: 1, hour: 20, minute: 12 }); sbD.clock.setSpeed(1);
-    prepThirstyBot(bD, inPosD, wsD, homeD, doorD);
-    const dxD = outPosD.x - inPosD.x; const dzD = outPosD.z - inPosD.z; const dLen = Math.hypot(dxD, dzD) || 1;
-    const zD = createZombieBody({ id: 'z_87d', x: outPosD.x + (dxD / dLen) * 6.5, z: outPosD.z + (dzD / dLen) * 6.5, state: 'WANDER', targetId: null, config: sbD.config });
-    bD.memory.seed({ id: zD.id, kind: 'zombie', x: zD.x, z: zD.z, state: 'WANDER', seenAt: sbD.bots.getElapsedGameSec() });
-    let replacedByHide = false;
-    for (let i = 0; i < 40; i += 1) {
-      sbD.clock.advance(0.05); sbD.bots.update(0.05, [zD]);
-      const gD = sbD.bots.getBotGoal('bot1');
-      if (gD && (gD.name === 'hide' || gD.plan === 'hide_close' || gD.plan === 'hide_here')) { replacedByHide = true; break; }
-      if (bD.thirst > 25) break;
+    const outdoorWs = sbD.world.objectsWith(TAGS.WATER_SOURCE)
+      .filter((o) => !o.props?.buildingId && (o.interactionPoints?.use || o.interactionPoints?.access))
+      .sort((a, b) => Math.hypot((a.pose?.x || 0) - outPosD.x, (a.pose?.z || 0) - outPosD.z) - Math.hypot((b.pose?.x || 0) - outPosD.x, (b.pose?.z || 0) - outPosD.z));
+    const wsD = outdoorWs[0] || null;
+    if (wsD) {
+      const wsIpD = wsD.interactionPoints.use || wsD.interactionPoints.access;
+      const wsPosD = sbD.world.tileToWorldCenter(wsIpD.tx, wsIpD.tz);
+      const listD = sbD.bots.spawn(); parkOthers(listD);
+      const bD = listD[0];
+      sbD.clock.setTime({ day: 1, hour: 20, minute: 12 }); sbD.clock.setSpeed(1);
+      prepThirstyBot(bD, inPosD, wsD, homeD, doorD);
+      // Place non-chasing zombie in danger zone (<=11m of bot) but off the walk path toward wsD & >12.5m from wsD
+      const dxD = outPosD.x - inPosD.x; const dzD = outPosD.z - inPosD.z; const dLen = Math.hypot(dxD, dzD) || 1;
+      const ox = dxD / dLen; const oz = dzD / dLen;
+      const zCands = [
+        { x: outPosD.x + (-oz) * 6.0 + ox * 3.5, z: outPosD.z + ox * 6.0 + oz * 3.5 },
+        { x: outPosD.x + oz * 6.0 + ox * 3.5, z: outPosD.z + (-ox) * 6.0 + oz * 3.5 },
+        { x: outPosD.x + ox * 6.5, z: outPosD.z + oz * 6.5 },
+      ].sort((a, b) => Math.hypot(b.x - wsPosD.x, b.z - wsPosD.z) - Math.hypot(a.x - wsPosD.x, a.z - wsPosD.z));
+      const zPosD = zCands[0];
+      const zD = createZombieBody({ id: 'z_87d', x: zPosD.x, z: zPosD.z, state: 'WANDER', targetId: null, config: sbD.config });
+      bD.memory.seed({ id: zD.id, kind: 'zombie', x: zD.x, z: zD.z, state: 'WANDER', seenAt: sbD.bots.getElapsedGameSec() });
+      let replacedByHide = false;
+      for (let i = 0; i < 180; i += 1) {
+        sbD.clock.advance(0.05); sbD.bots.update(0.05, [zD]);
+        if (bD.thirst > 25) break;
+        const gD = sbD.bots.getBotGoal('bot1');
+        if (gD && (gD.name === 'hide' || gD.plan === 'hide_close' || gD.plan === 'hide_here')) { replacedByHide = true; break; }
+      }
+      const sawCommitStart = sbD.bots.botLog.getBotEntries('bot1', 60).some((e) => e.action === 'need_commit' && e.target === 'start');
+      hideCaseOk = !replacedByHide && sawCommitStart && bD.thirst > 25;
     }
-    const sawCommitStart = sbD.bots.botLog.getBotEntries('bot1', 40).some((e) => e.action === 'need_commit' && e.target === 'start');
-    hideCaseOk = !replacedByHide && sawCommitStart;
   }
   const pass = commitOk && chaseOk && indoorOk && hideCaseOk;
   return { pass, details: `commit=${commitOk} sw=${swA}<=3 chase=${chaseOk} indoor=${indoorOk} hide=${hideCaseOk}` };

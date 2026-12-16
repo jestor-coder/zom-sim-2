@@ -36,6 +36,7 @@ export function createSocialSystem({
   let linkedBotManager = botManager || null;
   let spawnGameSec = null;
   let lastPollMin = -1;
+  let lastConvEndedSec = -Infinity;
   const killsTodayByBot = new Map();
   const bittenTodayByBot = new Map();
   const reportedDead = new Set();
@@ -137,7 +138,9 @@ export function createSocialSystem({
 
     // Always abort active talk immediately if any break rule fires!
     const liveSocialCtx = { bots, zombies, world, clock, botManager: linkedBotManager, aiController: linkedAi, decisionLog: linkedDecisionLog, rng, gameTimeSec, onBubble: emitBubble };
+    const wasConvActive = talk.isConversationActive();
     talk.tickActive(gameTimeSec, bots, liveSocialCtx);
+    if (wasConvActive && !talk.isConversationActive()) lastConvEndedSec = gameTimeSec;
     if (chatResume.isWalking()) chatResume.tickWalking(gameTimeSec, bots, liveSocialCtx);
 
     // Detect bot deaths for Drama score 10
@@ -187,11 +190,11 @@ export function createSocialSystem({
     };
     meeting.pollMeetings(socialCtx);
 
-    // 4b. Resume interrupted chat/meeting when possible (once per game minute)
-    chatResume.poll(gameTimeSec, bots, socialCtx);
+    // 4b. Resume interrupted chat/meeting when possible (once per game minute; never same tick a chat ended)
+    if ((gameTimeSec - lastConvEndedSec) >= 60) chatResume.poll(gameTimeSec, bots, socialCtx);
 
     // 5. Run-in chats (wait 3 game min after spawn so bots fan out cleanly first)
-    if (!talk.isConversationActive() && !chatResume.isWalking() && (gameTimeSec - spawnGameSec) >= 180) {
+    if (!talk.isConversationActive() && !chatResume.isWalking() && (gameTimeSec - spawnGameSec) >= 180 && (gameTimeSec - lastConvEndedSec) >= 60) {
       const alive = bots.filter((b) => b && !b.dead);
       for (let i = 0; i < alive.length && !talk.isConversationActive(); i += 1) {
         for (let j = i + 1; j < alive.length && !talk.isConversationActive(); j += 1) {
@@ -265,6 +268,7 @@ export function createSocialSystem({
     tickChatLock: (body, dt, { zombies = [], gameTimeSec = 0, gameSec = null } = {}) => chatLock.tickLockedBot(body, world, dt, {
       bots: linkedBotManager?.getBots?.() || [], botManager: linkedBotManager, botLog: linkedBotManager?.botLog, zombies, gameTimeSec, gameSec,
       onConversationBroken: (reason) => {
+        lastConvEndedSec = gameTimeSec;
         const brokenConv = talk.getActiveConversation();
         talk.setActiveConversation(null);
         if (brokenConv && reason && reason !== 'end' && reason !== 'timeout') {
@@ -281,3 +285,4 @@ export function createSocialSystem({
     serialize, restore,
   };
 }
+

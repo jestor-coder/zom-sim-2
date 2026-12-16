@@ -180,19 +180,21 @@ export function checkL3Fix4WeaponChoice(options = {}) {
   const noWhenArmed = evaluateWeaponChoiceTrigger(bot, world, st1, config, { zombies: [zChase], nowSec: 36000 }) === null;
   bot.removeItem('bat', 1); equipBest(bot, config);
 
-  // Army base must NEVER be returned even when standing right next to army_armoury
+  // Army base must NEVER be returned as a likely weapon place even when standing right next to army_armoury (shelter fact stays honest)
   const army = world.getObject('army_armoury');
   let armyNeverOk = true;
   if (army?.pose) {
     const savedPos = { x: bot.x, z: bot.z };
     bot.x = army.pose.x; bot.z = army.pose.z;
     const trArmy = evaluateWeaponChoiceTrigger(bot, world, st1, config, { zombies: [zChase], nowSec: 36000 });
-    if (trArmy && /army|armoury|barracks|watchtower/i.test(trArmy.fact)) armyNeverOk = false;
+    const wpnField = trArmy ? (trArmy.fact.split('nearest likely weapon place:')[1] || '') : '';
+    if (trArmy && (/army|armoury|barracks|watchtower/i.test(trArmy.placeId || '') || /army|armoury|barracks|watchtower/i.test(wpnField))) armyNeverOk = false;
     bot.x = savedPos.x; bot.z = savedPos.z;
   }
 
   // 2. Active case (unarmed + 2 flees + chased) -> mock AI picks flee -> no repeat <8h, repeats >=8h with last time
-  brain.restore({ ...brain.serialize(), weaponChoice: st1.weaponChoice, gameTimeSec: 36000 });
+  // Stock food/water so mid-day need_low stays quiet and run Day 1 dawn plan first (also verifies dawn prompt has no weapon-choice fact)
+  bot.addItem('food', 10); bot.addItem('water_bottle', 6);
   const fc = makeFakeClockAndTimers();
   const settings = { bots: { bot1: { enabled: true, provider: 'groq', model: 'qwen/qwen3.8-27b', apiKey: makeFakeKey('90') } } };
   const prompts = [];
@@ -204,27 +206,33 @@ export function checkL3Fix4WeaponChoice(options = {}) {
   };
   const ctrl = createAiController({ config, getSettings: () => settings, fetchImpl: mockFetch, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
 
-  // Fire #1 (at 36000): AI chooses flee (does not pick get_weapon)
+  // Normal Day 1 dawn plan first (0 weapon-choice fact on dawn prompt)
+  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 28800, zombies: [] });
+  const dawnClean = prompts.length === 1 && !prompts[0].includes('nearest likely weapon place:');
+
+  // Seed 2 flees in window and fire #1 (at 36000): AI chooses flee (does not pick get_weapon)
+  brain.restore({ ...brain.serialize(), weaponChoice: st1.weaponChoice, gameTimeSec: 36000 });
+  fc.advance(30000);
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 36000, zombies: [zChase] });
-  const p1 = prompts[0] || '';
-  const fact1Ok = prompts.length === 1 &&
+  const p1 = prompts[1] || '';
+  const fact1Ok = dawnClean && prompts.length === 2 &&
     p1.includes('chased now: zombie') &&
     p1.includes('fleeing/hiding in shelters:') &&
     p1.includes('nearest shelter:') &&
     p1.includes('nearest likely weapon place: police_station') &&
     !/army|armoury/i.test(p1.split('nearest likely weapon place:')[1] || '');
 
-  // Check before 8 game hours (36000 + 14400 = 50400, 4h later) -> NO repeat
+  // Check before 8 game hours (36000 + 14400 = 50400, 4h later) -> NO repeat (0 new calls)
   fc.advance(30000);
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 50400, zombies: [zChase] });
-  const noEarlyRepeat = prompts.length === 1;
+  const noEarlyRepeat = prompts.length === 2;
 
   // Check after 8 game hours (36000 + 28860 = 64860) -> repeats with "last time (8 h ago) you chose: flee", mock AI picks get_weapon
   replyPlan = ['get_weapon:police_station'];
   fc.advance(30000);
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 64860, zombies: [zChase] });
-  const p2 = prompts[1] || '';
-  const repeatOk = prompts.length === 2 && /last time \(\d+ h ago\) you chose: flee/.test(p2);
+  const p2 = prompts[2] || '';
+  const repeatOk = prompts.length === 3 && /last time \(\d+ h ago\) you chose: flee/.test(p2);
 
   // Bot travels into police_station and searches a container
   let searchedPolice = false;
