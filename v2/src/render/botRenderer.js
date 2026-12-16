@@ -247,19 +247,40 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
   }
 
   function sync(bots, simDt = 0) {
-    if (!Array.isArray(bots) || bots.length === 0) { if (botNodes.size > 0) clearBotNodes(); return; }
-
-    const activeIds = new Set(bots.map((b) => b.id));
+    const visibleBots = Array.isArray(bots) ? bots.filter((b) => b && !b.escaped) : [];
+    if (visibleBots.length === 0) { if (botNodes.size > 0) clearBotNodes(); return; }
+    const activeIds = new Set(visibleBots.map((b) => b.id));
     for (const [id, rec] of botNodes.entries()) {
       if (!activeIds.has(id)) { disposeBotNode(rec); botNodes.delete(id); }
     }
-
-    for (let i = 0; i < bots.length; i += 1) {
-      const bot = bots[i];
+    const sepMinM = 0.85, maxOffM = 0.42, blend = simDt > 0 ? Math.min(1, simDt * 10) : 1;
+    for (let i = 0; i < visibleBots.length; i += 1) {
+      const bot = visibleBots[i];
       let rec = botNodes.get(bot.id);
       if (!rec) { rec = buildBotNode(bot, i); botNodes.set(bot.id, rec); }
       rec.bot = bot;
-      rec.group.position.set(bot.x, 0, bot.z);
+      let txOff = 0; let tzOff = 0;
+      if (!bot.dead && !bot.vault) {
+        for (let j = 0; j < visibleBots.length; j += 1) {
+          if (i === j) continue;
+          const other = visibleBots[j];
+          if (!other || other.dead || other.vault) continue;
+          const dx = bot.x - other.x, dz = bot.z - other.z, d = Math.hypot(dx, dz);
+          if (d >= sepMinM) continue;
+          const push = (sepMinM - d) * 0.5;
+          if (d > 0.02) { txOff += (dx / d) * push; tzOff += (dz / d) * push; }
+          else { const s = i < j ? -1 : 1; txOff += Math.cos(bot.facing || 0) * push * s; tzOff -= Math.sin(bot.facing || 0) * push * s; }
+        }
+        const oLen = Math.hypot(txOff, tzOff);
+        if (oLen > maxOffM) { txOff = (txOff / oLen) * maxOffM; tzOff = (tzOff / oLen) * maxOffM; }
+        if (oLen > 0.005 && typeof world?.sweepMove === 'function') {
+          const safe = world.sweepMove({ x: bot.x, z: bot.z }, { x: bot.x + txOff, z: bot.z + tzOff }, 0.3);
+          txOff = safe.x - bot.x; tzOff = safe.z - bot.z;
+        }
+      }
+      rec.visOffX = (Number(rec.visOffX) || 0) + (txOff - (Number(rec.visOffX) || 0)) * blend;
+      rec.visOffZ = (Number(rec.visOffZ) || 0) + (tzOff - (Number(rec.visOffZ) || 0)) * blend;
+      rec.group.position.set(bot.x + rec.visOffX, 0, bot.z + rec.visOffZ);
       rec.group.rotation.y = bot.facing;
       updateBotAnimation(rec, bot, simDt);
     }
@@ -276,11 +297,8 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
     let bestDist = Infinity;
 
     for (const rec of botNodes.values()) {
-      const b = rec.bot;
-      const box = new THREE.Box3(
-        new THREE.Vector3(b.x - 0.55, 0, b.z - 0.55),
-        new THREE.Vector3(b.x + 0.55, 2.0, b.z + 0.55)
-      );
+      const b = rec.bot; const px = rec.group.position.x, pz = rec.group.position.z;
+      const box = new THREE.Box3(new THREE.Vector3(px - 0.55, 0, pz - 0.55), new THREE.Vector3(px + 0.55, 2.0, pz + 0.55));
       const hit = raycaster.ray.intersectBox(box, hitPt);
       if (!hit) continue;
       const dist = raycaster.ray.origin.distanceTo(hit);
@@ -362,3 +380,4 @@ export function buildL3AnimLiveProbe(gltfCache, config = null) {
   animator.dispose();
   return { live: true, pass: afterVaultWalk && afterAttackWalk, details: `live mixer: afterVault=${afterVaultWalk} afterAttack=${afterAttackWalk} end=${endAnim} oneShot=${endOneShot}` };
 }
+

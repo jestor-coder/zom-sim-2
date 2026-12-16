@@ -14,6 +14,7 @@ import { callProvider, testConnection } from './providers.js';
 import { createAiStats, redact, summarizeObservationNeeds } from './aiStats.js';
 import { createReplanTracker, pollReplanTriggers, computeNightInfo, isBarricadeThrottled } from './replanTriggers.js';
 import { normalizePerBotSettings, stripJsonFence } from './chatAi.js';
+import { isAiHelipadAllowed } from '../endgame/helicopter.js';
 const PLAN_SYSTEM_RULES = 'Reply with a single JSON object {"plan":["id1","id2"],"note":"<max 15 words>"} and nothing else.';
 function hashStr(s) { let h = 2166136261 >>> 0; for (let i = 0; i < s.length; i += 1) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 
@@ -184,7 +185,7 @@ export function createAiController({
     let lastReason = 'no_decision_point';
 
     for (const body of list) {
-      if (!body || body.dead) continue;
+      if (!body || body.dead || body.escaped) continue;
       const bSet = botMap[body.id];
       if (!bSet || !bSet.enabled) continue;
       const bs = getBotState(body.id);
@@ -276,7 +277,8 @@ export function createAiController({
         bs.consecutive429 = 0; bs.backoffUntilRealMs = 0;
         stats.recordPromptReply(promptRec, res.text || '', req.apiKey);
         const cleaned = stripJsonFence(res.text);
-        const allowedPlanIds = isWcCall ? [...PROJECT_IDS, 'get_weapon'] : null;
+        const allowHeli = isAiHelipadAllowed(clock?.getTime?.() || world.getTime?.() || tNow, config);
+        const allowedPlanIds = (isWcCall || allowHeli) ? [...PROJECT_IDS, ...(isWcCall ? ['get_weapon'] : []), ...(allowHeli ? ['go_helipad'] : [])] : null;
         const pChk = validateProjectPlanReply(cleaned, maxPlanLen, allowedPlanIds);
         if (!pChk.ok) {
           if (isWcCall && typeof brain?.recordWeaponChoice === 'function') brain.recordWeaponChoice('flee', null, replyGameSec);
@@ -393,6 +395,3 @@ export function createAiController({
     onChange(fn) { if (typeof fn !== 'function') return () => {}; listeners.add(fn); return () => listeners.delete(fn); },
   };
 }
-
-
-

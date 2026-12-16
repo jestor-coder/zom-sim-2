@@ -1,12 +1,15 @@
 // === ZOMBIE_WAVES ===
-// Pure night-wave planner driven by settings.json -> waves.
-// Returns null or a wave descriptor { kind: 'night' | 'horde' | 'siege', size, headsToBase, night }.
-// Only 'night' waves are active in v2.L3.13; 'horde' and 'siege' descriptors stay reserved for L3.14.
+// Pure night-wave, horde (N7/14/21), and siege (N26-29) planner driven by settings.json -> waves.
+// Returns null or { kind: 'night' | 'horde' | 'siege', size, headsToBase, night, maxAlive }.
 // Zero Three.js, zero DOM, zero window.
 
 export function resolveWavesConfig(config = null) {
   const w = config?.waves || {};
   const rawSizes = Array.isArray(w.sizeByWeek) && w.sizeByWeek.length ? w.sizeByWeek : [3, 4, 5, 6];
+  const h = w.hordes || {};
+  const s = w.siege || {};
+  const hordeNights = Array.isArray(h.nights) && h.nights.length ? h.nights.map((n) => Math.max(1, Math.floor(Number(n) || 1))) : [7, 14, 21];
+  const hordeSizes = Array.isArray(h.sizes) && h.sizes.length ? h.sizes.map((n) => Math.max(1, Math.floor(Number(n) || 1))) : [6, 8, 10];
   return {
     enabled: w.enabled !== undefined ? Boolean(w.enabled) : true,
     firstNight: Math.max(1, Math.floor(Number(w.firstNight ?? 3))),
@@ -15,34 +18,62 @@ export function resolveWavesConfig(config = null) {
     maxAlive: Math.max(1, Math.floor(Number(w.maxAlive ?? 12))),
     edgeMarginTiles: Math.max(2, Math.floor(Number(w.edgeMarginTiles ?? 6))),
     spawnHour: Math.max(0, Math.min(23.9, Number(w.spawnHour ?? config?.time?.nightStart ?? 20))),
+    hordes: { nights: hordeNights, sizes: hordeSizes, maxAlive: Math.max(1, Math.floor(Number(h.maxAlive ?? 18))) },
+    siege: {
+      firstNight: Math.max(1, Math.floor(Number(s.firstNight ?? 26))),
+      lastNight: Math.max(1, Math.floor(Number(s.lastNight ?? 29))),
+      size: Math.max(1, Math.floor(Number(s.size ?? 4))),
+      maxAlive: Math.max(1, Math.floor(Number(s.maxAlive ?? 14))),
+    },
   };
+}
+
+export function getNextHordeInfo(day, config = null) {
+  const cfg = resolveWavesConfig(config);
+  const d = Math.max(1, Math.floor(Number(day) || 1));
+  for (let i = 0; i < cfg.hordes.nights.length; i += 1) {
+    const n = cfg.hordes.nights[i];
+    if (n >= d) {
+      return { night: n, inDays: n - d, size: cfg.hordes.sizes[Math.min(i, cfg.hordes.sizes.length - 1)] };
+    }
+  }
+  return null;
 }
 
 // === PLAN_WAVE ===
 export function planWave(day, hour, aliveCount, configOrCfg = null) {
-  const cfg = configOrCfg && typeof configOrCfg.maxAliveToSpawn === 'number'
+  const cfg = configOrCfg && typeof configOrCfg.maxAliveToSpawn === 'number' && configOrCfg.hordes && configOrCfg.siege
     ? configOrCfg
-    : resolveWavesConfig(configOrCfg);
+    : resolveWavesConfig(configOrCfg && configOrCfg.waves ? configOrCfg : (configOrCfg ? { waves: configOrCfg } : null));
   if (!cfg.enabled) return null;
 
   const d = Math.max(1, Math.floor(Number(day) || 1));
   const h = Number(hour) || 0;
   const alive = Math.max(0, Math.floor(Number(aliveCount) || 0));
-
-  if (d < cfg.firstNight) return null;
   if (h < cfg.spawnHour) return null;
+
+  // 1. Hordes: nights 7, 14, 21 — spawns regardless of alive count, cap 18, no normal wave
+  const hordeIdx = cfg.hordes.nights.indexOf(d);
+  if (hordeIdx >= 0) {
+    const wanted = Number(cfg.hordes.sizes[Math.min(hordeIdx, cfg.hordes.sizes.length - 1)] ?? 6);
+    const size = Math.min(wanted, Math.max(0, cfg.hordes.maxAlive - alive));
+    return size > 0 ? { kind: 'horde', size, headsToBase: true, night: d, maxAlive: cfg.hordes.maxAlive } : null;
+  }
+
+  // 2. Siege: nights 26..29 — spawns 4 regardless of alive count, cap 14, no normal wave
+  if (d >= cfg.siege.firstNight && d <= cfg.siege.lastNight) {
+    const size = Math.min(cfg.siege.size, Math.max(0, cfg.siege.maxAlive - alive));
+    return size > 0 ? { kind: 'siege', size, headsToBase: true, night: d, maxAlive: cfg.siege.maxAlive } : null;
+  }
+
+  // 3. Normal night waves (unchanged)
+  if (d < cfg.firstNight) return null;
   if (alive > cfg.maxAliveToSpawn) return null;
 
   const weekIdx = Math.min(cfg.sizeByWeek.length - 1, Math.max(0, Math.floor((d - 1) / 7)));
   const wanted = Number(cfg.sizeByWeek[weekIdx] ?? 3);
-  const room = Math.max(0, cfg.maxAlive - alive);
-  const size = Math.min(wanted, room);
+  const size = Math.min(wanted, Math.max(0, cfg.maxAlive - alive));
   if (size <= 0) return null;
 
-  return {
-    kind: 'night',
-    size,
-    headsToBase: false,
-    night: d,
-  };
+  return { kind: 'night', size, headsToBase: false, night: d, maxAlive: cfg.maxAlive };
 }

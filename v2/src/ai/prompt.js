@@ -12,9 +12,9 @@ import { resolveDangerConfig, getFreshZombies } from '../bots/dangerModel.js';
 import { resolveValuesConfig } from '../bots/itemValue.js';
 import { getPlaceRep } from '../bots/placeRep.js';
 import { computeForecast, evaluateProjects, PROJECT_IDS } from '../bots/projects.js';
-import { resolveWavesConfig } from '../zombies/waves.js';
+import { resolveWavesConfig, getNextHordeInfo } from '../zombies/waves.js';
+import { resolveEndgameConfig, resolveHelipad, getHelipadDistanceFromBase, isAiHelipadAllowed } from '../endgame/helicopter.js';
 
-const HORDE_NIGHTS = [7, 14, 21];
 const WOOD_BLDG_RE = /(?:house|maple_house|hardware|garage|warehouse)/i;
 const pad2 = (n) => String(Math.floor(Math.max(0, Number(n) || 0))).padStart(2, '0');
 const round1 = (n) => Math.round((Number(n) || 0) * 10) / 10;
@@ -103,9 +103,9 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
   const hh = pad2(tInfo.hour ?? 6);
   const mm = pad2(tInfo.minute ?? 0);
   const phase = String(tInfo.phase || (tInfo.isNight ? 'night' : 'day'));
-  const nextHorde = HORDE_NIGHTS.find((n) => n >= day);
-  const daysToHorde = nextHorde !== undefined ? Math.max(0, nextHorde - day) : 0;
-  const daysToHeli = Math.max(0, 30 - day);
+  const nextHordeInfo = getNextHordeInfo(day, config);
+  const eCfg = resolveEndgameConfig(config);
+  const daysToHeli = Math.max(0, eCfg.day - day);
 
   const fc = isRich
     ? (ctxOrObs.forecast || computeForecast(body, world, brainState, config))
@@ -147,8 +147,19 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
     `${armed ? `armed (${held}${ammoStr ? `, ammo ${ammoStr}` : ''})` : 'NOT armed'}${teamArmedPart}`,
     ...(hasZStats ? [`zombies alive ${zAlive}, killed ${zKilled}`] : []),
     `house door ${doorPct}% windows ${winPct}% fence ${fencePct}%`,
-    `${wavePart}, horde in ${daysToHorde} days`,
+    wavePart,
   ];
+  const scheduleFacts = [];
+  if (nextHordeInfo) scheduleFacts.push(`next horde: night ${nextHordeInfo.night} (in ${nextHordeInfo.inDays} ${nextHordeInfo.inDays === 1 ? 'day' : 'days'}), size ${nextHordeInfo.size}`);
+  if (day <= wCfg.siege.lastNight) scheduleFacts.push(`siege: nights ${wCfg.siege.firstNight}-${wCfg.siege.lastNight}, ${wCfg.siege.size} per night`);
+  const hrNow = Number.isFinite(tInfo.hourFloat) ? tInfo.hourFloat : Number(tInfo.hour ?? 6);
+  const dawnH = Number(config?.time?.dawn ?? 6);
+  if (day > eCfg.day - 1 || (day === eCfg.day - 1 && hrNow >= dawnH)) {
+    const pad = world ? resolveHelipad(world, config) : null;
+    const distBase = world ? getHelipadDistanceFromBase(world, config) : null;
+    const padLbl = pad?.label || 'hospital helipad';
+    scheduleFacts.push(`helicopter: D${eCfg.day} ${pad2(eCfg.arriveHour)}:00-${pad2(eCfg.departHour)}:00 at ${padLbl}${Number.isFinite(distBase) ? `, ${distBase} m from base` : ''}`);
+  }
 
   // DAILY NEEDS: days carried + carry limit so a full carry does not read as low
   const vc = resolveValuesConfig(config);
@@ -175,9 +186,10 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
     else pickIds.push(id);
   }
   const baseMenu = pickIds.length ? pickIds : ids;
+  const withHeli = isAiHelipadAllowed(tInfo, config) && !baseMenu.includes('go_helipad') ? [...baseMenu, 'go_helipad'] : baseMenu;
   const menuIds = ctxOrObs?.weaponChoiceFact
-    ? [...baseMenu, ctxOrObs.weaponChoicePlace ? `get_weapon:${ctxOrObs.weaponChoicePlace}` : 'get_weapon']
-    : baseMenu;
+    ? [...withHeli, ctxOrObs.weaponChoicePlace ? `get_weapon:${ctxOrObs.weaponChoicePlace}` : 'get_weapon']
+    : withHeli;
   const statusParts = [];
   if (doneIds.length) statusParts.push(`DONE: ${doneIds.join(', ')}`);
   if (impossibleItems.length) statusParts.push(`NOT POSSIBLE NOW: ${impossibleItems.join('; ')}`);
@@ -194,11 +206,13 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
   const lines = [
     'RULES:',
     `Reply JSON only: {"plan":["id1","id2"],"note":"<max 15 words>"}. IDs only from PICK, 1-3 ids. 1 dawn plan + up to ${evCap} event calls per game day.`,
+    'Menu: localWeapon=nearby houses/containers, weapon=town weapon shops, gearUpgrade=stronger weapon.',
     'Waves 20:00 from night 3 (alive <= 2). Hordes nights 7, 14, 21. Siege nights 26-29. Helicopter Day 30 06:00-08:00.',
     '',
     `SITUATION (bot=${botId}, Day ${day}, ${hh}:${mm} - ${phase}, ${daysToHeli} days to helicopter)`,
     ...(dangerLine ? [dangerLine] : []),
     `BIG PROBLEMS: ${bigParts.join('; ')}`,
+    ...scheduleFacts,
     `DAILY NEEDS: ${waterPart}; ${foodPart}; hunger=${hunger} thirst=${thirst} energy=${energy}`,
     ...(whereLine ? [whereLine] : []),
     ...(statusParts.length ? [statusParts.join(' | ')] : []),
@@ -210,5 +224,6 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
   ];
   return lines.join('\n');
 }
+
 
 

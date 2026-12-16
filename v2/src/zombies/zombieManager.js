@@ -22,7 +22,7 @@ function isInsideAnyBuilding(buildings, tx, tz) {
   return false;
 }
 
-function collectOutdoorSpawnTiles(world, survivors, minDistM, edgeMarginTiles = null) {
+function collectOutdoorSpawnTiles(world, survivors, minDistM, edgeMarginTiles = null, nearPoint = null) {
   const { size } = world.getMapInfo();
   const buildings = world.objectsWith(TAGS.BUILDING);
   const candidates = [];
@@ -41,14 +41,26 @@ function collectOutdoorSpawnTiles(world, survivors, minDistM, edgeMarginTiles = 
       const wPos = world.tileToWorldCenter(tx, tz);
       let farEnough = true;
       for (const s of survivors) {
-        if (!s || s.dead) continue;
+        if (!s || s.dead || s.escaped) continue;
         const dx = wPos.x - s.x; const dz = wPos.z - s.z;
         if (dx * dx + dz * dz < minDistSq) { farEnough = false; break; }
       }
       if (farEnough) candidates.push({ tx, tz, x: wPos.x, z: wPos.z });
     }
   }
+  if (nearPoint && candidates.length > 16) {
+    candidates.sort((a, b) => Math.hypot(a.x - nearPoint.x, a.z - nearPoint.z) - Math.hypot(b.x - nearPoint.x, b.z - nearPoint.z));
+    return candidates.slice(0, Math.max(16, Math.ceil(candidates.length * 0.25)));
+  }
   return candidates;
+}
+function findBaseTargetForWave(world) {
+  const home = world.objectsWith(TAGS.HOME_BASE)[0] || world.objectsWith(TAGS.BUILDING)[0];
+  if (!home) return null;
+  const door = home.props?.doorIds?.[0] ? world.getObject(home.props.doorIds[0]) : null;
+  const ent = door?.props?.outsideTile || world.getEntranceTile(home) || { tx: home.tx, tz: home.tz };
+  const c = world.tileToWorldCenter(ent.tx, ent.tz);
+  return { tx: ent.tx, tz: ent.tz, x: c.x, z: c.z, buildingId: home.id };
 }
 
 export function createZombieManager(
@@ -69,6 +81,7 @@ export function createZombieManager(
   let nextZombieNum = 1;
   let lastWaveNight = 0;
   let waveCount = 0;
+  let hordesSpawned = 0;
   let firstThreat = null;
 
   function handleNoise(event) {
@@ -103,13 +116,13 @@ export function createZombieManager(
     return true;
   }
 
-  function spawnBatch(count, survivors, { wave = 0, preferEdge = false } = {}) {
+  function spawnBatch(count, survivors, { wave = 0, preferEdge = false, headsToBase = false, baseTarget = null } = {}) {
     const refSurvivors = Array.isArray(survivors) && survivors.length
       ? survivors
       : world.objectsWith(TAGS.SPAWN_MARKER).map((o) => ({ x: o.pose.x, z: o.pose.z }));
 
-    let pool = preferEdge ? collectOutdoorSpawnTiles(world, refSurvivors, minSpawnDistM, waveCfg.edgeMarginTiles) : [];
-    if (!pool.length) pool = collectOutdoorSpawnTiles(world, refSurvivors, minSpawnDistM, null);
+    let pool = preferEdge ? collectOutdoorSpawnTiles(world, refSurvivors, minSpawnDistM, waveCfg.edgeMarginTiles, headsToBase ? baseTarget : null) : [];
+    if (!pool.length) pool = collectOutdoorSpawnTiles(world, refSurvivors, minSpawnDistM, null, headsToBase ? baseTarget : null);
     if (!pool.length) return [];
 
     const nowSec = typeof world.getGameTimeSec === 'function' ? world.getGameTimeSec() : 0;
@@ -131,6 +144,7 @@ export function createZombieManager(
         id: `zombie${num}`, modelKey, x: chosen.x, z: chosen.z,
         facing: zRng.next() * Math.PI * 2, config,
         wave, spawnedAtSec: nowSec, spawnedStamp: stamp,
+        headsToBase: Boolean(headsToBase), baseTarget: headsToBase ? baseTarget : null,
       });
       const entry = { body, brain: createZombieBrain() };
       zombies.push(entry);
@@ -148,6 +162,7 @@ export function createZombieManager(
     nextZombieNum = 1;
     lastWaveNight = 0;
     waveCount = 0;
+    hordesSpawned = 0;
     firstThreat = null;
     spawnBatch(defaultCount, survivors, { wave: 0, preferEdge: false });
     spawned = true;
@@ -155,28 +170,44 @@ export function createZombieManager(
     return getZombies();
   }
 
-  // === SPAWN_WAVE (accepts wave descriptor { kind: 'night'|'horde'|'siege', size, headsToBase, night }) ===
+  // === SPAWN_WAVE (accepts wave descriptor { kind: 'night'|'horde'|'siege', size, headsToBase, night, maxAlive }) ===
   function spawnWave(descriptor, survivors = []) {
     if (!isEnabled || !spawned || !descriptor || !(descriptor.size > 0)) return [];
+    const kind = String(descriptor.kind || 'night');
     const aliveBefore = zombies.filter((e) => !e.body.dead && e.body.hp > 0).length;
-    const room = Math.max(0, waveCfg.maxAlive - aliveBefore);
+    const cap = Number.isFinite(descriptor.maxAlive) ? descriptor.maxAlive : (kind === 'horde' ? waveCfg.hordes.maxAlive : (kind === 'siege' ? waveCfg.siege.maxAlive : waveCfg.maxAlive));
+    const room = Math.max(0, cap - aliveBefore);
     const toSpawn = Math.min(Math.floor(descriptor.size), room);
     if (toSpawn <= 0) return [];
     const nextWaveNum = waveCount + 1;
-    const created = spawnBatch(toSpawn, survivors, { wave: nextWaveNum, preferEdge: true });
-    const nightNum = Number(descriptor.night ?? clock?.getTime?.()?.day ?? world.getTime?.()?.day ?? 1);
+    const baseTarget = descriptor.headsToBase ? findBaseTargetForWave(world) : null;
+    const created = spawnBatch(toSpawn, survivors, { wave: nextWaveNum, preferEdge: true, headsToBase: Boolean(descriptor.headsToBase), baseTarget });
+    const tNow = clock?.getTime?.() || world.getTime?.();
+    const nightNum = Number(descriptor.night ?? tNow?.day ?? 1);
     if (!created.length) {
-      if (botLog) botLog.record(clock?.getTime?.() || world.getTime?.(), 'wave', 'wave', `night ${nightNum}: skipped (no valid edge tile, alive before ${aliveBefore})`, { ok: false, reason: 'no_spawn_tile' });
+      if (botLog) botLog.record(tNow, 'wave', 'wave', `night ${nightNum}: skipped (no valid edge tile, alive before ${aliveBefore})`, { ok: false, reason: 'no_spawn_tile' });
       return [];
     }
     waveCount = nextWaveNum;
+    if (kind === 'horde') hordesSpawned += 1;
     lastWaveNight = Math.max(lastWaveNight, nightNum);
-    if (botLog) botLog.record(clock?.getTime?.() || world.getTime?.(), 'wave', 'wave', `night ${nightNum}: spawned ${created.length} (alive before ${aliveBefore})`, { ok: true, reason: descriptor.kind || 'night' });
+    const aliveAfter = aliveBefore + created.length;
+    const hh = String(Math.floor(Number(tNow?.hour ?? 20))).padStart(2, '0');
+    const mm = String(Math.floor(Number(tNow?.minute ?? 0))).padStart(2, '0');
+    const msg = (kind === 'horde' || kind === 'siege')
+      ? `D${nightNum} ${hh}:${mm} ${kind} size=${created.length} alive_before=${aliveBefore} alive_after=${aliveAfter}`
+      : `night ${nightNum}: spawned ${created.length} (alive before ${aliveBefore})`;
+    if (botLog) botLog.record(tNow, 'wave', 'wave', msg, { ok: true, reason: kind });
     if (events && typeof events.emit === 'function') {
-      events.emit('wave:spawned', { kind: descriptor.kind || 'night', night: nightNum, count: created.length, aliveBefore, waveNumber: waveCount });
+      events.emit('wave:spawned', { kind, night: nightNum, count: created.length, aliveBefore, aliveAfter, headsToBase: Boolean(descriptor.headsToBase), waveNumber: waveCount });
     }
-    if (log) log.info('WAVES', `[wave] night ${nightNum}: spawned ${created.length} (alive before ${aliveBefore})`);
+    if (log) log.info('WAVES', `[wave] ${msg}`);
     return created;
+  }
+  function syncToClockJump(day, hour, survivors = []) {
+    const d = Math.max(1, Math.floor(Number(day) || 1));
+    lastWaveNight = Math.max(0, d - 1);
+    if (Number(hour) >= waveCfg.spawnHour) checkNightWave(survivors);
   }
 
   function checkNightWave(survivors) {
@@ -237,7 +268,7 @@ export function createZombieManager(
     }
     const lastZombieDead = (zombies.length > 0 && alive === 0 && lastDeadStamp) ? `all dead ${lastDeadStamp}` : 'none yet';
     return {
-      total: zombies.length, alive, wavesSpawned: waveCount,
+      total: zombies.length, alive, wavesSpawned: waveCount, hordesSpawned,
       firstThreat: firstThreat ? { ...firstThreat } : null,
       lastZombieDead, details, stateTimeSec,
     };
@@ -245,7 +276,7 @@ export function createZombieManager(
 
   function getSnapshot() {
     return {
-      enabled: isEnabled, spawned, nextZombieNum, lastWaveNight, waveCount,
+      enabled: isEnabled, spawned, nextZombieNum, lastWaveNight, waveCount, hordesSpawned,
       firstThreat: firstThreat ? { ...firstThreat } : null,
       zombies: zombies.map((e) => ({ body: e.body.serialize(), brain: e.brain.serialize() })),
     };
@@ -257,6 +288,7 @@ export function createZombieManager(
     nextZombieNum = Math.max(1, Math.floor(Number(snap.nextZombieNum ?? ((snap.zombies?.length || 0) + 1))));
     lastWaveNight = Math.max(0, Math.floor(Number(snap.lastWaveNight ?? 0)));
     waveCount = Math.max(0, Math.floor(Number(snap.waveCount ?? 0)));
+    hordesSpawned = Math.max(0, Math.floor(Number(snap.hordesSpawned ?? 0)));
     firstThreat = snap.firstThreat ? { ...snap.firstThreat } : null;
     zombies = [];
     if (spawned && Array.isArray(snap.zombies)) {
@@ -278,8 +310,9 @@ export function createZombieManager(
   }
 
   return {
-    spawn, spawnWave, despawn, isEnabled: () => isEnabled, isSpawned: () => spawned,
+    spawn, spawnWave, syncToClockJump, despawn, isEnabled: () => isEnabled, isSpawned: () => spawned,
     update, handleNoise, recordFirstThreat, getZombies, getZombie, getStats,
     getSnapshot, loadSnapshot, serialize: getSnapshot, restore: loadSnapshot, dispose,
   };
 }
+

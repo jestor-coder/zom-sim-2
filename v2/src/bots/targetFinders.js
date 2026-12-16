@@ -6,7 +6,7 @@ import { getFoodRepForObject, findFoodPlaceTarget } from './placeRep.js';
 import { resolveDangerConfig, getFreshZombies, getFreshZombieNoises } from './dangerModel.js';
 import { isAvoided, isGuardedByZombie } from './avoidList.js';
 
-const GEAR_PRIORITY_HINTS = ['weapon_locker', 'weapon_rack', 'ammo_crate', 'police', 'army', 'armoury', 'barracks', 'hardware', 'garage', 'locker'];
+const GEAR_PRIORITY_HINTS = ['weapon_locker', 'weapon_rack', 'ammo_crate', 'police', 'army', 'armoury', 'barracks', 'hardware', 'garage', 'warehouse', 'locker'];
 const COMBAT_LOOT_SET = new Set(COMBAT_LOOT_ITEMS);
 
 // === N4: PER-BOT PLACE PICK (top K = min(4, len), index = botIndex % K) ===
@@ -82,7 +82,6 @@ function findLootContainerForNeed(body, world, curTile, isBlacklisted, config, s
 }
 export const findFoodContainerTarget = (b, w, ct, bl, cfg = null, st = null, ind = null, opts = null) => findLootContainerForNeed(b, w, ct, bl, cfg, st, ind, opts, true);
 export const findWaterContainerTarget = (b, w, ct, bl, cfg = null, st = null, ind = null, opts = null) => findLootContainerForNeed(b, w, ct, bl, cfg, st, ind, opts, false);
-
 // === GARDENS & BANDAGES (B29 / N2) ===
 export function findGardenTarget(body, world, curTile, isBlacklisted, nowSec, config = null, opts = null, state = null) {
   if (!body?.memory) return null;
@@ -149,6 +148,7 @@ export function findGearContainerTarget(body, world, curTile, isBlacklisted, vis
     }
   }
   containers.sort((a, b) => (a.prio !== b.prio ? a.prio - b.prio : a.dist - b.dist));
+  if (localOnly && containers.length) return pickForBot(containers, body);
   const prioConts = containers.filter((c) => c.prio === 0);
   if (prioConts.length) return pickForBot(prioConts, body);
   const bldgCands = [];
@@ -396,4 +396,5 @@ export function breakOutGoal(world, curTile, indoors, need, needVal, score, tier
   const ip = door ? getTargetIp(world, door.id, ['exit']) : null;
   return (ip && isReachable(world, curTile, ip)) ? { tier, name: 'breakOut', score, need, needVal, targetId: indoors.id, doorId: door.id, ip, plan: 'break_out' } : null;
 }
+
 

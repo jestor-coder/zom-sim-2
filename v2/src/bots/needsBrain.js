@@ -115,7 +115,7 @@ export function createNeedsBrain(botIndex = 0) {
     }
     if (tier === 1 && prevTier !== null && prevTier >= 2 && state.goal?.targetId) avoid(state, state.goal.targetId, 'fled', state.gameTimeSec, { config, botLog, botId: body.id, world });
     const prevActiveTier = state.lastActiveTier;
-    const inPlace = INSTANT_PLANS.has(picked.plan) || picked.plan === 'fight' || picked.plan === 'rest_here' || picked.plan === 'hide_here' || picked.plan === 'shelter_wait';
+    const inPlace = INSTANT_PLANS.has(picked.plan) || picked.plan === 'fight' || picked.plan === 'rest_here' || picked.plan === 'hide_here' || picked.plan === 'shelter_wait' || picked.plan === 'helipad_wait';
     const destIp = inPlace ? null : (picked.plan === 'explore' ? (picked.ip || pickExploreTile(body, world, rng, cfg, visitedSet, isBlacklisted, Boolean(picked.preferBuildings), state, config)) : picked.ip);
     clearGoal(body, { keepDanger: tier === 1 });
     if (botLog) botLog.record(world.getTime(), body.id, 'goal', `${picked.name} [T${tier}] (${picked.need} ${picked.needVal})`, { ok: true, reason: picked.name });
@@ -135,7 +135,7 @@ export function createNeedsBrain(botIndex = 0) {
     if (picked.plan === 'fight') { recordTierSwitch(tier, world, picked, switchWhy); equipBest(body, config, { botLog, world }); state.step = 'fighting'; body.currentAction = { type: 'fight', targetId: picked.targetId }; return; }
     if (picked.plan === 'rest_here') { recordTierSwitch(tier, world, picked, switchWhy); state.step = 'resting'; body.currentAction = { type: 'idle', resting: true, targetId: picked.targetId }; return; }
     if (picked.plan === 'hide_here') { recordTierSwitch(tier, world, picked, switchWhy); state.step = 'hiding'; body.currentAction = { type: 'idle', hiding: true, targetId: picked.targetId }; return; }
-    if (picked.plan === 'shelter_wait') { recordTierSwitch(tier, world, picked, switchWhy); state.step = 'sheltering'; body.currentAction = { type: 'idle', sheltering: true, targetId: picked.targetId }; return; }
+    if (picked.plan === 'shelter_wait' || picked.plan === 'helipad_wait') { recordTierSwitch(tier, world, picked, switchWhy); state.step = picked.plan === 'helipad_wait' ? 'idle' : 'sheltering'; body.currentAction = { type: 'idle', sheltering: picked.plan === 'shelter_wait', targetId: picked.targetId }; return; }
     if (picked.plan === 'look_around_scan') { executeLookAroundScan(state, body, world, config, picked.buildingId || picked.targetId); clearGoal(body); return; }
     body.running = picked.name === 'flee';
     const cur = body.getTile(world);
@@ -196,7 +196,7 @@ export function createNeedsBrain(botIndex = 0) {
     }
   }
   function tick(body, world, dt, ctx = {}) {
-    if (!body || body.dead) return;
+    if (!body || body.dead || body.escaped) return;
     const { rng = null, botLog = null, config = null, gameTimeSec = null, gameSec = null } = ctx;
     if (body.vault) { body.stepMovement(world, dt, { botLog }); return; }
     const cfg = resolveBrainConfig(config); const lc = cfg.ladder;
@@ -392,4 +392,5 @@ export function createNeedsBrain(botIndex = 0) {
     serialize, restore,
   };
 }
+
 

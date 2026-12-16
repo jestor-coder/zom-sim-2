@@ -80,7 +80,7 @@ function checkRiseThreshold(prev, next, highAt, criticalAt, botLog, stamp, bodyI
 
 // === TICK_NEEDS ===
 export function tickNeeds(body, gameSec, config = null, botLog = null, stamp = null, opts = null) {
-  if (!body || body.dead) return getNeeds(body);
+  if (!body || body.dead || body.escaped) return getNeeds(body);
   const sec = Number(gameSec) || 0;
   if (sec <= 0) return getNeeds(body);
 
@@ -109,6 +109,7 @@ export function tickNeeds(body, gameSec, config = null, botLog = null, stamp = n
     body.hp = Math.max(0, curHp - cfg.starveHpPerGameHour * starveCount * hours);
     if (body.hp <= 0 && !body.dead) {
       body.dead = true;
+      body.deathDay = Math.max(1, Math.floor(Number(stamp?.day ?? 1)));
       body.deathCause = body.thirst <= 0 ? 'dehydration' : 'starvation';
       body.running = false;
       if (typeof body.clearPath === 'function') body.clearPath();
@@ -129,3 +130,4 @@ export function tickNeeds(body, gameSec, config = null, botLog = null, stamp = n
 
   return getNeeds(body);
 }
+

@@ -5,7 +5,7 @@
 import { formatWorldCheckReport } from '../debug/worldCheck.js';
 
 export function createDebugPanel(rootElement, options) {
-  const { version, seed, mapInfo = null, counts = null, onRunWc17 = null, onRunHeavyChecks = null } = options;
+  const { version, seed, mapInfo = null, counts = null, onRunWc17 = null, onRunHeavyChecks = null, onTimeJump = null } = options;
 
   const panel = document.createElement('aside');
   panel.className = 'debug-panel';
@@ -91,6 +91,24 @@ export function createDebugPanel(rootElement, options) {
   if (onRunHeavyChecks) actionRow.appendChild(heavyBtn);
   actionRow.append(copyBtn, dlBtn, noteEl);
   body.appendChild(actionRow);
+
+  if (onTimeJump) {
+    const jumpRow = document.createElement('div');
+    jumpRow.className = 'debug-actions';
+    const jumps = [
+      { label: '⏩ D6 19:55', day: 6, hour: 19, minute: 55 },
+      { label: '⏩ D25 19:55', day: 25, hour: 19, minute: 55 },
+      { label: '⏩ D29 23:50', day: 29, hour: 23, minute: 50 },
+      { label: '⏩ D30 05:50', day: 30, hour: 5, minute: 50 },
+    ];
+    for (const j of jumps) {
+      const jb = document.createElement('button');
+      jb.type = 'button'; jb.className = 'debug-hide-btn'; jb.textContent = j.label;
+      jb.addEventListener('click', () => { onTimeJump(j); noteEl.textContent = `Jumped ${j.label}`; });
+      jumpRow.appendChild(jb);
+    }
+    body.appendChild(jumpRow);
+  }
 
   const list = document.createElement('ul');
   list.className = 'debug-list';
@@ -263,3 +281,4 @@ export function createDebugPanel(rootElement, options) {
     setPerfStats,
   };
 }
+

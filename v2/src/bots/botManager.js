@@ -109,7 +109,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
       botLog.record(world.getTime(), src, 'noise', `${event.kind || 'noise'} ${r} ${src}`, { ok: true, reason: 'noise' });
     }
     if (!spawned || !bots.length || typeof world.whoHears !== 'function') return [];
-    const alive = bots.filter((e) => !e.body.dead);
+    const alive = bots.filter((e) => !e.body.dead && !e.body.escaped);
     if (!alive.length) return [];
     const listeners = alive.map((e) => ({ id: e.body.id, x: e.body.x, z: e.body.z }));
     const heard = world.whoHears({ x: event.x, z: event.z, kind: event.kind, radius: event.radius, listeners });
@@ -189,7 +189,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
       const perc = cachedPerc || world;
 
       for (const entry of bots) {
-        if (entry.body.dead) continue;
+        if (entry.body.dead || entry.body.escaped) continue;
         if (typeof entry.body.tickCooldown === 'function') entry.body.tickCooldown(clampedDt);
         if (entry.body.memory) {
           const sr = entry.body.memory.scan(entry.body, world, perc, elapsedGameSec, config, scanOpts);
@@ -207,7 +207,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
           }
         }
         tickNeeds(entry.body, subGameSec, config, botLog, stamp, { zombiesSeen: entry.lastZombiesSeen });
-        if (entry.body.dead) continue;
+        if (entry.body.dead || entry.body.escaped) continue;
         if (entry.body.vault) { entry.body.stepMovement(world, clampedDt, { botLog }); continue; }
         if (socialSystem && socialSystem.tickChatLock(entry.body, clampedDt, { zombies, gameTimeSec: elapsedGameSec, gameSec: subGameSec })) continue;
         entry.brain.tick(entry.body, world, clampedDt, {
@@ -229,7 +229,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
     }
 
     const ipWorld = world.tileToWorldCenter(ip.tx, ip.tz);
-    const alive = bots.filter((e) => !e.body.dead);
+    const alive = bots.filter((e) => !e.body.dead && !e.body.escaped);
     const ranked = [...alive].sort(
       (a, b) => Math.hypot(a.body.x - ipWorld.x, a.body.z - ipWorld.z) - Math.hypot(b.body.x - ipWorld.x, b.body.z - ipWorld.z)
     );
@@ -258,6 +258,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
     const found = bots.find((e) => e.body.id === id);
     if (!found) return null;
     if (found.body.dead) return { tier: null, name: 'dead', score: 0, targetId: null };
+    if (found.body.escaped) return { tier: null, name: 'escaped', score: 0, targetId: null };
     if (typeof found.brain.getGoal === 'function') return found.brain.getGoal();
     return found.brainType === 'test' ? { tier: null, name: 'testScript', score: 0, targetId: null } : null;
   }
@@ -289,7 +290,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
 
   function getSnapshot(zombieManager = null) {
     const snap = {
-      version: config?.version || 'v2.L3.18.4',
+      version: config?.version || 'v2.L3.19.0',
       spawned,
       brainType: activeBrainType,
       elapsedGameSec,
@@ -377,10 +378,11 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
   const api = {
     getWorld: () => world,
     spawn, despawn, toggle, getSocialSystem: () => socialSystem, isSpawned: () => spawned, getBrainType: () => activeBrainType,
-    getBotGoal, getBotBrain, getBotTierSwitches, getBotSwitchJournal, getBotLastPick, getBotProjects, getProjectsLogLines, setFirstThreatHandler, getElapsedGameSec: () => elapsedGameSec, update, handleNoise, sendNearestBotToIp, getBots, getBot, botLog,
+    getBotGoal, getBotBrain, getBotTierSwitches, getBotSwitchJournal, getBotLastPick, getBotProjects, getProjectsLogLines, setFirstThreatHandler, getElapsedGameSec: () => elapsedGameSec, setElapsedGameSec: (sec) => { if (Number.isFinite(sec)) elapsedGameSec = Math.max(0, Number(sec)); }, update, handleNoise, sendNearestBotToIp, getBots, getBot, botLog,
     getSnapshot, loadSnapshot, serialize, restore, dispose,
   };
   if (socialSystem) socialSystem.setBotManager(api);
   return api;
 }
+
 

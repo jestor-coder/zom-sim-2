@@ -700,3 +700,62 @@ Base: `v2.L3.18.3` (commit `b5dc8f4`, live as `v=62`, all user fixes in bundle p
 - **`WC-L3-50` (primary — 3d switches/stale T1/daytime wait):** Directly fixed by hide/hide_close real-threat commit, T4→T2 commit promotion, and closed-door `isNeedCommitBlocked` hold (`bot4@h20` expected `<= 4 sw/hr`, `maxSingleStaleT1 <= 360 s`).
 - **`WC-L3-62` (5d base) & `WC-L3-63` (10d waves):** Positively affected — bots chop nearby trees before guessing houses, batch wood in chunks of 10, drop junk empty bottles, and finish daytime weapon trips without non-chasing cancels.
 - **`WC-L3-55` (20d gardens), `WC-L3-25` (2d weapons), `WC-L2-17` (3d survival):** Positively affected by bag cleanup (`keepEmptyBottles: 3`) and real-threat-only daytime weapon trips; AI-off backup never raids police/army.
+
+---
+
+# L3.19.0 (`v2.L3.19.0` — Part 2: Hordes, Siege, Day 30 Helicopter, End Screen, Raid Projects)
+
+Base: `v2.L3.18.4.2` (main, commit `36d4759`).
+**Files to delete:** none.
+**Helipad used:** `helipad_hospital` (verified present in `v2/data/maps/town.json` at `(12, 53)` `6x5`; `helipad_army` configured as `endgame.fallbackHelipadId` if a custom map lacks `helipad_hospital`).
+**Debug time-jump buttons (`?debug=1` only, inside `src/ui/debugPanel.js`):** `⏩ D6 19:55`, `⏩ D25 19:55`, `⏩ D29 23:50`, `⏩ D30 05:50` (wired to `src/endgame/raidProjects.js:applyDebugTimeJump`, reusing `clock.setTime`, syncing `botManager.setElapsedGameSec`, `syncGardenPlotsRipeness`, `zombieManager.syncToClockJump`, and `helicopter.resetForTimeJump` + `helicopter.update`).
+
+## 1. Changes per Feature (File + Function)
+- **Zombie pressure (hordes & siege):**
+  - `v2/data/settings.json` & `v2/src/core/config.js`: added `waves.hordes` (`nights: [7,14,21]`, `sizes: [6,8,10]`, `maxAlive: 18`), `waves.siege` (`firstNight: 26`, `lastNight: 29`, `size: 4`, `maxAlive: 14`), and `endgame` (`helipadId`, `fallbackHelipadId`, `day: 30`, `arriveHour: 6`, `departHour: 8`, `escapeRadiusM: 6`, `aiAllowHour: 4`, `backupAllowHour: 5`).
+  - `v2/src/zombies/waves.js` (`resolveWavesConfig`, `getNextHordeInfo`, `planWave`): horde nights 7/14/21 (sizes 6/8/10, cap 18, ignores alive threshold, blocks normal wave) and siege nights 26–29 (4/night, cap 14, blocks normal wave); normal night waves unchanged.
+  - `v2/src/zombies/zombieBody.js` (`createZombieBody`, `serialize`, `restore`): added `headsToBase`, `baseTarget`, `baseReachedLogged`.
+  - `v2/src/zombies/zombieBrain.js` (`resolveBaseTile`, `checkHordeBaseReached`, `tick`): horde/siege zombies march to base door/fence in `WANDER`, break blocking fences/doors, log `[wave] base_reached zombie=<id>` once, chase seen/heard bots normally, resume base march after `LOSE_TARGET`, and ignore `escaped` bots.
+  - `v2/src/zombies/zombieManager.js` (`collectOutdoorSpawnTiles`, `findBaseTargetForWave`, `spawnBatch`, `spawnWave`, `syncToClockJump`, `getStats`, `getSnapshot`, `loadSnapshot`): nearest-to-base edge spawning, per-kind `maxAlive` caps (18/14/12), exact `[wave] D<N> 20:00 horde|siege size=<K> alive_before=<A> alive_after=<B>` logs, and `hordesSpawned` tracking.
+  - `v2/src/bots/goalLadder.js` (`wouldPickCriticalTier`): breaks chat lock when a horde/siege zombie reaches or approaches the home base fence (`T1:horde_at_fence`).
+- **Day 30 helicopter:**
+  - `v2/src/endgame/helicopter.js` (**NEW** — `resolveEndgameConfig`, `resolveHelipad`, `getHelipadDistanceFromBase`, `isAiHelipadAllowed`, `isBackupHelipadAllowed`, `isHelipadWindowActive`, `findHelipadWalkTarget`, `createHelicopterController`, `createHelicopterVisual`): pure node-runnable controller + procedural `12 × 3.2 × 3.6 m` box/cylinder helicopter mesh with spinning main & tail rotors; solid collision while landed (`D30 06:00–08:00`) via `mutators.js:setHelicopterCollider`/`clearHelicopterCollider`; `<= 6 m` living bots mark `escaped` and log `[escape] <bot> D30 HH:MM`; departs at `08:00` and ends the run (optional D29 18:00 radio fact).
+  - `v2/src/world/mutators.js` (`setHelicopterCollider`, `clearHelicopterCollider`), `v2/src/bots/botBody.js`, `needs.js`, `zombieVerbs.js`, `botManager.js`, `botLog.js`, `src/render/botRenderer.js`: added `escaped`/`escapedDay`/`escapedAtStamp`/`deathDay`, removed escaped bots from active sim & renderer, added `[escape]` log format, and kept wall-safe visual separation in `botRenderer.js`.
+- **End screen:**
+  - `v2/src/ui/endScreen.js` (**NEW** — `buildEndScreenData`, `formatEndLogBlock`, `createEndScreen`): pure node-runnable stats builder + redacted `[end]` log formatter + full-screen mobile-friendly overlay (per-bot rows, totals, **Download Log**, **Close**).
+  - `v2/src/ui/botPanel.js` (`downloadLog`, `getEndLogText`) & `v2/src/main.js`: opens end screen on helicopter departure or all bots dead and appends `[end]` block to Download Log (0 keys).
+- **AI facts & goal options:**
+  - `v2/src/endgame/raidProjects.js` (**NEW** — `isRaidDone`, `buildRaidStep`, `buildHelipadStep`, `createRaidProjectEntries`, `createHelipadProjectEntry`, `applyDebugTimeJump`): AI-only `raid_police` / `raid_army` (reusing `gear_enter`/`gear_search`/`equipBest`) and `go_helipad` (AI from D30 04:00; backup from D30 05:00).
+  - `v2/src/ai/prompt.js` (`buildProjectPlanPrompt`), `v2/src/ai/aiController.js` (`update`), `v2/src/bots/projects.js` (`PROJECT_IDS`, `evaluateProjects`, `pickProjectGoal`), `goalLadder.js` (`pickTier3Safety`, `pickTier5Progress`), `needsBrain.js`, `needsSteps.js`, `targetFinders.js`: wired plain horde/siege/helicopter facts (zero hint words), optional `raid_police`/`raid_army`/`go_helipad`, D30 helipad shelter-window yield, local-first `localWeapon` vs shop-priority `weapon` (incl. `warehouse`), and the short factual `Menu:` glossary line in `prompt.js`.
+- **Debug jumps & checks:**
+  - `v2/src/ui/debugPanel.js`, `v2/src/debug/worldCheckL3Part2.js` (**NEW** — `WC-L3-91..98`), `v2/src/debug/worldCheck.js`.
+
+## 2. Step-by-Step Traces of `WC-L3-91..98` -> PASS
+- **`WC-L3-91` (horde plan):** `planWave` at `hour=20`, `alive=5` returns `{ kind:'horde', size:6/8/10, headsToBase:true }` on N7/14/21; `alive=15` on N14 -> `size=3`; `alive=18` on N21 -> `null` (no normal wave); `hour=19` -> `null`; `alive=0` on N7 -> horde size 6 (not normal) -> **PASS**.
+- **`WC-L3-92` (siege plan):** `planWave` at `hour=20`, `alive=10` returns `{ kind:'siege', size:4, headsToBase:true }` on N26–29; `alive=12` -> `size=2`; `alive=14` -> `null`; N25 and N30 return `null` at `alive=5` and normal `'night'` wave at `alive=0` -> **PASS**.
+- **`WC-L3-93` (normal waves unchanged):** N2 -> `null`; `hour=19` -> `null`; N3–6 at `alive=0` and `alive=2` -> `{ kind:'night', size:3, headsToBase:false }`; `alive=3` -> `null`; cap 12 (`alive=11`) -> `size=1` -> **PASS**.
+- **`WC-L3-94` (head to base):** Horde zombie spawned 10–18 m from home door with `survivors=[]` moves `> 2 m` closer to `baseTarget`; touching base door logs `[wave] base_reached zombie=z_horde_94` exactly once; horde zombie with visible bot 4 m away transitions `NOTICE -> CHASE` targeting that bot -> **PASS**.
+- **`WC-L3-95` (helicopter):** D30 05:55 -> `waiting`, no escape; D30 06:00 -> `landed` at `helipad_hospital`, center solid (`!isCircleClear`), `bot1` at 3 m gets `escaped=true` & logs `[escape] bot1 D30 06:00`, `bot2` at 12 m stays unescaped; D30 08:00 -> `departed`, collider removed (`isCircleClear=true`), `runEnded=true` (`helicopter_departed`) -> **PASS**.
+- **`WC-L3-96` (end screen data):** `buildEndScreenData` with 2 escaped + 2 died (`deathTag` causes) + 2 kills + injected fake keys returns 4 rows, all 6 totals (`daysSurvived=30`, `totalKills=2`, `gardensBuilt>=1`, `fenceSegmentsBuilt`, `hordesSurvived`, `aiCallsUsed=17`), `[end]` log block, and 0 key matches -> **PASS**.
+- **`WC-L3-97` (backup rules):** AI-off bot on D5 10:00 never targets `police_station` or any army building across 40 ticks; on D30 05:00 picks `goHelipad` (`go_helipad` / `helipad_wait`) targeting `helipad_hospital` -> **PASS**.
+- **`WC-L3-98` (facts):** `buildProjectPlanPrompt` shows `next horde: night 14 (in 2 days), size 8` on D12 and omits it on D22; shows `siege: nights 26-29, 4 per night`; omits `helicopter: D30` on D28 and includes `helicopter: D30 06:00-08:00 at hospital helipad, <N> m from base` on D29 dawn & D30 04:15; `go_helipad` appears in `PICK` on D30 04:15 only; all fact lines pass zero hint-word check (`go|must|should|urgent|now!`) and `< 1500 c` -> **PASS**.
+
+## 3. KEEP Check (One Word Each)
+- **Fix 4 (`v2.L3.18.4`):** critical-only shouts (`shouts.js`/`chatAi.js`): kept; `weaponChoice.js` (`chased_unarmed`, `get_weapon`, 8h repeat): kept; real-threat-only commit (`needCommit.js`, hide/hide_close, daytime weapon trips): kept; wood order & `woodBatchTarget: 10`: kept; `keepEmptyBottles: 3`: kept; replan-cap log throttle: kept; `WC-L3-87..90`: kept.
+- **`v2.L3.18.4.1`:** `socialSystem.js`, `worldCheckL3Fix4.js`, `worldCheckL3StepC.js` fixes: kept.
+- **`v2.L3.18.4.2`:** `aiController.js`, `targetFinders.js`, `main.js`, `hud.js`, `diaryModal.js` fixes: kept.
+- **Older KEEP:** `followCamMath.js` `pos`: kept; `botManager.js:getWorld`: kept; `chatLock.js` world fallback: kept; `talk.js` `memLine` & `meeting.js` `memLines`: kept; `botActions.js` `body_in_door` block: kept; `WC-L3-86` `syncThen`: kept; `needCommit` settings & `tryShelterIndoorConsume`: kept; `chatResume` settings: kept; fence `2 / 50 / 0.65`: kept; never barricade only door: kept; no forced fist-fight: kept; `FALLBACK_PLAN` exact order: kept; `setAiGoal` deleted: kept; neutral prompt + 15w `aiNote`: kept; `dangerModel` single danger owner: kept.
+- **Protected files (`testScript.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`, `botActions.js`):** untouched.
+
+## 4. Section 8 Rule-Conflict Check
+- **Approach A (body frozen, AI is head; 3 owners BODY/AI/BACKUP):** No conflict — `raid_police`, `raid_army`, and `go_helipad` are standard T5 project options executed by the existing body; no 4th owner added.
+- **Per-bot AI isolation & 40 calls/day cap:** No conflict — facts live only in each bot's own prompt; zero shared/team calls, zero huddles, zero new AI call kinds; 40/day cap unchanged.
+- **Shelter caps (~45 min stay, ≤ 2 h/day daytime, fresh sight/noise refresh):** No conflict — `dangerModel.js` untouched.
+- **Chat lock breaks on any critical situation (horde at fence = critical):** No conflict — added `T1:horde_at_fence` check in `goalLadder.js:wouldPickCriticalTier`.
+- **Rejected features (no claims, no forced fist-fight, no BT/GOAP, no urgent hints, no fallback police/army raid, no only-door barricade, no morning huddle):** No conflict — none added; backup explicitly excludes police/army raids (`WC-L3-97`).
+- **Protected files byte-identical:** No conflict — all 6 protected files untouched and omitted from patch zip.
+- **No API keys anywhere:** No conflict — zero key literals, all end-screen/log text passed through `redact()`, verified by regex grep across the entire zip.
+
+## 5. Heavy Checks Potentially Affected
+- **`WC-L3-63` (10d waves ON):** Night 7 now spawns a 6-zombie horde heading for base (`waves.enabled: true`); bots have 7 days of base fortification + weapons by Night 7, so verify Night 7 survival and `<= 6 sw/hr` on Node run.
+- **`WC-L2-41` (30d headless, waves OFF), `WC-L3-50` (3d), `WC-L3-55` (20d), `WC-L3-62` (5d base):** Waves are disabled or end before Night 7 (except `WC-L3-62` ends Day 6 morning before Night 7); unaffected and expected PASS.

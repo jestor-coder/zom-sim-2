@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.18.4",
+  "version": "v2.L3.19.0",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -3053,7 +3053,26 @@
       6
     ],
     "maxAlive": 12,
-    "edgeMarginTiles": 6
+    "edgeMarginTiles": 6,
+    "hordes": {
+      "nights": [
+        7,
+        14,
+        21
+      ],
+      "sizes": [
+        6,
+        8,
+        10
+      ],
+      "maxAlive": 18
+    },
+    "siege": {
+      "firstNight": 26,
+      "lastNight": 29,
+      "size": 4,
+      "maxAlive": 14
+    }
   },
   "social": {
     "aiCallsPerDayCap": 40,
@@ -3101,5 +3120,15 @@
     "chatResumeMaxDistM": 15,
     "chatResumeMaxGameSec": 1800,
     "chatResumeMax": 1
+  },
+  "endgame": {
+    "helipadId": "helipad_hospital",
+    "fallbackHelipadId": "helipad_army",
+    "day": 30,
+    "arriveHour": 6,
+    "departHour": 8,
+    "escapeRadiusM": 6,
+    "aiAllowHour": 4,
+    "backupAllowHour": 5
   }
 }

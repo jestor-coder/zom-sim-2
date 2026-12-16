@@ -3,13 +3,41 @@
 // WANDER (sub-mode INVESTIGATE) -> NOTICE -> CHASE -> BREAK_BARRICADE -> ENTER_OPENING -> ATTACK -> LOSE_TARGET.
 // Never retargets a different barricade while an opening exists.
 // Zero Three.js, zero DOM, zero window.
-
+import { TAGS } from '../world/worldIndex.js';
 import {
   resolveZombieCfg, moveZombieTo, attackBarricade, biteSurvivor, findOpeningOrBlocker, pickWanderTile,
 } from './zombieVerbs.js';
-
 export { moveZombieTo, attackBarricade, biteSurvivor };
-
+function resolveBaseTile(body, world) {
+  if (body.baseTarget && Number.isFinite(body.baseTarget.tx) && Number.isFinite(body.baseTarget.tz)) return body.baseTarget;
+  const home = world.objectsWith(TAGS.HOME_BASE)[0] || world.objectsWith(TAGS.BUILDING)[0];
+  if (!home) return null;
+  const door = home.props?.doorIds?.[0] ? world.getObject(home.props.doorIds[0]) : null;
+  const ent = door?.props?.outsideTile || world.getEntranceTile(home) || { tx: home.tx, tz: home.tz };
+  const c = world.tileToWorldCenter(ent.tx, ent.tz);
+  body.baseTarget = { tx: ent.tx, tz: ent.tz, x: c.x, z: c.z, buildingId: home.id };
+  return body.baseTarget;
+}
+function checkHordeBaseReached(body, world, curTile, botLog) {
+  if (!body.headsToBase || body.baseReachedLogged || !world) return false;
+  const home = world.objectsWith(TAGS.HOME_BASE)[0] || world.objectsWith(TAGS.BUILDING)[0];
+  if (!home) return false;
+  let touched = false;
+  for (const dId of (home.props?.doorIds || [])) {
+    const d = world.getObject(dId);
+    if (d && (Math.abs(curTile.tx - d.tx) + Math.abs(curTile.tz - d.tz) <= 1 || Math.hypot(body.x - d.pose.x, body.z - d.pose.z) <= 2.4)) { touched = true; break; }
+  }
+  if (!touched) {
+    for (const f of world.objectsWith(TAGS.FENCE)) {
+      if (f.kind === 'fence_segment' && (!f.props?.buildingId || f.props.buildingId === home.id) &&
+          (Math.abs(curTile.tx - f.tx) + Math.abs(curTile.tz - f.tz) <= 1 || Math.hypot(body.x - f.pose.x, body.z - f.pose.z) <= 2.4)) { touched = true; break; }
+    }
+  }
+  if (!touched) return false;
+  body.baseReachedLogged = true;
+  if (botLog) botLog.record(world.getTime(), 'wave', 'wave', `base_reached zombie=${body.id}`, { ok: true, reason: 'base_reached' });
+  return true;
+}
 export function createZombieBrain() {
   const st = {
     noticeTimer: 0, replanTimer: 0, attackTimer: 0, loseTimer: 0,
@@ -17,7 +45,6 @@ export function createZombieBrain() {
     openingId: null, openingTile: null, heardNoise: null, lastTileKey: '', sameTileSec: 0,
     failedOpenings: {}, flipTimes: [], elapsedSec: 0, ignoredTargetId: null, ignoreTargetTimer: 0,
   };
-
   function setState(body, nextState, world, botLog, targetLabel = null, subMode = null) {
     const changed = body.state !== nextState || body.subMode !== subMode;
     body.state = nextState;
@@ -29,7 +56,6 @@ export function createZombieBrain() {
       botLog.record(world.getTime(), body.id, 'zombie', `${label} ${tgt}`, { ok: true, reason: label });
     }
   }
-
   function hearNoise(event) {
     if (!event) return;
     st.heardNoise = {
@@ -38,7 +64,6 @@ export function createZombieBrain() {
       kind: String(event.kind || 'noise'),
     };
   }
-
   // === OPENING_LOOP_GUARD ===
   function tickOpeningGuards(safeDt) {
     st.elapsedSec = (Number(st.elapsedSec) || 0) + safeDt;
@@ -53,7 +78,6 @@ export function createZombieBrain() {
       if (st.ignoreTargetTimer <= 0) { st.ignoreTargetTimer = 0; st.ignoredTargetId = null; }
     }
   }
-
   function failOpening(body, world, botLog, cfg) {
     if (st.openingId) st.failedOpenings[st.openingId] = cfg.failedOpeningSec;
     st.openingId = null;
@@ -62,7 +86,6 @@ export function createZombieBrain() {
     body.clearPath();
     setState(body, 'LOSE_TARGET', world, botLog, null, null);
   }
-
   function checkFlipGuard(prevState, nextState, body, world, botLog, cfg) {
     const isFlip = (prevState === 'CHASE' && nextState === 'ENTER_OPENING') ||
       (prevState === 'ENTER_OPENING' && nextState === 'CHASE');
@@ -86,14 +109,13 @@ export function createZombieBrain() {
     }
     return false;
   }
-
   function findVisibleSurvivor(body, survivors, perc, isNight) {
     let best = null;
     let bestD = Infinity;
     const origin = { x: body.x, z: body.z };
     const facingVec = { x: Math.sin(body.facing), z: Math.cos(body.facing) };
     for (const s of survivors) {
-      if (!s || s.dead || s.hp <= 0) continue;
+      if (!s || s.dead || s.escaped || s.hp <= 0) continue;
       if (st.ignoreTargetTimer > 0 && s.id === st.ignoredTargetId) continue;
       if (!perc.inViewCone(origin, facingVec, { x: s.x, z: s.z }, { kind: 'zombie', night: isNight })) continue;
       const d = Math.hypot(s.x - body.x, s.z - body.z);
@@ -101,7 +123,6 @@ export function createZombieBrain() {
     }
     return best;
   }
-
   function enterOpening(body, world, botLog, openingId, openingTile, throughTile, cfg) {
     const prevState = body.state;
     st.openingId = openingId;
@@ -114,26 +135,23 @@ export function createZombieBrain() {
     if (!mv.ok) { failOpening(body, world, botLog, cfg); return; }
     setState(body, 'ENTER_OPENING', world, botLog, openingId || 'opening', null);
   }
-
   function tick(body, world, dt, { survivors = [], perc = null, rng = null, botLog = null, config = null } = {}) {
     if (!body || body.dead) return;
     const cfg = resolveZombieCfg(config);
     const safeDt = Math.max(0, Math.min(Number(dt) || 0, 0.1));
     const perception = perc || world;
     const isNight = Boolean(world.getTime?.()?.isNight);
-
     tickOpeningGuards(safeDt);
+    if (body.headsToBase && !body.baseReachedLogged) checkHordeBaseReached(body, world, curTile, botLog);
     body.stateTimeSec[body.state] = (body.stateTimeSec[body.state] || 0) + safeDt;
     const curTile = body.getTile(world);
     const tileKey = `${curTile.tx},${curTile.tz}`;
     if (tileKey !== st.lastTileKey) { st.lastTileKey = tileKey; st.sameTileSec = 0; }
     else st.sameTileSec += safeDt;
-
     const seen = findVisibleSurvivor(body, survivors, perception, isNight);
     const rawNoise = st.heardNoise;
     st.heardNoise = null;
     const noise = (rawNoise && !(st.ignoreTargetTimer > 0 && rawNoise.source === st.ignoredTargetId)) ? rawNoise : null;
-
     if (seen) {
       body.targetId = seen.id;
       st.lastSeen = { x: seen.x, z: seen.z };
@@ -142,7 +160,6 @@ export function createZombieBrain() {
       st.lastSeen = { x: noise.x, z: noise.z };
       st.loseTimer = 0;
     }
-
     if (body.state === 'WANDER') {
       if (seen) {
         st.noticeTimer = cfg.noticeSec;
@@ -159,6 +176,30 @@ export function createZombieBrain() {
         if (!mv.ok) body.facePoint(noise.x, noise.z);
         return;
       }
+      if (body.headsToBase) {
+        if (checkHordeBaseReached(body, world, curTile, botLog)) { /* logged once */ }
+        if (!body.path.length) {
+          const bt = resolveBaseTile(body, world);
+          if (bt) {
+            const mv = moveZombieTo(body, world, bt, { adjacent: true });
+            if (!mv.ok) {
+              const hit = findOpeningOrBlocker(body, world, curTile, bt, st.failedOpenings);
+              if (hit && hit.kind === 'opening') { enterOpening(body, world, botLog, hit.obj.id, { tx: hit.obj.tx, tz: hit.obj.tz }, hit.through, cfg); return; }
+              if (hit && hit.kind === 'blocker') {
+                st.barricadeId = hit.obj.id; st.approachTile = hit.approach; st.throughTile = hit.through; st.openingTile = { tx: hit.obj.tx, tz: hit.obj.tz }; st.attackTimer = 0;
+                moveZombieTo(body, world, hit.approach); setState(body, 'BREAK_BARRICADE', world, botLog, hit.obj.id, null); return;
+              }
+            }
+          }
+        }
+        const res = body.stepMovement(world, safeDt, cfg.walkSpeedMps);
+        checkHordeBaseReached(body, world, body.getTile(world), botLog);
+        if (res.arrived || res.blocked) {
+          body.clearPath();
+          if (body.subMode === 'INVESTIGATE') setState(body, 'WANDER', world, botLog, null, null);
+        }
+        return;
+      }
       if (!body.path.length) {
         if (body.subMode === 'INVESTIGATE') setState(body, 'WANDER', world, botLog, null, null);
         const dest = pickWanderTile(body, world, rng, cfg.wanderRadiusM);
@@ -171,7 +212,6 @@ export function createZombieBrain() {
       }
       return;
     }
-
     if (body.state === 'NOTICE') {
       if (st.lastSeen) body.facePoint(st.lastSeen.x, st.lastSeen.z);
       st.noticeTimer -= safeDt;
@@ -181,7 +221,6 @@ export function createZombieBrain() {
       }
       return;
     }
-
     if (body.state === 'LOSE_TARGET') {
       body.targetId = null;
       st.lastSeen = null;
@@ -191,9 +230,8 @@ export function createZombieBrain() {
       setState(body, 'WANDER', world, botLog, null, null);
       return;
     }
-
     if (body.state === 'ATTACK') {
-      const target = survivors.find((s) => s.id === body.targetId && !s.dead && s.hp > 0) || seen;
+      const target = survivors.find((s) => s.id === body.targetId && !s.dead && !s.escaped && s.hp > 0) || seen;
       if (!target) { setState(body, 'LOSE_TARGET', world, botLog, null, null); return; }
       body.targetId = target.id;
       st.lastSeen = { x: target.x, z: target.z };
@@ -212,7 +250,6 @@ export function createZombieBrain() {
       }
       return;
     }
-
     if (body.state === 'BREAK_BARRICADE') {
       const blocker = st.barricadeId ? world.getObject(st.barricadeId) : null;
       if (!blocker || world.isWalkable(blocker.tx, blocker.tz, { mode: 'zombie' })) {
@@ -254,7 +291,6 @@ export function createZombieBrain() {
       }
       return;
     }
-
     if (body.state === 'ENTER_OPENING') {
       if (st.openingTile && !world.isWalkable(st.openingTile.tx, st.openingTile.tz, { mode: 'zombie' })) {
         st.barricadeId = st.openingId;
@@ -294,7 +330,6 @@ export function createZombieBrain() {
       }
       return;
     }
-
     // === CHASE ===
     if (seen) {
       const dist = Math.hypot(seen.x - body.x, seen.z - body.z);
@@ -308,13 +343,11 @@ export function createZombieBrain() {
       st.loseTimer += safeDt;
       if (st.loseTimer >= cfg.loseAfterSec) { setState(body, 'LOSE_TARGET', world, botLog, null, null); return; }
     }
-
     if (st.sameTileSec >= 4.0) {
       st.sameTileSec = 0;
       setState(body, 'LOSE_TARGET', world, botLog, null, null);
       return;
     }
-
     st.replanTimer -= safeDt;
     if (!body.path.length || st.replanTimer <= 0) {
       st.replanTimer = cfg.replanSec;
@@ -322,7 +355,6 @@ export function createZombieBrain() {
       const tTile = world.worldToTile(st.lastSeen.x, st.lastSeen.z);
       let mv = moveZombieTo(body, world, tTile);
       if (!mv.ok) mv = moveZombieTo(body, world, tTile, { adjacent: true });
-
       if (!mv.ok) {
         const hit = findOpeningOrBlocker(body, world, curTile, tTile, st.failedOpenings);
         if (hit && hit.kind === 'opening') {
@@ -343,12 +375,10 @@ export function createZombieBrain() {
         return;
       }
     }
-
     const stepRes = body.stepMovement(world, safeDt, cfg.chaseSpeedMps);
     if (stepRes.arrived && !seen) st.replanTimer = cfg.replanSec;
     else if (stepRes.blocked) st.replanTimer = 0;
   }
-
   return {
     tick,
     hearNoise,

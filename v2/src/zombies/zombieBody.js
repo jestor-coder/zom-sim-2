@@ -40,6 +40,9 @@ export function createZombieBody(opts = {}) {
     chaseSpeedMps,
     radiusM,
     state: String(opts.state || 'WANDER'),
+    headsToBase: Boolean(opts.headsToBase),
+    baseTarget: opts.baseTarget ? { ...opts.baseTarget } : null,
+    baseReachedLogged: Boolean(opts.baseReachedLogged),
     subMode: opts.subMode || null,
     targetId: opts.targetId || null,
     targetLabel: opts.targetLabel || null,
@@ -142,6 +145,7 @@ export function createZombieBody(opts = {}) {
       wave: body.wave, spawnedAtSec: body.spawnedAtSec, spawnedStamp: body.spawnedStamp,
       killedAtSec: body.killedAtSec, killedStamp: body.killedStamp, killedBy: body.killedBy,
       state: body.state, subMode: body.subMode, targetId: body.targetId, targetLabel: body.targetLabel,
+      headsToBase: Boolean(body.headsToBase), baseTarget: body.baseTarget ? { ...body.baseTarget } : null, baseReachedLogged: Boolean(body.baseReachedLogged),
       currentAction: body.currentAction ? JSON.parse(JSON.stringify(body.currentAction)) : null,
       path: body.path.map((p) => ({ tx: p.tx, tz: p.tz })),
       pathIndex: body.pathIndex, stuckTimeSec: body.stuckTimeSec, repathedOnce: body.repathedOnce,
@@ -166,6 +170,9 @@ export function createZombieBody(opts = {}) {
     body.killedStamp = data.killedStamp ? String(data.killedStamp) : null;
     body.killedBy = data.killedBy ? String(data.killedBy) : null;
     body.state = String(data.state || 'WANDER');
+    body.headsToBase = Boolean(data.headsToBase);
+    body.baseTarget = data.baseTarget ? { ...data.baseTarget } : null;
+    body.baseReachedLogged = Boolean(data.baseReachedLogged);
     body.subMode = data.subMode || null;
     body.targetId = data.targetId || null;
     body.targetLabel = data.targetLabel || null;
@@ -180,3 +187,4 @@ export function createZombieBody(opts = {}) {
 
   return Object.assign(body, { getTile, setPath, clearPath, facePoint, stepMovement, serialize, restore });
 }
+

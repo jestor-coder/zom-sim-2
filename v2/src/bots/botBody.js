@@ -38,7 +38,8 @@ export function createBotBody(opts = {}) {
     id: String(opts.id || 'bot1'), name: String(opts.name || opts.id || 'Bot 1'), color: String(opts.color || '#ff7a8a'),
     x: Number(opts.x ?? 0), z: Number(opts.z ?? 0), facing: Number(opts.facing ?? 0),
     hp: Math.min(maxHp, Math.max(0, Number(opts.hp ?? maxHp))), maxHp,
-    dead: Boolean(opts.dead), deathCause: opts.deathCause || null, running: Boolean(opts.running), runSpeedMps,
+    dead: Boolean(opts.dead), deathCause: opts.deathCause || null, deathDay: Number.isFinite(opts.deathDay) ? Number(opts.deathDay) : null,
+    escaped: Boolean(opts.escaped), escapedDay: Number.isFinite(opts.escapedDay) ? Number(opts.escapedDay) : null, escapedAtStamp: opts.escapedAtStamp || null, running: Boolean(opts.running), runSpeedMps,
     heldItem: opts.heldItem || null, attackCooldownSec: Math.max(0, Number(opts.attackCooldownSec ?? 0)),
     lastAttackSeq: 0, lastAttackWeapon: null,
     hunger: Number(opts.hunger ?? 70), thirst: Number(opts.thirst ?? 70), energy: Number(opts.energy ?? 100), fear: Number(opts.fear ?? 0),
@@ -185,7 +186,7 @@ export function createBotBody(opts = {}) {
 
   // === STEP_MOVEMENT ===
   function stepMovement(world, dt, options = {}) {
-    if (body.dead) return { moving: false, arrived: false, blocked: false };
+    if (body.dead || body.escaped) return { moving: false, arrived: false, blocked: false };
     const safeDt = Math.max(0, Math.min(Number(dt) || 0, 0.1));
     const logSink = options.botLog || defaultBotLog;
 
@@ -284,7 +285,7 @@ export function createBotBody(opts = {}) {
   function serialize() {
     return {
       id: body.id, name: body.name, color: body.color, x: body.x, z: body.z, facing: body.facing,
-      hp: body.hp, maxHp: body.maxHp, dead: body.dead, deathCause: body.deathCause, running: body.running,
+      hp: body.hp, maxHp: body.maxHp, dead: body.dead, deathCause: body.deathCause, deathDay: body.deathDay, escaped: body.escaped, escapedDay: body.escapedDay, escapedAtStamp: body.escapedAtStamp, running: body.running,
       heldItem: body.heldItem || null, attackCooldownSec: body.attackCooldownSec,
       hunger: body.hunger, thirst: body.thirst, energy: body.energy, fear: body.fear,
       memory: body.memory.serialize(), inventory: cloneInv(body.inventory),
@@ -298,7 +299,8 @@ export function createBotBody(opts = {}) {
     if (!data || typeof data !== 'object') return false;
     body.x = Number(data.x ?? body.x); body.z = Number(data.z ?? body.z); body.facing = Number(data.facing ?? body.facing);
     body.hp = Number(data.hp ?? body.hp); body.maxHp = Number(data.maxHp ?? body.maxHp);
-    body.dead = Boolean(data.dead); body.deathCause = data.deathCause || null; body.running = Boolean(data.running);
+    body.dead = Boolean(data.dead); body.deathCause = data.deathCause || null; body.deathDay = Number.isFinite(data.deathDay) ? Number(data.deathDay) : null;
+    body.escaped = Boolean(data.escaped); body.escapedDay = Number.isFinite(data.escapedDay) ? Number(data.escapedDay) : null; body.escapedAtStamp = data.escapedAtStamp || null; body.running = Boolean(data.running);
     body.heldItem = data.heldItem || null; body.attackCooldownSec = Math.max(0, Number(data.attackCooldownSec ?? 0));
     body.hunger = Number(data.hunger ?? body.hunger); body.thirst = Number(data.thirst ?? body.thirst);
     body.energy = Number(data.energy ?? 100); body.fear = Number(data.fear ?? 0);
@@ -321,3 +323,4 @@ export function createBotBody(opts = {}) {
     startVault, stepMovement, serialize, restore, toJSON: serialize, load: restore,
   });
 }
+

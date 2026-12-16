@@ -13,6 +13,7 @@ import { pickProjectGoal } from './projects.js';
 import { isRunningNeedErrand } from './goalCommit.js';
 import { evaluateDanger, resolveDangerConfig, isDangerClockRunning, isIndoorChaseWaitActive } from './dangerModel.js';
 import { isOutdoorPlanStep } from './fallbackPlan.js';
+import { isHelipadWindowActive } from '../endgame/helicopter.js';
 import { isAvoided } from './avoidList.js';
 import { findSameBuildingSupply, isNeedCommitBlocked, getCriticalNeedKind, resolveNeedCommitConfig } from './needCommit.js';
 import {
@@ -203,7 +204,8 @@ export function pickTier3Safety(ctx) {
   if (danger?.inDanger) return null;
   if (isRunningNeedErrand(state, body)) return null; // N5 / P1: running T2/T4 errand finishes before T3 (400-tick cap)
 
-  if (inShelterWin && !indoors) {
+  const heliWin = isHelipadWindowActive(world, state, config);
+  if (inShelterWin && !indoors && !heliWin) {
     const sh = findRestTarget(body, world, curTile, isBlacklisted, state, config);
     if (sh && sh.ip && isReachable(world, curTile, sh.ip)) {
       return { tier: 3, name: 'shelter', score: 90, need: 'night', needVal: Math.round(Number(world.getTime?.()?.hourFloat ?? lc.shelterHour)), targetId: sh.id, doorId: sh.doorId, ip: sh.ip, plan: 'enter_shelter' };
@@ -234,7 +236,7 @@ export function pickTier3Safety(ctx) {
   }
   // B26 / P31 / FIX C: start close_shelter_door at night ONLY when stationary inside; skip doors avoided on close fail
   const isStationary = state.step === 'idle' || state.step === 'resting' || state.step === 'hiding' || state.step === 'sheltering';
-  if (inShelterWin && lc.closeShelterDoorAtNight && indoors && isStationary) {
+  if (inShelterWin && !heliWin && lc.closeShelterDoorAtNight && indoors && isStationary) {
     const openDoor = getBuildingDoors(world, indoors.obj).find((d) => {
       if (!canCloseDoor(body, world, d.id) || isAvoided(state, `close:${d.id}`, state.gameTimeSec)) return false;
       const ip = getTargetIp(world, d.id, ['exit']);
@@ -263,8 +265,8 @@ export function pickTier4Needs(ctx) {
 
 // === TIER 5: PLAN STEP (N3: steps hold until done/failed/impossible/timeout/planChange; A15 deleted) ===
 export function pickTier5Progress(ctx) {
-  const { state, indoors, inShelterWin, lc, world } = ctx;
-  if (inShelterWin && indoors && state.goal?.plan !== 'home_barricade_window') {
+  const { state, indoors, inShelterWin, lc, world, config } = ctx;
+  if (inShelterWin && indoors && state.goal?.plan !== 'home_barricade_window' && !isHelipadWindowActive(world, state, config)) {
     return { tier: 5, name: 'shelter', score: 1, need: 'night', needVal: Math.round(Number(world.getTime?.()?.hourFloat ?? lc.shelterHour)), targetId: indoors.id, ip: null, plan: 'shelter_wait', planVersion: Number(state?.projects?.planVersion ?? 0) };
   }
   const curPlanVer = Number(state?.projects?.planVersion ?? 0);
@@ -275,13 +277,11 @@ export function pickTier5Progress(ctx) {
 }
 
 const TIERS = [pickTier1Danger, pickTier2Critical, pickTier3Safety, pickTier4Needs, pickTier5Progress];
-
 export function isIndoorsDoorClosed(world, indoors) {
   if (!world || !indoors?.obj) return false;
   const doors = getBuildingDoors(world, indoors.obj);
   return doors.length > 0 && doors.every((d) => isClosedDoor(d) || d.props?.locked || d.props?.state === 'barricaded' || d.props?.boarded);
 }
-
 function buildLadderCtx(body, world, rng, cfg, state, isBlacklisted, config, visitedSet, botLog, preDanger, extra = {}) {
   const lc = cfg?.ladder || resolveLadderConfig(config);
   const vc = resolveValuesConfig(config);
@@ -312,7 +312,6 @@ function buildLadderCtx(body, world, rng, cfg, state, isBlacklisted, config, vis
     isNight: Boolean(t?.isNight), isDaytime: h >= 6 && h < 18, inShelterWin: isInShelterWindow(world, cfg, config),
   };
 }
-
 export function pickGoalFromLadder(body, world, rng, cfg, state, isBlacklisted, config = null, visitedSet = null, botLog = null, preDanger = null, needCommitInfo = null) {
   const ctx = buildLadderCtx(body, world, rng, cfg, state, isBlacklisted, config, visitedSet, botLog, preDanger);
   const ncOn = resolveNeedCommitConfig(config).enabled;
@@ -324,7 +323,6 @@ export function pickGoalFromLadder(body, world, rng, cfg, state, isBlacklisted, 
   for (const pickTier of TIERS) { if (skipT1 && pickTier === pickTier1Danger) continue; const picked = pickTier(ctx); if (picked) return picked; }
   return { tier: 5, name: 'explore', score: 1, need: 'explore', needVal: state.visited.length, targetId: null, ip: null, plan: 'explore', preferBuildings: false, planVersion: Number(state?.projects?.planVersion ?? 0) };
 }
-
 // === BASE_BARRIER_SNAPSHOT (tracks home-base doors/windows/fences for breach detection) ===
 export function captureBaseBarrierSnapshot(world, body) {
   if (!world || !body) return null;
@@ -340,7 +338,6 @@ export function captureBaseBarrierSnapshot(world, body) {
   }
   return snap;
 }
-
 function isBaseBarricadeBreached(world, baseBarrierSnap) {
   if (!world || !baseBarrierSnap || typeof baseBarrierSnap !== 'object') return false;
   for (const [id, prev] of Object.entries(baseBarrierSnap)) {
@@ -352,7 +349,6 @@ function isBaseBarricadeBreached(world, baseBarrierSnap) {
   }
   return false;
 }
-
 // === WOULD_PICK_CRITICAL_TIER (single all-round T1/T2 check; commit:false, 0 side effects, 0 rng) ===
 export function wouldPickCriticalTier(body, world, state, ctx = {}) {
   if (!body || body.dead || body.hp <= 0) return { break: true, tier: 1, goalName: 'died', reason: 'died' };
@@ -384,7 +380,9 @@ export function wouldPickCriticalTier(body, world, state, ctx = {}) {
   if (Number.isFinite(ctx.startHp) && body.hp < ctx.startHp - 0.01) return { break: true, tier: 1, goalName: 'flee', reason: 'T1:flee' };
   // Extra input 2: barricade broken or base breached at bot's home base
   if (ctx.barricadeBroken === true || isBaseBarricadeBreached(world, ctx.baseBarrierSnap)) return { break: true, tier: 1, goalName: 'barricade_broken', reason: 'T1:barricade_broken' };
-  // Extra input 3: horde / wave / siege started during lock
+  // Extra input 3: horde at base fence OR horde / wave / siege started during lock
+  const homeForHorde = world?.objectsWith?.(TAGS.HOME_BASE)?.[0];
+  if (homeForHorde?.pose && Array.isArray(ctx.zombies) && ctx.zombies.some((z) => z && !z.dead && z.hp > 0 && z.headsToBase && (z.baseReachedLogged || Math.hypot(z.x - homeForHorde.pose.x, z.z - homeForHorde.pose.z) <= 14))) return { break: true, tier: 1, goalName: 'horde_at_fence', reason: 'T1:horde_at_fence' };
   if (ctx.waveStarted === true || (Number.isFinite(state?.projects?.recentWaveAtSec) && Number.isFinite(ctx.lockStartedSec) && state.projects.recentWaveAtSec >= ctx.lockStartedSec)) return { break: true, tier: 1, goalName: 'wave', reason: 'T1:wave' };
   // Extra input 4: nearby teammate in live T1 danger (live zombie near teammate) or critical HP
   const liveZs = Array.isArray(ctx.zombies) ? ctx.zombies.filter((z) => z && !z.dead && z.hp > 0) : [];
@@ -395,4 +393,5 @@ export function wouldPickCriticalTier(body, world, state, ctx = {}) {
   })) return { break: true, tier: 1, goalName: 'flee', reason: 'T1:flee' };
   return { break: false, tier: null, goalName: null, reason: null };
 }
+
 

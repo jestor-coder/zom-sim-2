@@ -304,7 +304,7 @@ export function checkL3StepBDownloadLog(options = {}) {
   drama.recordMoment({ day: 1, gameTimeSec: 200, timeInfo: clock.getTime(), kind: 'savedLife', botIds: ['bot1', 'bot2'], fact: 'bot2 saved bot1' });
 
   const dl = bots.botLog.formatDownloadLog({
-    version: 'v2.L3.18.4', seed: 1337, mapId: world.getMapInfo().id, config,
+    version: 'v2.L3.19.0', seed: 1337, mapId: world.getMapInfo().id, config,
     socialLogText: social.formatDownloadLogSections(list.map((b) => b.id), [fakeKey1, fakeKey2]),
   });
   const hasSecs = ['== CHAT ==', '== TRUST ==', '== DIARY ==', '== SPOTLIGHTS =='].every((h) => dl.includes(h));
@@ -327,4 +327,5 @@ export function runL3StepBChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-79', 'L3: Step B meeting <=15m filter, code majority tally, yes-voters only, 4th refused', () => checkL3StepBMeeting(options)));
   results.push(runCheck('WC-L3-80', 'L3: Step B Download Log has CHAT/TRUST/DIARY/SPOTLIGHTS & 0 keys', () => checkL3StepBDownloadLog(options)));
 }
+
 

@@ -42,13 +42,14 @@ import { runL3StepAChecks } from './worldCheckL3StepA.js';
 import { runL3StepBChecks } from './worldCheckL3StepB.js';
 import { runL3StepCChecks } from './worldCheckL3StepC.js';
 import { runL3Fix4Checks } from './worldCheckL3Fix4.js';
+import { runL3Part2Checks } from './worldCheckL3Part2.js';
 import { formatFailTracesFromReport } from './failTrace.js';
 import { HEAVY_CHECK_IDS, isHeavyCheck, makeSkippedHeavyResult, runHeavyWorldChecks } from './heavyChecks.js';
 export { HEAVY_CHECK_IDS, runHeavyWorldChecks };
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
-  const version = options.version || 'v2.L3.18.4';
+  const version = options.version || 'v2.L3.19.0';
   const skipHeavy = Boolean(options.skipHeavy);
   const runCheck = (id, title, fn) => {
     if (skipHeavy && isHeavyCheck(id)) return makeSkippedHeavyResult(id, title);
@@ -142,9 +143,7 @@ export function runWorldCheck(world, options = {}) {
     return { pass: fails.length === 0, details: fails.length ? fails.slice(0, 4).join('; ') : `${trees.length} choppable trees reachable` };
   }));
   results.push(runSafe('WC-06', 'Loot containers have search IPs, tables/contents & 7 antibiotics', () => checkLootAndAntibiotics(world)));
-
   results.push(runSafe('WC-06B', 'All loot tables, drops & containers use ONLY the 22 v2 item IDs', () => checkItemChartAllowlist(world, options.config, options.lootTables)));
-
   results.push(runSafe('WC-07', 'Water sources have reachable access IPs (pond, well, filter)', () => {
     const start = findHomeStartTile(world);
     const sources = world.objectsWith(TAGS.WATER_SOURCE);
@@ -160,7 +159,6 @@ export function runWorldCheck(world, options = {}) {
     }
     return { pass: fails.length === 0, details: fails.length ? fails.join('; ') : `${sources.length} water sources reachable (pond, well, water_filter)` };
   }));
-
   results.push(runSafe('WC-08', 'Landing zones clear of blockers & reachable', () => {
     const start = findHomeStartTile(world);
     const pads = world.objectsWith(TAGS.LANDING_ZONE);
@@ -375,6 +373,7 @@ export function runWorldCheck(world, options = {}) {
   runL3StepBChecks(results, runCheck, options);
   runL3StepCChecks(results, runCheck, options);
   runL3Fix4Checks(results, runCheck, options);
+  runL3Part2Checks(results, runCheck, options);
   const allPass = results.every((r) => r.pass);
   const failTraceMaxLines = Number(options.config?.debug?.failTraceMaxLines ?? 400);
   const failTraceMaxLinesPerCheck = Number(options.config?.debug?.failTraceMaxLinesPerCheck ?? 120);
@@ -394,4 +393,5 @@ export function formatWorldCheckReport(report) {
   if (ft.length) lines.push('', ...ft);
   return lines.join('\n') + '\n';
 }
+
 

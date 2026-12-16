@@ -75,7 +75,7 @@ export function attackBarricade(body, world, targetId, config = null) {
 }
 
 export function biteSurvivor(body, target, world, config = null, botLog = null) {
-  if (!body || !target || target.dead || target.hp <= 0) return { ok: false, reason: 'invalid_target' };
+  if (!body || !target || target.dead || target.escaped || target.hp <= 0) return { ok: false, reason: 'invalid_target' };
   const cfg = resolveZombieCfg(config);
   const dist = Math.hypot(target.x - body.x, target.z - body.z);
   if (dist > cfg.attackRangeM * 1.2) return { ok: false, reason: 'out_of_range' };
@@ -91,6 +91,7 @@ export function biteSurvivor(body, target, world, config = null, botLog = null) 
   if (typeof world.emitNoise === 'function') world.emitNoise({ x: target.x, z: target.z, kind: 'shout', sourceId: target.id });
   if (target.hp <= 0 && !target.dead) {
     target.dead = true;
+    target.deathDay = Math.max(1, Math.floor(Number(world.getTime()?.day ?? 1)));
     target.deathCause = body.id;
     target.running = false;
     target.clearPath();
@@ -267,4 +268,5 @@ export function pickWanderTile(body, world, rng, wanderRadiusM) {
   }
   return null;
 }
+
 

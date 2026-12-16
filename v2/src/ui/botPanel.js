@@ -54,7 +54,7 @@ function ensureStyles() {
   document.head.appendChild(style);
 }
 
-export function createBotPanel(rootElement, { botManager, zombieManager = null, world, version, seed, clutterStats = null, onFollowTarget = null, getWorldCheckReport = null, getAiDebugText = null, getSocialLogText = null, getStoryCamText = null, config = null }) {
+export function createBotPanel(rootElement, { botManager, zombieManager = null, world, version, seed, clutterStats = null, onFollowTarget = null, getWorldCheckReport = null, getAiDebugText = null, getSocialLogText = null, getStoryCamText = null, getEndLogText = null, config = null }) {
   ensureStyles();
 
   // === PASS/FAIL SUMMARY PANEL ===
@@ -122,7 +122,7 @@ export function createBotPanel(rootElement, { botManager, zombieManager = null, 
     foldBtn.textContent = collapsed ? 'Show' : 'Hide';
   });
 
-  dlBtn.addEventListener('click', () => {
+  function downloadLog() {
     const txt = botManager.botLog.formatDownloadLog({
       version,
       seed,
@@ -135,6 +135,7 @@ export function createBotPanel(rootElement, { botManager, zombieManager = null, 
       aiDebugText: typeof getAiDebugText === 'function' ? getAiDebugText() : null,
       socialLogText: typeof getSocialLogText === 'function' ? getSocialLogText() : null,
       storyCamText: typeof getStoryCamText === 'function' ? getStoryCamText() : null,
+      endLogText: typeof getEndLogText === 'function' ? getEndLogText() : null,
       config,
     });
     const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
@@ -144,7 +145,8 @@ export function createBotPanel(rootElement, { botManager, zombieManager = null, 
     a.download = `bot-log-${version}-seed${seed}.txt`;
     a.click();
     URL.revokeObjectURL(url);
-  });
+  }
+  dlBtn.addEventListener('click', downloadLog);
 
   // === LONG-PRESS BOT INSPECTOR POPUP ===
   const inspect = document.createElement('div');
@@ -374,9 +376,11 @@ export function createBotPanel(rootElement, { botManager, zombieManager = null, 
     hideInspector,
     showZombieInspector,
     hideZombieInspector,
+    downloadLog,
     getSelectedTarget: () => (inspectedBotId ? { kind: 'bot', id: inspectedBotId } : (inspectedZombieId ? { kind: 'zombie', id: inspectedZombieId } : null)),
     dispose: () => { panel.remove(); inspect.remove(); zPopup.remove(); },
   };
 }
+
 
 

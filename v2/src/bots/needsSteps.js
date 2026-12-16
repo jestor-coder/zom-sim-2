@@ -113,14 +113,12 @@ function ensureWaterSlot(body, world, botLog, config) {
 }
 export function executeArrivalStep(state, body, world, botLog, config, cfg, helpers) {
   const { clearGoal, recordFailure, recordSuccess } = helpers;
-  const g = state.goal;
-  if (!g) return;
+  const g = state.goal; if (!g) return;
   body.running = false;
-  const avoidOpts = { config, botLog, botId: body.id, world };
-  if (g.plan === 'look_around_scan') { executeLookAroundScan(state, body, world, config, g.buildingId || g.targetId); clearGoal(body); return; }
+  const avoidOpts = { config, botLog, botId: body.id, world }; if (g.plan === 'look_around_scan') { executeLookAroundScan(state, body, world, config, g.buildingId || g.targetId); clearGoal(body); return; }
   if (g.plan === 'look_around') { executeLookAroundArrival(state, body, world, botLog, config, cfg, helpers); return; }
   if (g.plan === 'gear_enter' || g.plan === 'food_enter') { executeBuildingEnterArrival(state, body, world, botLog, config, cfg, helpers, { isGearTrip: g.plan === 'gear_enter' }); return; }
-  if (g.plan === 'explore' || g.plan === 'flee_away' || g.plan === 'flee_escape_door') {
+  if (g.plan === 'explore' || g.plan === 'flee_away' || g.plan === 'flee_escape_door' || g.plan === 'go_helipad') {
     if (body.memory) body.memory.scan(body, world, world, state.gameTimeSec, config, { force: true });
     clearGoal(body); return;
   }

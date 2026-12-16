@@ -12,12 +12,14 @@ import { isDangerClockRunning, isIndoorChaseWaitActive } from './dangerModel.js'
 import { isAvoided, isGuardedByZombie } from './avoidList.js';
 import { FALLBACK_PLAN, isBackupEvening, isBackupProjectAllowed, isStepBlockedByDangerClock, pickIndoorWaitWork, pickShelterCapResolution, buildBackupEveningHomeGoal, nextStepCollectWood, annotateProjectFeasibility } from './fallbackPlan.js';
 import { buildGetWeaponStep } from './weaponChoice.js';
+import { createRaidProjectEntries, createHelipadProjectEntry, buildHelipadStep } from '../endgame/raidProjects.js';
+import { isBackupHelipadAllowed } from '../endgame/helicopter.js';
 import {
   getTargetIp, isReachable, findFoodContainerTarget, findWaterTarget, findWaterContainerTarget,
   findGardenTarget, findTendGardenTarget, findGearContainerTarget, findTreeTarget,
   getBuildingDoors, canCloseDoor, findRestTarget, breakOutGoal,
 } from './targetFinders.js';
-export const PROJECT_IDS = Object.freeze(['localWeapon', 'collectWood', 'secureHome', 'weapon', 'foodStock', 'waterStock', 'gardenUpkeep', 'gearUpgrade', 'explore']);
+export const PROJECT_IDS = Object.freeze(['localWeapon', 'collectWood', 'secureHome', 'weapon', 'foodStock', 'waterStock', 'gardenUpkeep', 'gearUpgrade', 'raid_police', 'raid_army', 'explore']);
 const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
 export function resolveProjectsConfig(config = null) {
   const p = config?.projects || {}; const w = p.secureHomeWeights || {};
@@ -280,9 +282,11 @@ export function evaluateProjects(body, world, state, config = null, opts = {}) {
       nextStep: (ctx) => breakOutGoal(world, curTile, ctx.indoors, 'explore', state?.visited?.length || 0, 15, 5) || { tier: 5, name: 'explore', score: 15, need: 'explore', needVal: state?.visited?.length || 0, targetId: null, ip: null, plan: 'explore', preferBuildings: false, projectId: 'explore' },
     },
   ];
+  list.push(...createRaidProjectEntries({ body, world, curTile, state, config, isBlk }));
   if (opts.checkFeasibility) annotateProjectFeasibility(list, { body, world, curTile, state, config, isBlk, indoorsBldgId: opts.indoorsBldgId || null, visitedSet: opts.visitedSet || null });
   const byId = new Map(list.map((p) => [p.id, p]));
   byId.set('get_weapon', { id: 'get_weapon', progress: () => weaponProg, done: armed, needs: () => (armed ? 'armed' : `get weapon (${state?.weaponChoice?.chosenPlaceId || 'place'})`), label: () => `get_weapon(${state?.weaponChoice?.chosenPlaceId || '-'})`, nextStep: (ctx) => (armed ? null : buildGetWeaponStep(body, world, curTile, state, config, isBlk, ctx.indoorsBldgId)) });
+  byId.set('go_helipad', createHelipadProjectEntry({ body, world, curTile, state, config }));
   return { list, byId, forecast: fc };
 }
 export function updateProjectPlanning(body, world, state, botLog, config = null, opts = {}) {
@@ -320,8 +324,7 @@ export function updateProjectPlanning(body, world, state, botLog, config = null,
       if (after !== before || !parts.length) parts.push(`${id} ${before}%->${after}%`);
     }
     if (botLog && parts.length) botLog.record(t, body.id, 'review', `D${day}: ${parts.slice(0, 2).join(', ')}`, { ok: true, reason: 'dusk_review' });
-  }
-  return ev;
+  } return ev;
 }
 export function pickProjectGoal(ctx) {
   const { body, world, curTile, state, config, isBlacklisted, botLog, indoors } = ctx;
@@ -346,6 +349,10 @@ export function pickProjectGoal(ctx) {
     if (botLog) botLog.record(world?.getTime?.(), body.id, 'plan_skip', `${id} ${reason}`, { ok: true, reason });
   };
   const isFallback = ps.planSource !== 'ai';
+  if (isFallback && isBackupHelipadAllowed(world?.getTime?.(), config)) {
+    const hStep = buildHelipadStep(body, world, curTile, state, config, { isBackup: true });
+    if (hStep && !isStepBlockedByDangerClock(hStep, dangerClock, stepCtx)) { ps.activeId = 'go_helipad'; return { ...hStep, tier: 5, planVersion: planVer }; }
+  }
   const evening = isFallback && isBackupEvening(world, config);
   if (evening && !indoors && !dangerClock) {
     const goHome = buildBackupEveningHomeGoal(body, world, curTile, state, config, { findRestTarget, isReachable });
@@ -368,8 +375,7 @@ export function pickProjectGoal(ctx) {
     return null;
   };
   const hit = tryList(planList, startIdx, ps.planSource) || (startIdx > 0 ? tryList(planList, 0, ps.planSource) : null) || (!isFallback ? tryList(FALLBACK_PLAN, 0, 'fallback') : null);
-  if (hit) return hit;
-  if (indoors && (dangerClock || ctx.inShelterWin || evening)) {
+  if (hit) return hit; if (indoors && (dangerClock || ctx.inShelterWin || evening)) {
     if (dangerClock && !ctx.inShelterWin) { const work = pickIndoorWaitWork(stepCtx, planVer, { getTargetIp, isReachable }); if (work) return work; }
     return { tier: 5, name: 'shelter', score: 1, need: dangerClock ? 'danger_wait' : 'night', needVal: 0, targetId: indoors.id, ip: null, plan: 'shelter_wait', planVersion: planVer };
   }
@@ -382,15 +388,10 @@ export function pickProjectGoal(ctx) {
 export function buildProjectsSummary(body, world, state, config = null) {
   const ev = evaluateProjects(body, world, state, config);
   const ps = state?.projects || createProjectState();
-  const rows = ev.list.filter((p) => p.id !== 'explore').map((p) => ({
-    id: p.id, progressPct: Math.round(p.progress() * 100), needs: p.needs(),
-    status: p.done ? 'done' : (p.id === ps.activeId ? 'active' : 'open'),
-  }));
+  const rows = ev.list.filter((p) => p.id !== 'explore').map((p) => ({ id: p.id, progressPct: Math.round(p.progress() * 100), needs: p.needs(), status: p.done ? 'done' : (p.id === ps.activeId ? 'active' : 'open') }));
   const activePlan = (Array.isArray(ps.dailyPlan) && ps.dailyPlan.length) ? ps.dailyPlan : FALLBACK_PLAN;
   const isFallback = ps.planSource !== 'ai';
   const logLines = [`  ${body.id} [plan=${activePlan.join('>')} active=${ps.activeId || '-'}${isFallback ? ' (fallback)' : ''}]: ${rows.map((r) => `${r.id}=${r.progressPct}%(${r.status}${r.needs && r.status !== 'done' ? `:${r.needs}` : ''})`).join(' | ')}`];
   const aiLine = `projects: ${rows.map((r) => `${r.id}:${r.progressPct}%[${r.status}]`).join(', ')} | food:${ev.forecast.foodDays.toFixed(1)}d water:${ev.forecast.waterDays.toFixed(1)}d nightIn:${ev.forecast.hoursToNight}h threats:${ev.forecast.recentThreatLevel}`;
   return { plan: [...activePlan], planSource: ps.planSource || 'fallback', activeId: ps.activeId, aiNote: ps.aiNote || '', stepIndex: ps.stepIndex || 1, stepTotal: ps.stepTotal || activePlan.length, forecast: ev.forecast, rows, logLines, aiLine };
 }
-
-

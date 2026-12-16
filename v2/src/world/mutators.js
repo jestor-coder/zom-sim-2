@@ -18,7 +18,6 @@ function addItemToList(list, item, qty) {
 export function createWorldMutators(state, { navGrid, collision }) {
   const tileSizeM = state.map.tileSizeM;
   const breakCfg = state.config?.breakables || {};
-
   function commitChange(type, id, details = {}, options = {}) {
     if (!options.skipRebuild) {
       navGrid.rebuild();
@@ -29,11 +28,9 @@ export function createWorldMutators(state, { navGrid, collision }) {
       if (state.events) state.events.emit('world:changed', { type, id, ...details });
     }
   }
-
   function getMutable(id) {
     return state.objectsById.get(id) || null;
   }
-
   function addDynamicObject(obj) {
     state.objects.push(obj);
     state.objectsById.set(obj.id, obj);
@@ -46,7 +43,6 @@ export function createWorldMutators(state, { navGrid, collision }) {
       }
     }
   }
-
   function removeDynamicObject(id) {
     const obj = state.objectsById.get(id);
     if (!obj) return;
@@ -64,7 +60,6 @@ export function createWorldMutators(state, { navGrid, collision }) {
       }
     }
   }
-
   function syncDoorBuildingLock(doorObj, locked) {
     if (doorObj.kind !== 'door' || !doorObj.props.buildingId) return;
     const bldg = getMutable(doorObj.props.buildingId);
@@ -75,7 +70,6 @@ export function createWorldMutators(state, { navGrid, collision }) {
       bldg.props.locked = bldg.props.doors.every((d) => Boolean(d.locked));
     }
   }
-
   function setTag(id, tag, enabled = true, options = {}) {
     const obj = getMutable(id);
     if (!obj || typeof tag !== 'string' || !tag) return false;
@@ -92,7 +86,6 @@ export function createWorldMutators(state, { navGrid, collision }) {
     }
     return false;
   }
-
   function setLocked(id, locked, options = {}) {
     const obj = getMutable(id);
     if (!obj) return false;
@@ -113,7 +106,6 @@ export function createWorldMutators(state, { navGrid, collision }) {
     commitChange('setLocked', id, { locked: next, buildingId: obj.props.buildingId || obj.id }, options);
     return true;
   }
-
   function setGlass(id, glassState, options = {}) {
     const obj = getMutable(id);
     if (!obj || (glassState !== 'intact' && glassState !== 'broken')) return false;
@@ -127,7 +119,6 @@ export function createWorldMutators(state, { navGrid, collision }) {
     commitChange('setGlass', id, { glass: glassState, buildingId: obj.props.buildingId || null }, options);
     return true;
   }
-
   function setBoarded(id, boarded, options = {}) {
     const obj = getMutable(id);
     if (!obj) return false;
@@ -140,7 +131,6 @@ export function createWorldMutators(state, { navGrid, collision }) {
     commitChange('setBoarded', id, { boarded: next, buildingId: obj.props.buildingId || null }, options);
     return true;
   }
-
   function setTreeAlive(id, alive, options = {}) {
     const obj = getMutable(id);
     if (!obj || obj.kind !== 'tree') return false;
@@ -150,7 +140,6 @@ export function createWorldMutators(state, { navGrid, collision }) {
     commitChange('setTreeAlive', id, { alive: next }, options);
     return true;
   }
-
   function setSegmentState(id, segmentState, options = {}) {
     const obj = getMutable(id);
     if (!obj) return false;
@@ -209,7 +198,6 @@ export function createWorldMutators(state, { navGrid, collision }) {
     commitChange('breakObject', id, { kind: obj.kind, buildingId, state: 'broken', droppedItems }, options);
     return true;
   }
-
   function barricade(id, options = {}) {
     const obj = getMutable(id);
     if (!obj || (obj.kind !== 'window' && obj.kind !== 'door')) return false;
@@ -219,7 +207,6 @@ export function createWorldMutators(state, { navGrid, collision }) {
     commitChange('barricade', id, { kind: obj.kind, buildingId: obj.props.buildingId || null, state: 'barricaded' }, options);
     return true;
   }
-
   function resetBreakable(id, options = {}) {
     const obj = getMutable(id);
     if (!isBreakableObject(obj)) return false;
@@ -249,7 +236,6 @@ export function createWorldMutators(state, { navGrid, collision }) {
     commitChange('resetBreakable', id, { kind: obj.kind, buildingId: obj.props.buildingId || null, state: obj.props.state }, options);
     return true;
   }
-
   function syncMeshBounds(boundsList, options = {}) {
     if (!Array.isArray(boundsList)) return 0;
     let updated = 0;
@@ -269,7 +255,6 @@ export function createWorldMutators(state, { navGrid, collision }) {
     }
     return updated;
   }
-
   function putInContainer(id, itemId, qty = 1, options = {}) {
     const obj = getMutable(id);
     const amount = Math.floor(Number(qty) || 0);
@@ -279,7 +264,6 @@ export function createWorldMutators(state, { navGrid, collision }) {
     commitChange('putInContainer', id, { item: itemId, qty: amount }, { ...options, skipRebuild: true });
     return true;
   }
-
   function takeFromContainer(id, itemId, qty = 1, options = {}) {
     const obj = getMutable(id);
     const amount = Math.floor(Number(qty) || 0);
@@ -292,7 +276,6 @@ export function createWorldMutators(state, { navGrid, collision }) {
     commitChange('takeFromContainer', id, { item: itemId, qty: taken }, { ...options, skipRebuild: true });
     return taken;
   }
-
   function damageBreakable(id, amount, options = {}) {
     const obj = getMutable(id);
     if (!isBreakableObject(obj)) return { ok: false, reason: 'not_breakable' };
@@ -326,7 +309,6 @@ export function createWorldMutators(state, { navGrid, collision }) {
     }
     return { ok: true, broken: false, hp: nextHp, barricadeHp: 0 };
   }
-
   function addFenceSegment({ tx, tz, facing = 'N', material = 'wood', hp = 60, buildingId = null, isGate = false }, options = {}) {
     const fx = Math.floor(Number(tx));
     const fz = Math.floor(Number(tz));
@@ -346,7 +328,6 @@ export function createWorldMutators(state, { navGrid, collision }) {
     commitChange('addFenceSegment', id, { kind: 'fence_segment', tx: fx, tz: fz, material: obj.props.material, isGate: Boolean(isGate) }, options);
     return id;
   }
-
   function upgradeFenceSegmentObj(id, nextMaterial, nextHp, options = {}) {
     const obj = getMutable(id);
     if (!obj || obj.kind !== 'fence_segment') return false;
@@ -360,7 +341,6 @@ export function createWorldMutators(state, { navGrid, collision }) {
     commitChange('upgradeFenceSegment', id, { kind: 'fence_segment', material: obj.props.material, hp: obj.props.hp }, options);
     return true;
   }
-
   function addWreckVehicle(spec, options = {}) {
     if (!spec?.id || state.objectsById.has(spec.id) || !spec.searchIp) return null;
     const obj = makeWreckVehicleObject(spec, tileSizeM, state.config);
@@ -384,8 +364,21 @@ export function createWorldMutators(state, { navGrid, collision }) {
     if (Array.isArray(patch.contents)) obj.props.contents = patch.contents.map((c) => ({ item: c.item, qty: c.qty }));
     commitChange('updateGardenPlot', id, { kind: 'garden_plot', state: obj.props.state }, { ...options, skipRebuild: true }); return true;
   }
+  function setHelicopterCollider(spec, options = {}) {
+    if (!spec || !Number.isFinite(spec.x) || !Number.isFinite(spec.z)) return null;
+    const id = String(spec.id || 'endgame_helicopter'); removeDynamicObject(id);
+    const tx = Math.floor(Number(spec.tx ?? Math.floor(spec.x / tileSizeM))), tz = Math.floor(Number(spec.tz ?? Math.floor(spec.z / tileSizeM)));
+    const w = Math.max(1, Math.floor(Number(spec.w ?? 3))), d = Math.max(1, Math.floor(Number(spec.d ?? 1)));
+    addDynamicObject({ id, kind: 'helicopter', name: 'Extraction Helicopter', tags: ['helicopter', TAGS.BLOCKS_MOVE], anchorTx: tx, anchorTz: tz, tx, tz, w, d, facing: 'E', pose: { x: Number(spec.x), y: 0, z: Number(spec.z), facing: 'E' }, footprint: { tx, tz, w, d }, bounds: { sizeX: Number(spec.sizeX ?? 7.2), sizeY: Number(spec.sizeY ?? 3.6), sizeZ: Number(spec.sizeZ ?? 2.8) }, meshBounds: spec.meshBounds ? { ...spec.meshBounds } : null, sizeId: 'helicopter', asset: null, interactionPoints: {}, props: { landed: true } });
+    commitChange('setHelicopterCollider', id, { kind: 'helicopter', landed: true }, options); return id;
+  }
+  function clearHelicopterCollider(id = 'endgame_helicopter', options = {}) {
+    if (!state.objectsById.has(id)) return false; removeDynamicObject(id);
+    commitChange('clearHelicopterCollider', id, { kind: 'helicopter', landed: false }, options); return true;
+  }
   return {
     setTag, setLocked, setGlass, setBoarded, setTreeAlive, setSegmentState, breakObject, barricade, resetBreakable, damageBreakable,
-    addFenceSegment, upgradeFenceSegmentObj, addWreckVehicle, removeWreckVehicle, addGardenPlot, updateGardenPlot, syncMeshBounds, putInContainer, takeFromContainer,
+    addFenceSegment, upgradeFenceSegmentObj, addWreckVehicle, removeWreckVehicle, addGardenPlot, updateGardenPlot, setHelicopterCollider, clearHelicopterCollider, syncMeshBounds, putInContainer, takeFromContainer,
   };
 }
+

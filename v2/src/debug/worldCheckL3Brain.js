@@ -273,7 +273,7 @@ export function checkL3PlanReviewAndDownloadLog(options = {}) {
   // Sync brain project state for Download Log
   brain.tick(bot, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: st.gameTimeSec, gameSec: 18 });
   const txt = bots.botLog.formatDownloadLog({
-    version: 'v2.L3.18.4', seed: 1361, mapId: world.getMapInfo().id, config,
+    version: 'v2.L3.19.0', seed: 1361, mapId: world.getMapInfo().id, config,
     zombieStats: zombies.getStats(),
     projectsLines: bots.getProjectsLogLines(),
   });
@@ -370,4 +370,5 @@ export function runL3BrainChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-63', 'L3: 10d headless (seed 1337, waves ON, AI off): 0 starve/thirst deaths & <=6 sw/hr', () => checkL3BrainTenDayWaves(options)));
   results.push(runCheck('WC-L3-64', 'L3: AI project plan (mock fetch): applies at dawn, bad reply fallback, 0 on critical', () => checkL3AiProjectPlanMock(options)));
 }
+
 
