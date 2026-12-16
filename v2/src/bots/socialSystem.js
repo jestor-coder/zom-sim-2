@@ -266,7 +266,7 @@ export function createSocialSystem({
     getPromptExtras, formatDownloadLogSections,
     isBotInTalk: (botId) => chatLock.isLocked(botId) || talk.isBotInTalk(botId),
     tickChatLock: (body, dt, { zombies = [], gameTimeSec = 0, gameSec = null } = {}) => chatLock.tickLockedBot(body, world, dt, {
-      bots: linkedBotManager?.getBots?.() || [], botManager: linkedBotManager, botLog: linkedBotManager?.botLog, zombies, gameTimeSec, gameSec,
+      bots: linkedBotManager?.getBots?.() || [], botManager: linkedBotManager, botLog: linkedBotManager?.botLog, zombies, gameTimeSec, gameSec, isAwaitingAi: () => talk.isAwaitingAi(),
       onConversationBroken: (reason) => {
         lastConvEndedSec = gameTimeSec;
         const brokenConv = talk.getActiveConversation();
@@ -285,4 +285,5 @@ export function createSocialSystem({
     serialize, restore,
   };
 }
+
 

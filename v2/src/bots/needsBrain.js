@@ -11,7 +11,7 @@ import { getTargetIp, isReachable, pickExploreTile, findIndoorsBuilding } from '
 import { isCommitted, canInterrupt, getHeldTicks } from './goalCommit.js';
 import { FALLBACK_PLAN } from './fallbackPlan.js';
 import { resolveLadderConfig, isInShelterWindow, pickGoalFromLadder, isIndoorsDoorClosed } from './goalLadder.js';
-import { executeArrivalStep, executeFightStep, executeBuildingStep, executeHidingStep, executeMovingStep } from './needsSteps.js';
+import { executeArrivalStep, executeFightStep, executeChoppingStep, executeBuildingStep, executeHidingStep, executeMovingStep } from './needsSteps.js';
 import { executeLookAroundScan, cancelBuildingSweep } from './lookAround.js';
 import { createProjectState, normalizeProjectState, updateProjectPlanning, buildProjectsSummary } from './projects.js';
 import { evaluateDanger, checkFleeProgress, isDangerClockRunning, isIndoorChaseWaitActive, updateShelterStay } from './dangerModel.js';
@@ -51,7 +51,7 @@ function inferGoalTier(goal) {
 export function createNeedsBrain(botIndex = 0) {
   const state = {
     botIndex: Math.max(0, Math.floor(Number(botIndex) || 0)),
-    goal: null, step: 'idle', nextVerb: null, rethinkTimer: 0, buildTimerSec: 0, gameTimeSec: 0,
+    goal: null, step: 'idle', nextVerb: null, rethinkTimer: 0, buildTimerSec: 0, chopTimerSec: 0, gameTimeSec: 0,
     overrideTask: null, overrideMoving: false, visited: [], avoidList: createAvoidState(),
     lastPick: null, switchJournal: [], lastTileKey: '', sameTileGameSec: 0,
     dangerActive: false, fleeMoveRealSec: 0, fleeSameTileRealSec: 0, fleeBestDist: null, fleeBestGoalDist: null,
@@ -300,6 +300,7 @@ export function createNeedsBrain(botIndex = 0) {
       if (state.goal) { state.goal.tier = pickedTier; state.goal.score = picked.score; state.goal.needVal = picked.needVal; }
     }
     if (state.step === 'fighting') executeFightStep(state, body, world, dt, ctx, cfg, helpers);
+    else if (state.step === 'chopping') executeChoppingStep(state, body, world, stepGameSec, ctx, cfg, helpers);
     else if (state.step === 'building') executeBuildingStep(state, body, world, stepGameSec, ctx, cfg, helpers);
     else if (state.step === 'hiding') executeHidingStep(state, body, world, cur, botLog, config, cfg);
     else if (state.step === 'sheltering') { body.running = false; body.currentAction = { type: 'idle', sheltering: true, targetId: state.goal?.targetId || null }; }
@@ -317,7 +318,7 @@ export function createNeedsBrain(botIndex = 0) {
     state.botIndex = Number(data.botIndex ?? 0); state.goal = data.goal ? JSON.parse(JSON.stringify(data.goal)) : null;
     if (state.goal && !Number.isFinite(state.goal.tier)) state.goal.tier = inferGoalTier(state.goal);
     state.step = String(data.step || 'idle'); state.nextVerb = data.nextVerb || null;
-    state.rethinkTimer = Number(data.rethinkTimer ?? 0); state.buildTimerSec = Number(data.buildTimerSec ?? 0); state.gameTimeSec = Number(data.gameTimeSec ?? 0);
+    state.rethinkTimer = Number(data.rethinkTimer ?? 0); state.buildTimerSec = Number(data.buildTimerSec ?? 0); state.chopTimerSec = Number(data.chopTimerSec ?? 0); state.gameTimeSec = Number(data.gameTimeSec ?? 0);
     state.overrideTask = data.overrideTask ? JSON.parse(JSON.stringify(data.overrideTask)) : null; state.overrideMoving = Boolean(data.overrideMoving);
     state.visited = Array.isArray(data.visited) ? data.visited.map(String) : []; visitedSet = new Set(state.visited);
     state.avoidList = restoreAvoidState(data.avoidList);

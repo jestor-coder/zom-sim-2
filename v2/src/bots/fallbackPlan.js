@@ -68,7 +68,7 @@ export function pickIndoorWaitWork(ctx, planVer, { getTargetIp, isReachable }) {
   if (cont) {
     return { tier: 5, name: 'lookAround', score: 38, need: 'sweep', needVal: 0, targetId: cont.id, buildingId: indoorsBldgId, ip: cont.ip, plan: 'look_around', planVersion: planVer };
   }
-  if (body.countItem('wood') >= 1) {
+  if (body.countItem('wood') >= 1 && world.getObject(indoorsBldgId)?.tags?.includes(TAGS.HOME_BASE)) {
     const win = findSeenWindowToBarricade(body, world, curTile, indoorsBldgId, isBlacklisted);
     if (win && !isGuardedByZombie(body, world, win.ip, state.gameTimeSec, config).guarded) {
       return { tier: 5, name: 'barricadeHome', score: 50, need: 'shelter', needVal: 0, targetId: win.id, windowId: win.id, buildingId: indoorsBldgId, ip: win.ip, plan: 'home_barricade_window', planVersion: planVer };
@@ -287,7 +287,7 @@ export function nextStepCollectWood(ctx, homeSec, isBlk) {
 
 // === ANNOTATE_PROJECT_FEASIBILITY (Task 1 & 3: marks impossible projects for AI PICK menu) ===
 export function annotateProjectFeasibility(list, { body, world, curTile, state, config, isBlk, indoorsBldgId = null, visitedSet = null }) {
-  const fCtx = { body, world, curTile, state, config, isBlacklisted: isBlk, indoorsBldgId, inShelterWin: false, isNight: false, dangerClockRunning: false, visitedSet };
+  const fCtx = { body, world, curTile, state, config, isBlacklisted: isBlk, indoorsBldgId, inShelterWin: false, isNight: false, dangerClockRunning: false, visitedSet, ignoreGuarded: true };
   for (const p of list) {
     if (p.done || p.impossible) continue;
     if (p.id === 'collectWood') {
@@ -297,3 +297,4 @@ export function annotateProjectFeasibility(list, { body, world, curTile, state, 
     }
   }
 }
+

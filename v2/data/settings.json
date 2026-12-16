@@ -2491,7 +2491,8 @@
     ],
     "runSpeedMps": 3.0,
     "bandageHealHp": 30,
-    "doorClearMarginM": 0.15
+    "doorClearMarginM": 0.15,
+    "chopSec": 540
   },
   "needs": {
     "hungerPerGameHour": 2,
@@ -2663,9 +2664,9 @@
       "steel": 200
     },
     "buildSec": {
-      "wood": 25,
-      "concrete": 25,
-      "steel": 25
+      "wood": 540,
+      "concrete": 540,
+      "steel": 540
     },
     "colors": {
       "wood": "#a67c52",

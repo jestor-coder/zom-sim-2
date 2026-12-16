@@ -179,7 +179,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     doorsClosedAtStart: 0.5,
   },
   bots: {
-    runSpeedMps: 3.0, runSpeedThreshold: 2.5, bandageHealHp: 30, doorClearMarginM: 0.15,
+    runSpeedMps: 3.0, runSpeedThreshold: 2.5, bandageHealHp: 30, doorClearMarginM: 0.15, chopSec: 540,
   },
   needs: {
     hungerPerGameHour: 2,
@@ -313,7 +313,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     hostileDistM: 3.2,
     order: ['wood', 'concrete', 'steel'],
     hp: { wood: 60, concrete: 120, steel: 200 },
-    buildSec: { wood: 25, concrete: 25, steel: 25 },
+    buildSec: { wood: 540, concrete: 540, steel: 540 },
     minGates: 2,
     roadLookTiles: 8,
     colors: { wood: '#a67c52', concrete: '#a0aec0', steel: '#4a5568', damaged: '#6b4423', gate: '#5c3d24', gatePost: '#3d2817' },

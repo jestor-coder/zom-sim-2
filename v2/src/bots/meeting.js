@@ -172,8 +172,12 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
     }
 
     const runCtx = { ...ctx, day, target, bots: alive };
+    conv.pendingAiCount = 1; conv.pendingAiSinceMs = Date.now();
     callMeetingRole({ bot: proposer, proposer, role: 'propose', eventKind, eventFact: fact || eventKind, proposal: null, attendees, ctx: runCtx }).then((propRes) => {
+      conv.pendingAiCount = Math.max(0, (Number(conv.pendingAiCount) || 1) - 1);
       if (talk && talk.getActiveConversation() !== conv) return;
+      const liveSec = Math.max(gameTimeSec, Number(ctx.botManager?.getElapsedGameSec?.() ?? gameTimeSec));
+      if (liveSec > gameTimeSec + 1) { conv.endAtSec = liveSec + cfg.chatTurnGameSec * (attendees.length + 1); if (chatLock?.extendGroup) chatLock.extendGroup(conv.participants, conv.endAtSec, liveSec); }
       conv.proposal = propRes.proposal;
       if (talk) talk.addChatLine({ timeInfo, gameTimeSec, speaker: proposer.id, listener: 'meeting', kind: 'meeting', text: propRes.say, meta: `${propRes.proposal.kind}:${propRes.proposal.target}` });
       if (typeof onBubble === 'function') onBubble({ botId: proposer.id, text: propRes.say, kind: 'meeting', durationSec: cfg.bubbleRealSec });
@@ -190,7 +194,9 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
           return;
         }
         const voter = voters[idx++];
+        conv.pendingAiCount = (Number(conv.pendingAiCount) || 0) + 1; conv.pendingAiSinceMs = Date.now();
         callMeetingRole({ bot: voter, proposer, role: 'vote', eventKind, eventFact: fact || eventKind, proposal: propRes.proposal, attendees, ctx: runCtx }).then((vRes) => {
+          conv.pendingAiCount = Math.max(0, (Number(conv.pendingAiCount) || 1) - 1);
           if (talk && talk.getActiveConversation() !== conv) return;
           votes.push({ botId: voter.id, vote: vRes.vote, say: vRes.say }); conv.votes = votes; conv.remainingVoterIds = voters.slice(idx).map((b) => b.id); conv.turnsDone += 1; conv.turnsLeft = Math.max(0, voters.length - idx);
           if (talk) talk.addChatLine({ timeInfo, gameTimeSec: gameTimeSec + idx * cfg.chatTurnGameSec, speaker: voter.id, listener: 'meeting', kind: 'vote', text: vRes.say, meta: `vote:${vRes.vote}` });
@@ -286,3 +292,4 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
 
   return { startMeeting, resumeMeeting, pollMeetings, getAttendees, serialize, restore };
 }
+

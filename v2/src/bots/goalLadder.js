@@ -14,7 +14,7 @@ import { isRunningNeedErrand } from './goalCommit.js';
 import { evaluateDanger, resolveDangerConfig, isDangerClockRunning, isIndoorChaseWaitActive } from './dangerModel.js';
 import { isOutdoorPlanStep } from './fallbackPlan.js';
 import { isHelipadWindowActive } from '../endgame/helicopter.js';
-import { isAvoided } from './avoidList.js';
+import { isAvoided, isGuardedByZombie } from './avoidList.js';
 import { findSameBuildingSupply, isNeedCommitBlocked, getCriticalNeedKind, resolveNeedCommitConfig } from './needCommit.js';
 import {
   getTargetIp, isReachable, findWaterTarget, findFoodContainerTarget,
@@ -22,7 +22,6 @@ import {
   findIndoorsBuilding, getBuildingDoors, isHideSafeToBreak, canCloseDoor,
   findRestTarget, isFleeSpotOk, findFleeShelterTarget, pickFleeAwayTile, breakOutGoal,
 } from './targetFinders.js';
-
 export function resolveLadderConfig(config = null) {
   const l = config?.brain?.ladder || {};
   return {
@@ -37,7 +36,6 @@ export function resolveLadderConfig(config = null) {
     commitMinTicks: Math.max(1, Math.floor(Number(l.commitMinTicks ?? 10))),
   };
 }
-
 // === B25 / L11: BODY HARD GUARD "HOME BY DARK" (19:00 to dawn; 18:00 lead lives in fallbackPlan.js) ===
 export function isInShelterWindow(world, cfg, config = null) {
   const t = world?.getTime?.();
@@ -47,7 +45,6 @@ export function isInShelterWindow(world, cfg, config = null) {
   const dawn = Number(config?.time?.dawn ?? 6);
   return Boolean(t.isNight || hourFloat >= lc.shelterHour || hourFloat < dawn);
 }
-
 function buildDrinkGoal(ctx, tier, score) {
   const { body, world, curTile, isBlacklisted, config, state, indoors, indoorsBldgId, vc } = ctx;
   const val = Math.round(body.thirst); const isCritical = tier === 2;
@@ -64,7 +61,6 @@ function buildDrinkGoal(ctx, tier, score) {
   if (tier === 4 && ctx.inShelterWin && indoors) return null;
   return { tier, name: 'explore', score, need: 'thirst', needVal: val, targetId: null, ip: null, plan: 'explore', preferBuildings: true };
 }
-
 // === BUILD_EAT_GOAL (A11: ripe garden only if <= food target dist + 10 m) ===
 function buildEatGoal(ctx, tier, score) {
   const { body, world, curTile, isBlacklisted, config, state, indoors, indoorsBldgId } = ctx;
@@ -84,7 +80,6 @@ function buildEatGoal(ctx, tier, score) {
   if (tier === 4 && ctx.inShelterWin && indoors) return null;
   return { tier, name: 'explore', score, need: 'hunger', needVal: val, targetId: null, ip: null, plan: 'explore', preferBuildings: true };
 }
-
 function buildHealGoal(ctx, tier, score) {
   const { body, world, curTile, isBlacklisted, config, state } = ctx;
   const val = Math.round(body.hp);
@@ -92,14 +87,12 @@ function buildHealGoal(ctx, tier, score) {
   const bCont = findBandageContainerTarget(body, world, curTile, isBlacklisted, config, state);
   return bCont ? { tier, name: 'heal', score, need: 'hp', needVal: val, targetId: bCont.id, ip: bCont.ip, plan: 'search_heal' } : null;
 }
-
 function canEngageTarget(body, world, curTile, threat, gunArmed) {
   const hasLos = typeof world.hasLineOfSight === 'function' ? world.hasLineOfSight({ x: body.x, z: body.z }, { x: threat.x, z: threat.z }) : true;
   if (gunArmed && hasLos) return true;
   const p = world.findPath(curTile, world.worldToTile(threat.x, threat.z), { adjacent: true });
   return Boolean(p && p.length > 0);
 }
-
 // === TIER 1: DANGER (owned by dangerModel.js; always returns a T1 goal while inDanger) ===
 export function pickTier1Danger(ctx) {
   const { body, world, curTile, cfg, lc, state, isBlacklisted, config, indoors, danger, armed, usefulWeapon, gunArmed, gunRangeM, beingBitten } = ctx;
@@ -181,7 +174,6 @@ export function pickTier1Danger(ctx) {
   }
   return { tier: 1, name: 'hide', score: 50, need: 'danger', needVal: dVal, targetId: indoors?.id || null, doorId: null, ip: null, plan: 'hide_here' };
 }
-
 // === TIER 2: CRITICAL NEEDS (B22 / P33 / KEEP fix 4; Fix 3 skips outdoor exit while chaser cooldown holds) ===
 export function pickTier2Critical(ctx) {
   const { body, cfg, lc, state, config, indoorsClosed } = ctx;
@@ -197,7 +189,6 @@ export function pickTier2Critical(ctx) {
   if (critT && (!critH || body.thirst <= body.hunger)) return okOut(buildDrinkGoal(ctx, 2, 100 - body.thirst), 'thirst') || (critH ? okOut(buildEatGoal(ctx, 2, 100 - body.hunger), 'hunger') : null);
   return okOut(buildEatGoal(ctx, 2, 100 - body.hunger), 'hunger') || (critT ? okOut(buildDrinkGoal(ctx, 2, 100 - body.thirst), 'thirst') : null);
 }
-
 // === TIER 3: SAFETY & REST (B24, B25 home-by-dark 19:00, B26 stationary night door, N5 errand hold) ===
 export function pickTier3Safety(ctx) {
   const { body, world, curTile, cfg, lc, state, isBlacklisted, config, indoors, inShelterWin, isNight, danger } = ctx;
@@ -205,6 +196,15 @@ export function pickTier3Safety(ctx) {
   if (isRunningNeedErrand(state, body)) return null; // N5 / P1: running T2/T4 errand finishes before T3 (400-tick cap)
 
   const heliWin = isHelipadWindowActive(world, state, config);
+  if (!indoors && !heliWin && state.goal?.tier === 3 && state.step === 'moving' &&
+      (state.goal.plan === 'enter_shelter' || state.goal.plan === 'enter_rest') &&
+      state.goal.ip && isReachable(world, curTile, state.goal.ip)) {
+    const gDoor = state.goal.doorId, gBldg = state.goal.targetId;
+    const dObj = gDoor ? world.getObject(gDoor) : null;
+    const doorOk = !dObj || (!dObj.props?.locked && dObj.props?.state !== 'barricaded' && !dObj.props?.boarded);
+    const keepFor = state.goal.plan === 'enter_shelter' ? inShelterWin : (body.energy < ((isNight || inShelterWin) ? cfg.restProactiveAtNight : cfg.restProactiveAt));
+    if (keepFor && doorOk && !isAvoided(state, gBldg, state.gameTimeSec) && !isAvoided(state, gDoor, state.gameTimeSec) && !isGuardedByZombie(body, world, state.goal.ip, state.gameTimeSec, config).guarded) return state.goal;
+  }
   if (inShelterWin && !indoors && !heliWin) {
     const sh = findRestTarget(body, world, curTile, isBlacklisted, state, config);
     if (sh && sh.ip && isReachable(world, curTile, sh.ip)) {
@@ -248,7 +248,6 @@ export function pickTier3Safety(ctx) {
   }
   return null;
 }
-
 // === TIER 4: NORMAL NEEDS (B23; indoor chase wait keeps T4 inside current shelter) ===
 export function pickTier4Needs(ctx) {
   const { body, cfg, lc, state, config, indoorsClosed, isDaytime } = ctx;
@@ -262,7 +261,6 @@ export function pickTier4Needs(ctx) {
   cands.sort((a, b) => b.score - a.score);
   return cands[0];
 }
-
 // === TIER 5: PLAN STEP (N3: steps hold until done/failed/impossible/timeout/planChange; A15 deleted) ===
 export function pickTier5Progress(ctx) {
   const { state, indoors, inShelterWin, lc, world, config } = ctx;

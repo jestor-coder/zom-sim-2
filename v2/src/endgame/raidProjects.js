@@ -32,7 +32,7 @@ export function isRaidDone(body, world, state, kind) {
   return pool.every((b) => isBuildingSwept(body, state, b.id));
 }
 
-export function buildRaidStep(body, world, curTile, state, config, isBlk, indoorsBldgId, kind) {
+export function buildRaidStep(body, world, curTile, state, config, isBlk, indoorsBldgId, kind, opts = null) {
   if (!body || !world || !curTile) return null;
   const nowSec = Number(state?.gameTimeSec ?? 0);
   const projectId = kind === 'army' ? 'raid_army' : 'raid_police';
@@ -60,7 +60,7 @@ export function buildRaidStep(body, world, curTile, state, config, isBlk, indoor
       const dObj = d.id ? world.getObject(d.id) : null;
       if (dObj && (dObj.props?.locked || dObj.props?.state === 'barricaded' || dObj.props?.boarded)) continue;
       const ip = { tx: d.insideTile.tx, tz: d.insideTile.tz };
-      if (!isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) {
+      if ((opts?.ignoreGuarded || !isGuardedByZombie(body, world, ip, nowSec, config).guarded) && isReachable(world, curTile, ip)) {
         cands.push({ id: b.id, ip, dist: Math.hypot((Number(b.pose?.x) || 0) - body.x, (Number(b.pose?.z) || 0) - body.z) });
         break;
       }
@@ -78,7 +78,7 @@ export function buildRaidStep(body, world, curTile, state, config, isBlk, indoor
       const mem = body.memory?.get(o.id);
       if (mem?.searched || mem?.state === 'empty') continue;
       const ip = getTargetIp(world, o.id, ['search']);
-      if (ip && !isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) {
+      if (ip && (opts?.ignoreGuarded || !isGuardedByZombie(body, world, ip, nowSec, config).guarded) && isReachable(world, curTile, ip)) {
         if (body.memory && !body.memory.knows(o.id)) body.memory.seed({ id: o.id, kind: 'vehicle', x: Number(o.pose?.x) || 0, z: Number(o.pose?.z) || 0, state: 'has_loot', seenAt: 0, lootable: true });
         return { tier: 5, name: 'gearUp', score: 52, need: 'raid', needVal: 0, targetId: o.id, ip, plan: 'gear_search', projectId };
       }
@@ -118,7 +118,7 @@ export function createRaidProjectEntries({ body, world, curTile, state, config, 
       id, progress: () => (done ? 1 : 0), done,
       needs: () => (done ? 'swept' : `raid ${label}`),
       label: () => (done ? `${id}(100%)` : id),
-      nextStep: (ctx) => (done ? null : buildRaidStep(body, world, curTile, state, config, isBlk, ctx.indoorsBldgId, kind)),
+      nextStep: (ctx) => (done ? null : buildRaidStep(body, world, curTile, state, config, isBlk, ctx.indoorsBldgId, kind, { ignoreGuarded: Boolean(ctx?.ignoreGuarded) })),
     };
   };
   return [mkRaid('raid_police', 'police', 'police_station'), mkRaid('raid_army', 'army', 'army base')];

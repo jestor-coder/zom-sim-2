@@ -126,8 +126,9 @@ export function createChatLockManager(config = null) {
     const groupIds = [body.id, ...lock.partnerIds];
 
     const stepGameSec = Number.isFinite(ctx.gameSec) ? Math.max(0, Number(ctx.gameSec)) : Math.max(0, (Number(dt) || 0) * (86400 / (Number(config?.time?.dayRealSeconds) || 240)));
-    lock.heldGameSec = (Number(lock.heldGameSec) || 0) + stepGameSec;
-    if (gameTimeSec >= lock.endAtSec || (Number.isFinite(lock.durationSec) && lock.heldGameSec >= lock.durationSec)) {
+    const awaitingAi = Boolean(typeof ctx.isAwaitingAi === 'function' && ctx.isAwaitingAi());
+    if (!awaitingAi) lock.heldGameSec = (Number(lock.heldGameSec) || 0) + stepGameSec;
+    if (!awaitingAi && (gameTimeSec >= lock.endAtSec || (Number.isFinite(lock.durationSec) && lock.heldGameSec >= lock.durationSec))) {
       const timedOut = (gameTimeSec - lock.startedSec) >= lockMaxSec || lock.heldGameSec >= lockMaxSec;
       releaseGroup(groupIds, timedOut ? 'timeout' : 'end', { ...ctx, bots, world, zombies, gameTimeSec });
       if (typeof ctx.onConversationBroken === 'function') ctx.onConversationBroken(timedOut ? 'timeout' : 'end');
@@ -192,9 +193,22 @@ export function createChatLockManager(config = null) {
     }
   }
 
+  function extendGroup(botIds = [], nextEndAtSec, curGameSec = null) {
+    for (const id of botIds) {
+      const lock = locks.get(id);
+      if (!lock) continue;
+      if (Number.isFinite(nextEndAtSec)) lock.endAtSec = Math.max(lock.endAtSec, Number(nextEndAtSec));
+      const base = Number.isFinite(curGameSec) ? Number(curGameSec) : lock.startedSec;
+      lock.startedSec = Math.max(lock.startedSec, base);
+      lock.heldGameSec = 0;
+      lock.durationSec = Math.max(30, lock.endAtSec - base);
+    }
+  }
+
   return {
     shouldBreak: (body, ctx = {}) => shouldBreakChatLock(body, { ...ctx, config }),
     acquireForParticipants,
+    extendGroup,
     releaseOne,
     releaseGroup,
     tickLockedBot,
@@ -206,3 +220,4 @@ export function createChatLockManager(config = null) {
     restore,
   };
 }
+

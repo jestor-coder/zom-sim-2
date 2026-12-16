@@ -217,17 +217,26 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
     const timeInfo = clock?.getTime?.() || world?.getTime?.() || { day: 1, hour: 8, minute: 0 };
     const day = Math.max(1, Math.floor(Number(timeInfo.day ?? 1)));
     const turnCtx = { ...ctx, day, places: getKnownPlaceIds(world) };
+    conv.pendingAiCount = (Number(conv.pendingAiCount) || 0) + 1;
+    conv.pendingAiSinceMs = Date.now();
     runBotTurn({ bot: listener, other: starter, turn: 2, incomingSay: conv.pendingSay || '', incomingAsk: conv.pendingAsk || null, ctx: turnCtx }).then((t2) => {
+      conv.pendingAiCount = Math.max(0, (Number(conv.pendingAiCount) || 1) - 1);
       if (activeConv !== conv) return;
+      const liveSec = Math.max(nowSec, Number(ctx.botManager?.getElapsedGameSec?.() ?? nowSec));
+      const liveTime = clock?.getTime?.() || world?.getTime?.() || timeInfo;
       conv.prompts.push({ botId: listener.id, prompt: t2.prompt });
-      const out = applyTurn2Outcome(starter, listener, conv.pendingAsk || null, t2.answer, { ...ctx, gameTimeSec: nowSec, day });
-      addChatLine({ timeInfo, gameTimeSec: nowSec, speaker: listener.id, listener: starter.id, kind: 'chat', text: t2.say, meta: out.detail || t2.answer });
+      const out = applyTurn2Outcome(starter, listener, conv.pendingAsk || null, t2.answer, { ...ctx, gameTimeSec: liveSec, day: Math.max(1, Math.floor(Number(liveTime?.day ?? day))) });
+      addChatLine({ timeInfo: liveTime, gameTimeSec: liveSec, speaker: listener.id, listener: starter.id, kind: 'chat', text: t2.say, meta: out.detail || t2.answer });
       if (typeof onBubble === 'function') onBubble({ botId: listener.id, text: t2.say, kind: 'chat', durationSec: cfg.bubbleRealSec });
       conv.turnsDone = 2; conv.turnsLeft = 0;
       conv.result = { turn1: conv.turn1 || null, turn2: t2, outcome: out };
+      if (!ctx.syncFinish && liveSec > nowSec + 1) {
+        conv.endAtSec = Math.max(conv.endAtSec, liveSec + cfg.chatTurnGameSec);
+        if (chatLock?.extendGroup) chatLock.extendGroup(conv.participants, conv.endAtSec, liveSec);
+      }
       if (ctx.syncFinish) {
         activeConv = null;
-        if (chatLock) chatLock.releaseGroup([starter.id, listener.id], 'end', { bots: [starter, listener], botManager: ctx.botManager, botLog: ctx.botManager?.botLog, world, gameTimeSec: nowSec });
+        if (chatLock) chatLock.releaseGroup([starter.id, listener.id], 'end', { bots: [starter, listener], botManager: ctx.botManager, botLog: ctx.botManager?.botLog, world, gameTimeSec: liveSec });
       }
     });
   }
@@ -265,16 +274,25 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
     }
     const turnCtx = { ...ctx, day, places: getKnownPlaceIds(world) };
 
+    conv.pendingAiCount = 1; conv.pendingAiSinceMs = Date.now();
     runBotTurn({ bot: starter, other: listener, turn: 1, ctx: turnCtx }).then((t1) => {
+      conv.pendingAiCount = Math.max(0, (Number(conv.pendingAiCount) || 1) - 1);
       if (activeConv !== conv) return;
+      const liveSec = Math.max(gameTimeSec, Number(ctx.botManager?.getElapsedGameSec?.() ?? gameTimeSec));
+      const liveTime = clock?.getTime?.() || world?.getTime?.() || timeInfo;
       conv.turn1 = t1; conv.pendingAsk = t1.ask || null; conv.pendingSay = t1.say || '';
       conv.topic = t1.ask ? (t1.ask.item || t1.ask.project || t1.ask.type) : (t1.feel || 'chat');
       conv.turnsDone = 1; conv.turnsLeft = 1;
       conv.prompts.push({ botId: starter.id, prompt: t1.prompt });
       const meta1 = t1.ask ? (t1.ask.type === 'plan' ? `proposes: ${t1.ask.project}` : `${t1.ask.type}: ${t1.ask.item}`) : t1.feel;
-      addChatLine({ timeInfo, gameTimeSec, speaker: starter.id, listener: listener.id, kind: 'chat', text: t1.say, meta: meta1 });
+      addChatLine({ timeInfo: liveTime, gameTimeSec: liveSec, speaker: starter.id, listener: listener.id, kind: 'chat', text: t1.say, meta: meta1 });
       if (typeof onBubble === 'function') onBubble({ botId: starter.id, text: t1.say, kind: 'chat', durationSec: cfg.bubbleRealSec });
-      if (ctx.syncFinish) runTurn2ForConv(conv, starter, listener, ctx, gameTimeSec + cfg.chatTurnGameSec);
+      if (!ctx.syncFinish && liveSec > gameTimeSec + 1) {
+        conv.turn2AtSec = liveSec + Math.min(36, cfg.chatTurnGameSec);
+        conv.endAtSec = liveSec + cfg.chatTurnGameSec * 2;
+        if (chatLock?.extendGroup) chatLock.extendGroup(conv.participants, conv.endAtSec, liveSec);
+      }
+      if (ctx.syncFinish) runTurn2ForConv(conv, starter, listener, ctx, liveSec + cfg.chatTurnGameSec);
     });
     return { started: true, conv };
   }
@@ -318,7 +336,8 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
         if (s && l) runTurn2ForConv(activeConv, s, l, { ...(activeConv._ctx || {}), ...ctx }, gameTimeSec);
       }
     }
-    if (activeConv && activeConv.kind === 'chat' && gameTimeSec >= activeConv.endAtSec) {
+    const awaitingAi = Boolean(activeConv && Number(activeConv.pendingAiCount) > 0 && (Date.now() - Number(activeConv.pendingAiSinceMs || 0)) < 20000);
+    if (activeConv && activeConv.kind === 'chat' && !awaitingAi && gameTimeSec >= activeConv.endAtSec) {
       const parts = [...activeConv.participants];
       activeConv = null;
       if (chatLock) chatLock.releaseGroup(parts, 'end', { ...ctx, bots, gameTimeSec });
@@ -360,6 +379,7 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
     canStartRunIn, startRunInChat, resumeRunInChat, tickActive, abortActiveIfDanger, addChatLine, isBotCalmForTalk,
     getChatsToday: () => chatsToday,
     isConversationActive: () => activeConv !== null,
+    isAwaitingAi: () => Boolean(activeConv && Number(activeConv.pendingAiCount) > 0 && (Date.now() - Number(activeConv.pendingAiSinceMs || 0)) < 20000),
     getActiveConversation: () => activeConv,
     setActiveConversation: (c) => { activeConv = c; },
     isBotInTalk: (botId) => Boolean(activeConv && activeConv.participants?.includes(botId)),
@@ -369,3 +389,4 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
     serialize, restore,
   };
 }
+

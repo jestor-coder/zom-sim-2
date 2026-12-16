@@ -214,7 +214,7 @@ export function createMemoryBook(config = null) {
       if (!fleeingOrHiding) continue;
       const cdKey = `${victimBody.id}|${other.id}`;
       const lastSec = abandonCooldown.get(cdKey);
-      if (Number.isFinite(lastSec) && (gameTimeSec - lastSec) < 600) continue;
+      if (Number.isFinite(lastSec) && (gameTimeSec - lastSec) < 14400) continue;
       abandonCooldown.set(cdKey, gameTimeSec);
       const ev = recordEvent(victimBody.id, other.id, {
         kind: 'abandoned', day, gameTimeSec, big: true, fact: `ran when you were bitten D${day}`,
@@ -283,3 +283,4 @@ export function createMemoryBook(config = null) {
     onZombieKilled, onBotBitten, onTookLastShared, formatTrustSection, serialize, restore,
   };
 }
+

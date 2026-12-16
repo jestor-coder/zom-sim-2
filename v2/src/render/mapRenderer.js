@@ -127,10 +127,7 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
   } = buildAllBuildings(root, world, config, gltfCache, disposables);
 
   const instByAsset = new Map();
-  const pushAsset = (key, tr) => {
-    if (!instByAsset.has(key)) instByAsset.set(key, []);
-    instByAsset.get(key).push(tr);
-  };
+  const pushAsset = (key, tr) => { if (!instByAsset.has(key)) instByAsset.set(key, []); instByAsset.get(key).push(tr); };
   const recordFallbackBlocker = (obj, sx, sy, sz, y0 = 0) => {
     renderedBlockers.push({
       id: obj.id, kind: obj.kind,
@@ -139,13 +136,10 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
       minZ: obj.pose.z - sz * 0.5, maxZ: obj.pose.z + sz * 0.5,
     });
   };
-  const recordGlbBlocker = (obj, aKey, tr, opts = {}) => {
-    const box = gltfCache.computeInstanceBox(aKey, tr, opts);
-    if (box) renderedBlockers.push({ id: obj.id, kind: obj.kind, ...box });
-  };
+  const recordGlbBlocker = (obj, aKey, tr, opts = {}) => { const box = gltfCache.computeInstanceBox(aKey, tr, opts); if (box) renderedBlockers.push({ id: obj.id, kind: obj.kind, ...box }); };
 
-  const fbWalls = []; const fbGates = []; const fbTreeTrunks = [];
-  const fbTrees = { tree_small: [], tree_medium: [], tree_large: [] };
+  const fbWalls = []; const fbGates = [];
+  const treeEntries = [];
   const fbBushes = []; const fbLampPoles = []; const fbLampHeads = [];
   const fbWells = []; const fbWellRoofs = []; const fbFilters = []; const fbVehicles = {};
 
@@ -192,7 +186,7 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
         recordFallbackBlocker(obj, sx, sy, sz, 0.08);
       }
     } else if (obj.kind === 'tree') {
-      const sid = fbTrees[obj.sizeId] ? obj.sizeId : 'tree_medium';
+      const sid = (obj.sizeId === 'tree_small' || obj.sizeId === 'tree_medium' || obj.sizeId === 'tree_large') ? obj.sizeId : 'tree_medium';
       const tSpec = targets[sid] || { height: 10, heightRange: [9, 12] };
       const h = (tSpec.heightRange && treeRng) ? treeRng.range(tSpec.heightRange[0], tSpec.heightRange[1]) : (tSpec.height ?? 10);
       const aKey = obj.tags.includes(TAGS.JUNGLE_TREE) && gltfCache?.has('tree_jungle') ? 'tree_jungle' : sid;
@@ -200,13 +194,11 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
         const baseH = gltfCache.getEntry(aKey)?.measured?.height || tSpec.height || 10;
         const s = h / baseH;
         const tr = { x: obj.pose.x, y: 0, z: obj.pose.z, rotY: treeRng ? treeRng.range(0, Math.PI * 2) : 0, sx: s, sy: s, sz: s };
-        pushAsset(aKey, tr);
-        // Trees: collision box is the trunk ONLY (not the canopy)
+        treeEntries.push({ id: obj.id, x: obj.pose.x, z: obj.pose.z, aKey, sid, tr });
         recordGlbBlocker(obj, aKey, tr, { trunkOnly: true });
       } else {
         const trunkH = h * 0.34; const canopyH = h * 0.66; const dia = Math.min(tileSizeM * 1.15, h * 0.32);
-        fbTreeTrunks.push({ x: obj.pose.x, y: trunkH * 0.5, z: obj.pose.z, sx: 0.42, sy: trunkH, sz: 0.42 });
-        fbTrees[sid].push({ x: obj.pose.x, y: trunkH + canopyH * 0.5, z: obj.pose.z, sx: dia, sy: canopyH, sz: dia });
+        treeEntries.push({ id: obj.id, x: obj.pose.x, z: obj.pose.z, aKey: null, sid, trunkH, canopyH, dia });
         recordFallbackBlocker(obj, 0.42, trunkH, 0.42, 0);
       }
     } else if (obj.kind === 'bush') {
@@ -255,10 +247,39 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
   addCyls(root, fbWells, colors.objects.well || '#718096', 10, disposables);
   addBoxes(root, fbWellRoofs, colors.objects.wellRoof || '#8b5a2b', disposables);
   addBoxes(root, fbFilters, colors.objects.water_filter || '#38b2ac', disposables);
-  addCyls(root, fbTreeTrunks, colors.objects.treeTrunk, 6, disposables);
-  addCyls(root, fbTrees.tree_small, colors.objects.tree_small, 7, disposables);
-  addCyls(root, fbTrees.tree_medium, colors.objects.tree_medium, 7, disposables);
-  addCyls(root, fbTrees.tree_large, colors.objects.tree_large, 7, disposables);
+  const treesGroup = new THREE.Group();
+  treesGroup.name = 'map_trees';
+  root.add(treesGroup);
+  let treeDisposables = [];
+  function rebuildTrees() {
+    for (const d of treeDisposables) if (d && typeof d.dispose === 'function') d.dispose();
+    treeDisposables = [];
+    while (treesGroup.children.length) treesGroup.remove(treesGroup.children[0]);
+    const glbBuckets = new Map();
+    const fbTrunks = [], fbStumps = [];
+    const fbCan = { tree_small: [], tree_medium: [], tree_large: [] };
+    for (const te of treeEntries) {
+      const live = world.getObject(te.id);
+      if (live && live.props?.alive === false) {
+        fbStumps.push({ x: te.x, y: 0.22, z: te.z, sx: 0.56, sy: 0.44, sz: 0.56 });
+        continue;
+      }
+      if (te.aKey) {
+        if (!glbBuckets.has(te.aKey)) glbBuckets.set(te.aKey, []);
+        glbBuckets.get(te.aKey).push(te.tr);
+      } else {
+        fbTrunks.push({ x: te.x, y: te.trunkH * 0.5, z: te.z, sx: 0.42, sy: te.trunkH, sz: 0.42 });
+        fbCan[te.sid].push({ x: te.x, y: te.trunkH + te.canopyH * 0.5, z: te.z, sx: te.dia, sy: te.canopyH, sz: te.dia });
+      }
+    }
+    for (const [k, list] of glbBuckets.entries()) gltfCache.addInstancedAsset(treesGroup, k, list, treeDisposables);
+    addCyls(treesGroup, fbTrunks, colors.objects.treeTrunk, 6, treeDisposables);
+    addCyls(treesGroup, fbStumps, colors.objects.treeTrunk || '#5c4028', 7, treeDisposables);
+    addCyls(treesGroup, fbCan.tree_small, colors.objects.tree_small, 7, treeDisposables);
+    addCyls(treesGroup, fbCan.tree_medium, colors.objects.tree_medium, 7, treeDisposables);
+    addCyls(treesGroup, fbCan.tree_large, colors.objects.tree_large, 7, treeDisposables);
+  }
+  rebuildTrees();
   addCyls(root, fbBushes, colors.objects.bush, 6, disposables);
   addBoxes(root, fbLampPoles, colors.objects.lampPole, disposables);
   addBoxes(root, fbLampHeads, colors.objects.streetlamp, disposables);
@@ -272,6 +293,9 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
     unsubChanged = events.on('world:changed', (evt) => {
       if (evt?.rebuildAll) {
         for (const rec of buildingRecords) rebuildBuildingDynamic(rec.id, false);
+        rebuildTrees();
+      } else if (evt?.type === 'setTreeAlive') {
+        rebuildTrees();
       } else if (evt?.buildingId) {
         rebuildBuildingDynamic(evt.buildingId, false);
       } else if (evt?.type === 'setTag' && evt?.id) {
@@ -285,22 +309,16 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
   let forceCutaway = false;
   let dollhouse = { buildingId: null, fadedSides: [] };
   const fadedMatCache = new Map();
-
   function getFadedMat(origMat, opacity = 0.18) {
     if (!origMat) return origMat;
     if (Array.isArray(origMat)) return origMat.map((m) => getFadedMat(m, opacity));
     const key = `${origMat.uuid}|${opacity}`;
     if (fadedMatCache.has(key)) return fadedMatCache.get(key);
-    const cloned = origMat.clone();
-    cloned.transparent = true;
-    cloned.opacity = opacity;
-    cloned.depthWrite = false;
-    cloned.needsUpdate = true;
+    const cloned = origMat.clone(); cloned.transparent = true; cloned.opacity = opacity; cloned.depthWrite = false; cloned.needsUpdate = true;
     fadedMatCache.set(key, cloned);
     disposables.push(cloned);
     return cloned;
   }
-
   function applySideFade(rec, sideKey, fade, opacity) {
     const groups = [rec.sideGroups?.[sideKey], rec.sideOpeningsGroups?.[sideKey]];
     for (const grp of groups) {
@@ -312,7 +330,6 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
       });
     }
   }
-
   function setDollhouseState(next) {
     const bId = next?.buildingId || null;
     const sides = Array.isArray(next?.fadedSides) ? [...next.fadedSides].sort() : [];
@@ -332,12 +349,7 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
       }
     }
   }
-
-  function setCutawayRoofs(enabled) {
-    forceCutaway = Boolean(enabled);
-    return forceCutaway;
-  }
-
+  function setCutawayRoofs(enabled) { forceCutaway = Boolean(enabled); return forceCutaway; }
   function update(cameraTarget) {
     if (!cameraTarget) return;
     const cx = cameraTarget.x;
@@ -353,10 +365,8 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
       rec.furnitureGroup.visible = inside || forceCutaway || (dx * dx + dz * dz <= cullDistSq);
     }
   }
-
-  function dispose() {
-    if (unsubChanged) unsubChanged();
-    fenceRenderer.dispose();
+  function dispose() { if (unsubChanged) unsubChanged(); fenceRenderer.dispose();
+    for (const d of treeDisposables) if (d && typeof d.dispose === 'function') d.dispose();
     for (const d of disposables) if (d && typeof d.dispose === 'function') d.dispose();
     scene.remove(root);
   }
@@ -380,4 +390,5 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
     dispose,
   };
 }
+
 

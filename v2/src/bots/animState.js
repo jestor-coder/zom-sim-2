@@ -77,7 +77,7 @@ export function decideBotAnim(bot, track, simDt, animStatus, opts = {}) {
     const w = bot.lastAttackWeapon || bot.heldItem || 'fists';
     const clipKey = (w === 'pistol' || w === 'shotgun' || w === 'rifle') ? 'attack_gun' : (w === 'fists' ? 'attack_fists' : 'attack_melee');
     triggeredOneShot = { name: clipKey, opts: { loop: false, fade: Math.min(fadeSec, 0.1), timeScale: 1, clampWhenFinished: false } };
-  } else if (bot.hp < track.lastHp) {
+  } else if ((track.lastHp - bot.hp) >= 0.5) {
     triggeredOneShot = { name: 'hit', opts: { loop: false, fade: Math.min(fadeSec, 0.1), timeScale: 1, clampWhenFinished: false } };
   }
   track.lastHp = bot.hp;
@@ -121,3 +121,4 @@ export function decideBotAnim(bot, track, simDt, animStatus, opts = {}) {
   }
   return { cmd: 'none' };
 }
+

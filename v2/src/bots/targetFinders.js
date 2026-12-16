@@ -245,7 +245,7 @@ export function findRestTarget(body, world, curTile, isBlacklisted, state = null
     const rec = { id, doorId, ip, secured: isSecuredSafeRoom(world, bObj), dist: Math.hypot(wPos.x - body.x, wPos.z - body.z) };
     (bObj?.tags?.includes(TAGS.HOME_BASE) ? homeCands : otherCands).push(rec);
   };
-  for (const e of body.memory.recall('building', body).slice(0, 10)) {
+  for (const e of body.memory.recall('building', body)) {
     const bObj = isEntryAvoided(state, e.id, nowSec, isBlacklisted) ? null : world.getObject(e.id);
     if (!bObj || bObj.props?.locked === true) continue;
     for (const d of (bObj.props?.doors || [])) {
@@ -265,7 +265,7 @@ export function findRestTarget(body, world, curTile, isBlacklisted, state = null
   otherCands.sort((a, b) => (a.dist - (a.secured ? 16 : 0)) - (b.dist - (b.secured ? 16 : 0)));
   const reachableOther = [];
   for (const c of otherCands) { if (isReachable(world, curTile, c.ip)) { reachableOther.push(c); if (reachableOther.length >= 4) break; } }
-  const picked = pickForBot(reachableOther, body);
+  const picked = reachableOther[0] || null;
   return picked ? { id: picked.id, doorId: picked.doorId, ip: picked.ip, insideNow: false } : null;
 }
 
