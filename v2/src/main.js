@@ -72,17 +72,25 @@ async function fetchJsonSafe(url, fallback = {}) {
 }
 
 async function boot() {
-  const loadEl = document.getElementById('loading-bar');
-  const loadFill = document.getElementById('load-fill');
-  const loadStatus = document.getElementById('load-status');
+  let crashEl = null;
+  const showCrash = (tag, err) => {
+    const msg = err?.stack || err?.message || String(err || 'Unknown error');
+    console.error(`[${tag}]`, err);
+    if (!crashEl) {
+      crashEl = document.createElement('pre');
+      crashEl.style.cssText = 'position:fixed;inset:8px 8px auto 8px;z-index:9999;max-height:60vh;overflow:auto;margin:0;padding:10px;border-radius:8px;background:rgba(120,18,18,0.96);color:#fff;font:11px/1.35 monospace;white-space:pre-wrap;word-break:break-word;border:1px solid #feb2b2;pointer-events:auto;';
+      document.body.appendChild(crashEl);
+    }
+    crashEl.textContent = `[CRASH ${tag}] ${msg}`;
+  };
+  window.addEventListener('error', (e) => showCrash('error', e.error || `${e.message} (${e.filename}:${e.lineno})`));
+  window.addEventListener('unhandledrejection', (e) => showCrash('promise', e.reason));
+  const loadEl = document.getElementById('loading-bar'), loadFill = document.getElementById('load-fill'), loadStatus = document.getElementById('load-status');
   const setProgress = (pct, text) => { if (loadFill) loadFill.style.width = `${Math.round(pct)}%`; if (loadStatus) loadStatus.textContent = text; };
 
   setProgress(5, 'Loading settings & map…');
   const urlParams = readUrlParams();
-  const [rawSettings, lootTables] = await Promise.all([
-    fetchJsonSafe('./data/settings.json', {}),
-    fetchJsonSafe('./data/lootTables.json', {}),
-  ]);
+  const [rawSettings, lootTables] = await Promise.all([fetchJsonSafe('./data/settings.json', {}), fetchJsonSafe('./data/lootTables.json', {})]);
   const config = createConfig(rawSettings);
   const runSaveStore = createRunSaveStore(config);
   let replayDriver = null; let replayNotice = null;
@@ -120,6 +128,7 @@ async function boot() {
 
   setProgress(98, 'Building town…');
   const worldRenderer = createWorldRenderer(stage, config);
+  worldRenderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); showCrash('webgl', 'WebGL context lost (mobile GPU memory limit)'); });
   const lighting = createLighting(worldRenderer.scene, config, { worldSizeM: mapInfo.worldSizeM });
   const mapRenderer = createMapRenderer(worldRenderer.scene, world, config, rng, gltfCache, events);
   createBeautyPass(worldRenderer.scene, world, gltfCache, rng);
@@ -146,13 +155,10 @@ async function boot() {
   // === LAYER 2 STEP 1 ANIMATED SURVIVOR TEST BOTS ===
   const botManager = createBotManager(world, { config, clock, rng, events, log, brain: urlParams.brain });
   const botRenderer = createBotRenderer(worldRenderer.scene, world, gltfCache, events, { config, botLog: botManager.botLog, log });
-  const zombieManager = createZombieManager(world, {
-    config, clock, rng, events, botLog: botManager.botLog, log, enabled: urlParams.zombies,
-  });
+  const zombieManager = createZombieManager(world, { config, clock, rng, events, botLog: botManager.botLog, log, enabled: urlParams.zombies });
   botManager.setFirstThreatHandler((bId, zId, st, d) => zombieManager.recordFirstThreat(bId, zId, st, d));
   const zombieRenderer = createZombieRenderer(worldRenderer.scene, gltfCache, { config, log });
-  let followCam = null;
-  let storyCam = null;
+  let followCam = null, storyCam = null;
   const indoorView = createIndoorViewController(config);
   const decisionLog = createDecisionLog({ version: V2_VERSION, seed: rng.getSeed(), mapId: mapInfo.id, startDay: startDay ?? config.time.startDay, startHour: startHour ?? config.time.startHour, aiBotId: config.ai?.defaultBotId || 'bot1', maxEntries: config.ai?.decisionLogMax });
   let saveCtrl = null;
@@ -229,13 +235,7 @@ async function boot() {
     },
   });
   let hud = null;
-  const recorder = createRecorder(worldRenderer.domElement, hudRoot, {
-    fps: 30,
-    version: V2_VERSION,
-    onStateChange: ({ recording }) => {
-      if (hud) hud.setRecordingState(recording, recorder.getElapsedLabel());
-    },
-  });
+  const recorder = createRecorder(worldRenderer.domElement, hudRoot, { fps: 30, version: V2_VERSION, onStateChange: ({ recording }) => { if (hud) hud.setRecordingState(recording, recorder.getElapsedLabel()); } });
 
   function syncAiHud() {
     if (!hud) return;
@@ -265,8 +265,7 @@ async function boot() {
     onTimeJump: urlParams.debug ? (j) => { lastEndData = null; if (endScreen) endScreen.hide(); applyDebugTimeJump(j, { clock, world, botManager, zombieManager, helicopter, config }); lighting.update(clock.getTime()); lampMood.update(clock.getTime()); hud.update(clock.getTime()); syncDebugUi(); } : null,
   });
 
-  let strategyHud = null;
-  let diaryModal = null;
+  let strategyHud = null, diaryModal = null;
   function syncDebugUi() {
     const botsOn = botManager.isSpawned();
     const cutawayOn = mapRenderer.isCutawayRoofs();
@@ -288,7 +287,7 @@ async function boot() {
     onSpeedChange: (spd) => { clock.setSpeed(spd); hud.update(clock.getTime()); },
     onHome: () => { if (storyCam) storyCam.setEnabled(false); followCam.setOverview(); cameraRig.home(); },
     onRecordToggle: () => recorder.toggle(),
-    onToggleBots: () => { const on = botManager.toggle(); if (on) zombieManager.spawn(botManager.getBots()); else { if (storyCam) storyCam.setEnabled(false); followCam.setOverview(); zombieManager.despawn(); } syncDebugUi(); },
+    onToggleBots: () => { try { const on = botManager.toggle(); if (on) zombieManager.spawn(botManager.getBots()); else { if (storyCam) storyCam.setEnabled(false); followCam.setOverview(); zombieManager.despawn(); } syncDebugUi(); } catch (err) { showCrash('toggleBots', err); } },
     onCycleCamera: () => { if (!botManager.isSpawned()) return; followCam.cycleSurvivorOrFree(storyCam); syncCamButton(); },
     onOpenAi: () => aiModal.open(),
     onToggleChat: () => chatUi.togglePanel(),
@@ -331,7 +330,8 @@ async function boot() {
   const assetStats = gltfCache.getStats();
   const maxDt = Number(config.time?.maxDt ?? 0.05);
 
-  function frame(nowTs) {
+  let frameCrashed = false;
+  function frame(nowTs) { if (frameCrashed) return; try {
     const rawDt = Math.max(0, (nowTs - lastTs) / 1000);
     lastTs = nowTs;
 
@@ -380,6 +380,7 @@ async function boot() {
     fpsAccum += rawDt;
     if (fpsAccum >= 0.5) { debugPanel.setPerfStats({ fps: fpsFrames / fpsAccum, calls: worldRenderer.renderer.info.render.calls, assetStats }); fpsFrames = 0; fpsAccum = 0; }
 
+    } catch (err) { frameCrashed = true; showCrash('frame', err); return; }
     requestAnimationFrame(frame);
   }
 

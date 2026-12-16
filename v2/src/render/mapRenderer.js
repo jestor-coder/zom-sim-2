@@ -189,12 +189,13 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
       const sid = (obj.sizeId === 'tree_small' || obj.sizeId === 'tree_medium' || obj.sizeId === 'tree_large') ? obj.sizeId : 'tree_medium';
       const tSpec = targets[sid] || { height: 10, heightRange: [9, 12] };
       const h = (tSpec.heightRange && treeRng) ? treeRng.range(tSpec.heightRange[0], tSpec.heightRange[1]) : (tSpec.height ?? 10);
-      const aKey = obj.tags.includes(TAGS.JUNGLE_TREE) && gltfCache?.has('tree_jungle') ? 'tree_jungle' : sid;
+      const isJungle = obj.tags.includes(TAGS.JUNGLE_TREE);
+      const aKey = isJungle && gltfCache?.has('tree_jungle') ? 'tree_jungle' : sid;
       if (gltfCache?.has(aKey)) {
         const baseH = gltfCache.getEntry(aKey)?.measured?.height || tSpec.height || 10;
         const s = h / baseH;
         const tr = { x: obj.pose.x, y: 0, z: obj.pose.z, rotY: treeRng ? treeRng.range(0, Math.PI * 2) : 0, sx: s, sy: s, sz: s };
-        treeEntries.push({ id: obj.id, x: obj.pose.x, z: obj.pose.z, aKey, sid, tr });
+        if (isJungle) pushAsset(aKey, tr); else treeEntries.push({ id: obj.id, x: obj.pose.x, z: obj.pose.z, aKey, sid, tr });
         recordGlbBlocker(obj, aKey, tr, { trunkOnly: true });
       } else {
         const trunkH = h * 0.34; const canopyH = h * 0.66; const dia = Math.min(tileSizeM * 1.15, h * 0.32);
@@ -254,7 +255,7 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
   function rebuildTrees() {
     for (const d of treeDisposables) if (d && typeof d.dispose === 'function') d.dispose();
     treeDisposables = [];
-    while (treesGroup.children.length) treesGroup.remove(treesGroup.children[0]);
+    while (treesGroup.children.length) { const c = treesGroup.children[0]; treesGroup.remove(c); if (c?.isInstancedMesh && typeof c.dispose === 'function') c.dispose(); }
     const glbBuckets = new Map();
     const fbTrunks = [], fbStumps = [];
     const fbCan = { tree_small: [], tree_medium: [], tree_large: [] };
@@ -365,7 +366,7 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
       rec.furnitureGroup.visible = inside || forceCutaway || (dx * dx + dz * dz <= cullDistSq);
     }
   }
-  function dispose() { if (unsubChanged) unsubChanged(); fenceRenderer.dispose();
+  function dispose() { if (unsubChanged) unsubChanged(); fenceRenderer.dispose(); while (treesGroup.children.length) { const c = treesGroup.children[0]; treesGroup.remove(c); if (c?.isInstancedMesh && typeof c.dispose === 'function') c.dispose(); }
     for (const d of treeDisposables) if (d && typeof d.dispose === 'function') d.dispose();
     for (const d of disposables) if (d && typeof d.dispose === 'function') d.dispose();
     scene.remove(root);
