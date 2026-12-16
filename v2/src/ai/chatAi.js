@@ -240,13 +240,14 @@ export function validateMeetingVote(raw, { maxWords = 35, apiKeys = '' } = {}) {
 
 // === AI-OFF / FALLBACK TEMPLATES (uses keepOrGive with trust as small likeBonus) ===
 export function templateChatTurn1(speaker, listener, { config = null, rng = null } = {}) {
+  const critAt = Number(config?.needs?.criticalAt ?? 10);
   if (speaker.hp < 55 && listener.hasItem('antibiotics', 1) && !speaker.hasItem('antibiotics', 1)) {
     return { say: `Hey ${listener.id}, I am hurt—could you spare antibiotics?`, ask: { type: 'give', item: 'antibiotics' }, feel: 'worried' };
   }
-  if (speaker.thirst < 55 && !speaker.hasItem('water_bottle', 1) && listener.hasItem('water_bottle', 1)) {
+  if (speaker.thirst <= critAt && !speaker.hasItem('water_bottle', 1) && listener.hasItem('water_bottle', 1)) {
     return { say: `${listener.id}, I am running dry. Can I get a water bottle?`, ask: { type: 'give', item: 'water_bottle' }, feel: 'worried' };
   }
-  if (speaker.hunger < 55 && !speaker.hasItem('food', 1) && listener.hasItem('food', 1)) {
+  if (speaker.hunger <= critAt && !speaker.hasItem('food', 1) && listener.hasItem('food', 1)) {
     return { say: `${listener.id}, could you share some food?`, ask: { type: 'give', item: 'food' }, feel: 'worried' };
   }
   if (speaker.hp < 70 && !speaker.hasItem('bandage', 1) && listener.hasItem('bandage', 1)) {
@@ -317,3 +318,4 @@ export function templateMeetingVote(voter, proposal, { trust = 0, config = null,
   }
   return { say: 'Agreed, let us lock down the base.', vote: 'yes' };
 }
+

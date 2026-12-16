@@ -6,10 +6,12 @@
 import { TAGS } from '../world/worldIndex.js';
 import { getWeaponsTable } from '../bots/equip.js';
 import { computeForecast } from '../bots/projects.js';
+import { evaluateWeaponChoiceTrigger } from '../bots/weaponChoice.js';
 
 export const REPLAN_TRIGGER_IDS = Object.freeze([
   'need_low',
   'chased_unsafe',
+  'chased_unarmed',
   'key_item',
   'blocked_by_other',
   'forecast_wrong',
@@ -205,7 +207,17 @@ export function createReplanTracker() {
     seenWaveSec: null,
     seenEmptyPlaces: new Set(),
     doorStates: new Map(),
+    skipLoggedHour: {},
   };
+}
+
+function logReplanSkipOncePerHour(bs, bLog, tNow, botId, trigId, kind, curHour) {
+  if (!bLog) return;
+  bs.replanTracker.skipLoggedHour ||= {};
+  const k = `${trigId}|${kind}`;
+  if (bs.replanTracker.skipLoggedHour[k] === curHour) return;
+  bs.replanTracker.skipLoggedHour[k] = curHour;
+  bLog.record(tNow, botId, 'replan', `skipped ${trigId} ${kind}`, { ok: true, reason: kind });
 }
 
 // === CHECK_REPLAN_TRIGGERS ===
@@ -227,9 +239,11 @@ export function checkReplanTriggers(body, world, brainState, forecast, ctx = {})
 export function pollReplanTriggers({
   list, world, botManager, clock, config, botMap, curGameSec, curDay, tNow,
   getBotState, notifyBigEvent, hasFetch, maxEventCallsPerDay = 2, replanCooldownSec, triggerIdCooldownSec = 14400,
+  zombies = null, teamCallsToday = 0, teamCallsPerDayCap = 40,
 }) {
   if (!Array.isArray(list) || !list.length || !world) return;
   const curMin = Math.floor(curGameSec / 60);
+  const curHour = Math.floor(curGameSec / 3600);
   const otherSnapshots = list.map((b) => ({ body: b, goal: typeof botManager?.getBotGoal === 'function' ? botManager.getBotGoal(b.id) : null }));
   const bLog = botManager?.botLog || null;
 
@@ -242,6 +256,24 @@ export function pollReplanTriggers({
     const brain = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(body.id) : null;
     if (!brain) continue;
     const brainState = typeof brain.serialize === 'function' ? brain.serialize() : { gameTimeSec: curGameSec, visited: [], projects: brain.getProjectsState?.() };
+    const bSet = botMap[body.id];
+    const botAiOn = Boolean(bSet?.enabled && bSet?.apiKey && hasFetch);
+
+    // Fix 2: chased_unarmed trigger (AI-on bots ONLY; backup never raids weapon places)
+    if (botAiOn && !bs.pendingBigEvent) {
+      const wcTrig = evaluateWeaponChoiceTrigger(body, world, brainState, config, { zombies, nowSec: curGameSec });
+      if (wcTrig) {
+        if (teamCallsToday >= teamCallsPerDayCap || bs.eventCallsToday >= maxEventCallsPerDay) {
+          logReplanSkipOncePerHour(bs, bLog, tNow, body.id, wcTrig.id, 'cap', curHour);
+        } else {
+          bs.triggerLastFiredSec[wcTrig.id] = curGameSec;
+          notifyBigEvent(wcTrig.id, body.id, wcTrig.fact, { weaponChoicePlace: wcTrig.placeId });
+          if (bLog) bLog.record(tNow, body.id, 'replan', `trigger=${wcTrig.id} reason=${wcTrig.reason}`, { ok: true, reason: wcTrig.id });
+        }
+        continue;
+      }
+    }
+
     const fc = computeForecast(body, world, brainState, config);
     const trig = checkReplanTriggers(body, world, brainState, fc, {
       gameTimeSec: curGameSec, config, clock, tracker: bs.replanTracker,
@@ -250,8 +282,6 @@ export function pollReplanTriggers({
     });
     if (!trig) continue;
 
-    const bSet = botMap[body.id];
-    const botAiOn = Boolean(bSet?.enabled && bSet?.apiKey && hasFetch);
     if (botAiOn && bs.lastDawnPlanDay !== curDay) continue; // dawn plan first; mid-day triggers wait for it
     const lastSame = Number(bs.triggerLastFiredSec[trig.id] ?? -Infinity);
     if ((curGameSec - lastSame) < triggerIdCooldownSec) continue;
@@ -263,11 +293,11 @@ export function pollReplanTriggers({
       continue;
     }
     if (bs.eventCallsToday >= maxEventCallsPerDay) {
-      if (bLog) bLog.record(tNow, body.id, 'replan', `skipped ${trig.id} cap`, { ok: true, reason: 'cap' });
+      logReplanSkipOncePerHour(bs, bLog, tNow, body.id, trig.id, 'cap', curHour);
       continue;
     }
     if (bs.pendingBigEvent || (curGameSec - bs.lastMiddayReplanSec) < replanCooldownSec) {
-      if (bLog) bLog.record(tNow, body.id, 'replan', `skipped ${trig.id} cooldown`, { ok: true, reason: 'cooldown' });
+      logReplanSkipOncePerHour(bs, bLog, tNow, body.id, trig.id, 'cooldown', curHour);
       continue;
     }
     bs.triggerLastFiredSec[trig.id] = curGameSec;
@@ -296,3 +326,4 @@ export function isBarricadeThrottled(bs, nowSec, nInfo) {
   const sameNight = Boolean(nInfo?.isNightWin && bs.lastBarricadeBrokenNightKey === nInfo.nightKey);
   return within6h || sameNight;
 }
+

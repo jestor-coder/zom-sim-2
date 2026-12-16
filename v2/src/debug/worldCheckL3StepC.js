@@ -545,8 +545,37 @@ export function checkL3StepCNeedCommit(options = {}) {
     if (!isInsideHomeC(bC.getTile(sbC.world))) stayedInside = false;
   }
   const indoorOk = stayedInside && bC.thirst > critAt && bC.countItem('water_bottle') === 0 && isClosedDoor(sbC.world.getObject(doorC.id));
-  const pass = commitOk && chaseOk && indoorOk;
-  return { pass, details: `commit=${commitOk} sw=${swA}<=3 chase=${chaseOk} indoor=${indoorOk}` };
+
+  // (d) Fix 3 hide case: indoor bot (open door) with thirst 0 & non-chasing zombie in danger zone -> commits drink, NOT replaced by hide/hide_close
+  const sbD = mkSb(options); if (!sbD) return { pass: false, details: 'rawMap missing' };
+  const homeD = sbD.world.objectsWith(TAGS.HOME_BASE)[0] || sbD.world.objectsWith(TAGS.BUILDING)[0];
+  const doorD = homeD?.props?.doorIds?.[0] ? sbD.world.getObject(homeD.props.doorIds[0]) : null;
+  const wsD = sbD.world.objectsWith(TAGS.WATER_SOURCE).find((o) => !o.props?.buildingId && (o.interactionPoints?.use || o.interactionPoints?.access));
+  let hideCaseOk = false;
+  if (homeD && doorD?.props?.insideTile && doorD?.props?.outsideTile && wsD) {
+    sbD.world.setTag(doorD.id, 'door_open', true, { silent: true });
+    sbD.world.setTag(doorD.id, TAGS.BLOCKS_MOVE, false, { silent: true });
+    const listD = sbD.bots.spawn(); parkOthers(listD);
+    const bD = listD[0];
+    const inPosD = sbD.world.tileToWorldCenter(doorD.props.insideTile.tx, doorD.props.insideTile.tz);
+    const outPosD = sbD.world.tileToWorldCenter(doorD.props.outsideTile.tx, doorD.props.outsideTile.tz);
+    sbD.clock.setTime({ day: 1, hour: 20, minute: 12 }); sbD.clock.setSpeed(1);
+    prepThirstyBot(bD, inPosD, wsD, homeD, doorD);
+    const dxD = outPosD.x - inPosD.x; const dzD = outPosD.z - inPosD.z; const dLen = Math.hypot(dxD, dzD) || 1;
+    const zD = createZombieBody({ id: 'z_87d', x: outPosD.x + (dxD / dLen) * 6.5, z: outPosD.z + (dzD / dLen) * 6.5, state: 'WANDER', targetId: null, config: sbD.config });
+    bD.memory.seed({ id: zD.id, kind: 'zombie', x: zD.x, z: zD.z, state: 'WANDER', seenAt: sbD.bots.getElapsedGameSec() });
+    let replacedByHide = false;
+    for (let i = 0; i < 40; i += 1) {
+      sbD.clock.advance(0.05); sbD.bots.update(0.05, [zD]);
+      const gD = sbD.bots.getBotGoal('bot1');
+      if (gD && (gD.name === 'hide' || gD.plan === 'hide_close' || gD.plan === 'hide_here')) { replacedByHide = true; break; }
+      if (bD.thirst > 25) break;
+    }
+    const sawCommitStart = sbD.bots.botLog.getBotEntries('bot1', 40).some((e) => e.action === 'need_commit' && e.target === 'start');
+    hideCaseOk = !replacedByHide && sawCommitStart;
+  }
+  const pass = commitOk && chaseOk && indoorOk && hideCaseOk;
+  return { pass, details: `commit=${commitOk} sw=${swA}<=3 chase=${chaseOk} indoor=${indoorOk} hide=${hideCaseOk}` };
 }
 export function runL3StepCChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-81', 'L3: Step C chat lock holds <=0.3m, faces partner, 0 path & 0 tier switches', () => checkL3StepCChatLockHolds(options)));
@@ -555,5 +584,6 @@ export function runL3StepCChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-84', 'L3: Step C indoor dollhouse view >=4m, wall fade/restore & Free->bots->Story->Free cycle', () => checkL3StepCIndoorCamAndCycle(options)));
   results.push(runCheck('WC-L3-85', 'L3: Step C all-round break (zombie/thirst/hunger/damage/barricade/noncrit/resume)', () => checkL3StepCAllRoundBreak(options)));
   results.push(runCheck('WC-L3-86', 'L3: Step C chat resume (same chat/ask, too_far, timeout, 1-resume cap, chat switch tag)', () => checkL3StepCChatResume(options)));
-  results.push(runCheck('WC-L3-87', 'L3: Step C need commit (non-chasing drink, chase break + quiet cooldown, shelter-first drink)', () => checkL3StepCNeedCommit(options)));
+  results.push(runCheck('WC-L3-87', 'L3: Step C need commit (non-chasing drink, hide/hide_close hold, chase break + cooldown, shelter-first)', () => checkL3StepCNeedCommit(options)));
 }
+

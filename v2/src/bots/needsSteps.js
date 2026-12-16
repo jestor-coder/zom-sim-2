@@ -19,7 +19,6 @@ export function tryCloseDoorSafe(body, world, doorId, botLog) {
   if (!res.ok && res.reason === 'body_in_door') { const t = world.getTime(); (body.doorCloseWaitUntil ||= {})[doorId] = t.day * 24 + t.hourFloat + 0.5; } // blocked by a body: wait 30 game min before retrying
   return res.ok;
 }
-
 function ensureInsideDoorCentre(state, body, world, doorId) {
   if (!doorId || !canCloseDoor(body, world, doorId)) return true;
   const dObj = world.getObject(doorId);
@@ -35,16 +34,28 @@ function ensureInsideDoorCentre(state, body, world, doorId) {
   if (mv.ok) { state.step = 'moving'; return false; }
   return false; // never close while outside or on the door tile
 }
-
 function failShelterDoor(state, body, g, avoidOpts, clearGoal) {
   if (g.plan === 'close_shelter_door' && g.doorId) avoid(state, `close:${g.doorId}`, 'failed', state.gameTimeSec, avoidOpts);
   else { if (g.doorId) avoid(state, g.doorId, 'failed', state.gameTimeSec, avoidOpts); if (g.targetId) avoid(state, g.targetId, 'failed', state.gameTimeSec, avoidOpts); }
   clearGoal(body);
 }
 const SINGLE_COPY_SET = new Set([...WEAPON_ITEM_IDS, ...ARMOUR_ITEM_IDS, 'backpack', 'flashlight']);
+export function dropExcessEmptyBottles(body, world, config = null, botLog = null) {
+  if (!body || !world) return 0;
+  const keep = Math.max(1, Math.floor(Number(config?.brain?.keepEmptyBottles ?? 3)));
+  let n = 0;
+  for (let i = 0; i < 20 && body.countItem('empty_bottle') > keep; i += 1) {
+    const r = drop(body, world, 'empty_bottle', null);
+    if (botLog) botLog.record(world.getTime(), body.id, 'drop', 'empty_bottle', r);
+    if (!r.ok) break;
+    n += 1;
+  }
+  return n;
+}
 export function makeRoomFor(body, world, itemId, config, ctx = {}, botLog = null) {
   if (!body || !world || !itemId) return false;
   if (body.canAddItem(itemId, 1)) return true;
+  if (itemId !== 'empty_bottle') { dropExcessEmptyBottles(body, world, config, botLog); if (body.canAddItem(itemId, 1)) return true; }
   const simInv = body.getInventory();
   const simCount = (id) => simInv.reduce((t, s) => (s.item === id ? t + s.qty : t), 0);
   const simCanAdd = (id) => simInv.some((s) => s.item === id && s.qty < body.maxStack) || simInv.length < body.maxSlots;
@@ -70,7 +81,7 @@ export function makeRoomFor(body, world, itemId, config, ctx = {}, botLog = null
 export function stockUpContainer(body, world, targetId, itemOrder, botLog, config, gameTimeSec) {
   let tookAny = false;
   for (const item of itemOrder) {
-    const maxTake = SINGLE_COPY_SET.has(item) ? (body.hasItem(item, 1) ? 0 : 1) : 10;
+    const keepEmpty = Math.max(1, Math.floor(Number(config?.brain?.keepEmptyBottles ?? 3))); const maxTake = SINGLE_COPY_SET.has(item) ? (body.hasItem(item, 1) ? 0 : 1) : (item === 'empty_bottle' ? Math.max(0, keepEmpty - body.countItem('empty_bottle')) : 10);
     for (let n = 0; n < maxTake; n += 1) {
       const contents = world.getObject(targetId)?.props?.contents || [];
       if (!contents.some((c) => c.item === item && c.qty > 0)) break;
@@ -89,7 +100,6 @@ export function stockUpContainer(body, world, targetId, itemOrder, botLog, confi
   }
   return tookAny;
 }
-
 function ensureWaterSlot(body, world, botLog, config) {
   if (body.canAddItem('water_bottle', 1) || body.countItem('empty_bottle') <= 1) return;
   // dropping 1 from a stack frees no slot: keep dropping until water fits (keep 1 empty bottle)
@@ -107,7 +117,6 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
   if (!g) return;
   body.running = false;
   const avoidOpts = { config, botLog, botId: body.id, world };
-
   if (g.plan === 'look_around_scan') { executeLookAroundScan(state, body, world, config, g.buildingId || g.targetId); clearGoal(body); return; }
   if (g.plan === 'look_around') { executeLookAroundArrival(state, body, world, botLog, config, cfg, helpers); return; }
   if (g.plan === 'gear_enter' || g.plan === 'food_enter') { executeBuildingEnterArrival(state, body, world, botLog, config, cfg, helpers, { isGearTrip: g.plan === 'gear_enter' }); return; }
@@ -159,7 +168,7 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     clearGoal(body); return;
   }
   if (g.plan === 'home_scan_windows') { executeLookAroundScan(state, body, world, config, g.targetId); clearGoal(body); return; }
-  if (g.plan === 'fill_stock') { ensureWaterSlot(body, world, botLog, config); const fs = fillAllBottles(body, world, g.targetId, Math.max(1, resolveValuesConfig(config).waterCarryMax), botLog); if (fs.ok && recordSuccess) recordSuccess(g.targetId); clearGoal(body); return; }
+  if (g.plan === 'fill_stock') { ensureWaterSlot(body, world, botLog, config); const fs = fillAllBottles(body, world, g.targetId, Math.max(1, resolveValuesConfig(config).waterCarryMax), botLog); dropExcessEmptyBottles(body, world, config, botLog); if (fs.ok && recordSuccess) recordSuccess(g.targetId); clearGoal(body); return; }
   if (g.plan === 'build_fence') {
     state.step = 'building'; state.buildTimerSec = resolveFenceConfig(config).buildSec.wood; body.clearPath();
     if (g.fenceTile) { const c = world.tileToWorldCenter(g.fenceTile.tx, g.fenceTile.tz); body.facePoint(c.x, c.z); }
@@ -202,6 +211,7 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     if (dRes.ok) state.lastEatDrinkHarvestSec = state.gameTimeSec;
     const vc = resolveValuesConfig(config);
     if (vc.waterCarryMax > 0 && body.hasItem('empty_bottle', 1)) { ensureWaterSlot(body, world, botLog, config); fillAllBottles(body, world, g.targetId, vc.waterCarryMax, botLog); }
+    dropExcessEmptyBottles(body, world, config, botLog);
     clearGoal(body); return;
   }
   if (g.plan === 'chop') {
@@ -287,7 +297,6 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     state.step = 'post_action'; state.nextVerb = 'eat';
   }
 }
-
 export function executeFightStep(state, body, world, dt, ctx, cfg, helpers) {
   const { zombies = [], perc = null, rng = null, botLog = null, config = null } = ctx;
   const { clearGoal, recordFailure } = helpers;
@@ -315,14 +324,12 @@ export function executeFightStep(state, body, world, dt, ctx, cfg, helpers) {
   }
   const keepShooting = hasGunWithAmmo(body, config) && distToZ <= cfg.ladder.gunCloseKeepFightM;
   if (body.hp <= cfg.fleeHp && !keepShooting) { state.rethinkTimer = 0; return; }
-
   equipBest(body, config, { botLog, world }); body.facePoint(liveZ.x, liveZ.z);
   const res = attack(body, world, liveZ, config, { zombies, perc: perc || world, rng, botLog });
   if (res.ok) { body.clearPath(); if (res.killed) { if (body.memory) body.memory.update(targetId, null); clearGoal(body); } else equipBest(body, config, { botLog, world }); return; }
   if (res.reason === 'target_dead') { if (body.memory) body.memory.update(targetId, null); clearGoal(body); return; }
   if (res.reason === 'no_ammo' || res.reason === 'no_weapon') { equipBest(body, config, { botLog, world }); state.rethinkTimer = 0; return; }
   if (res.reason === 'cooldown') return;
-
   const meleeCloseM = Math.max(0.8, Number(config?.combat?.meleeRangeM ?? 1.4) - 0.15);
   if (!body.path.length) {
     const cur = body.getTile(world); const zTile = world.worldToTile(liveZ.x, liveZ.z);
@@ -346,7 +353,6 @@ export function executeFightStep(state, body, world, dt, ctx, cfg, helpers) {
     body.clearPath();
   }
 }
-
 export function executeBuildingStep(state, body, world, stepGameSec, ctx, cfg, helpers) {
   const { zombies = [], botLog = null, config = null } = ctx;
   const { clearGoal, recordSuccess } = helpers;
@@ -360,7 +366,6 @@ export function executeBuildingStep(state, body, world, stepGameSec, ctx, cfg, h
   else if (!res.ok && g.fenceKey) avoid(state, g.fenceKey, 'failed', state.gameTimeSec, { config, botLog, botId: body.id, world });
   clearGoal(body);
 }
-
 export function executeHidingStep(state, body, world, cur, botLog, config, cfg) {
   body.running = false; body.currentAction = { type: 'idle', hiding: true, targetId: state.goal?.targetId || null };
   if ((body.thirst <= cfg.hideBreakNeedAt || body.hunger <= cfg.hideBreakNeedAt) && isHideSafeToBreak(body, world, cfg, state.gameTimeSec, config)) state.rethinkTimer = 0;
@@ -393,5 +398,3 @@ export function executeMovingStep(state, body, world, dt, stepGameSec, botLog, c
     clearGoal(body);
   }
 }
-
-

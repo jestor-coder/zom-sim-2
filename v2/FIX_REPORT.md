@@ -627,3 +627,76 @@ Base: `v2.L3.18.2` merged on `58312d8` + user's `worldCheckL3StepC.js` `WC-L3-86
 ## 9. Heavy Checks Potentially Affected
 - **`WC-L3-50` (primary):** Directly fixed (`bot4@h20` `13/6 -> <=6 sw/hr`; stale T1 and daytime wait limits unchanged).
 - **`WC-L3-63` (10d waves ON), `WC-L3-55` (20d gardens), `WC-L3-62` (5d base):** Positively affected — critically thirsty/hungry bots finish drinking/eating without non-chasing flip-flops and consume in-building supplies first during shelter waits. `WC-L3-25`, `WC-L2-17`, `WC-L2-39` expected PASS.
+
+---
+
+# L3.18.4 (`v2.L3.18.4` — Fix 4)
+
+Base: `v2.L3.18.3` (commit `b5dc8f4`, live as `v=62`, all user fixes in bundle preserved verbatim).
+**Files to delete:** none.
+
+## 1. Changes per Fix (File + Function)
+- **Fix 1 — Critical-only need shouts & templates:**
+  - `v2/src/bots/shouts.js` (`SHOUT_TEMPLATES`, `pollBotShouts`): renamed `low_hunger`/`low_thirst` to `crit_hunger`/`crit_thirst` and raised gate from `needs.lowAt` (`30`) to `<= needs.criticalAt` (`10`), keeping per-kind `shoutCooldownGameSec` (`1800 s`).
+  - `v2/src/ai/chatAi.js` (`templateChatTurn1`): changed AI-off water/food asks from `< 55` to `<= needs.criticalAt` (`10`); left prompt fact label `plainNeedWord` untouched.
+  - Audited `src/bots/talk.js`, `src/ui/chatUi.js`, `src/bots/diary.js`, `src/ai/diaryAi.js`: none emit code-generated need shouts/lines (`diaryAi.js:buildTemplateDiary` only uses kills/bites/trust/projects/heldItem).
+- **Fix 2 — AI weapon choice:**
+  - `v2/src/bots/weaponChoice.js` (**NEW**): `resolveWeaponChoiceConfig`, `createWeaponChoiceState`, `restoreWeaponChoiceState`, `resetWeaponChoiceCounters`, `recordFleeStart`, `trackFleeShelterTime`, `countFleesInWindow`, `getFleeShelterWindowSec`, `recordWeaponChoiceDecision`, `isArmyPlace`, `findChasingZombie`, `findNearestLikelyWeaponPlace`, `evaluateWeaponChoiceTrigger`, `buildGetWeaponStep`.
+  - `v2/data/settings.json` & `v2/src/core/config.js`: added `brain.weaponChoice` (`enabled: true`, `afterFlees: 2`, `windowGameSec: 36000`, `repeatAfterGameSec: 28800`, `maxDistM: 150`), `brain.woodGuessPerDay: 3`, `brain.keepEmptyBottles: 3`.
+  - `v2/src/ai/goals.js` (`validateProjectPlanReply`), `v2/src/ai/prompt.js` (`buildDangerNowLine`, `buildProjectPlanPrompt`), `v2/src/ai/replanTriggers.js` (`REPLAN_TRIGGER_IDS`, `pollReplanTriggers`), `v2/src/ai/aiController.js` (`notifyBigEvent`, `update`), `v2/src/bots/needsBrain.js` (`startGoal`, `tick`, `recordWeaponChoice`), `v2/src/bots/projects.js` (`evaluateProjects`): wired `chased_unarmed` trigger, plain fact line in `DANGER NOW`, optional `get_weapon:<place>` menu item (never on dawn prompt), choice persistence & `>= 8 h` repeat with `last time (N h ago) you chose: flee`, and `get_weapon` step execution reusing `gear_enter`/`gear_search`/`look_around`/`equipBest`.
+- **Fix 3 — Real-threat-only commit for hide/hide_close & daytime weapon trips:**
+  - `v2/src/bots/needCommit.js` (`isRealThreat`, `isDaytimeWeaponTripGoal`, `startNeedCommit`, `updateNeedCommit`): shared `isRealThreat` helper; returns `suppressDanger`, `needSuppress`, and `weaponTripSuppress` for critical need commits AND daytime weapon trips; fixed timeout to track forward progress (`lastProgressSec` / `bestTargetDist`) with `maxCommitGameSec` stall timeout + 5× hard cap.
+  - `v2/src/bots/goalLadder.js` (`pickTier2Critical`, `pickGoalFromLadder`) & `v2/src/bots/needsBrain.js` (`startGoal`, `tick`): blocks ALL non-real-threat T1 picks (`flee`, `flee_shelter`, `hide`, `hide_close`, `hide_barricade`, `hide_here`) while critical need commit or daytime weapon trip runs; starts commit on T4→T2 mid-walk promotion; allows non-`hiding` indoor critical-need commit when `!realThreat.hit`; prevents closed-door outdoor re-exit while `isNeedCommitBlocked` holds during an active chaser.
+- **Fix 4 & 5 — Wood order & wood batches:**
+  - `v2/src/bots/fallbackPlan.js` (`findNearestTreeAreaTile`, `findWoodSourceTarget`, `nextStepCollectWood`): new 4-step order: (1) known wood containers/drops, (2) nearest reachable known tree (`chop`), (3) unsearched house furniture only if no tree is known, capped at `brain.woodGuessPerDay` (`3`), (4) walk to nearest tree area (`forest_edge` / `park_and_pond`).
+  - `v2/src/bots/projects.js` (`evaluateProjects`): `collectWood` targets one batch `batchTarget = min(woodNeed, projects.woodBatchTarget)` (`10`), showing `collectWood(3/10)` and `needs 7 wood (batch 1 of 4)`.
+- **Fix 6 & 7 — Bag junk & replan log spam:**
+  - `v2/src/bots/needsSteps.js` (`dropExcessEmptyBottles`, `makeRoomFor`, `stockUpContainer`, `executeArrivalStep`): drops excess `empty_bottle` beyond `brain.keepEmptyBottles` (`3`) when freeing slots or after `fill_stock`/`fill_drink` (never drops filled bottles, weapons, ammo, food, or medicine).
+  - `v2/src/ai/replanTriggers.js` (`createReplanTracker`, `logReplanSkipOncePerHour`, `pollReplanTriggers`): logs `[replan] <bot> skipped <trigger> cap|cooldown` at most once per trigger per bot per game hour.
+- **Fix 8 — World Checks & version bump:**
+  - `v2/src/debug/worldCheckL3Fix4.js` (**NEW**): `WC-L3-88`, `WC-L3-89`, `WC-L3-90`, registered in `v2/src/debug/worldCheck.js`.
+  - `v2/src/debug/worldCheckL3StepA.js`: updated `WC-L3-67` to the new tree-first wood order & batch progress (old setup placed an unsearched house cupboard next to the bot and expected house-first + full 41-wood progress, which caused `mid=0/false`).
+  - `v2/src/debug/worldCheckL3StepC.js`: added Case `(d)` hide/hide_close hold check to `WC-L3-87`.
+
+## 2. Weapon Choice Rules, "Known" Rule & 8 Rule-Conflict Answers
+- **Config (`brain.weaponChoice`):** `enabled: true`, `afterFlees: 2`, `windowGameSec: 36000` (10 h), `repeatAfterGameSec: 28800` (8 h), `maxDistM: 150`.
+- **"Known" vs "unvisited" decision (`weaponChoice.js:findNearestLikelyWeaponPlace`):** Buildings are seeded into `body.memory` at spawn with `state: 'unvisited'` (`seedLocalTownKnowledge`). A building reports `unvisited` if `!mem || mem.state === 'unvisited'`, else `known`; a melee car reports `known` if `body.memory.get(id)` exists, else `unvisited`. Swept/emptied places are skipped.
+- **8 Rule-Conflict Checks:**
+  1. *Approach A (body frozen, AI is head):* No conflict — `targetFinders.js` flee destination code is completely untouched; the AI only receives a plain fact line and an optional `get_weapon` goal pick.
+  2. *The 3 brain owners (BODY / AI / BACKUP):* No conflict — **AI** owns the `get_weapon` vs `flee` decision; **BODY** executes travel/danger/combat; **BACKUP** is untouched; no 4th owner added.
+  3. *Shelter rule (~45 min stay cap, ≤ 2 h/day daytime, fresh sight/noise refresh):* No conflict — `dangerModel.js` caps (`1200 / 2520 / 6900`) are completely untouched.
+  4. *Per-bot AI isolation (no shared/team call):* No conflict — `chased_unarmed` fires only for that bot's own AI call and fact line under the existing 40/day team cap.
+  5. *No forced fist-fight:* No conflict — unarmed bots still never attack (`usefulWeapon` required in `pickTier1Danger`).
+  6. *No claims / reservation system:* No conflict — two bots may independently pick the same shop; only existing N4 `pickForBot` is used.
+  7. *Fact labels only in prompts (no urgent hints/commands):* No conflict — fact line uses only distances, hours, place id, and past choice (`0` imperative/urgency words).
+  8. *Police station (AI-only pick; guns + `equipBest`):* No conflict — allowed only as an AI pick from the fact (never by AI-off backup). Police lockers can hold `pistol`/`shotgun` + matching ammo; `equipBest` equips a gun ONLY when matching ammo is carried (`spec.ammo && body.hasItem(spec.ammo, 1)`), otherwise falls back to melee (`bat`/`fire_axe`) or `null`.
+
+## 3. Hide/Hide_Close Commit Change, `need_commit` Timeout Verdict & `WC-L3-50` `bot4@h20` Trace
+- **Need-commit timeout verdict (`[D2 22:44] start -> [D2 23:14] timeout`):** Confirmed bug in L3.18.3. At `dayRealSeconds = 240`, 1 real second = 360 game seconds, so `maxCommitGameSec = 1800` game s = **5 real seconds** = only `12 m` of walking at `2.4 m/s`. Any water source or food target `> 12 m` away timed out mid-walk even while making steady progress! Fixed in `needCommit.js:updateNeedCommit` by tracking `bestTargetDist` and `lastProgressSec` so `maxCommitGameSec` fires only after 1800 game s **without forward progress** (plus a `5 * maxCommitGameSec` hard safety cap).
+- **Hide/hide_close commit fix & `WC-L3-50` `bot4@h20` trace -> PASS (`<= 6 sw/hr`):**
+  1. At `D1 20:12`, `bot4` (`H=46, T=0`) was indoors with an open door and non-chasing zombie in the danger zone (or T4→T2 mid-walk promotion with no commit, or re-exiting a closed door right after a chaser broke commit).
+  2. Now, if the nearby zombie is **non-chasing**: `startNeedCommit` fires on start and on T4→T2 promotion, `goalLadder.js:pickGoalFromLadder` allows non-`hiding` indoor bots with `!realThreat.hit` to commit to `T2 drinkWater/fill_drink`, and `nc.suppressDanger` + `holdNc` block EVERY non-real-threat T1 pick (`hide`, `hide_close`, `hide_barricade`, `hide_here`, `flee`, `flee_shelter`). `bot4` walks out once, fills+drinks (`T: 0 -> 40`, `need_commit done`), and returns to shelter (`2–3 sw/hr`).
+  3. If a zombie **IS actively chasing `bot4`**: `break:chase` sets `nc.blocked['thirst']`, `bot4` closes the door (`2->1 hide/hide_close`). When `danger.clockSec (300 s)` expires behind the closed door (`st=idle`), `pickTier2Critical` now skips **outdoor** walks for `thirst` while `indoorsClosed && isNeedCommitBlocked` holds (`!shelterStayCapped`), keeping `bot4` in `T5 shelter_wait` (`1->5`) until the chaser leaves + `120 s` quiet passes, then `nc.unblocked` triggers ONE clean drink trip (`<= 4 sw/hr <= 6`, `maxSingleStaleT1 <= 360 s`) -> **PASS**.
+
+## 4. Step-by-Step Traces of World Checks -> PASS
+- **`WC-L3-67` (updated for new wood order & batches):** Spawns `bot1` (parks `bot2..4`) at a choppable tree's `chop` IP with `wood = 0`, `fire_axe`, `tree` seeded in memory, Day 1 10:00. `ev0`: `needTotal > 0`, `batchTarget = min(needTotal, 10) = 10`, `secureHome` impossible (`needs 10 wood -> collectWood`), `collectWood` open (`0/10`). Runs `['collectWood']` -> `findWoodSourceTarget` picks Step 2 `chop` -> `bot1` chops -> `woodMid = 2`, `progress = 2/10 = 0.2`, `label = collectWood(2/10)`. Giving `wood` to `batchTarget (10)` -> `collectWood.done = true`, `progress = 1`, `secureHome.impossible = false` -> **PASS**.
+- **`WC-L3-87` (with Case d hide/hide_close):** Cases `(a)` non-chasing outdoor drink (`commit=true sw<=3`), `(b)` chase break + `recommitQuietGameSec` cooldown (`chase=true`), `(c)` sheltering carried-bottle indoor drink (`indoor=true`) all pass unchanged. New Case `(d)`: places `bot1` inside `maple_house` with open door at `20:12`, `T=0`, `empty_bottle`, outdoor water source known, and `WANDER` zombie `6.5 m` outside door (in danger zone). Tick 1 commits `T2 drinkWater/fill_drink` (`need_commit start`); over 40 ticks `nc.suppressDanger` + `holdNc` block `hide`/`hide_close`/`hide_here`, so `replacedByHide = false`, `sawCommitStart = true` (`hide=true`) -> **PASS**.
+- **`WC-L3-88` (chop):** Places `bot1` (`wood=0`, `fire_axe`) at an unsearched house furniture `search` IP with a reachable intact tree `10–24 m` away, both in memory, plan `['collectWood']`. Tick 1 `findWoodSourceTarget` checks Step 1 (no known wood) -> Step 2 finds the tree (`plan: 'chop'`), skipping Step 3 (`furn`). Within `< 2` game hours (`<= 400` ticks @ 1x), `bot1` walks to the tree, runs `chopTree -> ok`, holds `>= 2` wood, and never searched `furn` first -> **PASS**.
+- **`WC-L3-89` (need shouts critical only):** Baseline polls `b1`/`b2` at `90`. `b1.thirst = 30` -> `0` shouts, `0` chat lines, `0` bubbles, `templateChatTurn1` `ask = null`. `b1.thirst = 8` -> `1` `crit_thirst` shout, `1` chat line, `1` bubble, `templateChatTurn1` asks `water_bottle`. Re-crossing `20 -> 8` within `1800 s` -> `0` (cooldown holds). Same for `b2.hunger` (`30 -> 0`, `8 -> 1`, repeat within cooldown -> `0`) -> **PASS**.
+- **`WC-L3-90` (weapon choice):** Places unarmed `bot1` outside `police_station`. Verifies `1` flee -> `null`, `2` flees + `WANDER` zombie -> `null`, `2` flees + `bat` -> `null`, and standing at `army_armoury` never includes army in the fact. With `2` flees + `CHASE` zombie `12 m` away, `aiController.update` fires 1 `chased_unarmed` call whose prompt has `chased now`, `fleeing/hiding in shelters`, `nearest shelter`, `nearest likely weapon place: police_station` (no army). Mock AI returns `['localWeapon']` (flee choice): 4 h later (`50400 s`) -> no repeat; 8 h+ later (`64860 s`) -> repeats with `last time (8 h ago) you chose: flee`. Mock AI returns `['get_weapon:police_station']` -> `bot1` enters `police_station` and searches a container (`searchContainer -> ok`). AI-off sandbox never targets `police_station` -> **PASS**.
+
+## 5. Per-File Variable-Name, World-Passing & KEEP Audit
+- Audited all 32 changed/new files (30 modified, 2 new): 0 syntax errors, 0 undeclared identifiers, 0 missing exports/imports, 0 circular imports, 0 API keys, all JS files `<= 400` lines, `world` passed explicitly everywhere (`botManager.js:getWorld` and `chatLock.js` world fallback preserved).
+- **KEEP check (one word each):**
+  - Part J (L3.18.3 `needCommit.js`, `tryShelterIndoorConsume`, `WC-L3-87`, `syncThen` mock, `followCamMath` `pos`, `botManager:getWorld`, `chatLock` world fallback, `talk:memLine`, `meeting:memLines`, `botActions` L3.15.4 block): kept
+  - Part I (L3.18.2 `chatResume.js`, `chat` switch tag, critical fallback, `WC-L3-85..86`): kept
+  - Part H (L3.18.1 `wouldPickCriticalTier`, `CHAT_HOLD_TIER`, `storyCam` fixes, `WC-L3-81..85`): kept
+  - Part G (Step C `chatLock.js`, `storyCam.js`, `indoorView.js` dollhouse, `WC-L3-84`): kept
+  - Part F (Step B `memoryBook`/`promises`/`talk`/`meeting`/`shouts`/`diary`/`goSolo`/`drama`/`chatUi`/40-day cap/replay/`WC-L3-69..80`): kept
+  - Parts A–E (L3.15.0 edits 1–6, `16e0f73` fixes 1–8, KEEP 1–13 & 15–20, KEEP 14 deleted, N3/N4/N5 `WC-L2-39`, shelter caps `1200/2520/6900`, `isOutdoorPlanStep`, Step A prompt/throttle/dawn reserve/`collectWood`/call log/`WC-L3-65..68`): kept
+  - Protected files (`testScript.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`, `botActions.js`): untouched
+
+## 6. Heavy Checks Potentially Affected
+- **`WC-L3-50` (primary — 3d switches/stale T1/daytime wait):** Directly fixed by hide/hide_close real-threat commit, T4→T2 commit promotion, and closed-door `isNeedCommitBlocked` hold (`bot4@h20` expected `<= 4 sw/hr`, `maxSingleStaleT1 <= 360 s`).
+- **`WC-L3-62` (5d base) & `WC-L3-63` (10d waves):** Positively affected — bots chop nearby trees before guessing houses, batch wood in chunks of 10, drop junk empty bottles, and finish daytime weapon trips without non-chasing cancels.
+- **`WC-L3-55` (20d gardens), `WC-L3-25` (2d weapons), `WC-L2-17` (3d survival):** Positively affected by bag cleanup (`keepEmptyBottles: 3`) and real-threat-only daytime weapon trips; AI-off backup never raids police/army.

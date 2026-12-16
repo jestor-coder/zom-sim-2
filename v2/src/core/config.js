@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.18.3',
+  version: 'v2.L3.18.4',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -224,7 +224,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
       hpCriticalAt: 25, hpLowAt: 60, shelterHour: 19, shelterLeadHours: 1,
       maxTierSwitchesPerHour: 6, guardedTargetM: 12, commitMinTicks: 10,
     },
+    woodGuessPerDay: 3,
+    keepEmptyBottles: 3,
     needCommit: { enabled: true, satisfiedAbove: 25, breakAttackRangeM: 2.0, recommitQuietGameSec: 120, maxCommitGameSec: 1800 },
+    weaponChoice: { enabled: true, afterFlees: 2, windowGameSec: 36000, repeatAfterGameSec: 28800, maxDistM: 150 },
   },
   ai: {
     storageKey: 'zombieSim_aiSettings_v1',
@@ -388,3 +391,4 @@ function deepMerge(base, override) {
 export function createConfig(rawSettings = {}) {
   return deepMerge(DEFAULT_SETTINGS, rawSettings);
 }
+

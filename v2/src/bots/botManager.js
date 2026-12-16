@@ -289,7 +289,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
 
   function getSnapshot(zombieManager = null) {
     const snap = {
-      version: config?.version || 'v2.L3.18.3',
+      version: config?.version || 'v2.L3.18.4',
       spawned,
       brainType: activeBrainType,
       elapsedGameSec,
@@ -383,3 +383,4 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
   if (socialSystem) socialSystem.setBotManager(api);
   return api;
 }
+

@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.18.3",
+  "version": "v2.L3.18.4",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -2562,6 +2562,15 @@
       "breakAttackRangeM": 2.0,
       "recommitQuietGameSec": 120,
       "maxCommitGameSec": 1800
+    },
+    "woodGuessPerDay": 3,
+    "keepEmptyBottles": 3,
+    "weaponChoice": {
+      "enabled": true,
+      "afterFlees": 2,
+      "windowGameSec": 36000,
+      "repeatAfterGameSec": 28800,
+      "maxDistM": 150
     }
   },
   "world": {

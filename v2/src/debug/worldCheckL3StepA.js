@@ -138,7 +138,7 @@ export function checkL3StepATriggers(options = {}) {
   };
 }
 
-// === WC-L3-67: COLLECT_WOOD RISES WOOD COUNT, MATCHES PROGRESS/DONE & UNBLOCKS SECURE_HOME ===
+// === WC-L3-67: COLLECT_WOOD NEW ORDER (TREE/KNOWN WOOD BEFORE HOUSE GUESS) & BATCH PROGRESS ===
 export function checkL3StepACollectWood(options = {}) {
   const sb = makeL3Sandbox({ ...options, seed: 1337 }, 0);
   if (!sb) return { pass: false, details: 'rawMap missing' };
@@ -150,29 +150,28 @@ export function checkL3StepACollectWood(options = {}) {
   clock.setTime({ day: 1, hour: 10, minute: 0 });
 
   const home = world.objectsWith(TAGS.HOME_BASE)[0] || world.objectsWith(TAGS.BUILDING)[0];
-  const woodCont = world.objectsWith(TAGS.LOOTABLE).find(
-    (o) => o.kind === 'furniture' && o.props?.buildingId && /(?:house|maple_house)/i.test(o.props.buildingId) && o.props?.locked !== true && o.interactionPoints?.search
-  );
-  if (!home || !woodCont) return { pass: false, details: 'missing home or house container' };
+  const tree = world.objectsWith(TAGS.CHOPPABLE).find((t) => t.props?.alive !== false && t.interactionPoints?.chop);
+  if (!home || !tree) return { pass: false, details: 'missing home or choppable tree' };
 
-  world.putInContainer(woodCont.id, 'wood', 4, { silent: true });
   while (bot.hasItem('wood', 1)) bot.removeItem('wood', 1);
   bot.addItem('fire_axe', 1); equipBest(bot, config);
   bot.hunger = 95; bot.thirst = 95; bot.energy = 95; bot.fear = 0;
 
-  const ip = woodCont.interactionPoints.search;
+  const ip = tree.interactionPoints.chop;
   const pos = world.tileToWorldCenter(ip.tx, ip.tz);
   bot.x = pos.x; bot.z = pos.z; bot.clearPath();
-  bot.memory.seed({ id: woodCont.id, kind: 'cupboard', x: woodCont.pose.x, z: woodCont.pose.z, state: 'has_loot', buildingId: woodCont.props.buildingId, lootable: true, seenAt: 0 });
+  bot.memory.seed({ id: tree.id, kind: 'tree', x: tree.pose.x, z: tree.pose.z, state: 'intact', seenAt: 0 });
 
   const brain = bots.getBotBrain(bot.id);
+  const batchCap = Math.max(4, Math.floor(Number(config?.projects?.woodBatchTarget ?? 10)));
   const ev0 = evaluateProjects(bot, world, brain.serialize(), config, { checkFeasibility: true });
   const needTotal = ev0.forecast.homeSec.woodNeeded;
+  const batchTarget = Math.min(needTotal, batchCap);
   const secImpBefore = Boolean(ev0.byId.get('secureHome')?.impossible && /needs \d+ wood -> collectWood/.test(ev0.byId.get('secureHome')?.impossibleReason || ''));
   const cwBeforeOk = ev0.byId.get('collectWood')?.done === false && ev0.byId.get('collectWood')?.progress() === 0 && !ev0.byId.get('collectWood')?.impossible;
 
-  // Run collectWood steps for a short time -> wood count rises
-  brain.setAiProjectPlan(['collectWood'], 1, 'gather wood');
+  // Run collectWood -> chops known tree first and wood count rises
+  brain.setAiProjectPlan(['collectWood'], 1, 'gather wood batch');
   clock.setSpeed(1);
   for (let i = 0; i < 150; i += 1) {
     clock.advance(0.05);
@@ -181,30 +180,24 @@ export function checkL3StepACollectWood(options = {}) {
   }
   const woodMid = bot.countItem('wood');
   const evMid = evaluateProjects(bot, world, brain.serialize(), config, { checkFeasibility: true });
-  const expectedProg = needTotal > 0 ? Math.min(1, woodMid / needTotal) : 1;
+  const expectedProg = batchTarget > 0 ? Math.min(1, woodMid / batchTarget) : 1;
   const midProgOk = woodMid > 0 && Math.abs(evMid.byId.get('collectWood').progress() - expectedProg) < 0.001 &&
-    evMid.byId.get('collectWood').done === (woodMid >= needTotal);
+    evMid.byId.get('collectWood').done === (woodMid >= batchTarget) &&
+    evMid.byId.get('collectWood').label() === `collectWood(${woodMid}/${batchTarget})`;
 
-  // Give wood >= need -> collectWood done=true & secureHome becomes possible
-  const addQty = Math.max(0, needTotal - woodMid);
+  // Give wood >= batchTarget -> batch collectWood done=true & secureHome becomes possible
+  const addQty = Math.max(0, batchTarget - woodMid);
   for (let k = 0; k < addQty; k += 1) bot.addItem('wood', 1);
-  // If 8-slot pack capped wood below needTotal, drop non-wood items to fit full needTotal
-  while (bot.countItem('wood') < needTotal) {
-    const spare = bot.getInventory().find((s) => s.item !== 'wood');
-    if (!spare) break;
-    bot.removeItem(spare.item, spare.qty);
-    bot.addItem('wood', Math.min(10, needTotal - bot.countItem('wood')));
-  }
   const evAfter = evaluateProjects(bot, world, brain.serialize(), config, { checkFeasibility: true });
   const cwDoneAfter = evAfter.byId.get('collectWood').done === true && evAfter.byId.get('collectWood').progress() === 1;
   const secPossibleAfter = !evAfter.byId.get('secureHome').impossible;
 
-  const pass = needTotal > 0 && secImpBefore && cwBeforeOk && midProgOk && cwDoneAfter && secPossibleAfter;
+  const pass = needTotal > 0 && batchTarget > 0 && secImpBefore && cwBeforeOk && midProgOk && cwDoneAfter && secPossibleAfter;
   return {
     pass,
     details: pass
-      ? `wood 0->${woodMid}/${needTotal} (prog=${expectedProg.toFixed(2)}), wood>=${needTotal}->collectWood done & secureHome possible`
-      : `need=${needTotal} imp0=${secImpBefore} cw0=${cwBeforeOk} mid=${woodMid}/${midProgOk} done=${cwDoneAfter} secOk=${secPossibleAfter}`,
+      ? `wood 0->${woodMid}/${batchTarget} (batch of ${needTotal}, prog=${expectedProg.toFixed(2)}), wood>=${batchTarget}->collectWood done & secureHome possible`
+      : `need=${needTotal} batch=${batchTarget} imp0=${secImpBefore} cw0=${cwBeforeOk} mid=${woodMid}/${midProgOk} done=${cwDoneAfter} secOk=${secPossibleAfter}`,
   };
 }
 
@@ -240,7 +233,7 @@ export function checkL3StepADownloadLog(options = {}) {
   }
 
   const dl = bots.botLog.formatDownloadLog({
-    version: 'v2.L3.18.3', seed: 1337, mapId: world.getMapInfo().id,
+    version: 'v2.L3.18.4', seed: 1337, mapId: world.getMapInfo().id,
     aiDebugText: ctrl.formatDebugText(), config: testCfg,
   });
   const callLines = dl.split('\n').filter((ln) => /^\s+\[D\d+\s+\d{2}:\d{2}\]\s+bot[12]\s+\S+\s+plan=\S+\s+tok=\d+\/\d+\s+\d+ms\s+(?:ok|error:)/.test(ln));
@@ -263,3 +256,4 @@ export function runL3StepAChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-67', 'L3: Step A collectWood raises wood, matches progress/done & unblocks secureHome', () => checkL3StepACollectWood(options)));
   results.push(runCheck('WC-L3-68', 'L3: Step A Download Log lists >13 per-bot AI calls 1-line each with 0 keys', () => checkL3StepADownloadLog(options)));
 }
+

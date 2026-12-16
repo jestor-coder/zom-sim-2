@@ -189,7 +189,7 @@ export function checkL3MoveFailLogging(options = {}) {
   log.record(world.getTime(), bot.id, 'moveTo', `${badTile.tx},${badTile.tz}`, {
     ...mv, targetId: 'furn_bad_test', fromTile: ent, toTile: badTile, goal: 'gearUp',
   });
-  const text = log.formatDownloadLog({ version: 'v2.L3.18.3', seed: 1341, mapId: world.getMapInfo().id, config });
+  const text = log.formatDownloadLog({ version: 'v2.L3.18.4', seed: 1341, mapId: world.getMapInfo().id, config });
 
   const hasDetailLine = text.includes('bot1 moveTo FAIL furn_bad_test') &&
     text.includes(`(${ent.tx},${ent.tz})->(-5,-5)`) &&
@@ -212,3 +212,4 @@ export function runL3Fix3Checks(results, runCheck, options) {
   results.push(runCheck('WC-L3-40', 'L3: critical thirst (0 bottles) targets known water source over cars/drops', () => checkL3CriticalThirstTargetsWaterSource(options)));
   results.push(runCheck('WC-L3-41', 'L3: moveTo FAIL logs bot/target/from->to/reason & Anomalies by-reason summary', () => checkL3MoveFailLogging(options)));
 }
+

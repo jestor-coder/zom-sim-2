@@ -52,6 +52,7 @@ function buildDangerNowLine(body, world, nowSec, config, ctxOrObs) {
   if (hp < maxHp) parts.push(`HP ${hp}/${maxHp}`);
   if (ctxOrObs?.bittenToday) parts.push('bitten today');
   else if (ctxOrObs?.bittenYesterday || String(ctxOrObs?.yesterday || '').includes('bitten=yes')) parts.push('bitten yesterday');
+  if (ctxOrObs?.weaponChoiceFact) parts.push(String(ctxOrObs.weaponChoiceFact).trim());
   return parts.length ? `DANGER NOW: ${parts.join('; ')}` : '';
 }
 
@@ -173,7 +174,10 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
     else if (p.impossible) impossibleItems.push(`${id} (${p.impossibleReason || 'unavailable'})`);
     else pickIds.push(id);
   }
-  const menuIds = pickIds.length ? pickIds : ids;
+  const baseMenu = pickIds.length ? pickIds : ids;
+  const menuIds = ctxOrObs?.weaponChoiceFact
+    ? [...baseMenu, ctxOrObs.weaponChoicePlace ? `get_weapon:${ctxOrObs.weaponChoicePlace}` : 'get_weapon']
+    : baseMenu;
   const statusParts = [];
   if (doneIds.length) statusParts.push(`DONE: ${doneIds.join(', ')}`);
   if (impossibleItems.length) statusParts.push(`NOT POSSIBLE NOW: ${impossibleItems.join('; ')}`);
@@ -206,4 +210,5 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
   ];
   return lines.join('\n');
 }
+
 

@@ -131,57 +131,144 @@ export function buildBackupEveningHomeGoal(body, world, curTile, state, config, 
 }
 
 const WOOD_BLDG_RE = /(?:house|maple_house|hardware|garage|warehouse)/i;
+const TREE_PLACE_RE = /(?:forest|park|wood|tree)/i;
 
-// === FIND_WOOD_SOURCE_TARGET (Task 3: houses/containers/drops first, then trees; KEEP N4 pickForBot) ===
+function getWoodGuessesToday(state, world) {
+  const day = Math.max(1, Math.floor(Number(world?.getTime?.()?.day ?? 1)));
+  if (!state) return 0;
+  return state.woodGuessDay === day ? Math.max(0, Math.floor(Number(state.woodGuessCount || 0))) : 0;
+}
+
+// Step 4: nearest walkable tile in a tree area (forest_edge / park_and_pond / any map place with trees)
+export function findNearestTreeAreaTile(body, world, curTile, state = null, config = null) {
+  if (!body || !world || !curTile) return null;
+  const nowSec = Number(state?.gameTimeSec ?? 0);
+  const { size, tileSizeM } = world.getMapInfo();
+  const cands = [];
+  for (const pl of (world.getPlaces?.() || [])) {
+    if (!pl?.bounds) continue;
+    const tagStr = Array.isArray(pl.tags) ? pl.tags.join(' ') : '';
+    if (!TREE_PLACE_RE.test(`${pl.id || ''} ${pl.name || ''} ${tagStr}`)) continue;
+    const { tx, tz, w, d } = pl.bounds;
+    const cx = (tx + w * 0.5) * tileSizeM;
+    const cz = (tz + d * 0.5) * tileSizeM;
+    cands.push({ id: pl.id, bounds: pl.bounds, dist: Math.hypot(cx - body.x, cz - body.z) });
+  }
+  cands.sort((a, b) => a.dist - b.dist);
+  for (const pl of cands) {
+    const { tx, tz, w, d } = pl.bounds;
+    const samples = [];
+    const stepX = Math.max(1, Math.floor(w / 4));
+    const stepZ = Math.max(1, Math.floor(d / 4));
+    for (let z = tz; z < tz + d; z += stepZ) {
+      for (let x = tx; x < tx + w; x += stepX) {
+        if (!world.inBounds(x, z) || !world.isWalkable(x, z)) continue;
+        if (x === curTile.tx && z === curTile.tz) continue;
+        const c = world.tileToWorldCenter(x, z);
+        samples.push({ tx: x, tz: z, dist: Math.hypot(c.x - body.x, c.z - body.z) });
+      }
+    }
+    samples.sort((a, b) => a.dist - b.dist);
+    for (const s of samples.slice(0, 8)) {
+      if (!isGuardedByZombie(body, world, s, nowSec, config).guarded && isReachable(world, curTile, s)) {
+        return { id: null, ip: { tx: s.tx, tz: s.tz }, plan: 'explore', treeArea: pl.id };
+      }
+    }
+  }
+  const grid = world.getTerrainGrid?.();
+  if (Array.isArray(grid)) {
+    const tCands = [];
+    for (let z = 2; z < size - 2; z += 3) {
+      for (let x = 2; x < size - 2; x += 3) {
+        if ((grid[z][x] !== 'forest_edge' && grid[z][x] !== 'park') || !world.isWalkable(x, z)) continue;
+        if (x === curTile.tx && z === curTile.tz) continue;
+        const c = world.tileToWorldCenter(x, z);
+        tCands.push({ tx: x, tz: z, dist: Math.hypot(c.x - body.x, c.z - body.z) });
+      }
+    }
+    tCands.sort((a, b) => a.dist - b.dist);
+    for (const s of tCands.slice(0, 10)) {
+      if (!isGuardedByZombie(body, world, s, nowSec, config).guarded && isReachable(world, curTile, s)) {
+        return { id: null, ip: { tx: s.tx, tz: s.tz }, plan: 'explore', treeArea: 'forest_edge' };
+      }
+    }
+  }
+  return null;
+}
+
+// === FIND_WOOD_SOURCE_TARGET (Fix 4: 1. known wood -> 2. known tree -> 3. capped house guess -> 4. tree area) ===
 export function findWoodSourceTarget(body, world, curTile, isBlk, state = null, config = null, opts = null) {
   if (!body?.memory || !world) return null;
   const nowSec = Number(state?.gameTimeSec ?? 0);
   const indoorsBldgId = opts?.indoorsBldgId || null;
   const skipped = (id) => Boolean(!id || isAvoided(state, id, nowSec) || (typeof isBlk === 'function' && isBlk(id)));
-  const contCands = [];
+
+  // 1. Containers or floor drops KNOWN to hold wood
+  const knownWood = [];
+  const guessConts = [];
   for (const e of body.memory.recall(null, body)) {
     if (skipped(e.id) || e.state === 'empty' || e.state === 'broken' || e.state === 'locked') continue;
     const obj = world.getObject(e.id);
     if (!obj || !obj.tags?.includes(TAGS.LOOTABLE) || obj.props?.locked === true) continue;
     const hasWoodMem = Array.isArray(e.contents) && e.contents.some((c) => c && c.item === 'wood' && c.qty > 0);
-    if (e.searched && !hasWoodMem) continue;
     const isDropWood = obj.kind === 'floor_drop' && Array.isArray(obj.props?.contents) && obj.props.contents.some((c) => c.item === 'wood' && c.qty > 0);
-    const bId = obj.props?.buildingId || e.buildingId || '';
-    if (!hasWoodMem && !isDropWood && !WOOD_BLDG_RE.test(`${bId} ${e.id}`)) continue;
-    const ip = getTargetIp(world, e.id, ['search']);
-    if (!ip || isGuardedByZombie(body, world, ip, nowSec, config).guarded || !isReachable(world, curTile, ip)) continue;
     const dist = Math.hypot((Number(e.x) || 0) - body.x, (Number(e.z) || 0) - body.z);
-    contCands.push({ id: e.id, ip, plan: 'search_wood', prio: (hasWoodMem || isDropWood) ? 0 : 1, dist });
-  }
-  if (contCands.length) {
-    contCands.sort((a, b) => (a.prio !== b.prio ? a.prio - b.prio : a.dist - b.dist));
-    return pickForBot(contCands, body);
-  }
-  const bldgCands = [];
-  for (const bE of body.memory.recall('building', body)) {
-    if ((indoorsBldgId && bE.id === indoorsBldgId) || skipped(bE.id) || bE.swept || bE.state === 'swept' || state?.sweptBuildings?.[bE.id]) continue;
-    const bObj = world.getObject(bE.id);
-    if (!bObj || bObj.props?.locked === true || !WOOD_BLDG_RE.test(`${bE.id} ${bObj.props?.category || ''}`)) continue;
-    for (const d of (bObj.props?.doors || [])) {
-      if (d.locked || !d.insideTile) continue;
-      const dObj = d.id ? world.getObject(d.id) : null;
-      if (dObj && (dObj.props?.locked || dObj.props?.state === 'barricaded' || dObj.props?.boarded)) continue;
-      const ip = { tx: d.insideTile.tx, tz: d.insideTile.tz };
-      if (!isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) {
-        bldgCands.push({ id: bE.id, ip, plan: 'gear_enter', dist: Math.hypot((Number(bE.x) || 0) - body.x, (Number(bE.z) || 0) - body.z) });
-        break;
+    if (hasWoodMem || isDropWood) {
+      const ip = getTargetIp(world, e.id, ['search']);
+      if (ip && !isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) {
+        knownWood.push({ id: e.id, ip, plan: 'search_wood', dist });
       }
+    } else if (!e.searched) {
+      const bId = obj.props?.buildingId || e.buildingId || '';
+      if (WOOD_BLDG_RE.test(`${bId} ${e.id}`)) guessConts.push({ id: e.id, dist });
     }
   }
-  bldgCands.sort((a, b) => a.dist - b.dist);
-  if (bldgCands.length && bldgCands[0].dist <= 30) return pickForBot(bldgCands, body);
+  if (knownWood.length) {
+    knownWood.sort((a, b) => a.dist - b.dist);
+    return pickForBot(knownWood, body);
+  }
+
+  // 2. Nearest reachable known tree (chop)
   const tree = findTreeTarget(body, world, curTile, isBlk, config, state);
   if (tree) return { id: tree.id, ip: tree.ip, plan: 'chop' };
-  if (bldgCands.length) return pickForBot(bldgCands, body);
-  return null;
+
+  // 3. Unsearched house furniture guess ONLY if no tree is known & under brain.woodGuessPerDay cap (3)
+  const anyTreeKnown = body.memory.recall('tree', body).some((t) => t.state === 'intact');
+  const guessCap = Math.max(0, Math.floor(Number(config?.brain?.woodGuessPerDay ?? 3)));
+  if (!anyTreeKnown && getWoodGuessesToday(state, world) < guessCap) {
+    guessConts.sort((a, b) => a.dist - b.dist);
+    const validGuess = [];
+    for (const c of guessConts.slice(0, 12)) {
+      const ip = getTargetIp(world, c.id, ['search']);
+      if (ip && !isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) {
+        validGuess.push({ id: c.id, ip, plan: 'search_wood', dist: c.dist, isWoodGuess: true });
+      }
+    }
+    if (validGuess.length) return pickForBot(validGuess, body);
+    const bldgCands = [];
+    for (const bE of body.memory.recall('building', body)) {
+      if ((indoorsBldgId && bE.id === indoorsBldgId) || skipped(bE.id) || bE.swept || bE.state === 'swept' || state?.sweptBuildings?.[bE.id]) continue;
+      const bObj = world.getObject(bE.id);
+      if (!bObj || bObj.props?.locked === true || !WOOD_BLDG_RE.test(`${bE.id} ${bObj.props?.category || ''}`)) continue;
+      for (const d of (bObj.props?.doors || [])) {
+        if (d.locked || !d.insideTile) continue;
+        const dObj = d.id ? world.getObject(d.id) : null;
+        if (dObj && (dObj.props?.locked || dObj.props?.state === 'barricaded' || dObj.props?.boarded)) continue;
+        const ip = { tx: d.insideTile.tx, tz: d.insideTile.tz };
+        if (!isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) {
+          bldgCands.push({ id: bE.id, ip, plan: 'gear_enter', dist: Math.hypot((Number(bE.x) || 0) - body.x, (Number(bE.z) || 0) - body.z), isWoodGuess: true });
+          break;
+        }
+      }
+    }
+    if (bldgCands.length) { bldgCands.sort((a, b) => a.dist - b.dist); return pickForBot(bldgCands, body); }
+  }
+
+  // 4. Walk to the nearest tree area (forest_edge / park_and_pond) so trees enter memory; then step 2
+  return findNearestTreeAreaTile(body, world, curTile, state, config);
 }
 
-// === NEXT_STEP_COLLECT_WOOD (Task 3: outdoor T5 work, obeys shelter wait) ===
+// === NEXT_STEP_COLLECT_WOOD (Task 3 + Fix 4: outdoor T5 work, obeys shelter wait) ===
 export function nextStepCollectWood(ctx, homeSec, isBlk) {
   const { body, world, curTile, state, config } = ctx;
   if (ctx.inShelterWin || ctx.isNight || ctx.dangerClockRunning) return null;
@@ -191,7 +278,8 @@ export function nextStepCollectWood(ctx, homeSec, isBlk) {
   if (src) {
     return {
       tier: 5, name: src.plan === 'chop' ? 'gatherWood' : 'collectWood', score: 48,
-      need: 'wood', needVal: woodQty, targetId: src.id, ip: src.ip, plan: src.plan, projectId: 'collectWood',
+      need: 'wood', needVal: woodQty, targetId: src.id, ip: src.ip, plan: src.plan,
+      ...(src.isWoodGuess ? { isWoodGuess: true } : {}), projectId: 'collectWood',
     };
   }
   return breakOutGoal(world, curTile, ctx.indoors, 'wood', woodQty, 40, 5) || null;

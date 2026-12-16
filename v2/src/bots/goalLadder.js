@@ -181,9 +181,9 @@ export function pickTier1Danger(ctx) {
   return { tier: 1, name: 'hide', score: 50, need: 'danger', needVal: dVal, targetId: indoors?.id || null, doorId: null, ip: null, plan: 'hide_here' };
 }
 
-// === TIER 2: CRITICAL NEEDS (B22 / P33 / KEEP fix 4) ===
+// === TIER 2: CRITICAL NEEDS (B22 / P33 / KEEP fix 4; Fix 3 skips outdoor exit while chaser cooldown holds) ===
 export function pickTier2Critical(ctx) {
-  const { body, cfg, lc } = ctx;
+  const { body, cfg, lc, state, config, indoorsClosed } = ctx;
   const critT = body.thirst <= cfg.criticalAt;
   const critH = body.hunger <= cfg.criticalAt;
   const hasHealItem = body.countItem('bandage') > 0 || body.countItem('medkit') > 0;
@@ -192,8 +192,9 @@ export function pickTier2Critical(ctx) {
     if (heal) return heal;
   }
   if (!critT && !critH) return null;
-  if (critT && (!critH || body.thirst <= body.hunger)) return buildDrinkGoal(ctx, 2, 100 - body.thirst);
-  return buildEatGoal(ctx, 2, 100 - body.hunger);
+  const okOut = (g, need) => (g && !(indoorsClosed && !state?.shelterStayCapped && isNeedCommitBlocked(state, need, state.gameTimeSec, config) && isOutdoorPlanStep(g, ctx)) ? g : null);
+  if (critT && (!critH || body.thirst <= body.hunger)) return okOut(buildDrinkGoal(ctx, 2, 100 - body.thirst), 'thirst') || (critH ? okOut(buildEatGoal(ctx, 2, 100 - body.hunger), 'hunger') : null);
+  return okOut(buildEatGoal(ctx, 2, 100 - body.hunger), 'hunger') || (critT ? okOut(buildDrinkGoal(ctx, 2, 100 - body.thirst), 'thirst') : null);
 }
 
 // === TIER 3: SAFETY & REST (B24, B25 home-by-dark 19:00, B26 stationary night door, N5 errand hold) ===
@@ -316,7 +317,7 @@ export function pickGoalFromLadder(body, world, rng, cfg, state, isBlacklisted, 
   const ctx = buildLadderCtx(body, world, rng, cfg, state, isBlacklisted, config, visitedSet, botLog, preDanger);
   const ncOn = resolveNeedCommitConfig(config).enabled;
   const skipT1 = Boolean(needCommitInfo?.suppressDanger);
-  if (!skipT1 && ncOn && !ctx.indoors && needCommitInfo && !needCommitInfo.realThreat?.hit && ((body.thirst <= cfg.criticalAt && !body.hasItem('water_bottle', 1) && !isNeedCommitBlocked(state, 'thirst', state.gameTimeSec, config)) || (body.hunger <= cfg.criticalAt && !body.hasItem('food', 1) && !isNeedCommitBlocked(state, 'hunger', state.gameTimeSec, config)))) {
+  if (!skipT1 && ncOn && state.step !== 'hiding' && needCommitInfo && !needCommitInfo.realThreat?.hit && ((body.thirst <= cfg.criticalAt && !body.hasItem('water_bottle', 1) && !isNeedCommitBlocked(state, 'thirst', state.gameTimeSec, config)) || (body.hunger <= cfg.criticalAt && !body.hasItem('food', 1) && !isNeedCommitBlocked(state, 'hunger', state.gameTimeSec, config)))) {
     const t2 = pickTier2Critical(ctx);
     if (t2 && getCriticalNeedKind(t2)) return t2;
   }
@@ -372,7 +373,6 @@ export function wouldPickCriticalTier(body, world, state, ctx = {}) {
   const ladderCtx = buildLadderCtx(body, world, null, cfg, dummyState, typeof ctx.isBlacklisted === 'function' ? ctx.isBlacklisted : (() => false), config, null, null, null, {
     nowSec, justBitten: Boolean(ctx.justBitten), zombies: ctx.zombies, partnerIds: ctx.partnerIds,
   });
-
   const t1 = pickTier1Danger(ladderCtx);
   if (t1) return { break: true, tier: 1, goalName: t1.name, goal: t1, reason: `T1:${t1.name}` };
   const t2 = pickTier2Critical(ladderCtx);
@@ -380,7 +380,6 @@ export function wouldPickCriticalTier(body, world, state, ctx = {}) {
   // Critical thirst/hunger is always T2 even when no target is currently known/reachable
   if (body.thirst <= cfg.criticalAt) return { break: true, tier: 2, goalName: 'critical_thirst', reason: 'T2:critical_thirst' };
   if (body.hunger <= cfg.criticalAt) return { break: true, tier: 2, goalName: 'critical_hunger', reason: 'T2:critical_hunger' };
-
   // Extra input 1: bot took damage since lock started
   if (Number.isFinite(ctx.startHp) && body.hp < ctx.startHp - 0.01) return { break: true, tier: 1, goalName: 'flee', reason: 'T1:flee' };
   // Extra input 2: barricade broken or base breached at bot's home base
@@ -394,6 +393,6 @@ export function wouldPickCriticalTier(body, world, state, ctx = {}) {
     if (o.hp <= ladderCtx.lc.hpCriticalAt) return true;
     return ctx.getBotGoal?.(o.id)?.tier === 1 && liveZs.some((z) => Math.hypot(z.x - o.x, z.z - o.z) <= ladderCtx.dCfg.chaseEnterM);
   })) return { break: true, tier: 1, goalName: 'flee', reason: 'T1:flee' };
-
   return { break: false, tier: null, goalName: null, reason: null };
 }
+

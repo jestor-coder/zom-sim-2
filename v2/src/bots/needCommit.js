@@ -1,8 +1,8 @@
 // === NEED_COMMIT ===
-// Critical-need commitment (Task 1) + shelter-first indoor drink/eat helper (Task 2).
-// Once a bot sets off on a T2 critical drink/eat goal, only a real threat (chasing THIS bot,
-// non-starvation damage/bite, or zombie within breakAttackRangeM) breaks the commit, and the
-// same need waits recommitQuietGameSec after the real threat is gone before re-committing.
+// Critical-need commitment + daytime weapon-trip real-threat-only commit + shelter-first indoor drink/eat.
+// Shared isRealThreat(body, ctx, config) blocks EVERY non-real-threat T1 pick (flee, flee_shelter,
+// hide, hide_close, hide_barricade, hide_here) while a critical need commit or daytime weapon trip runs.
+// Timeout tracks forward walking progress (maxCommitGameSec stalled or 5x hard cap) so >12m walks finish.
 // Zero Three.js, zero DOM, zero window.
 
 import { TAGS } from '../world/worldIndex.js';
@@ -14,6 +14,9 @@ import { makeRoomFor } from './needsSteps.js';
 
 const CHASE_STATES = new Set(['CHASE', 'ATTACK', 'BREAK_BARRICADE', 'ENTER_OPENING']);
 const COMMITTABLE_PLANS = new Set(['fill_drink', 'drink_source', 'search_drink', 'search_eat', 'harvest_garden', 'food_enter']);
+const WEAPON_TRIP_PROJECTS = new Set(['localWeapon', 'weapon', 'gearUpgrade', 'get_weapon']);
+const WEAPON_TRIP_NAMES = new Set(['gearUp', 'upgradeGear', 'getWeapon', 'get_weapon']);
+const WEAPON_TRIP_PLANS = new Set(['gear_search', 'gear_enter']);
 
 export function resolveNeedCommitConfig(config = null) {
   const nc = config?.brain?.needCommit || {};
@@ -34,9 +37,12 @@ export function restoreNeedCommitState(data) {
   const out = createNeedCommitState();
   if (!data || typeof data !== 'object') return out;
   if (data.active && typeof data.active === 'object' && data.active.need) {
+    const started = Number(data.active.startedAtSec ?? 0);
     out.active = {
       need: data.active.need === 'hunger' ? 'hunger' : 'thirst',
-      startedAtSec: Number(data.active.startedAtSec ?? 0),
+      startedAtSec: started,
+      lastProgressSec: Number.isFinite(data.active.lastProgressSec) ? Number(data.active.lastProgressSec) : started,
+      bestTargetDist: Number.isFinite(data.active.bestTargetDist) ? Number(data.active.bestTargetDist) : null,
       targetId: data.active.targetId ? String(data.active.targetId) : null,
       plan: data.active.plan ? String(data.active.plan) : null,
     };
@@ -67,6 +73,22 @@ export function getCriticalNeedKind(picked) {
   return null;
 }
 
+export function isDaytimeWeaponTripGoal(goal, world = null, config = null) {
+  if (!goal) return false;
+  const isWpnGoal = Boolean(
+    WEAPON_TRIP_PROJECTS.has(goal.projectId) ||
+    WEAPON_TRIP_NAMES.has(goal.name) ||
+    WEAPON_TRIP_PLANS.has(goal.plan)
+  );
+  if (!isWpnGoal) return false;
+  const t = world?.getTime?.();
+  if (!t) return true;
+  const dawn = Number(config?.time?.dawn ?? 6);
+  const shelterHour = Number(config?.brain?.ladder?.shelterHour ?? 19);
+  const hourFloat = Number.isFinite(t.hourFloat) ? t.hourFloat : (Number(t.hour ?? 8) + Number(t.minute ?? 0) / 60);
+  return !t.isNight && hourFloat >= dawn && hourFloat < shelterHour;
+}
+
 export function isNeedCommitBlocked(state, need, nowSec = null, config = null) {
   const ncCfg = resolveNeedCommitConfig(config);
   if (!ncCfg.enabled || !state?.needCommit?.blocked || !need) return false;
@@ -76,8 +98,9 @@ export function isNeedCommitBlocked(state, need, nowSec = null, config = null) {
   return (now - rec.lastRealThreatSec) < ncCfg.recommitQuietGameSec;
 }
 
-// === DETECT_REAL_THREAT (only damage/bite, zombie <= breakAttackRangeM, or zombie chasing THIS bot) ===
-export function detectRealThreat(body, ctx = {}, config = null) {
+// === IS_REAL_THREAT (shared by critical need commit AND daytime weapon trips) ===
+// Real threat = non-starvation damage/bite, zombie <= breakAttackRangeM (2.0m), or zombie chasing THIS bot.
+export function isRealThreat(body, ctx = {}, config = null) {
   if (!body || body.dead) return { hit: false, reason: null };
   const ncCfg = resolveNeedCommitConfig(config);
   const dCfg = resolveDangerConfig(config);
@@ -110,6 +133,8 @@ export function detectRealThreat(body, ctx = {}, config = null) {
   return { hit: false, reason: null };
 }
 
+export const detectRealThreat = isRealThreat;
+
 export function startNeedCommit(state, body, picked, world, botLog, config = null) {
   const ncCfg = resolveNeedCommitConfig(config);
   if (!ncCfg.enabled || !state || !body) return false;
@@ -120,14 +145,22 @@ export function startNeedCommit(state, body, picked, world, botLog, config = nul
   if (val > critAt) return false;
   state.needCommit ||= createNeedCommitState();
   if (isNeedCommitBlocked(state, need, state.gameTimeSec, config)) return false;
+  const nowSec = Number(state.gameTimeSec ?? 0);
+  const initDist = (picked.ip && world)
+    ? (() => { const c = world.tileToWorldCenter(picked.ip.tx, picked.ip.tz); return Math.hypot(body.x - c.x, body.z - c.z); })()
+    : null;
   if (state.needCommit.active && state.needCommit.active.need === need) {
     state.needCommit.active.targetId = picked.targetId || null;
     state.needCommit.active.plan = picked.plan || null;
+    state.needCommit.active.bestTargetDist = initDist;
+    state.needCommit.active.lastProgressSec = nowSec;
     return true;
   }
   state.needCommit.active = {
     need,
-    startedAtSec: Number(state.gameTimeSec ?? 0),
+    startedAtSec: nowSec,
+    lastProgressSec: nowSec,
+    bestTargetDist: initDist,
     targetId: picked.targetId || null,
     plan: picked.plan || null,
   };
@@ -146,17 +179,26 @@ export function finishNeedCommitIfSatisfied(state, body, world, botLog, config =
   return true;
 }
 
-// === UPDATE_NEED_COMMIT (runs pre-ladder each tick) ===
+// === UPDATE_NEED_COMMIT (runs pre-ladder each tick; covers critical needs AND daytime weapon trips) ===
 export function updateNeedCommit(state, body, world, curTile, ctx = {}, config = null) {
   const ncCfg = resolveNeedCommitConfig(config);
+  const nowSec = Number.isFinite(ctx.nowSec) ? Number(ctx.nowSec) : Number(state?.gameTimeSec ?? 0);
+  const realThreat = isRealThreat(body, { ...ctx, nowSec }, config);
+  const weaponTripActive = Boolean(
+    state && state.step === 'moving' && isDaytimeWeaponTripGoal(state.goal, world, config) &&
+    Array.isArray(body?.path) && body.path.length > 0 && (!state.goal?.ip || isReachable(world, curTile, state.goal.ip))
+  );
+  const weaponTripSuppress = Boolean(weaponTripActive && !realThreat.hit);
+
   if (!ncCfg.enabled || !state || !body) {
-    return { active: false, suppressDanger: false, broke: false, breakReason: null, unblocked: false, realThreat: { hit: false, reason: null } };
+    return {
+      active: false, suppressDanger: weaponTripSuppress, needSuppress: false, weaponTripSuppress,
+      broke: false, breakReason: null, unblocked: false, realThreat,
+    };
   }
   state.needCommit ||= createNeedCommitState();
   const nc = state.needCommit;
-  const nowSec = Number.isFinite(ctx.nowSec) ? Number(ctx.nowSec) : Number(state.gameTimeSec ?? 0);
   const botLog = ctx.botLog || null;
-  const realThreat = detectRealThreat(body, { ...ctx, nowSec }, config);
 
   let unblocked = false;
   for (const key of ['thirst', 'hunger']) {
@@ -173,6 +215,16 @@ export function updateNeedCommit(state, body, world, curTile, ctx = {}, config =
 
   const act = nc.active;
   if (act) {
+    if (state.step === 'moving' && state.goal?.ip && world) {
+      const c = world.tileToWorldCenter(state.goal.ip.tx, state.goal.ip.tz);
+      const dist = Math.hypot(body.x - c.x, body.z - c.z);
+      if (!Number.isFinite(act.bestTargetDist) || dist < act.bestTargetDist - 0.5) {
+        act.bestTargetDist = dist;
+        act.lastProgressSec = nowSec;
+      }
+    }
+    const lastProg = Number.isFinite(act.lastProgressSec) ? act.lastProgressSec : act.startedAtSec;
+    const hardMaxSec = ncCfg.maxCommitGameSec * 5;
     const val = act.need === 'thirst' ? body.thirst : body.hunger;
     if (val > ncCfg.satisfiedAbove) {
       nc.active = null;
@@ -181,8 +233,11 @@ export function updateNeedCommit(state, body, world, curTile, ctx = {}, config =
       nc.active = null;
       nc.blocked[act.need] = { brokenAtSec: nowSec, lastRealThreatSec: nowSec };
       logNeedCommit(botLog, world, body.id, `break:${realThreat.reason}`, realThreat.reason);
-      return { active: false, suppressDanger: false, broke: true, breakReason: realThreat.reason, unblocked: false, realThreat };
-    } else if ((nowSec - act.startedAtSec) >= ncCfg.maxCommitGameSec) {
+      return {
+        active: false, suppressDanger: false, needSuppress: false, weaponTripSuppress: false,
+        broke: true, breakReason: realThreat.reason, unblocked: false, realThreat,
+      };
+    } else if ((nowSec - lastProg) >= ncCfg.maxCommitGameSec || (nowSec - act.startedAtSec) >= hardMaxSec) {
       nc.active = null;
       logNeedCommit(botLog, world, body.id, 'timeout', 'timeout');
     } else if (!state.goal || state.step === 'idle' || (state.goal.tier !== 2 && state.step !== 'post_action') ||
@@ -192,9 +247,12 @@ export function updateNeedCommit(state, body, world, curTile, ctx = {}, config =
     }
   }
 
+  const needSuppress = Boolean(nc.active && !realThreat.hit);
   return {
     active: Boolean(nc.active),
-    suppressDanger: Boolean(nc.active && !realThreat.hit),
+    suppressDanger: Boolean(needSuppress || weaponTripSuppress),
+    needSuppress,
+    weaponTripSuppress,
     broke: false,
     breakReason: null,
     unblocked,
@@ -202,7 +260,7 @@ export function updateNeedCommit(state, body, world, curTile, ctx = {}, config =
   };
 }
 
-// === SHELTER-FIRST INDOOR SUPPLY & CONSUMPTION (Task 2) ===
+// === SHELTER-FIRST INDOOR SUPPLY & CONSUMPTION (KEEP part J) ===
 export function findSameBuildingSupply(body, world, curTile, buildingId, itemId, isBlacklisted = null, state = null) {
   if (!body?.memory || !world || !buildingId || !itemId) return null;
   const nowSec = Number(state?.gameTimeSec ?? 0);

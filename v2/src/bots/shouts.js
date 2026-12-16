@@ -18,13 +18,13 @@ export const SHOUT_TEMPLATES = Object.freeze({
     'Armed up now!',
     'Score—found a solid weapon!',
   ],
-  low_hunger: [
+  crit_hunger: [
     'Stomach is empty, need food soon.',
     'Getting really hungry out here.',
     'Need to find something to eat.',
     'Running low on food.',
   ],
-  low_thirst: [
+  crit_thirst: [
     'Mouth is dry, need water.',
     'Really need a drink soon.',
     'Running dry—looking for water.',
@@ -55,7 +55,7 @@ export function createShoutSystem(config = null) {
   const cfg = resolveSocialConfig(config);
   const cooldowns = new Map(); // "botId|kind" -> lastGameSec
   const activeBubbleUntil = new Map(); // botId -> gameTimeSec (keeps 1 shout bubble per bot)
-  const prevState = new Map(); // botId -> { lowH, lowT, armed }
+  const prevState = new Map(); // botId -> { critH, critT, armed }
 
   function tryShout(botId, kind, { gameTimeSec = 0, timeInfo = null, rng = null, onChatLine = null, onBubble = null } = {}) {
     const variants = SHOUT_TEMPLATES[kind];
@@ -78,19 +78,19 @@ export function createShoutSystem(config = null) {
   }
 
   function pollBotShouts(bots = [], { gameTimeSec = 0, timeInfo = null, rng = null, hasUsableWeaponFn = null, homePos = null, zombies = [], onChatLine = null, onBubble = null } = {}) {
-    const lowAt = Number(config?.needs?.lowAt ?? 30);
+    const critAt = Number(config?.needs?.criticalAt ?? 10);
     const out = [];
     for (const b of bots) {
       if (!b || b.dead) continue;
-      const st = prevState.get(b.id) || { lowH: b.hunger <= lowAt, lowT: b.thirst <= lowAt, armed: Boolean(hasUsableWeaponFn?.(b)) };
-      const nowLowH = b.hunger <= lowAt;
-      const nowLowT = b.thirst <= lowAt;
+      const st = prevState.get(b.id) || { critH: false, critT: false, armed: Boolean(hasUsableWeaponFn?.(b)) };
+      const nowCritH = b.hunger <= critAt;
+      const nowCritT = b.thirst <= critAt;
       const nowArmed = Boolean(hasUsableWeaponFn?.(b));
-      if (nowLowH && !st.lowH) {
-        const s = tryShout(b.id, 'low_hunger', { gameTimeSec, timeInfo, rng, onChatLine, onBubble });
+      if (nowCritH && !st.critH) {
+        const s = tryShout(b.id, 'crit_hunger', { gameTimeSec, timeInfo, rng, onChatLine, onBubble });
         if (s) out.push(s);
-      } else if (nowLowT && !st.lowT) {
-        const s = tryShout(b.id, 'low_thirst', { gameTimeSec, timeInfo, rng, onChatLine, onBubble });
+      } else if (nowCritT && !st.critT) {
+        const s = tryShout(b.id, 'crit_thirst', { gameTimeSec, timeInfo, rng, onChatLine, onBubble });
         if (s) out.push(s);
       } else if (nowArmed && !st.armed) {
         const s = tryShout(b.id, 'found_weapon', { gameTimeSec, timeInfo, rng, onChatLine, onBubble });
@@ -102,7 +102,7 @@ export function createShoutSystem(config = null) {
           if (s) out.push(s);
         }
       }
-      prevState.set(b.id, { lowH: nowLowH, lowT: nowLowT, armed: nowArmed });
+      prevState.set(b.id, { critH: nowCritH, critT: nowCritT, armed: nowArmed });
     }
     return out;
   }
@@ -122,3 +122,4 @@ export function createShoutSystem(config = null) {
 
   return { tryShout, pollBotShouts, serialize, restore };
 }
+

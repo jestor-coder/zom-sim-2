@@ -11,6 +11,7 @@ import { findBestUpgradeTarget } from './placeRep.js';
 import { isDangerClockRunning, isIndoorChaseWaitActive } from './dangerModel.js';
 import { isAvoided, isGuardedByZombie } from './avoidList.js';
 import { FALLBACK_PLAN, isBackupEvening, isBackupProjectAllowed, isStepBlockedByDangerClock, pickIndoorWaitWork, pickShelterCapResolution, buildBackupEveningHomeGoal, nextStepCollectWood, annotateProjectFeasibility } from './fallbackPlan.js';
+import { buildGetWeaponStep } from './weaponChoice.js';
 import {
   getTargetIp, isReachable, findFoodContainerTarget, findWaterTarget, findWaterContainerTarget,
   findGardenTarget, findTendGardenTarget, findGearContainerTarget, findTreeTarget,
@@ -191,7 +192,11 @@ export function evaluateProjects(body, world, state, config = null, opts = {}) {
   const gardenProg = knownPlots.length ? clamp01(plotsGood / knownPlots.length) : 1;
   const upgGap = Math.max(0, 9 - bestWeaponValue(body, config));
   const fCfg = resolveFenceConfig(config); const woodCarried = body.countItem('wood'); const woodNeed = homeSec.homeChosen ? homeSec.woodNeeded : 0;
-  const cwDone = woodNeed <= 0 || woodCarried >= woodNeed; const secDone = homeSec.homeChosen && homeSec.safeRoomBarricaded && homeSec.fenceTargetMet;
+  const batchTarget = woodNeed > 0 ? Math.min(woodNeed, pc.woodBatchTarget) : 0;
+  const totalHomeWood = homeSec.homeChosen ? (Number(homeSec.targetFence || 0) * fCfg.woodPerSegment + Number(homeSec.barricadeTotal || 0)) : 0;
+  const totalBatches = Math.max(1, Math.ceil(Math.max(woodNeed, totalHomeWood) / pc.woodBatchTarget));
+  const curBatch = Math.min(totalBatches, Math.floor(Math.max(0, totalHomeWood - woodNeed) / pc.woodBatchTarget) + 1);
+  const cwDone = woodNeed <= 0 || woodCarried >= batchTarget; const secDone = homeSec.homeChosen && homeSec.safeRoomBarricaded && homeSec.fenceTargetMet;
   const secWoodShort = !secDone && homeSec.homeChosen && woodNeed > 0 && woodCarried < Math.min(woodNeed, fCfg.woodPerSegment);
   const list = [
     {
@@ -199,14 +204,10 @@ export function evaluateProjects(body, world, state, config = null, opts = {}) {
       label: () => (weaponProg > 0 ? `localWeapon(${Math.round(weaponProg * 100)}%)` : 'localWeapon'),
       nextStep: (ctx) => { if (armed) return null; const gear = findGearContainerTarget(body, world, curTile, isBlk, ctx.visitedSet, state, ctx.indoorsBldgId, config, { localOnly: true }); return gear ? { tier: 5, name: 'gearUp', score: 50, need: 'weapon', needVal: 0, targetId: gear.id, ip: gear.ip, plan: gear.plan, projectId: 'localWeapon' } : (breakOutGoal(world, curTile, ctx.indoors, 'weapon', 0, 40, 5) || null); },
     },
-    {
-      id: 'collectWood', progress: () => (woodNeed > 0 ? clamp01(woodCarried / woodNeed) : 1), done: cwDone,
-      needs: () => (cwDone ? 'enough wood' : `${Math.max(0, woodNeed - woodCarried)} wood`), label: () => `collectWood(${woodCarried}/${woodNeed})`,
-      nextStep: (ctx) => (cwDone ? null : nextStepCollectWood(ctx, homeSec, isBlk)),
-    },
+    { id: 'collectWood', progress: () => (batchTarget > 0 ? clamp01(woodCarried / batchTarget) : 1), done: cwDone, needs: () => (cwDone ? 'enough wood' : `needs ${Math.max(0, batchTarget - woodCarried)} wood (batch ${curBatch} of ${totalBatches})`), label: () => `collectWood(${woodCarried}/${batchTarget})`, nextStep: (ctx) => (cwDone ? null : nextStepCollectWood(ctx, homeSec, isBlk)) },
     {
       id: 'secureHome', progress: () => homeSec.progress, meta: homeSec, done: secDone, impossible: !secDone && (!homeSec.homeChosen || secWoodShort),
-      impossibleReason: !homeSec.homeChosen ? 'no home known' : (secWoodShort ? `have ${woodCarried}, needs ${woodNeed} wood -> collectWood` : ''),
+      impossibleReason: !homeSec.homeChosen ? 'no home known' : (secWoodShort ? `have ${woodCarried}, needs ${batchTarget} wood -> collectWood (batch ${curBatch} of ${totalBatches})` : ''),
       needs: () => (!homeSec.homeChosen ? 'find home' : (woodNeed > 0 ? `${woodNeed} wood` : 'secured')), label: () => `secureHome(${Math.round(homeSec.progress * 100)}%)`,
       nextStep: (ctx) => nextStepSecureHome(ctx, homeSec, pc, isBlk, isGuarded),
     },
@@ -280,7 +281,9 @@ export function evaluateProjects(body, world, state, config = null, opts = {}) {
     },
   ];
   if (opts.checkFeasibility) annotateProjectFeasibility(list, { body, world, curTile, state, config, isBlk, indoorsBldgId: opts.indoorsBldgId || null, visitedSet: opts.visitedSet || null });
-  return { list, byId: new Map(list.map((p) => [p.id, p])), forecast: fc };
+  const byId = new Map(list.map((p) => [p.id, p]));
+  byId.set('get_weapon', { id: 'get_weapon', progress: () => weaponProg, done: armed, needs: () => (armed ? 'armed' : `get weapon (${state?.weaponChoice?.chosenPlaceId || 'place'})`), label: () => `get_weapon(${state?.weaponChoice?.chosenPlaceId || '-'})`, nextStep: (ctx) => (armed ? null : buildGetWeaponStep(body, world, curTile, state, config, isBlk, ctx.indoorsBldgId)) });
+  return { list, byId, forecast: fc };
 }
 export function updateProjectPlanning(body, world, state, botLog, config = null, opts = {}) {
   if (!state.projects) state.projects = createProjectState();
@@ -389,4 +392,5 @@ export function buildProjectsSummary(body, world, state, config = null) {
   const aiLine = `projects: ${rows.map((r) => `${r.id}:${r.progressPct}%[${r.status}]`).join(', ')} | food:${ev.forecast.foodDays.toFixed(1)}d water:${ev.forecast.waterDays.toFixed(1)}d nightIn:${ev.forecast.hoursToNight}h threats:${ev.forecast.recentThreatLevel}`;
   return { plan: [...activePlan], planSource: ps.planSource || 'fallback', activeId: ps.activeId, aiNote: ps.aiNote || '', stepIndex: ps.stepIndex || 1, stepTotal: ps.stepTotal || activePlan.length, forecast: ev.forecast, rows, logLines, aiLine };
 }
+
 
