@@ -143,7 +143,7 @@ export function createAiController({
         logBarricadeThrottledOnce(bs, id, lastStamp, lastNightInfo, botMap[id]?.apiKey || '');
         return false;
       }
-      if (bs.pendingBigEvent) return false;
+      if (bs.pendingBigEvent || (ev === 'chased_unarmed' && bs.inFlight)) return false;
       bs.pendingBigEvent = ev; bs.pendingBigFact = cleanFact; bs.pendingBigMeta = meta || null; return true;
     };
     if (targetBotId) { setFor(targetBotId); return; }
@@ -223,6 +223,7 @@ export function createAiController({
         lastReason = 'daily_cap'; continue;
       }
       if ((now - bs.lastRequestRealMs) < minGapMs) {
+        if (trigger === 'chased_unarmed' && bs.pendingBigEvent === 'chased_unarmed') { bs.pendingBigEvent = null; bs.pendingBigFact = ''; bs.pendingBigMeta = null; }
         const sk = `gap|${Math.floor(bs.lastRequestRealMs)}|${trigger}`;
         if (sk !== bs.lastSkipKey) { bs.lastSkipKey = sk; stats.addLog('SKIPPED', stamp, body.id, `min_gap trigger=${trigger}`, apiKey); emitChange(); }
         lastReason = 'min_gap'; continue;

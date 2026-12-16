@@ -41,6 +41,7 @@ import { createBotPanel } from './ui/botPanel.js';
 import { createAiModal, getAiSettings, collectAllApiKeys } from './ui/aiModal.js';
 import { createStrategyHud } from './ui/strategyHud.js';
 import { createChatUi } from './ui/chatUi.js';
+import { createDiaryModal } from './ui/diaryModal.js';
 import { createAiController } from './ai/aiController.js';
 import { buildProjectPlanPrompt } from './ai/prompt.js';
 import { PROJECT_IDS } from './bots/projects.js';
@@ -138,7 +139,7 @@ async function boot() {
   createGardenPass(worldRenderer.scene, world, config, events);
   const renderedBounds = mapRenderer.getRenderedBounds();
   const initialDebugOn = urlParams.debug || urlParams.scale;
-  const scaleCheck = createScaleCheck(worldRenderer.scene, config, autoScale, { world, gltfCache, renderedBounds, debugVisible: initialDebugOn });
+  const scaleCheck = createScaleCheck(worldRenderer.scene, config, autoScale, { world, gltfCache, renderedBounds, debugVisible: urlParams.scale });
   const l2Step1Probe = buildL2Step1LiveProbe(gltfCache, config);
   const l2Step4Probe = buildL2Step4LiveProbe(gltfCache);
   const l2Step5Probe = buildL2Step5LiveProbe(gltfCache, world, config);
@@ -149,7 +150,7 @@ async function boot() {
   };
   let worldCheckReport = runWorldCheck(world, { ...worldCheckOptions, skipHeavy: true });
   const cameraRig = createCameraRig(worldRenderer.domElement, config, { worldBoundsM: mapInfo.worldSizeM, homeTarget: world.getHomeFocus(), getRuleVolumes: () => world.getRuleVolumes() });
-  const overlays = createOverlays(worldRenderer.scene, config, { world, events, worldSizeM: mapInfo.worldSizeM, debugMode: urlParams.debug, gridVisible: initialDebugOn, navVisible: false, volumesVisible: false, ipVisible: false });
+  const overlays = createOverlays(worldRenderer.scene, config, { world, events, worldSizeM: mapInfo.worldSizeM, debugMode: urlParams.debug, gridVisible: false, navVisible: false, volumesVisible: false, ipVisible: false });
   const debugAgentOverlay = createDebugAgentOverlay(worldRenderer.scene, hudRoot, world, config, { enabled: urlParams.debug });
   const breakablePopup = createBreakablePopup(hudRoot, worldRenderer.domElement, { world, camera: cameraRig.camera, isEnabled: () => overlays.isIpVisible() });
 
@@ -171,7 +172,7 @@ async function boot() {
   if (socialSys) { socialSys.setAiController(aiController); socialSys.setDecisionLog(decisionLog); }
   events.on('wave:spawned', () => { aiController.notifyBigEvent('wave_arrived'); if (storyCam) storyCam.notifyBigEvent({ kind: 'wave', reason: 'wave_started' }, performance.now()); });
   events.on('world:changed', (ev) => { const isBarKind = ev?.kind === 'door' || ev?.kind === 'window' || ev?.kind === 'fence_segment'; if ((ev?.type === 'breakObject' && isBarKind) || (ev?.type === 'setBoarded' && ev?.boarded === false)) { aiController.notifyBigEvent('barricade_broken', null, `${ev.kind || 'barricade'} broken (${ev.id || ''})`); if (storyCam) storyCam.notifyBigEvent({ kind: 'base_break', reason: `breach:${ev.kind || 'wall'}` }, performance.now()); if (socialSys) socialSys.onBaseBreached(ev, botManager.getBots(), botManager.getElapsedGameSec()); } });
-  saveCtrl = createSaveController({ version: V2_VERSION, seed: rng.getSeed(), config, world, botManager, zombieManager, clock, decisionLog, runSaveStore, aiController, onStateRestored: () => { if (hud) hud.setResumeAvailable(false); syncDebugUi(); syncAiHud(); } });
+  saveCtrl = createSaveController({ version: V2_VERSION, seed: rng.getSeed(), config, world, botManager, zombieManager, clock, decisionLog, runSaveStore, aiController, onStateRestored: () => { if (hud) hud.setResumeAvailable(false); if (diaryModal) diaryModal.refresh(); syncDebugUi(); syncAiHud(); } });
   const botPanel = createBotPanel(hudRoot, {
     botManager, zombieManager, world, version: V2_VERSION, seed: rng.getSeed(), clutterStats: clutterPass.stats, config,
     getWorldCheckReport: () => worldCheckReport, getAiDebugText: () => aiController.formatDebugText(), getSocialLogText: () => socialSys ? socialSys.formatDownloadLogSections(botManager.getBots().map((b) => b.id), collectAllApiKeys(getAiSettings(config))) : '',
@@ -264,18 +265,15 @@ async function boot() {
     onRunHeavyChecks: async () => { worldCheckReport = await runHeavyChecksMerged(worldCheckReport, world, worldCheckOptions); return worldCheckReport; },
   });
 
+  let strategyHud = null;
+  let diaryModal = null;
   function syncDebugUi() {
     const botsOn = botManager.isSpawned();
-    const gridOn = overlays.isGridVisible();
-    const scaleOn = scaleCheck.isVisible();
-    const navOn = overlays.isNavVisible();
-    const volumesOn = overlays.isVolumesVisible();
-    const ipOn = overlays.isIpVisible();
     const cutawayOn = mapRenderer.isCutawayRoofs();
-    if (!ipOn) breakablePopup.hide();
-    if (hud) hud.setToggleStates({ botsOn, gridOn, scaleOn, navOn, volumesOn, ipOn, cutawayOn });
-    debugPanel.setVisible(initialDebugOn || scaleOn || gridOn || navOn || volumesOn || ipOn || cutawayOn);
-    debugPanel.renderReport({ scaleReport: scaleCheck.getReport(), worldCheckReport, gridVisible: gridOn, navVisible: navOn, volumesVisible: volumesOn, ipVisible: ipOn });
+    if (!overlays.isIpVisible()) breakablePopup.hide();
+    if (hud) hud.setToggleStates({ botsOn, cutawayOn, diariesOpen: Boolean(diaryModal?.isOpen()) });
+    debugPanel.setVisible(initialDebugOn);
+    debugPanel.renderReport({ scaleReport: scaleCheck.getReport(), worldCheckReport, gridVisible: overlays.isGridVisible(), navVisible: overlays.isNavVisible(), volumesVisible: overlays.isVolumesVisible(), ipVisible: overlays.isIpVisible() });
     botRenderer.sync(botManager.getBots(), 0);
     zombieRenderer.sync(zombieManager.getZombies(), 0);
     overlays.syncZombiePaths(zombieManager.getZombies());
@@ -284,27 +282,26 @@ async function boot() {
     botPanel.update();
   }
 
-  let strategyHud = null;
   hud = createHud(hudRoot, {
     version: V2_VERSION,
     speeds: config.time.speeds,
-    showDebugControls: initialDebugOn,
     onSpeedChange: (spd) => { clock.setSpeed(spd); hud.update(clock.getTime()); },
     onHome: () => { if (storyCam) storyCam.setEnabled(false); followCam.setOverview(); cameraRig.home(); },
     onRecordToggle: () => recorder.toggle(),
     onToggleBots: () => { const on = botManager.toggle(); if (on) zombieManager.spawn(botManager.getBots()); else { if (storyCam) storyCam.setEnabled(false); followCam.setOverview(); zombieManager.despawn(); } syncDebugUi(); },
     onCycleCamera: () => { if (!botManager.isSpawned()) return; followCam.cycleSurvivorOrFree(storyCam); syncCamButton(); },
-    onOpenAi: () => aiModal.open(), onToggleChat: () => chatUi.togglePanel(), onResumeSave: () => { saveCtrl.resumeLastSave(); },
-    onToggleGrid: () => { overlays.toggleGrid(); syncDebugUi(); },
-    onToggleScaleCheck: () => { scaleCheck.toggle(); syncDebugUi(); },
-    onToggleNav: () => { overlays.toggleNav(); syncDebugUi(); },
-    onToggleVolumes: () => { overlays.toggleVolumes(); syncDebugUi(); },
-    onToggleIp: () => { overlays.toggleIp(); syncDebugUi(); },
+    onOpenAi: () => aiModal.open(),
+    onToggleChat: () => chatUi.togglePanel(),
+    onToggleDiaries: () => { if (diaryModal) diaryModal.toggle(); },
     onToggleCutaway: () => { mapRenderer.setCutawayRoofs(!mapRenderer.isCutawayRoofs()); syncDebugUi(); },
+    onFullscreenChange: () => { worldRenderer.resize(); cameraRig.resize(); followCam.resize(); },
+    onFullscreenUnsupported: () => showNoticeToast(hudRoot, 'Full screen not supported by this browser.'),
+    onResumeSave: () => { saveCtrl.resumeLastSave(); },
   });
 
   window.addEventListener('keydown', (e) => {
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    if (e.key === 'Escape' && diaryModal?.isOpen()) { diaryModal.close(); return; }
     if (e.key === 'Escape' && (followCam.isActive() || storyCam?.isEnabled())) { if (storyCam) storyCam.setEnabled(false); followCam.setOverview(); }
     else if (e.key === '[') { if (botManager.isSpawned()) followCam.cycle(-1); }
     else if (e.key === ']') { if (botManager.isSpawned()) followCam.cycle(1); }
@@ -318,6 +315,7 @@ async function boot() {
 
   strategyHud = createStrategyHud(hudRoot, { botManager, isRecording: () => recorder.isRecording() });
   const chatUi = createChatUi(hudRoot, { scene: worldRenderer.scene, socialSystem: socialSys, isRecording: () => recorder.isRecording() });
+  diaryModal = createDiaryModal(hudRoot, { socialSystem: socialSys, onToggleChange: (open) => { if (hud) hud.setToggleStates({ diariesOpen: open }); } });
   storyCam = createStoryCam({ config, followCam, clock });
   if (socialSys) socialSys.onSpotlight((m) => { const now = performance.now(); if (storyCam.isEnabled()) { storyCam.notifySpotlight(m, now); return; } const dr = socialSys.getSubsystems().drama; if (m.botIds?.[0] && dr.shouldAutoFollow({ lastUserInputMs: followCam.getLastUserInputMs(), nowMs: now, isRecording: recorder.isRecording() })) { dr.triggerLiveSpotlight(m, now); followCam.follow('bot', m.botIds[0]); } });
   lighting.update(clock.getTime()); lampMood.update(clock.getTime()); hud.update(clock.getTime()); strategyHud.update(clock.getTime(), true); syncAiHud(); syncDebugUi();
@@ -389,6 +387,3 @@ async function boot() {
 boot().catch((err) => {
   console.error('[v2] Boot failed:', err);
 });
-
-
-

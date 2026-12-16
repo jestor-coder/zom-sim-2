@@ -133,7 +133,8 @@ export function findBandageContainerTarget(body, world, curTile, isBlacklisted, 
 // === GEAR / LOCAL WEAPON (A7 / P21 / N2 / N4: memory contents + per-bot pick) ===
 const isPoliceOrArmyRef = (id, obj) => /(?:police|army|armoury|barracks|watchtower)/i.test(`${id || ''} ${obj?.props?.buildingId || ''} ${obj?.props?.category || ''} ${(obj?.tags || []).join(' ')}`);
 const isPriorityGearRef = (id, obj) => GEAR_PRIORITY_HINTS.some((h) => `${id || ''} ${obj?.props?.buildingId || ''} ${obj?.props?.category || ''} ${(obj?.tags || []).join(' ')}`.toLowerCase().includes(h));
-const hasNoWeaponInMemory = (e) => Boolean(e?.searched && (!Array.isArray(e.contents) || !e.contents.some((c) => c && COMBAT_LOOT_SET.has(c.item) && c.qty > 0)));
+const hasKnownWeaponInMemory = (e) => Boolean(Array.isArray(e?.contents) && e.contents.some((c) => c && COMBAT_LOOT_SET.has(c.item) && c.qty > 0));
+const hasNoWeaponInMemory = (e) => Boolean(e?.searched && !hasKnownWeaponInMemory(e));
 
 export function findGearContainerTarget(body, world, curTile, isBlacklisted, visitedSet = null, state = null, indoorsBuildingId = null, config = null, opts = null) {
   if (!body?.memory) return null;
@@ -144,11 +145,12 @@ export function findGearContainerTarget(body, world, curTile, isBlacklisted, vis
     if (!obj || !obj.tags.includes(TAGS.LOOTABLE) || obj.props?.locked === true || (localOnly && isPoliceOrArmyRef(e.id, obj))) continue;
     const ip = getTargetIp(world, e.id, ['search']);
     if (ip && !isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) {
-      containers.push({ id: e.id, ip, plan: 'gear_search', prio: isPriorityGearRef(e.id, obj) ? 0 : 1, dist: Math.hypot(e.x - body.x, e.z - body.z) });
+      containers.push({ id: e.id, ip, plan: 'gear_search', prio: (isPriorityGearRef(e.id, obj) || hasKnownWeaponInMemory(e)) ? 0 : 1, dist: Math.hypot(e.x - body.x, e.z - body.z) });
     }
   }
   containers.sort((a, b) => (a.prio !== b.prio ? a.prio - b.prio : a.dist - b.dist));
-  if (containers.length) return pickForBot(containers, body);
+  const prioConts = containers.filter((c) => c.prio === 0);
+  if (prioConts.length) return pickForBot(prioConts, body);
   const bldgCands = [];
   for (const bE of body.memory.recall('building', body)) {
     if ((indoorsBuildingId && bE.id === indoorsBuildingId) || isEntryAvoided(state, bE.id, nowSec, isBlacklisted) || bE.swept || bE.state === 'swept' || state?.sweptBuildings?.[bE.id]) continue;
@@ -164,9 +166,8 @@ export function findGearContainerTarget(body, world, curTile, isBlacklisted, vis
     }
   }
   bldgCands.sort((a, b) => a.dist - b.dist);
-  return pickForBot(bldgCands, body);
+  return bldgCands.length ? pickForBot(bldgCands, body) : pickForBot(containers, body);
 }
-
 export function findTreeTarget(body, world, curTile, isBlacklisted, config = null, state = null) {
   const nowSec = state?.gameTimeSec;
   for (const e of (body?.memory ? body.memory.recall('tree', body) : [])) {
@@ -176,7 +177,6 @@ export function findTreeTarget(body, world, curTile, isBlacklisted, config = nul
   }
   return null;
 }
-
 export function findIndoorsBuilding(body, world, curTile) {
   if (!body?.memory) return null;
   for (const e of body.memory.recall('building', body)) {
@@ -396,3 +396,4 @@ export function breakOutGoal(world, curTile, indoors, need, needVal, score, tier
   const ip = door ? getTargetIp(world, door.id, ['exit']) : null;
   return (ip && isReachable(world, curTile, ip)) ? { tier, name: 'breakOut', score, need, needVal, targetId: indoors.id, doorId: door.id, ip, plan: 'break_out' } : null;
 }
+

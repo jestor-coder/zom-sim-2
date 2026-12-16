@@ -1,6 +1,7 @@
 // === HUD ===
 // Renders version badge, day/time/phase readout, speed buttons (0/1/2/4), Home, Record,
-// Bots toggle, single-tap 🎥 camera cycle button (normal flow), and debug toggles.
+// Bots toggle, single-tap 🎥 camera cycle, AI, Radio, Diaries, Roofs, Fullscreen,
+// and a small top-right corner button to hide/bring back every UI button on screen.
 
 function pad2(n) {
   return String(Math.floor(n)).padStart(2, '0');
@@ -12,11 +13,25 @@ function shortCamName(name) {
   return s.length > 8 ? s.slice(0, 8) : s;
 }
 
+function ensureHudExtraStyles() {
+  if (typeof document === 'undefined' || document.getElementById('v2-hud-extra-style')) return;
+  const s = document.createElement('style');
+  s.id = 'v2-hud-extra-style';
+  s.textContent = [
+    '.hud-bar{margin-right:38px;}',
+    '.hud-corner-toggle{position:fixed;top:10px;right:10px;z-index:50;pointer-events:auto;touch-action:manipulation;width:32px;height:32px;padding:0;display:flex;align-items:center;justify-content:center;border-radius:8px;border:1px solid rgba(255,255,255,0.24);background:rgba(15,22,30,0.82);color:#f3f6fa;font-size:15px;line-height:1;cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,0.45);transition:opacity 0.15s ease,background 0.15s ease;}',
+    '.hud-corner-toggle:hover{background:rgba(25,36,48,0.95);opacity:1;}',
+    '.hud-corner-toggle.is-hud-hidden{opacity:0.42;background:rgba(15,22,30,0.65);border-color:rgba(255,255,255,0.32);}',
+    '#hud-root.is-hud-hidden > :not(.hud-corner-toggle):not(.rec-modal){display:none !important;}',
+  ].join('\n');
+  document.head.appendChild(s);
+}
+
 export function createHud(rootElement, options) {
+  ensureHudExtraStyles();
   const {
     version,
     speeds = [0, 1, 2, 4],
-    showDebugControls = false,
     onSpeedChange,
     onHome,
     onRecordToggle,
@@ -24,13 +39,11 @@ export function createHud(rootElement, options) {
     onCycleCamera,
     onOpenAi,
     onToggleChat,
-    onResumeSave,
-    onToggleGrid,
-    onToggleScaleCheck,
-    onToggleNav,
-    onToggleVolumes,
-    onToggleIp,
+    onToggleDiaries,
     onToggleCutaway,
+    onFullscreenChange,
+    onFullscreenUnsupported,
+    onResumeSave,
   } = options;
 
   const bar = document.createElement('div');
@@ -68,6 +81,7 @@ export function createHud(rootElement, options) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = extraClass ? `hud-btn ${extraClass}` : 'hud-btn';
+    btn.style.touchAction = 'manipulation';
     btn.textContent = label;
     btn.title = title;
     btn.addEventListener('click', handler);
@@ -77,7 +91,7 @@ export function createHud(rootElement, options) {
 
   addBtn(bar, 'Home', 'Frame home base', onHome, 'hud-home');
   const recBtn = addBtn(bar, '● Rec', 'Record seekable video clip', onRecordToggle, 'hud-rec');
-  const botsBtn = addBtn(bar, 'Bots', 'Spawn or despawn 4 scripted test bots', onToggleBots);
+  const botsBtn = addBtn(bar, 'Bots', 'Spawn or despawn 4 survivor bots', onToggleBots);
 
   // === CAMERA_CYCLE_BUTTON (normal flow inside HUD bar, single-tap on mobile) ===
   let camBtn = null;
@@ -106,36 +120,68 @@ export function createHud(rootElement, options) {
     camBtn.addEventListener('click', triggerCycle);
     bar.appendChild(camBtn);
   }
+
   addBtn(bar, '🔑 AI', 'AI settings & prompt preview', onOpenAi);
   addBtn(bar, '📻', 'Toggle chat & radio log', onToggleChat);
+  const diaryBtn = addBtn(bar, '📓', 'View survivor diaries', onToggleDiaries);
+  const cutBtn = addBtn(bar, 'Roofs', 'Toggle cutaway roofs', onToggleCutaway);
+
+  // === FULLSCREEN TOGGLE BUTTON ===
+  const isFullscreenOn = () => Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  function toggleFullscreen() {
+    const el = document.documentElement;
+    if (isFullscreenOn()) {
+      const exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+      if (exitFn) Promise.resolve(exitFn.call(document)).catch(() => {});
+      return;
+    }
+    const reqFn = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (reqFn) Promise.resolve(reqFn.call(el)).catch(() => { if (onFullscreenUnsupported) onFullscreenUnsupported(); });
+    else if (onFullscreenUnsupported) onFullscreenUnsupported();
+  }
+  const fullBtn = addBtn(bar, '⛶', 'Toggle full screen', toggleFullscreen);
+  const syncFullscreenState = () => {
+    const on = isFullscreenOn();
+    if (fullBtn) {
+      fullBtn.classList.toggle('is-active', on);
+      fullBtn.title = on ? 'Exit full screen' : 'Enter full screen';
+    }
+    if (onFullscreenChange) onFullscreenChange(on);
+  };
+  document.addEventListener('fullscreenchange', syncFullscreenState);
+  document.addEventListener('webkitfullscreenchange', syncFullscreenState);
+
   const resumeBtn = addBtn(bar, 'Resume save', 'Resume last saved run', onResumeSave);
   if (resumeBtn) resumeBtn.hidden = true;
+
   const aiStatusEl = document.createElement('span');
   aiStatusEl.className = 'hud-time';
   aiStatusEl.style.fontSize = '12px';
   aiStatusEl.hidden = true;
   bar.appendChild(aiStatusEl);
 
-  const debugGroup = document.createElement('div');
-  debugGroup.className = 'hud-debug-group';
-  debugGroup.hidden = !showDebugControls;
-
-  const gridBtn = addBtn(debugGroup, '1m Grid', 'Toggle 1 metre ground grid', onToggleGrid);
-  const scaleBtn = addBtn(debugGroup, 'Scale', 'Toggle Scale Check figures & readout', onToggleScaleCheck);
-  const navBtn = addBtn(debugGroup, 'Nav', 'Toggle nav walkable grid & paths', onToggleNav);
-  const volBtn = addBtn(debugGroup, 'Volumes', 'Toggle collision rule volumes', onToggleVolumes);
-  const ipBtn = addBtn(debugGroup, 'IPs', 'Toggle interaction points & tap-to-send', onToggleIp);
-  const cutBtn = addBtn(debugGroup, 'Roofs', 'Toggle cutaway roofs', onToggleCutaway);
-
-  if (!showDebugControls) {
-    const dbgToggle = addBtn(bar, 'Debug', 'Show debug controls', () => {
-      debugGroup.hidden = !debugGroup.hidden;
-      dbgToggle.classList.toggle('is-active', !debugGroup.hidden);
-    });
-  }
-  bar.appendChild(debugGroup);
-
   rootElement.appendChild(bar);
+
+  // === SMALL CORNER HIDE-ALL-UI TOGGLE BUTTON (stays alone in top-right when hidden) ===
+  const cornerToggleBtn = document.createElement('button');
+  cornerToggleBtn.type = 'button';
+  cornerToggleBtn.className = 'hud-corner-toggle';
+  cornerToggleBtn.textContent = '👁';
+  cornerToggleBtn.title = 'Hide all buttons on screen';
+  cornerToggleBtn.setAttribute('aria-label', 'Hide or show all UI buttons');
+  let hudHidden = false;
+  function setHudHidden(next) {
+    hudHidden = Boolean(next);
+    rootElement.classList.toggle('is-hud-hidden', hudHidden);
+    cornerToggleBtn.classList.toggle('is-hud-hidden', hudHidden);
+    cornerToggleBtn.title = hudHidden ? 'Show UI buttons' : 'Hide all buttons on screen';
+  }
+  cornerToggleBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+  cornerToggleBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setHudHidden(!hudHidden);
+  });
+  rootElement.appendChild(cornerToggleBtn);
 
   let lastRenderedKey = '';
 
@@ -160,14 +206,10 @@ export function createHud(rootElement, options) {
     recBtn.textContent = isRecording ? `■ ${elapsedLabel}` : '● Rec';
   }
 
-  function setToggleStates({ botsOn, gridOn, scaleOn, navOn, volumesOn, ipOn, cutawayOn }) {
+  function setToggleStates({ botsOn, cutawayOn, diariesOpen } = {}) {
     if (botsBtn && typeof botsOn === 'boolean') botsBtn.classList.toggle('is-active', botsOn);
-    if (gridBtn && typeof gridOn === 'boolean') gridBtn.classList.toggle('is-active', gridOn);
-    if (scaleBtn && typeof scaleOn === 'boolean') scaleBtn.classList.toggle('is-active', scaleOn);
-    if (navBtn && typeof navOn === 'boolean') navBtn.classList.toggle('is-active', navOn);
-    if (volBtn && typeof volumesOn === 'boolean') volBtn.classList.toggle('is-active', volumesOn);
-    if (ipBtn && typeof ipOn === 'boolean') ipBtn.classList.toggle('is-active', ipOn);
     if (cutBtn && typeof cutawayOn === 'boolean') cutBtn.classList.toggle('is-active', cutawayOn);
+    if (diaryBtn && typeof diariesOpen === 'boolean') diaryBtn.classList.toggle('is-active', diariesOpen);
   }
 
   let lastCamKey = '';
@@ -196,7 +238,15 @@ export function createHud(rootElement, options) {
     if (visible) aiStatusEl.textContent = txt;
   }
 
-  return { element: bar, update, setRecordingState, setToggleStates, setCameraButton, setAiStatus, setResumeAvailable };
+  return {
+    element: bar,
+    update,
+    setRecordingState,
+    setToggleStates,
+    setCameraButton,
+    setAiStatus,
+    setResumeAvailable,
+    setHudHidden,
+    isHudHidden: () => hudHidden,
+  };
 }
-
-
