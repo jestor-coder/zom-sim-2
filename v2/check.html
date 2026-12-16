@@ -139,28 +139,7 @@
     <ul class="results" id="wc-list"></ul>
   </main>
 
-  <script>
-    (function () {
-      function showBootErr(msg) {
-        var s = document.getElementById('wc-summary');
-        var m = document.getElementById('wc-meta');
-        if (s) { s.textContent = 'FAIL'; s.className = 'summary is-fail'; }
-        if (m) m.textContent = 'Fatal error: ' + msg;
-      }
-      window.addEventListener('error', function (e) { showBootErr((e.error && e.error.stack) || (e.message + ' (' + e.filename + ':' + e.lineno + ')')); });
-      window.addEventListener('unhandledrejection', function (e) { showBootErr((e.reason && e.reason.stack) || String(e.reason)); });
-    })();
-  </script>
   <script type="module">
-    import { V2_VERSION } from './src/version.js';
-    import { createConfig } from './src/core/config.js';
-    import { createRng } from './src/core/rng.js';
-    import { createEventBus } from './src/core/events.js';
-    import { createLogger } from './src/core/log.js';
-    import { createGameClock } from './src/clock/gameClock.js';
-    import { parseMap, createWorld } from './src/world/worldIndex.js';
-    import { runWorldCheck, formatWorldCheckReport } from './src/debug/worldCheck.js';
-
     const headingEl = document.getElementById('wc-heading');
     const metaEl = document.getElementById('wc-meta');
     const summaryEl = document.getElementById('wc-summary');
@@ -172,6 +151,20 @@
     const btnDownload = document.getElementById('btn-download');
 
     let lastReportText = '';
+    let loadedVersion = 'v2';
+
+    const yieldFrame = () => new Promise((r) => setTimeout(r, 25));
+
+    function setFail(stage, err) {
+      const msg = (err && (err.stack || err.message)) ? (err.stack || err.message) : String(err || 'Unknown error');
+      summaryEl.textContent = 'FAIL';
+      summaryEl.className = 'summary is-fail';
+      metaEl.textContent = `[${stage}] ${msg}`;
+      lastReportText = `FAIL  ${stage}  ${msg}\n`;
+    }
+
+    window.addEventListener('error', (e) => setFail('window.error', e.error || `${e.message} (${e.filename}:${e.lineno})`));
+    window.addEventListener('unhandledrejection', (e) => setFail('promise', e.reason));
 
     function readParams() {
       const p = new URLSearchParams(window.location.search);
@@ -183,6 +176,12 @@
       };
     }
 
+    async function loadStep(label, modPath) {
+      metaEl.textContent = `Step 1/5: Loading ${label} (${modPath})…`;
+      await yieldFrame();
+      return import(modPath);
+    }
+
     async function executeChecks(includeHeavy = false) {
       toastEl.textContent = '';
       summaryEl.textContent = 'RUNNING';
@@ -191,6 +190,19 @@
 
       try {
         const params = readParams();
+        const verMod = await loadStep('version', './src/version.js');
+        loadedVersion = verMod.V2_VERSION || 'v2';
+        const { createConfig } = await loadStep('config', './src/core/config.js');
+        const { createRng } = await loadStep('rng', './src/core/rng.js');
+        const { createEventBus } = await loadStep('events', './src/core/events.js');
+        const { createLogger } = await loadStep('log', './src/core/log.js');
+        const { createGameClock } = await loadStep('clock', './src/clock/gameClock.js');
+        const { parseMap, createWorld } = await loadStep('world', './src/world/worldIndex.js');
+        const { createBotManager } = await loadStep('botManager', './src/bots/botManager.js');
+        const { runWorldCheck, formatWorldCheckReport } = await loadStep('worldCheck', './src/debug/worldCheck.js');
+
+        metaEl.textContent = 'Step 2/5: Fetching settings.json, lootTables.json & map…';
+        await yieldFrame();
         const [settingsRes, lootRes] = await Promise.all([
           fetch('./data/settings.json', { cache: 'no-cache' }),
           fetch('./data/lootTables.json', { cache: 'no-cache' }),
@@ -201,19 +213,32 @@
 
         const mapUrl = params.map ? `./data/maps/${params.map}.json` : config.defaultMapUrl;
         const mapRes = await fetch(mapUrl, { cache: 'no-cache' });
-        if (!mapRes.ok) throw new Error(`HTTP ${mapRes.status}`);
+        if (!mapRes.ok) throw new Error(`HTTP ${mapRes.status} loading ${mapUrl}`);
         const rawMap = await mapRes.json();
+
+        metaEl.textContent = 'Step 3/5: Building world…';
+        await yieldFrame();
         const mapData = parseMap(rawMap);
         const seed = params.seed ?? mapData.seedDefault ?? config.seedDefault;
-
         const rng = createRng(seed);
         const events = createEventBus();
         const log = createLogger();
         const clock = createGameClock(config.time, { events });
         const world = createWorld(mapData, { config, lootTables, clock, rng, events, log });
 
+        metaEl.textContent = 'Step 4/5: Testing normal brain (spawn + 3 ticks)…';
+        await yieldFrame();
+        const testBm = createBotManager(world, { config, clock, rng: createRng(seed), events: createEventBus(), log, brain: 'needs' });
+        testBm.spawn();
+        for (let i = 0; i < 3; i += 1) testBm.update(0.05, []);
+        testBm.despawn();
+
+        metaEl.textContent = includeHeavy || params.heavy
+          ? 'Step 5/5: Running ALL World Checks (incl. heavy)…'
+          : 'Step 5/5: Running light World Checks…';
+        await yieldFrame();
         const skipHeavy = !(includeHeavy || params.heavy);
-        const report = runWorldCheck(world, { version: V2_VERSION, seed: rng.getSeed(), config, rawMap, lootTables, skipHeavy });
+        const report = runWorldCheck(world, { version: loadedVersion, seed: rng.getSeed(), config, rawMap, lootTables, skipHeavy });
         lastReportText = formatWorldCheckReport(report);
 
         headingEl.textContent = `Zombie Sim World Check — ${report.version}`;
@@ -224,36 +249,28 @@
         for (const r of report.results) {
           const li = document.createElement('li');
           li.className = 'row';
-
           const pill = document.createElement('span');
           pill.className = `pill ${r.skipped ? '' : (r.pass ? 'is-pass' : 'is-fail')}`;
           pill.textContent = r.skipped ? 'SKIP' : (r.pass ? 'PASS' : 'FAIL');
-
           const idSpan = document.createElement('span');
           idSpan.className = 'wc-id';
           idSpan.textContent = r.id;
-
           const body = document.createElement('span');
           body.innerHTML = `<span class="wc-title"></span> <span class="wc-details"></span>`;
           body.querySelector('.wc-title').textContent = r.title;
           body.querySelector('.wc-details').textContent = `(${r.details})`;
-
           li.appendChild(pill);
           li.appendChild(idSpan);
           li.appendChild(body);
           listEl.appendChild(li);
         }
       } catch (err) {
-        summaryEl.textContent = 'FAIL';
-        summaryEl.classList.add('is-fail');
-        metaEl.textContent = `Fatal error: ${err?.stack || err?.message || String(err)}`;
-        lastReportText = `FAIL  BOOT  ${err?.stack || err?.message || String(err)}\n`;
+        setFail('CHECK_BOOT', err);
       }
     }
 
     btnRun.addEventListener('click', () => executeChecks(false));
     if (btnHeavy) btnHeavy.addEventListener('click', () => executeChecks(true));
-
     btnCopy.addEventListener('click', async () => {
       if (!lastReportText) return;
       try {
@@ -263,21 +280,19 @@
         toastEl.textContent = 'Clipboard unavailable — use Download report.';
       }
     });
-
     btnDownload.addEventListener('click', () => {
       if (!lastReportText) return;
       const blob = new Blob([lastReportText], { type: 'text/plain;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `world-check-${V2_VERSION}.txt`;
+      a.download = `world-check-${loadedVersion}.txt`;
       a.click();
       URL.revokeObjectURL(url);
-      toastEl.textContent = `Downloaded world-check-${V2_VERSION}.txt`;
+      toastEl.textContent = `Downloaded world-check-${loadedVersion}.txt`;
     });
 
     executeChecks(false);
   </script>
 </body>
 </html>
-
