@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.19.4',
+  version: 'v2.L3.19.6',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -175,10 +175,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   },
   autoClip: { enabledByDefault: false, includeLoot: true, overlayMode: 'broadcast', fps: 24, videoBitsPerSecond: 3500000, tailSec: 2.0, deathTailSec: 3.0, lootClipSec: 5.5, waveHoldSec: 10.0, minValidChaseSec: 2.0, maxFightSec: 45, maxChatSec: 60, maxWaveSec: 30, maxHeliSec: 45, maxDeathSec: 15 },
   cinema: { sfxEnabled: true, sfxVolume: 0.45, slowMoEnabled: true, slowMoScale: 0.35, slowMoSec: 1.25 },
+  graphics: { defaultQuality: 'high', shadowMapSize: 1536, shadowFrustumM: 46, exposure: 1.06, fogDensity: 0.0042, grassTuftMax: 900, shrubMax: 110 },
   highlights: { maxEntries: 300, mergeWindowGameSec: 300, lootMinValue: 2 },
-  world: {
-    doorsClosedAtStart: 0.5,
-  },
+  world: { doorsClosedAtStart: 0.5 },
   bots: {
     runSpeedMps: 3.0, runSpeedThreshold: 2.5, bandageHealHp: 30, doorClearMarginM: 0.15, chopSec: 540,
   },

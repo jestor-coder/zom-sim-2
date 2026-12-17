@@ -332,11 +332,11 @@ export function createBotPanel(rootElement, { botManager, zombieManager = null, 
     renderZombieInspector();
   }
 
-  let lastLogSeq = -1;
+  let lastLogSeq = -1, devVisible = false;
 
   function update() {
     const isSpawned = botManager.isSpawned();
-    panel.hidden = !isSpawned;
+    panel.hidden = !isSpawned || !devVisible;
     if (!isSpawned) {
       hideInspector();
       return;
@@ -377,10 +377,9 @@ export function createBotPanel(rootElement, { botManager, zombieManager = null, 
     showZombieInspector,
     hideZombieInspector,
     downloadLog,
+    setDevVisible: (v) => { devVisible = Boolean(v); update(); },
+    isDevVisible: () => devVisible,
     getSelectedTarget: () => (inspectedBotId ? { kind: 'bot', id: inspectedBotId } : (inspectedZombieId ? { kind: 'zombie', id: inspectedZombieId } : null)),
     dispose: () => { panel.remove(); inspect.remove(); zPopup.remove(); },
   };
 }
-
-
-

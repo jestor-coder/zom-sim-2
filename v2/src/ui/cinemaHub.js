@@ -19,6 +19,8 @@ function ensureCinemaStyles() {
     '.ai-thought-body{font-size:12.5px;font-style:italic;line-height:1.35;color:#edf2f7;}',
     '.horde-banner{position:fixed;left:50%;top:96px;transform:translateX(-50%);z-index:26;pointer-events:none;padding:8px 18px;border-radius:10px;background:linear-gradient(90deg,rgba(155,44,44,0.92),rgba(197,48,48,0.92));border:1.5px solid #feb2b2;color:#fff5f5;font-size:13.5px;font-weight:900;letter-spacing:0.08em;text-transform:uppercase;box-shadow:0 0 24px rgba(245,101,101,0.55);text-align:center;}',
     '.horde-banner[hidden]{display:none;}',
+    '.ev-toast-pill{position:fixed;right:12px;bottom:12px;z-index:17;pointer-events:none;max-width:min(320px,calc(48vw));padding:7px 12px;border-radius:10px;background:rgba(10,15,24,0.88);border:1px solid rgba(255,255,255,0.16);box-shadow:0 6px 20px rgba(0,0,0,0.55);color:#fefcbf;font-size:12px;font-weight:700;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);}',
+    '.ev-toast-pill[hidden]{display:none;}',
   ].join('\n');
   document.head.appendChild(s);
 }
@@ -38,8 +40,10 @@ export function createCinemaHub(rootElement, {
 
   const bannerEl = document.createElement('div'); bannerEl.className = 'horde-banner'; bannerEl.hidden = true;
   rootElement.appendChild(bannerEl);
+  const evPill = document.createElement('div'); evPill.className = 'ev-toast-pill'; evPill.hidden = true;
+  rootElement.appendChild(evPill);
 
-  let thoughtTimer = 0, bannerTimer = 0, lastLogSeq = 0;
+  let thoughtTimer = 0, bannerTimer = 0, evTimer = 0, evText = '', lastLogSeq = 0;
   const prevHpByBot = new Map();
   const unsubs = [];
 
@@ -60,6 +64,11 @@ export function createCinemaHub(rootElement, {
     bannerEl.textContent = redact(String(text || ''));
     bannerEl.hidden = false; bannerTimer = durSec;
   }
+  function showEventPill(text, durSec = 3.2) {
+    evText = redact(String(text || '').trim());
+    if (!evText) return;
+    evPill.textContent = evText; evPill.hidden = false; evTimer = durSec;
+  }
 
   if (socialSys) {
     unsubs.push(socialSys.onSpotlight((m) => {
@@ -74,7 +83,7 @@ export function createCinemaHub(rootElement, {
     if (talk && typeof talk.onChatLine === 'function') {
       unsubs.push(talk.onChatLine((line) => {
         if (!line) return;
-        if (line.kind !== 'shout' && sfx) sfx.play('chat', { cooldownMs: 800 });
+        if (line.kind !== 'shout' && sfx) sfx.play('chat', { speakerId: line.speaker, cooldownMs: 500 });
         const b = findBot(line.speaker);
         if (b && line.meta && fxPopups) {
           const low = String(line.meta).toLowerCase();
@@ -109,10 +118,11 @@ export function createCinemaHub(rootElement, {
     if (note && (rec.kind === 'plan' || rec.kind === 'dawn' || rec.kind === 'event' || rec.kind === 'replan')) showThought(rec.botId, note, apiKeys);
   }
 
-  function update(rawDt, { bots = [] } = {}) {
+  function update(rawDt, { bots = [], zombies = [] } = {}) {
     const dt = Math.max(0, Math.min(Number(rawDt) || 0, 0.1));
     if (thoughtTimer > 0) { thoughtTimer -= dt; if (thoughtTimer <= 0) thoughtEl.hidden = true; }
     if (bannerTimer > 0) { bannerTimer -= dt; if (bannerTimer <= 0) bannerEl.hidden = true; }
+    if (evTimer > 0) { evTimer -= dt; if (evTimer <= 0) { evPill.hidden = true; evText = ''; } }
 
     for (const b of bots) {
       if (!b) continue;
@@ -138,13 +148,24 @@ export function createCinemaHub(rootElement, {
           const wpn = String(e.target || '').split(/\s+/)[1] || b?.heldItem || 'fists';
           const isGun = wpn === 'pistol' || wpn === 'shotgun' || wpn === 'rifle';
           if (sfx) sfx.play(isGun ? 'gunshot' : 'melee', { weapon: wpn });
-          if (b && fxPopups) fxPopups.spawnCombatFlash({ x: b.x + Math.sin(b.facing || 0) * 0.65, y: 1.3, z: b.z + Math.cos(b.facing || 0) * 0.65, color: isGun ? '#fef08a' : '#e2e8f0', scale: isGun ? 1.2 : 0.85 });
+          if (b && fxPopups) {
+            const fx = b.x + Math.sin(b.facing || 0) * 0.65, fz = b.z + Math.cos(b.facing || 0) * 0.65;
+            fxPopups.spawnCombatFlash({ x: fx, y: 1.3, z: fz, color: isGun ? '#fef08a' : '#e2e8f0', scale: isGun ? 1.2 : 0.85 });
+            if (isGun && typeof fxPopups.spawnTracer === 'function') {
+              const tid = String(e.target || '').split(/\s+/)[0];
+              const tz = (Array.isArray(zombies) ? zombies : []).find((z) => z && z.id === tid) || null;
+              const tx = tz ? tz.x : (b.x + Math.sin(b.facing || 0) * 9), tzz = tz ? tz.z : (b.z + Math.cos(b.facing || 0) * 9);
+              fxPopups.spawnTracer({ fromX: fx, fromY: 1.3, fromZ: fz, toX: tx, toY: 1.15, toZ: tzz, color: wpn === 'rifle' ? '#90cdf4' : '#fef08a' });
+            }
+          }
         } else if (e.action === 'kill') {
           if (b && fxPopups) fxPopups.spawnPopup({ x: b.x, z: b.z, text: '💀 +1 KILL', color: '#f6e05e' });
+          showEventPill(`💀 ${b?.name || e.botId} eliminated a Zombie`);
           if (sfx) sfx.play('kill');
           if (b && b.hp <= 45) slowMo.trigger(storyOn, 1.0);
         } else if (e.action === 'death') {
           if (b && fxPopups) fxPopups.spawnPopup({ x: b.x, z: b.z, text: `💀 ${b.name || b.id} FELL`, color: '#fc8181', life: 2.3 });
+          showEventPill(`💀 ${b?.name || e.botId} was killed!`, 4.5);
           if (sfx) sfx.play('death');
           slowMo.trigger(storyOn, 1.35);
         } else if (e.action === 'escape') {
@@ -162,7 +183,7 @@ export function createCinemaHub(rootElement, {
   }
 
   return {
-    slowMo, showThought, showBanner, onAiDecision, update,
-    dispose: () => { for (const u of unsubs) u(); thoughtEl.remove(); bannerEl.remove(); },
+    slowMo, showThought, showBanner, showEventPill, getEventToast: () => (evTimer > 0 ? evText : ''), onAiDecision, update,
+    dispose: () => { for (const u of unsubs) u(); thoughtEl.remove(); bannerEl.remove(); evPill.remove(); },
   };
 }

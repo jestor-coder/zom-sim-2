@@ -1,0 +1,261 @@
+// === BROADCAST_CANVAS ===
+// Shared 2D Broadcast Compositor used by BOTH Auto-Clip Highlights AND Manual 🔴 Broadcast Rec!
+// Burns the exact 4-corner YouTube broadcast layout onto video frames (zero clutter, zero top-right tabs):
+// - Top-Left: ● REC · DAY N · HH:MM + Horde countdown (+ 3 tiny off-screen survivor pills in single-bot view)
+// - Bottom-Left: Smart Corner Monitor (Team Cast Monitor in Overview, Single-Survivor Monitor in Follow/Story)
+// - Bottom-Center-Right: Broadcast Subtitle Bar (strictly offset past bottom-left monitor -> 0 overlap!)
+// - Bottom-Right: Fading kill/drama event pill.
+// Never touches protected recorder.js / mp4Remux.js / mp4Duration.js.
+
+import { redact } from '../ai/aiStats.js';
+import { computeHordeCountdown, buildCastStripRows, buildSingleBotMonitorData } from '../ui/castStrip.js';
+
+function roundRectFill(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, h, r);
+  else ctx.rect(x, y, w, h);
+  ctx.fill();
+}
+
+export function buildManualRecFilename({ day = 1, hour = 8, minute = 0, tag = 'broadcast', ext = 'webm', apiKeys = '' } = {}) {
+  const dd = String(Math.max(1, Math.floor(Number(day) || 1))).padStart(2, '0');
+  const hh = String(Math.max(0, Math.floor(Number(hour) || 0))).padStart(2, '0');
+  const mm = String(Math.max(0, Math.floor(Number(minute) || 0))).padStart(2, '0');
+  const clean = redact(String(tag || 'broadcast'), apiKeys).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 22) || 'broadcast';
+  return `REC-D${dd}-${hh}${mm}-${clean}.${ext}`;
+}
+
+export function drawBroadcastFrame(ctx, sourceCanvas, {
+  timeInfo = null, bots = [], botManager = null, socialSystem = null, aiSettings = null,
+  followedBot = null, placeName = '', activeSubtitle = null, eventToast = '', config = null, overlayMode = 'broadcast',
+} = {}) {
+  if (!ctx || !sourceCanvas) return;
+  const w = ctx.canvas.width, h = ctx.canvas.height;
+  ctx.drawImage(sourceCanvas, 0, 0, w, h);
+  if (overlayMode === 'raw') return;
+
+  const sc = Math.max(0.75, Math.min(1.45, h / 540));
+  const pad = Math.round(14 * sc);
+  const fontBase = '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif';
+  ctx.save();
+
+  // 1. TOP-LEFT: REC + DAY · HH:MM + HORDE COUNTDOWN
+  const day = Number(timeInfo?.day ?? 1);
+  const hh = String(Math.floor(Number(timeInfo?.hour ?? 8))).padStart(2, '0');
+  const mm = String(Math.floor(Number(timeInfo?.minute ?? 0))).padStart(2, '0');
+  const plc = String(placeName || '').trim().toUpperCase().slice(0, 18);
+  const clockStr = `DAY ${day} · ${hh}:${mm}${plc ? ` · ${plc}` : ''}`;
+  const cd = computeHordeCountdown(timeInfo, config);
+  const topFs = Math.round(14 * sc), tagFs = Math.round(11 * sc), topH = Math.round(32 * sc);
+
+  ctx.font = `800 ${topFs}px ${fontBase}`;
+  const clkW = ctx.measureText(clockStr).width;
+  ctx.font = `800 ${tagFs}px ${fontBase}`;
+  const cdW = ctx.measureText(cd.text).width + Math.round(14 * sc);
+  const topW = Math.round(clkW + cdW + 46 * sc);
+
+  ctx.fillStyle = 'rgba(10,15,24,0.84)';
+  roundRectFill(ctx, pad, pad, topW, topH, Math.round(9 * sc));
+  ctx.fillStyle = '#fc8181';
+  ctx.beginPath(); ctx.arc(pad + Math.round(14 * sc), pad + topH * 0.5, Math.round(4.5 * sc), 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#f7fafc'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.font = `800 ${topFs}px ${fontBase}`;
+  ctx.fillText(clockStr, pad + Math.round(25 * sc), pad + topH * 0.5);
+
+  const cdX = pad + Math.round(34 * sc + clkW);
+  ctx.fillStyle = cd.tone === 'danger' ? 'rgba(229,62,62,0.34)' : (cd.tone === 'good' ? 'rgba(72,187,120,0.28)' : 'rgba(236,201,75,0.24)');
+  roundRectFill(ctx, cdX, pad + Math.round(5 * sc), cdW, topH - Math.round(10 * sc), Math.round(6 * sc));
+  ctx.fillStyle = cd.tone === 'danger' ? '#fed7d7' : (cd.tone === 'good' ? '#c6f6d5' : '#fefcbf');
+  ctx.font = `800 ${tagFs}px ${fontBase}`;
+  ctx.fillText(cd.text, cdX + Math.round(7 * sc), pad + topH * 0.5);
+
+  // Off-screen survivor mini pills under top-left clock when following a single bot
+  const castRows = buildCastStripRows({ bots, botLog: botManager?.botLog, config });
+  if (followedBot && castRows.length > 1) {
+    let oy = pad + topH + Math.round(7 * sc);
+    const oFs = Math.round(11 * sc), oH = Math.round(21 * sc);
+    ctx.font = `700 ${oFs}px ${fontBase}`;
+    for (const r of castRows) {
+      if (r.id === followedBot.id) continue;
+      const lbl = r.status === 'alive' ? `${r.name} ${r.hpPct}%` : `${r.name} ${r.statusTag}`;
+      const ow = Math.round(ctx.measureText(lbl).width + 26 * sc);
+      ctx.fillStyle = 'rgba(10,15,24,0.78)';
+      roundRectFill(ctx, pad, oy, ow, oH, Math.round(10 * sc));
+      ctx.fillStyle = r.status === 'dead' ? '#fc8181' : r.color;
+      ctx.beginPath(); ctx.arc(pad + Math.round(10 * sc), oy + oH * 0.5, Math.round(3.8 * sc), 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = r.status === 'dead' ? '#a0aec0' : '#edf2f7';
+      ctx.fillText(lbl, pad + Math.round(18 * sc), oy + oH * 0.5);
+      oy += oH + Math.round(4 * sc);
+    }
+  }
+
+  // 2. BOTTOM-LEFT: SMART MONITOR (SINGLE-SURVIVOR OR TEAM CAST)
+  let monRightX = pad;
+  if (followedBot) {
+    const sd = buildSingleBotMonitorData({ bot: followedBot, bots, botManager, socialSystem, aiSettings, currentDay: day, config });
+    if (sd) {
+      const mw = Math.round(228 * sc), mh = Math.round((sd.thought ? 174 : 156) * sc);
+      const mx = pad, my = h - pad - mh;
+      monRightX = mx + mw + Math.round(12 * sc);
+      ctx.fillStyle = 'rgba(10,15,24,0.88)'; roundRectFill(ctx, mx, my, mw, mh, Math.round(10 * sc));
+      ctx.fillStyle = sd.color; ctx.fillRect(mx, my + Math.round(6 * sc), Math.round(4 * sc), mh - Math.round(12 * sc));
+
+      ctx.font = `900 ${Math.round(13.5 * sc)}px ${fontBase}`; ctx.fillStyle = sd.color; ctx.textBaseline = 'top';
+      ctx.fillText(sd.name.toUpperCase(), mx + Math.round(12 * sc), my + Math.round(9 * sc), mw - Math.round(78 * sc));
+      ctx.font = `800 ${Math.round(10.5 * sc)}px ${fontBase}`; ctx.fillStyle = '#fefcbf'; ctx.textAlign = 'right';
+      ctx.fillText(`💀 ${sd.kills} KILLS`, mx + mw - Math.round(10 * sc), my + Math.round(11 * sc));
+      ctx.textAlign = 'left';
+
+      let by = my + Math.round(32 * sc);
+      const barX = mx + Math.round(52 * sc), barW = mw - Math.round(92 * sc), barH = Math.round(6 * sc);
+      ctx.font = `700 ${Math.round(10 * sc)}px ${fontBase}`;
+      for (const br of sd.bars) {
+        ctx.fillStyle = '#cbd5e0'; ctx.fillText(br.label, mx + Math.round(12 * sc), by - Math.round(2 * sc));
+        ctx.fillStyle = 'rgba(255,255,255,0.16)'; roundRectFill(ctx, barX, by + Math.round(1 * sc), barW, barH, Math.round(3 * sc));
+        ctx.fillStyle = br.color; roundRectFill(ctx, barX, by + Math.round(1 * sc), Math.round((barW * br.pct) / 100), barH, Math.round(3 * sc));
+        ctx.fillStyle = '#edf2f7'; ctx.textAlign = 'right';
+        ctx.fillText(`${br.pct}%`, mx + mw - Math.round(10 * sc), by - Math.round(2 * sc));
+        ctx.textAlign = 'left';
+        by += Math.round(14 * sc);
+      }
+
+      ctx.font = `700 ${Math.round(11 * sc)}px ${fontBase}`; ctx.fillStyle = '#f7fafc';
+      ctx.fillText(`🎯 ${sd.goalLabel}`, mx + Math.round(12 * sc), by + Math.round(2 * sc), mw - Math.round(20 * sc));
+      by += Math.round(16 * sc);
+      if (sd.thought) {
+        ctx.font = `italic 600 ${Math.round(10.5 * sc)}px ${fontBase}`; ctx.fillStyle = '#90cdf4';
+        ctx.fillText(`"${sd.thought}"`, mx + Math.round(12 * sc), by, mw - Math.round(20 * sc));
+        by += Math.round(16 * sc);
+      }
+      ctx.font = `700 ${Math.round(10.5 * sc)}px ${fontBase}`; ctx.fillStyle = '#e2e8f0';
+      const bondStr = sd.bonds.map((b) => `${b.icon}${b.name} ${b.trust > 0 ? `+${b.trust}` : b.trust}`).join(' · ');
+      ctx.fillText(`${sd.gear.join(' ')}${bondStr ? `  |  ${bondStr}` : ''}`, mx + Math.round(12 * sc), my + mh - Math.round(19 * sc), mw - Math.round(20 * sc));
+    }
+  } else if (castRows.length) {
+    const mw = Math.round(205 * sc), rowH = Math.round(28 * sc), mh = castRows.length * rowH + Math.round(12 * sc);
+    const mx = pad, my = h - pad - mh;
+    monRightX = mx + mw + Math.round(12 * sc);
+    ctx.fillStyle = 'rgba(10,15,24,0.84)'; roundRectFill(ctx, mx, my, mw, mh, Math.round(10 * sc));
+    castRows.forEach((r, idx) => {
+      const ry = my + Math.round(6 * sc) + idx * rowH;
+      ctx.fillStyle = r.color; ctx.fillRect(mx + Math.round(6 * sc), ry + Math.round(4 * sc), Math.round(3.5 * sc), rowH - Math.round(8 * sc));
+      ctx.font = `800 ${Math.round(11 * sc)}px ${fontBase}`; ctx.fillStyle = r.status === 'dead' ? '#a0aec0' : '#f7fafc'; ctx.textBaseline = 'top';
+      ctx.fillText(r.name.toUpperCase(), mx + Math.round(14 * sc), ry + Math.round(3 * sc), mw - Math.round(74 * sc));
+      const bw = mw - Math.round(84 * sc);
+      ctx.fillStyle = 'rgba(255,255,255,0.16)'; roundRectFill(ctx, mx + Math.round(14 * sc), ry + Math.round(18 * sc), bw, Math.round(4.5 * sc), 2);
+      ctx.fillStyle = r.hpPct <= 30 ? '#fc8181' : (r.hpPct <= 60 ? '#f6e05e' : '#68d391');
+      roundRectFill(ctx, mx + Math.round(14 * sc), ry + Math.round(18 * sc), Math.round((bw * r.hpPct) / 100), Math.round(4.5 * sc), 2);
+      ctx.textAlign = 'right'; ctx.fillStyle = '#edf2f7';
+      ctx.fillText(r.status === 'alive' ? `${r.weaponIcon} ${r.kills}` : r.statusTag, mx + mw - Math.round(9 * sc), ry + Math.round(7 * sc));
+      ctx.textAlign = 'left';
+    });
+  }
+
+  // 3. BOTTOM-CENTER-RIGHT: BROADCAST SUBTITLE BAR (strictly clear of bottom-left monitor!)
+  if (activeSubtitle && activeSubtitle.text) {
+    const sTitle = activeSubtitle.listenerName ? `${activeSubtitle.speakerName} → ${activeSubtitle.listenerName}` : activeSubtitle.speakerName;
+    const tFs = Math.round(11.5 * sc), mFs = Math.round(14 * sc);
+    ctx.font = `700 ${mFs}px ${fontBase}`;
+    const availW = Math.max(180, w - monRightX - pad);
+    const bw = Math.min(availW, Math.max(Math.round(230 * sc), Math.round(ctx.measureText(activeSubtitle.text).width + 36 * sc)));
+    const bh = Math.round(tFs + mFs + 22 * sc);
+    const bx = Math.max(monRightX, Math.round((w - bw) * 0.5)), by = h - pad - bh;
+    ctx.fillStyle = 'rgba(8,12,20,0.9)'; roundRectFill(ctx, bx, by, bw, bh, Math.round(9 * sc));
+    ctx.fillStyle = activeSubtitle.color || '#90cdf4'; ctx.fillRect(bx, by + Math.round(4 * sc), Math.round(4.5 * sc), bh - Math.round(8 * sc));
+    ctx.font = `800 ${tFs}px ${fontBase}`; ctx.fillStyle = activeSubtitle.color || '#90cdf4'; ctx.textBaseline = 'top';
+    ctx.fillText(`${sTitle.toUpperCase()}${activeSubtitle.pill ? `  [${activeSubtitle.pill.text}]` : ''}`, bx + Math.round(12 * sc), by + Math.round(7 * sc), bw - Math.round(20 * sc));
+    ctx.font = `600 ${mFs}px ${fontBase}`; ctx.fillStyle = '#ffffff';
+    ctx.fillText(activeSubtitle.text, bx + Math.round(12 * sc), by + Math.round(10 * sc) + tFs, bw - Math.round(20 * sc));
+  } else if (eventToast) {
+    // 4. BOTTOM-RIGHT: Fading event pill when subtitle is quiet
+    const eFs = Math.round(12 * sc);
+    ctx.font = `700 ${eFs}px ${fontBase}`;
+    const ew = Math.min(w - monRightX - pad, Math.round(ctx.measureText(eventToast).width + 26 * sc));
+    const eh = Math.round(30 * sc), ex = w - pad - ew, ey = h - pad - eh;
+    ctx.fillStyle = 'rgba(10,15,24,0.86)'; roundRectFill(ctx, ex, ey, ew, eh, Math.round(9 * sc));
+    ctx.fillStyle = '#fefcbf'; ctx.textBaseline = 'middle';
+    ctx.fillText(eventToast, ex + Math.round(13 * sc), ey + eh * 0.5, ew - Math.round(20 * sc));
+  }
+  ctx.restore();
+}
+
+function pickMime() {
+  if (typeof MediaRecorder === 'undefined') return null;
+  if (typeof MediaRecorder.isTypeSupported !== 'function') return '';
+  for (const m of ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']) {
+    if (MediaRecorder.isTypeSupported(m)) return m;
+  }
+  return '';
+}
+
+// === MANUAL 🔴 BROADCAST REC RECORDER (uses shared broadcast compositor, untouched recorder.js) ===
+export function createManualBroadcastRecorder(sourceCanvas, { config = null, getAudioTrack = null, onClipSaved = null, onFinalizingChange = null, onStateChange = null, onToast = null } = {}) {
+  const fps = Math.max(15, Math.min(30, Math.floor(Number(config?.autoClip?.fps ?? 24))));
+  const bps = Math.max(2000000, Number(config?.autoClip?.videoBitsPerSecond ?? 4500000));
+  let compCanvas = null, compCtx = null, stream = null, rec = null, chunks = [], startMs = 0, metaTime = null, overlayMode = 'broadcast';
+
+  function ensureStream() {
+    if (!sourceCanvas || typeof document === 'undefined') return null;
+    if (!compCanvas) { compCanvas = document.createElement('canvas'); compCtx = compCanvas.getContext('2d'); }
+    const w = Math.max(320, sourceCanvas.width || 640), h = Math.max(180, sourceCanvas.height || 360);
+    if (compCanvas.width !== w || compCanvas.height !== h) { compCanvas.width = w; compCanvas.height = h; }
+    if (!stream && typeof compCanvas.captureStream === 'function') stream = compCanvas.captureStream(fps);
+    if (stream && typeof getAudioTrack === 'function') {
+      const trk = getAudioTrack();
+      if (trk && typeof stream.getAudioTracks === 'function' && !stream.getAudioTracks().includes(trk)) { try { stream.addTrack(trk); } catch { /* ignore */ } }
+    }
+    return stream;
+  }
+
+  function start(timeInfo = null) {
+    if (rec && rec.state === 'recording') return true;
+    const mime = pickMime(), strm = ensureStream();
+    if (mime === null || !strm) { if (onToast) onToast('Broadcast recording not supported in this browser.'); return false; }
+    try {
+      chunks = []; startMs = performance.now(); metaTime = timeInfo || { day: 1, hour: 8, minute: 0 };
+      const mr = mime ? new MediaRecorder(strm, { mimeType: mime, videoBitsPerSecond: bps }) : new MediaRecorder(strm);
+      rec = mr;
+      mr.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+      mr.onstop = () => {
+        const copy = chunks.slice(), tInfo = metaTime, durSec = Math.max(1, Math.round((performance.now() - startMs) / 1000));
+        chunks = []; rec = null;
+        if (copy.length && typeof document !== 'undefined') {
+          const blob = new Blob(copy, { type: mime || 'video/webm' });
+          const ext = String(mime || blob.type || '').toLowerCase().includes('mp4') ? 'mp4' : 'webm';
+          const fname = buildManualRecFilename({ day: tInfo?.day, hour: tInfo?.hour, minute: tInfo?.minute, tag: overlayMode === 'raw' ? 'raw' : 'broadcast', ext });
+          if (onClipSaved) onClipSaved({ filename: fname, source: 'manual', kind: 'broadcast', tier: 'REC', day: tInfo?.day || 1, stamp: `D${tInfo?.day || 1}`, durationSec: durSec, blob });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a'); a.href = url; a.download = fname; a.style.display = 'none';
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 2500);
+          if (onToast) onToast(`🔴 Saved ${fname} (${durSec}s)`);
+        }
+        if (onFinalizingChange) onFinalizingChange(-1);
+        if (onStateChange) onStateChange(false);
+      };
+      mr.start(500);
+      if (onStateChange) onStateChange(true);
+      if (onToast) onToast('🔴 Broadcast Recording started (stats & chat included)');
+      return true;
+    } catch { rec = null; return false; }
+  }
+
+  function stop() {
+    if (rec && rec.state === 'recording') { if (onFinalizingChange) onFinalizingChange(1); try { rec.stop(); } catch { rec = null; if (onFinalizingChange) onFinalizingChange(-1); } }
+  }
+
+  return {
+    start, stop,
+    toggle: (timeInfo) => ((rec && rec.state === 'recording') ? (stop(), false) : start(timeInfo)),
+    isRecording: () => Boolean(rec && rec.state === 'recording'),
+    isRecordingRaw: () => Boolean(rec && rec.state === 'recording' && overlayMode === 'raw'),
+    setOverlayMode: (m) => { overlayMode = m === 'raw' ? 'raw' : 'broadcast'; },
+    getElapsedLabel: () => {
+      if (!rec || rec.state !== 'recording') return '00:00';
+      const s = Math.max(0, Math.floor((performance.now() - startMs) / 1000));
+      return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+    },
+    drawFrame: (opts = {}) => { if (rec && rec.state === 'recording' && ensureStream() && compCtx) drawBroadcastFrame(compCtx, sourceCanvas, { ...opts, overlayMode }); },
+    dispose: () => stop(),
+  };
+}

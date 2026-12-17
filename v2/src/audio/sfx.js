@@ -104,8 +104,13 @@ export function createSfxEngine(config = null) {
         noise(ac, { dur: 0.18, gain: 0.38, filterType: 'bandpass', freq: 620, q: 1.4 });
         tone(ac, { type: 'square', f0: 120, f1: 48, dur: 0.16, gain: 0.2 });
       } else if (kind === 'chat') {
-        tone(ac, { type: 'sine', f0: 540, f1: 720, dur: 0.07, gain: 0.12 });
-        tone(ac, { type: 'sine', f0: 760, f1: 680, dur: 0.06, gain: 0.09, delay: 0.06 });
+        const spk = String(opts.speakerId || '');
+        const vp = spk === 'bot1' ? { type: 'triangle', f0: 520, f1: 660, f2: 610 }
+          : (spk === 'bot2' ? { type: 'sine', f0: 740, f1: 930, f2: 860 }
+          : (spk === 'bot3' ? { type: 'sawtooth', f0: 310, f1: 255, f2: 290 }
+          : { type: 'triangle', f0: 390, f1: 510, f2: 460 }));
+        tone(ac, { type: vp.type, f0: vp.f0, f1: vp.f1, dur: 0.07, gain: 0.11 });
+        tone(ac, { type: 'sine', f0: vp.f1, f1: vp.f2, dur: 0.06, gain: 0.08, delay: 0.06 });
       } else if (kind === 'trust_up') {
         tone(ac, { type: 'triangle', f0: 440, f1: 554, dur: 0.13, gain: 0.18 });
         tone(ac, { type: 'triangle', f0: 554, f1: 659, dur: 0.18, gain: 0.2, delay: 0.1 });

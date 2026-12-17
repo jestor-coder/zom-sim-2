@@ -10,6 +10,7 @@ import { ASSET_MANIFEST, SURVIVOR_MODEL_KEYS } from '../assets/manifest.js';
 import { createBotAnimator } from './botAnimator.js';
 import { configureHeldItems, setHeldItem, actionToWeaponNode, itemIdToWeaponNode } from './heldItem.js';
 import { computeCriticalBadgeIcons } from '../ui/castStrip.js';
+import { getContactShadowTexture } from './proceduralTextures.js';
 import { createAnimTrackState, decideBotAnim } from '../bots/animState.js';
 
 export function computeVaultVisualY(vault, config) {
@@ -144,6 +145,10 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
       group.add(modelObj);
       animator = createBotAnimator(modelObj, [], { fade: fadeSec, logger });
     }
+    if (modelObj) modelObj.traverse((c) => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
+    const shGeo = new THREE.PlaneGeometry(1.15, 1.15); shGeo.rotateX(-Math.PI / 2);
+    const shMat = new THREE.MeshBasicMaterial({ map: getContactShadowTexture(), transparent: true, depthWrite: false });
+    const shMesh = new THREE.Mesh(shGeo, shMat); shMesh.position.y = 0.03; group.add(shMesh); ownedDisposables.push(shGeo, shMat);
 
     if (botLog) botLog.setAnimInfo(bot.id, modelName, clipCount);
 
@@ -155,10 +160,10 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
     group.add(ring);
     ownedDisposables.push(ringGeo, ringMat);
 
-    const bLabel = badgeLabelFor(bot, config);
-    const badge = createBotBadge(bLabel, bot.color);
-    group.add(badge.sprite);
-    ownedDisposables.push(badge.tex, badge.mat);
+    const bLabel = badgeLabelFor(bot, config), badge = createBotBadge(bLabel, bot.color); group.add(badge.sprite); ownedDisposables.push(badge.tex, badge.mat);
+    const beamGeo = new THREE.ConeGeometry(1.35, 5.2, 10, 1, true); beamGeo.rotateX(-Math.PI * 0.5); beamGeo.translate(0, 1.15, 2.85);
+    const beamMat = new THREE.MeshBasicMaterial({ color: 0xfff6c4, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false });
+    const flashBeam = new THREE.Mesh(beamGeo, beamMat); flashBeam.visible = false; group.add(flashBeam); ownedDisposables.push(beamGeo, beamMat);
 
     group.position.set(bot.x, 0, bot.z);
     group.rotation.y = bot.facing;
@@ -166,7 +171,7 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
 
     const latest = botLog ? (botLog.getLatestActionForBot ? botLog.getLatestActionForBot(bot.id) : botLog.getLatestForBot(bot.id)) : null;
     return {
-      group, modelObj, badgeSprite: badge.sprite, badge, ringMat, badgeKey: `${bLabel}|${bot.color}`, bot, modelKey, modelName, animator, ownedDisposables,
+      group, modelObj, badgeSprite: badge.sprite, badge, ringMat, flashBeam, badgeKey: `${bLabel}|${bot.color}`, bot, modelKey, modelName, animator, ownedDisposables,
       heldItemName: null,
       animTrack: createAnimTrackState(bot, latest ? latest.seq : 0),
     };
@@ -254,7 +259,8 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
     }
   }
 
-  function sync(bots, simDt = 0) {
+  function sync(bots, simDt = 0, timeInfo = null) {
+    const hr = Number(timeInfo?.hourFloat ?? timeInfo?.hour ?? 12), isNightBeam = hr >= 19.5 || hr < 6.0;
     const visibleBots = Array.isArray(bots) ? bots.filter((b) => b && !b.escaped) : [];
     if (visibleBots.length === 0) { if (botNodes.size > 0) clearBotNodes(); return; }
     const activeIds = new Set(visibleBots.map((b) => b.id));
@@ -290,6 +296,7 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
       rec.visOffZ = (Number(rec.visOffZ) || 0) + (tzOff - (Number(rec.visOffZ) || 0)) * blend;
       rec.group.position.set(bot.x + rec.visOffX, 0, bot.z + rec.visOffZ);
       rec.group.rotation.y = bot.facing;
+      if (rec.flashBeam) rec.flashBeam.visible = Boolean(isNightBeam && !bot.dead && !bot.escaped && bot.currentAction?.type !== 'rest');
       updateBotAnimation(rec, bot, simDt);
     }
   }

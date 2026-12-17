@@ -32,7 +32,7 @@ export function createFxPopups(scene) {
   group.name = 'fx_popups_group';
   scene.add(group);
 
-  const popups = [], sparks = [];
+  const popups = [], sparks = [], tracers = [];
   const sparkGeo = new THREE.SphereGeometry(0.18, 8, 6);
   let flareGroup = null, flareAge = 0;
 
@@ -59,6 +59,19 @@ export function createFxPopups(scene) {
       const old = sparks.shift();
       group.remove(old.mesh); old.mat.dispose();
     }
+  }
+
+  function spawnTracer({ fromX = 0, fromY = 1.32, fromZ = 0, toX = 0, toY = 1.25, toZ = 0, color = '#fef08a', life = 0.14 } = {}) {
+    const dx = toX - fromX, dy = toY - fromY, dz = toZ - fromZ, len = Math.hypot(dx, dy, dz);
+    if (len < 0.25) return;
+    const geo = new THREE.CylinderGeometry(0.025, 0.025, len, 5);
+    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color), transparent: true, opacity: 0.92, depthWrite: false });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set((fromX + toX) * 0.5, (fromY + toY) * 0.5, (fromZ + toZ) * 0.5);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx / len, dy / len, dz / len));
+    group.add(mesh);
+    tracers.push({ mesh, geo, mat, age: 0, life: Math.max(0.06, Number(life) || 0.14) });
+    while (tracers.length > 16) { const old = tracers.shift(); group.remove(old.mesh); old.geo.dispose(); old.mat.dispose(); }
   }
 
   function setHelipadFlare(active, pos = null) {
@@ -103,6 +116,11 @@ export function createFxPopups(scene) {
       s.mat.opacity = Math.max(0, 1 - t);
       if (s.age >= s.life) { group.remove(s.mesh); s.mat.dispose(); sparks.splice(i, 1); }
     }
+    for (let i = tracers.length - 1; i >= 0; i -= 1) {
+      const tr = tracers[i]; tr.age += dt;
+      tr.mat.opacity = Math.max(0, 1 - tr.age / tr.life);
+      if (tr.age >= tr.life) { group.remove(tr.mesh); tr.geo.dispose(); tr.mat.dispose(); tracers.splice(i, 1); }
+    }
     if (flareGroup) {
       flareAge += dt;
       flareGroup.userData.beam.material.opacity = 0.28 * (0.88 + Math.sin(flareAge * 4.5) * 0.16);
@@ -113,9 +131,10 @@ export function createFxPopups(scene) {
   function dispose() {
     for (const p of popups) { group.remove(p.sprite); p.tex.dispose(); p.mat.dispose(); }
     for (const s of sparks) { group.remove(s.mesh); s.mat.dispose(); }
-    popups.length = 0; sparks.length = 0;
+    for (const tr of tracers) { group.remove(tr.mesh); tr.geo.dispose(); tr.mat.dispose(); }
+    popups.length = 0; sparks.length = 0; tracers.length = 0;
     setHelipadFlare(false, null); sparkGeo.dispose(); scene.remove(group);
   }
 
-  return { spawnPopup, spawnCombatFlash, setHelipadFlare, update, dispose };
+  return { spawnPopup, spawnCombatFlash, spawnTracer, setHelipadFlare, update, dispose };
 }

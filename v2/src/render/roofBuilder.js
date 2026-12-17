@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { hashSeed } from '../core/rng.js';
 import { isHouseBuilding } from '../assets/manifest.js';
+import { getShingleTexture, getSidingTexture } from './proceduralTextures.js';
 
 function resolveColorCategory(bldg) {
   const tags = Array.isArray(bldg.tags) ? bldg.tags : [];
@@ -116,7 +117,7 @@ function buildHouseGableRoof(parent, widthM, depthM, baseY, style, bldgCfg, disp
   const eaveDrop = Math.tan(pitchRad) * overhang;
 
   // Two sloped roof planes meeting cleanly at the ridge
-  const roofMat = new THREE.MeshLambertMaterial({ color: new THREE.Color(style.roofColor) });
+  const roofMat = new THREE.MeshLambertMaterial({ color: new THREE.Color(style.roofColor), map: getShingleTexture() });
   const slopeGeo = new THREE.BoxGeometry(
     ridgeAlongX ? roofRun : slopeLen,
     slabT,
@@ -148,7 +149,7 @@ function buildHouseGableRoof(parent, widthM, depthM, baseY, style, bldgCfg, disp
   parent.add(ridgeMesh);
 
   // Two triangle gable ends seated flush on the wall perimeter
-  const gableMat = new THREE.MeshLambertMaterial({ color: new THREE.Color(style.wallColor) });
+  const gableMat = new THREE.MeshLambertMaterial({ color: new THREE.Color(style.wallColor), map: getSidingTexture() });
   const gableGeo = createGableTriangleGeometry(halfWallSpan, wallRise + 0.04, 0.24);
   for (const side of [-1, 1]) {
     const gable = new THREE.Mesh(gableGeo, gableMat);
@@ -258,5 +259,8 @@ export function buildCodeRoof(bldg, style, config, tileSizeM, disposables) {
     buildFlatParapetRoof(roofGroup, widthM, depthM, baseY, style, bldgCfg, disposables);
   }
 
+  roofGroup.traverse((c) => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
   return roofGroup;
 }
+
+

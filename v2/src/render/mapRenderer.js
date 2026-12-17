@@ -9,6 +9,7 @@ import { pickVehicleAssetKey } from '../assets/manifest.js';
 import { buildAllBuildings, alignRotationForBounds } from './buildingRenderer.js';
 import { createFenceRenderer } from './fenceRenderer.js';
 import { lampRotYTowardRoad } from '../world/lampMoodLogic.js';
+import { buildRichTerrainTexture } from './proceduralTextures.js';
 
 const TILE_PX = 16;
 
@@ -70,6 +71,8 @@ function addInstanced(parent, geo, items, colorHex, disposables) {
   if (!items.length) { geo.dispose(); return null; }
   const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(colorHex) });
   const mesh = new THREE.InstancedMesh(geo, mat, items.length);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
   const dummy = new THREE.Object3D();
   items.forEach((it, idx) => {
     dummy.position.set(it.x, it.y, it.z);
@@ -100,7 +103,7 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
   root.name = `map_${info.id}`;
   scene.add(root);
 
-  const terrainTex = buildTerrainCanvas(world, colors);
+  const terrainTex = buildRichTerrainTexture(world, colors);
   const groundGeo = new THREE.PlaneGeometry(worldSizeM, worldSizeM);
   // === GROUND_FLICKER_FIX: lower ground plane below y=0 & enable polygonOffset ===
   const groundMat = new THREE.MeshLambertMaterial({
@@ -110,6 +113,7 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
     polygonOffsetUnits: 1,
   });
   const groundMesh = new THREE.Mesh(groundGeo, groundMat);
+  groundMesh.receiveShadow = true;
   groundMesh.rotation.x = -Math.PI / 2;
   groundMesh.position.set(worldSizeM * 0.5, -0.02, worldSizeM * 0.5);
   root.add(groundMesh);
@@ -391,5 +395,3 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
     dispose,
   };
 }
-
-

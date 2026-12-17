@@ -11,7 +11,7 @@ function ensureStoryStyles() {
   const s = document.createElement('style');
   s.id = 'v2-story-overlay-style';
   s.textContent = [
-    '.story-lt{position:fixed;left:14px;bottom:14px;z-index:16;pointer-events:none;max-width:min(380px,calc(100vw - 28px));padding:8px 12px;border-radius:8px;background:rgba(10,14,22,0.82);border-left:4px solid #f6e05e;box-shadow:0 6px 20px rgba(0,0,0,0.48);color:#edf2f7;backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);transition:opacity 0.2s ease;}',
+    '.story-lt{position:fixed;right:12px;bottom:12px;z-index:16;pointer-events:none;max-width:min(310px,calc(48vw));padding:7px 11px;border-radius:9px;background:rgba(10,15,24,0.86);border-left:3.5px solid #f6e05e;box-shadow:0 6px 20px rgba(0,0,0,0.5);color:#edf2f7;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:opacity 0.2s ease;}',
     '.story-lt[hidden]{display:none;}',
     '.story-lt-title{font-size:13px;font-weight:800;letter-spacing:0.03em;color:#fefcbf;line-height:1.25;}',
     '.story-lt-thought{margin-top:3px;font-size:11.5px;font-style:italic;color:#90cdf4;line-height:1.3;}',
@@ -24,7 +24,7 @@ function ensureStoryStyles() {
     '.autoclip-pill{position:fixed;left:12px;top:54px;z-index:19;pointer-events:none;display:flex;align-items:center;gap:6px;padding:4px 9px;border-radius:999px;background:rgba(12,18,26,0.84);border:1px solid rgba(252,129,129,0.6);color:#fed7d7;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;font-weight:700;}',
     '.autoclip-pill[hidden]{display:none;}',
     '.autoclip-dot{width:7px;height:7px;border-radius:50%;background:#fc8181;box-shadow:0 0 8px #fc8181;}',
-    '#hud-root.is-clean-view > :not(.clean-restore-btn):not(.rec-modal):not(.end-screen-backdrop):not(.chat-bubble-layer):not(.chat-subtitle):not(.cast-strip):not(.ai-thought-card):not(.horde-banner){display:none !important;}',
+    '#hud-root.is-clean-view > :not(.clean-restore-btn):not(.rec-modal):not(.end-screen-backdrop):not(.chat-bubble-layer):not(.chat-subtitle):not(.corner-mon):not(.hud-tl-wrap):not(.ai-thought-card):not(.horde-banner):not(.story-lt){display:none !important;}',
     '.clean-restore-btn{position:fixed;top:10px;right:10px;z-index:52;pointer-events:auto;touch-action:manipulation;padding:5px 10px;border-radius:999px;border:1px solid rgba(255,255,255,0.28);background:rgba(12,18,26,0.52);color:#edf2f7;font-size:11.5px;font-weight:700;cursor:pointer;opacity:0.55;transition:opacity 0.15s ease;}',
     '.clean-restore-btn:hover,.clean-restore-btn:active{opacity:1;background:rgba(12,18,26,0.9);}',
     '.clean-restore-btn[hidden]{display:none;}',
@@ -101,7 +101,7 @@ export function createStoryOverlay(rootElement, { onCleanChange = null } = {}) {
       if (dayCardTimer <= 0) cardEl.classList.remove('is-show');
     }
 
-    const showLt = Boolean(storyOn && !cleanView && caption && (caption.title || caption.sub));
+    const showLt = Boolean(storyOn && !cleanView && caption && (caption.kind === 'helicopter' || caption.kind === 'nightBaseWide') && (caption.title || caption.sub));
     ltEl.hidden = !showLt;
     if (showLt) {
       const t = redact(String(caption.title || ''));

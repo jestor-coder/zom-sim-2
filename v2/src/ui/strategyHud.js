@@ -31,7 +31,7 @@ export function createStrategyHud(rootElement, { botManager, isRecording = null 
   }
   rootElement.appendChild(box);
 
-  let lastMinKey = '';
+  let lastMinKey = '', devVisible = false;
 
   function formatBotLine(bot) {
     if (!bot) return '';
@@ -52,7 +52,7 @@ export function createStrategyHud(rootElement, { botManager, isRecording = null 
   function update(timeInfo, force = false) {
     const cleanMode = typeof isRecording === 'function' && Boolean(isRecording());
     const spawned = Boolean(botManager && botManager.isSpawned());
-    if (cleanMode || !spawned) {
+    if (cleanMode || !spawned || !devVisible) {
       box.hidden = true;
       return;
     }
@@ -74,6 +74,8 @@ export function createStrategyHud(rootElement, { botManager, isRecording = null 
   return {
     element: box,
     update,
+    setDevVisible: (v) => { devVisible = Boolean(v); if (!devVisible) box.hidden = true; else update(null, true); },
+    isDevVisible: () => devVisible,
     dispose: () => box.remove(),
   };
 }

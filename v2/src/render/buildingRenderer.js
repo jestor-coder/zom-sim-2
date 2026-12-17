@@ -8,6 +8,7 @@ import { TAGS } from '../world/worldIndex.js';
 import { addBoxes, alignRotationForBounds, rebuildBuildingDynamic } from './buildingOpenings.js';
 import { resolveBuildingStyle, buildCodeRoof } from './roofBuilder.js';
 import { appendCodeWindow, getWindowSpec, WINDOW_FRAME_COLOR } from './windowBuilder.js';
+import { getSidingTexture, getBrickTexture } from './proceduralTextures.js';
 
 export { alignRotationForBounds };
 
@@ -249,7 +250,7 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
     for (const sKey of ['N', 'S', 'E', 'W']) {
       if (wallsBySide[sKey].length) gltfCache.addInstancedAsset(sideGroups[sKey], 'mod_wall', wallsBySide[sKey], disposables, { tintHex: style.wallColor });
       if (cornersBySide[sKey].length) gltfCache.addInstancedAsset(sideGroups[sKey], 'mod_wallCorner', cornersBySide[sKey], disposables, { tintHex: style.wallColor });
-      addBoxes(sideGroups[sKey], fbWallsBySide[sKey], style.wallColor, disposables);
+      addBoxes(sideGroups[sKey], fbWallsBySide[sKey], style.wallColor, disposables, { map: style.isHouse ? getSidingTexture() : getBrickTexture() });
     }
 
     // Hospital ground-floor red stripe band
@@ -312,4 +313,3 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
     renderedOpeningFrames,
   };
 }
-

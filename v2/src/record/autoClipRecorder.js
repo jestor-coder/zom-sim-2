@@ -6,7 +6,7 @@
 // - Action-driven hold until scene finishes (+ tail, safety cap), seamless scene chaining, false-alarm discard, Wake Lock.
 
 import { redact } from '../ai/aiStats.js';
-import { buildCastStripRows } from '../ui/castStrip.js';
+import { drawBroadcastFrame } from './broadcastCanvas.js';
 
 const PRIORITY = Object.freeze({ loot: 1, chase: 2, chat: 3, meeting: 3, wave: 4, breach: 4, fight: 5, helicopter: 6, escape: 6, death: 7 });
 
@@ -195,7 +195,7 @@ function pickMime() {
   return '';
 }
 
-export function createAutoClipRecorder(sourceCanvas, { config = null, isManualRecording = () => false, getAudioTrack = null, onStatusChange = null, onToast = null } = {}) {
+export function createAutoClipRecorder(sourceCanvas, { config = null, isManualRecording = () => false, getAudioTrack = null, onClipSaved = null, onFinalizingChange = null, onStatusChange = null, onToast = null } = {}) {
   const cfg = resolveAutoClipConfig(config);
   const sm = createAutoClipStateMachine(config);
   let enabled = cfg.enabledByDefault, overlayMode = cfg.overlayMode;
@@ -234,78 +234,20 @@ export function createAutoClipRecorder(sourceCanvas, { config = null, isManualRe
     return stream;
   }
 
-  function drawComposite(rawDt, { timeInfo = null, bots = [], botLog = null, activeSubtitle = null } = {}) {
+  function drawComposite(rawDt, opts = {}) {
     if (capTimer > 0) capTimer = Math.max(0, capTimer - rawDt);
     if (!activeRec || activeRec.state !== 'recording') return;
     if (!ensureComposite() || !compCtx) return;
-    const w = compCanvas.width, h = compCanvas.height;
-    compCtx.drawImage(sourceCanvas, 0, 0, w, h);
-    if (overlayMode === 'raw') return;
-
-    const day = Number(timeInfo?.day ?? 1), hh = String(Math.floor(Number(timeInfo?.hour ?? 8))).padStart(2, '0'), mm = String(Math.floor(Number(timeInfo?.minute ?? 0))).padStart(2, '0');
-    const clockStr = `Day ${day} · ${hh}:${mm}`, fs = Math.max(12, Math.round(h * 0.025));
-    compCtx.save();
-    compCtx.font = `700 ${fs}px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif`;
-
-    const tw = compCtx.measureText(clockStr).width, pillW = Math.round(tw + 22), pillH = Math.round(fs + 12);
-    compCtx.fillStyle = 'rgba(10,14,24,0.78)';
-    compCtx.beginPath(); if (compCtx.roundRect) compCtx.roundRect(12, 10, pillW, pillH, pillH * 0.5); else compCtx.rect(12, 10, pillW, pillH); compCtx.fill();
-    compCtx.fillStyle = '#f4f7fc'; compCtx.textAlign = 'left'; compCtx.textBaseline = 'middle';
-    compCtx.fillText(clockStr, 23, 10 + pillH * 0.5);
-
-    const rows = buildCastStripRows({ bots, botLog });
-    let rx = w - 12;
-    const cFs = Math.max(11, Math.round(h * 0.021));
-    compCtx.font = `700 ${cFs}px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif`;
-    for (let i = rows.length - 1; i >= 0; i -= 1) {
-      const r = rows[i];
-      const lbl = r.status === 'alive' ? `${r.name} ${r.weaponIcon}${r.kills}` : `${r.name} ${r.statusTag}`;
-      const cw = Math.round(compCtx.measureText(lbl).width + 20);
-      rx -= cw; if (rx < pillW + 20) break;
-      compCtx.fillStyle = r.status === 'dead' ? 'rgba(20,24,32,0.58)' : 'rgba(10,14,24,0.8)';
-      compCtx.fillRect(rx, 10, cw, pillH);
-      compCtx.fillStyle = r.color; compCtx.fillRect(rx, 10, 4, pillH);
-      compCtx.fillStyle = r.status === 'dead' ? '#a0aec0' : '#f7fafc';
-      compCtx.fillText(lbl, rx + 9, 10 + pillH * 0.5);
-      if (r.status === 'alive') {
-        compCtx.fillStyle = r.hpPct <= 30 ? '#fc8181' : (r.hpPct <= 60 ? '#f6e05e' : '#68d391');
-        compCtx.fillRect(rx + 4, 10 + pillH - 3, Math.round(((cw - 4) * r.hpPct) / 100), 3);
-      }
-      rx -= 6;
-    }
-
-    if (activeSubtitle && activeSubtitle.text) {
-      const sTitle = activeSubtitle.listenerName ? `${activeSubtitle.speakerName} → ${activeSubtitle.listenerName}` : activeSubtitle.speakerName;
-      const tFs = Math.max(12, Math.round(h * 0.024)), mFs = Math.max(14, Math.round(h * 0.03));
-      compCtx.font = `700 ${mFs}px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif`;
-      const bw = Math.min(w - 36, Math.max(compCtx.measureText(activeSubtitle.text).width + 36, 240));
-      const bh = Math.round(tFs + mFs + 24), bx = Math.round((w - bw) * 0.5), by = h - bh - 16;
-      compCtx.fillStyle = 'rgba(8,12,20,0.88)'; compCtx.fillRect(bx, by, bw, bh);
-      compCtx.fillStyle = activeSubtitle.color || '#90cdf4'; compCtx.fillRect(bx, by, 5, bh);
-      compCtx.font = `800 ${tFs}px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif`;
-      compCtx.fillStyle = activeSubtitle.color || '#90cdf4'; compCtx.textBaseline = 'top';
-      compCtx.fillText(`${sTitle.toUpperCase()}${activeSubtitle.pill ? `  [${activeSubtitle.pill.text}]` : ''}`, bx + 14, by + 7, bw - 22);
-      compCtx.font = `600 ${mFs}px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif`;
-      compCtx.fillStyle = '#ffffff';
-      compCtx.fillText(activeSubtitle.text, bx + 14, by + 10 + tFs, bw - 22);
-    } else if (capTimer > 0 && (capTitle || capSub)) {
-      compCtx.globalAlpha = Math.max(0, Math.min(1, capTimer < 0.7 ? capTimer / 0.7 : 1));
-      const tFs = Math.max(13, Math.round(h * 0.026)), sFs = Math.max(11, Math.round(h * 0.021));
-      compCtx.font = `800 ${tFs}px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif`;
-      const bw = Math.min(w - 32, Math.max(compCtx.measureText(capTitle).width, compCtx.measureText(capSub).width) + 28);
-      const bh = capSub ? Math.round(tFs + sFs + 20) : Math.round(tFs + 16), bx = 18, by = h - bh - 18;
-      compCtx.fillStyle = 'rgba(10,14,24,0.8)'; compCtx.fillRect(bx, by, bw, bh);
-      compCtx.fillStyle = '#f6e05e'; compCtx.fillRect(bx, by, 4, bh);
-      compCtx.fillStyle = '#fefcbf'; compCtx.textBaseline = 'top'; compCtx.fillText(capTitle, bx + 12, by + 7, bw - 20);
-      if (capSub) { compCtx.font = `600 ${sFs}px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif`; compCtx.fillStyle = '#edf2f7'; compCtx.fillText(capSub, bx + 12, by + 9 + tFs, bw - 20); }
-    }
-    compCtx.restore();
+    const toast = opts.eventToast || (capTimer > 0 ? (capSub ? `${capTitle} · ${capSub}` : capTitle) : '');
+    drawBroadcastFrame(compCtx, sourceCanvas, { ...opts, eventToast: toast, config, overlayMode });
   }
 
   function triggerDownload(blob, meta, mime) {
     if (!blob || !blob.size || typeof document === 'undefined') return;
     const ext = String(mime || blob.type || '').toLowerCase().includes('mp4') ? 'mp4' : 'webm';
-    const fname = buildClipFilename({ day: meta?.day, hour: meta?.hour, minute: meta?.minute, kind: meta?.kind, tag: meta?.tag, tier: tierForClipKind(meta?.kind), ext });
+    const tier = tierForClipKind(meta?.kind);
+    const fname = buildClipFilename({ day: meta?.day, hour: meta?.hour, minute: meta?.minute, kind: meta?.kind, tag: meta?.tag, tier, ext });
+    if (onClipSaved) onClipSaved({ filename: fname, source: 'auto', kind: meta?.kind || 'clip', tier, day: meta?.day || 1, stamp: `D${meta?.day || 1}`, durationSec: Math.round(meta?.durationSec || 1), blob });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = fname; a.style.display = 'none';
     document.body.appendChild(a); a.click(); a.remove();
@@ -326,6 +268,7 @@ export function createAutoClipRecorder(sourceCanvas, { config = null, isManualRe
         const copy = chunks.slice(), meta = pendingMeta, save = pendingSave;
         chunks = []; activeRec = null; pendingMeta = null; pendingSave = false;
         if (save && copy.length) triggerDownload(new Blob(copy, { type: mime || 'video/webm' }), meta, mime);
+        if (onFinalizingChange) onFinalizingChange(-1);
         if (onStatusChange) onStatusChange(getStatus());
       };
       rec.start(500);
@@ -337,7 +280,7 @@ export function createAutoClipRecorder(sourceCanvas, { config = null, isManualRe
   function stopMedia(save, clip) {
     pendingSave = Boolean(save);
     if (clip) pendingMeta = clip;
-    if (activeRec && activeRec.state === 'recording') { try { activeRec.stop(); } catch { activeRec = null; } }
+    if (activeRec && activeRec.state === 'recording') { if (onFinalizingChange) onFinalizingChange(1); try { activeRec.stop(); } catch { activeRec = null; if (onFinalizingChange) onFinalizingChange(-1); } }
     if (onStatusChange) onStatusChange(getStatus());
   }
 

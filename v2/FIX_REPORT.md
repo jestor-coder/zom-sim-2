@@ -898,3 +898,49 @@ Base: self-contained on top of `v2.L3.19.0.5` (includes `19.1` + `19.2` + `19.3`
 ## 3. KEEP & Guardrails
 - Protected files (`testScript.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`, `botActions.js`, `botLog.js`): **untouched** and omitted from zip.
 - All 12 KEEP items preserved; zero API keys anywhere; all JS files <= 400 lines.
+---
+
+# Zombie Sim v2 — L3.19.5 Fix Report (`v2.L3.19.5`)
+
+Base: self-contained on top of `v2.L3.19.0.5` (includes `19.1` + `19.2` + `19.3` + `19.4` + `19.5` in one single drop-in zip).
+**Files to delete:** none.
+
+## 1. Changes by Feature
+- **4-Corner Broadcast UI & 3 Retractable Drawers (`v2/src/ui/hud.js`, `botPanel.js`, `strategyHud.js`, `chatUi.js`, `storyOverlay.js`, `cinemaHub.js`):** Grouped all controls into 3 top-right tabs (`sim`, `rec`, `story`) with 4 s idle auto-fade and tap-map-to-retract; hid dev `botPanel` & `strategyHud` by default (`Sim -> Dev Debug`); added top-left Day/Horde pill + 3 off-screen mini survivor pills, zero-overlap subtitle bar, and bottom-right event pill.
+- **Smart Bottom-Left Corner Monitor (`v2/src/ui/castStrip.js`):** Adapts automatically between Team Cast Monitor (Overview) and Single-Survivor Monitor (Follow/Story: 5 bars, kills, model badge, goal, AI thought, gear, top trust bonds).
+- **Shared Broadcast Compositor & Manual `🔴 Broadcast Rec` (`v2/src/record/broadcastCanvas.js` NEW, `autoClipRecorder.js`):** Renders the 4-corner broadcast HUD + subtitles + SFX onto both Auto-Clip Highlights and manual Broadcast Recordings while keeping top-right controls invisible and protected `recorder.js` untouched.
+- **Stylized Low-Poly Graphics Overhaul (`worldRenderer.js`, `lighting.js`, `proceduralTextures.js` NEW, `grassPass.js` NEW, `mapRenderer.js`, `buildingRenderer.js`, `roofBuilder.js`, `buildingOpenings.js`, `botRenderer.js`, `zombieRenderer.js`, `gltfCache.js`):** `ACESFilmicToneMapping`, followed `PCFSoftShadowMap` shadows, `HemisphereLight`, sky dome gradient + `FogExp2`, procedural mottled terrain/asphalt/curbs/siding/brick/shingle textures, character contact shadows, instanced 3D grass tufts & shrubs, and `✨ GFX: High / Low` toggle. Zero collision/hitbox changes (`WC-12B/12C/25` preserved).
+
+## 2. World Check Trace (`WC-L3-121..125`)
+- **`WC-L3-121`:** `computeHordeCountdown` returns `6D`/`TONIGHT`/`EXTRACTION`; `buildSingleBotMonitorData` builds Claude[HAIKU] with 5 bars, kills, gear, 2 trust bonds, 0 keys -> **PASS**.
+- **`WC-L3-122`:** `HUD_DRAWER_GROUPS` equals `['sim', 'rec', 'story']` -> **PASS**.
+- **`WC-L3-123`:** `buildManualRecFilename` outputs `REC-D04-1420-broadcast.mp4` and strips API keys -> **PASS**.
+- **`WC-L3-124`:** `config.graphics` presets validated (`defaultQuality`, `shadowMapSize`, `fogDensity`, `grassTuftMax`) -> **PASS**.
+- **`WC-L3-125`:** `V2_VERSION` and `config.version` both equal `v2.L3.19.5` -> **PASS**.
+
+## 3. KEEP & Guardrails
+- Protected files (`testScript.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`, `botActions.js`, `botLog.js`): **untouched** and omitted from zip.
+- All 12 KEEP items preserved; zero API keys anywhere; all JS files <= 400 lines; `worldCheck.js` transitive graph has 0 `three` imports.
+---
+
+# Zombie Sim v2 — L3.19.6 Fix Report (`v2.L3.19.6`)
+
+Base: self-contained on top of `v2.L3.19.0.5` (includes `19.1`..`19.6` in one single drop-in zip, zero gameplay changes).
+**Files to delete:** none.
+
+## 1. Changes by Feature
+- **Two-Stage Finale & Creator Downloads Hub (`v2/src/ui/endScreen.js`, `v2/src/record/episodeExport.js` NEW, `hud.js`, `autoClipRecorder.js`, `broadcastCanvas.js`, `main.js`):** Stage 1 (`viewer`) shows ranked leaderboard + totals + Superlatives; Stage 2 (`creator`) exposes Session Clip Vault (re-download finalizing/recent clips safely) plus 1-click Episode Script `.md`, Survivor Diaries `.md`, Full Log, Replay Log, and Run Save. Reopenable anytime via `📖 Story -> 🏁 Finale & Exports`.
+- **Location Stamp (`hud.js`, `broadcastCanvas.js`, `main.js`):** Uses pure `resolvePlaceName` to display active landmark on Top-Left pill (live + recorded).
+- **3D Bullet Tracers & Night Flashlight Cones (`fxPopups.js`, `cinemaHub.js`, `botRenderer.js`):** Pure visual meshes; zero collision/gameplay changes.
+- **Per-Bot Voice Blips & Live `$` Spend Estimator (`sfx.js`, `episodeExport.js`, `hud.js`, `main.js`):** 4 distinct voice chimes + live USD spend estimate in `⚙️ Sim`.
+
+## 2. World Check Trace (`WC-L3-126..130`)
+- **`WC-L3-126`:** `estimateApiSpendUsd` returns accurate model-weighted `~$` label -> **PASS**.
+- **`WC-L3-127`:** `buildDiariesExportText` formats Day-grouped diaries with custom AI names and 0 keys -> **PASS**.
+- **`WC-L3-128`:** `buildEpisodeScriptMarkdown` pairs Day 14 death, awards, and `EPIC-D14-2004-death-grok.mp4` with 0 keys -> **PASS**.
+- **`WC-L3-129`:** `createSessionClipVault` keeps 4 metadata rows, caps RAM to 2 blobs; `END_SCREEN_STAGES` verified -> **PASS**.
+- **`WC-L3-130`:** 4 voice blips headless-safe & `v2.L3.19.6` synced -> **PASS**.
+
+## 3. KEEP & Guardrails
+- Protected files (`testScript.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`, `botActions.js`, `botLog.js`): **untouched** and omitted from zip.
+- Zero gameplay logic touched; all 12 KEEP items preserved; zero API keys anywhere; all JS files <= 400 lines.

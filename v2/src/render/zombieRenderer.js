@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { ZOMBIE_MODEL_KEYS } from '../assets/manifest.js';
 import { createBotAnimator } from './botAnimator.js';
+import { getContactShadowTexture } from './proceduralTextures.js';
 
 function createFallbackZombieMesh() {
   const g = new THREE.Group();
@@ -105,18 +106,24 @@ export function createZombieRenderer(scene, gltfCache, options = {}) {
     const cloned = gltfCache ? gltfCache.cloneInstance(modelKey) : null;
     let animator = null;
 
+    let zModel = null;
     if (cloned && cloned.object) {
-      group.add(cloned.object);
-      animator = createBotAnimator(cloned.object, cloned.clips || [], { fade: fadeSec, logger });
+      zModel = cloned.object;
+      group.add(zModel);
+      animator = createBotAnimator(zModel, cloned.clips || [], { fade: fadeSec, logger });
     } else {
-      const fb = createFallbackZombieMesh();
-      fb.traverse((c) => {
+      zModel = createFallbackZombieMesh();
+      zModel.traverse((c) => {
         if (c.geometry) ownedDisposables.push(c.geometry);
         if (c.material) ownedDisposables.push(c.material);
       });
-      group.add(fb);
-      animator = createBotAnimator(fb, [], { fade: fadeSec, logger });
+      group.add(zModel);
+      animator = createBotAnimator(zModel, [], { fade: fadeSec, logger });
     }
+    if (zModel) zModel.traverse((c) => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
+    const shGeo = new THREE.PlaneGeometry(1.15, 1.15); shGeo.rotateX(-Math.PI / 2);
+    const shMat = new THREE.MeshBasicMaterial({ map: getContactShadowTexture(), transparent: true, depthWrite: false });
+    const shMesh = new THREE.Mesh(shGeo, shMat); shMesh.position.y = 0.03; group.add(shMesh); ownedDisposables.push(shGeo, shMat);
 
     const ringGeo = new THREE.RingGeometry(0.36, 0.50, 16);
     ringGeo.rotateX(-Math.PI / 2);

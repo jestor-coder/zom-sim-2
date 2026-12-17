@@ -295,6 +295,8 @@ export function createGltfCache(autoScale, config, logger = null) {
       }
       const inst = new THREE.InstancedMesh(part.geometry, mat, instances.length);
       inst.userData.sharedGeo = true;
+      inst.castShadow = !part.isGlass;
+      inst.receiveShadow = true;
       for (let i = 0; i < instances.length; i += 1) {
         const it = instances[i];
         dummy.position.set(it.x, it.y || 0, it.z);

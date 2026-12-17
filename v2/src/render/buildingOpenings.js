@@ -16,6 +16,8 @@ export function addBoxes(parent, items, colorHex, disposables, matOpts = {}) {
   const geo = new THREE.BoxGeometry(1, 1, 1);
   const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(colorHex), ...matOpts });
   const mesh = new THREE.InstancedMesh(geo, mat, items.length);
+  mesh.castShadow = !matOpts.transparent;
+  mesh.receiveShadow = true;
   const dummy = new THREE.Object3D();
   items.forEach((it, idx) => {
     dummy.position.set(it.x, it.y, it.z);
@@ -293,4 +295,3 @@ export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
   for (const [hex, list] of furnFb.entries()) addBoxes(rec.furnitureGroup, list, hex, localDisposables);
   addBoxes(rec.furnitureGroup, dropBoxes, '#d69e2e', localDisposables);
 }
-

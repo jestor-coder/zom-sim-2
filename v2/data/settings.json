@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.19.4",
+  "version": "v2.L3.19.6",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -3192,5 +3192,14 @@
     "slowMoEnabled": true,
     "slowMoScale": 0.35,
     "slowMoSec": 1.25
+  },
+  "graphics": {
+    "defaultQuality": "high",
+    "shadowMapSize": 1536,
+    "shadowFrustumM": 46,
+    "exposure": 1.06,
+    "fogDensity": 0.0042,
+    "grassTuftMax": 900,
+    "shrubMax": 110
   }
 }
