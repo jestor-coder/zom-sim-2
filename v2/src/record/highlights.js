@@ -15,7 +15,7 @@ const EXCLUDED_LOOT_ITEMS = new Set([
 ]);
 const ITEM_LABELS = Object.freeze({ fire_axe: 'Fire Axe', bat: 'Bat', pistol: 'Pistol', shotgun: 'Shotgun', rifle: 'Rifle', grenade: 'Grenade' });
 const ITEM_ICONS = Object.freeze({ fire_axe: '🪓', bat: '🏏', pistol: '🔫', shotgun: '🔫', rifle: '🔫', grenade: '💣' });
-const DRAMA_ICONS = Object.freeze({ bigFight: '🔥', savedLife: '🛡️', betrayal: '🗡️', refusedAntibiotics: '💊', goSolo: '🧭', bigPromiseKept: '🤝' });
+const DRAMA_ICONS = Object.freeze({ bigFight: '🔥', savedLife: '🛡️', betrayal: '🗡️', refusedAntibiotics: '💊', infected: '☣️', goSolo: '🧭', bigPromiseKept: '🤝' });
 
 let modulePickupHook = null;
 export function setPickupHook(fn) { modulePickupHook = typeof fn === 'function' ? fn : null; }

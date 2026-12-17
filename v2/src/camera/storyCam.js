@@ -126,7 +126,8 @@ export function createStoryCam({ config = null, followCam = null, clock = null, 
       const prev = prevBotSnap.get(b.id);
       if (b.dead && prev && !prev.dead) {
         prevBotSnap.set(b.id, { hp: 0, dead: true, lastAttackSeq: b.lastAttackSeq || 0 });
-        notifyBigEvent({ kind: 'death', subjectId: alive[0].id, reason: `death:${b.id}`, isDeath: true, captionTitle: `💀 ${b.name || b.id} DIED`, captionSub: b.deathTag || 'Lost to the horde' }, nowMs);
+        const sub = b.deathCause === 'turned' ? 'Turned into a zombie' : (b.deathCause ? `Cause: ${b.deathCause}` : (b.deathTag || 'Lost to the horde'));
+        notifyBigEvent({ kind: 'death', subjectId: alive[0].id, reason: `death:${b.id}`, isDeath: true, captionTitle: `${b.turned ? '🧟' : '💀'} ${b.name || b.id} ${b.turned ? 'TURNED' : 'DIED'}`, captionSub: sub }, nowMs);
       }
     }
 

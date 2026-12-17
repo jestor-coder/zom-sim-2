@@ -44,7 +44,6 @@ export function createCinemaHub(rootElement, {
   rootElement.appendChild(evPill);
 
   let thoughtTimer = 0, bannerTimer = 0, evTimer = 0, evText = '', lastLogSeq = 0;
-  const prevHpByBot = new Map();
   const unsubs = [];
 
   const findBot = (id) => botManager?.getBot?.(id) || null;
@@ -77,6 +76,7 @@ export function createCinemaHub(rootElement, {
       if (m.kind === 'savedLife') { if (pos && fxPopups) fxPopups.spawnPopup({ ...pos, text: '🤝 +25 SAVED!', color: '#68d391' }); if (sfx) sfx.play('trust_up'); }
       else if (m.kind === 'betrayal') { if (pos && fxPopups) fxPopups.spawnPopup({ ...pos, text: '💔 BETRAYAL!', color: '#fc8181' }); if (sfx) sfx.play('betrayal'); }
       else if (m.kind === 'refusedAntibiotics') { if (pos && fxPopups) fxPopups.spawnPopup({ ...pos, text: '💊 REFUSED MEDS!', color: '#f6ad55' }); if (sfx) sfx.play('betrayal'); }
+      else if (m.kind === 'infected') { if (pos && fxPopups) fxPopups.spawnPopup({ ...pos, text: '☣️ INFECTED!', color: '#48bb78', life: 2.2 }); if (sfx) sfx.play('bite'); }
       else if (m.kind === 'bigPromiseKept') { if (pos && fxPopups) fxPopups.spawnPopup({ ...pos, text: '🤝 PROMISE KEPT!', color: '#68d391' }); if (sfx) sfx.play('trust_up'); }
     }));
     const talk = socialSys.getSubsystems?.()?.talk;
@@ -115,7 +115,7 @@ export function createCinemaHub(rootElement, {
   function onAiDecision(rec, apiKeys = '') {
     if (!rec || !rec.botId) return;
     const note = rec.note || rec.aiNote || '';
-    if (note && (rec.kind === 'plan' || rec.kind === 'dawn' || rec.kind === 'event' || rec.kind === 'replan')) showThought(rec.botId, note, apiKeys);
+    if (note && (rec.goal === 'projectPlan' || rec.kind === 'plan' || rec.kind === 'dawn' || rec.kind === 'event' || rec.kind === 'replan')) showThought(rec.botId, note, apiKeys);
   }
 
   function update(rawDt, { bots = [], zombies = [] } = {}) {
@@ -124,19 +124,6 @@ export function createCinemaHub(rootElement, {
     if (bannerTimer > 0) { bannerTimer -= dt; if (bannerTimer <= 0) bannerEl.hidden = true; }
     if (evTimer > 0) { evTimer -= dt; if (evTimer <= 0) { evPill.hidden = true; evText = ''; } }
 
-    for (const b of bots) {
-      if (!b) continue;
-      const prev = prevHpByBot.get(b.id);
-      if (Number.isFinite(prev) && b.hp < prev - 0.5 && !b.dead) {
-        if (fxPopups) {
-          fxPopups.spawnPopup({ x: b.x, z: b.z, text: '🩸 BITTEN!', color: '#fc8181' });
-          fxPopups.spawnCombatFlash({ x: b.x, y: 1.15, z: b.z, color: '#f56565', scale: 1.15 });
-        }
-        if (sfx) sfx.play('bite');
-      }
-      prevHpByBot.set(b.id, Number(b.hp ?? 100));
-    }
-
     const logObj = botManager?.botLog;
     if (logObj && typeof logObj.getEntries === 'function') {
       for (const e of logObj.getEntries()) {
@@ -144,7 +131,14 @@ export function createCinemaHub(rootElement, {
         lastLogSeq = e.seq;
         if (!e.ok) continue;
         const b = findBot(e.botId), storyOn = Boolean(storyCam?.isEnabled?.());
-        if (e.action === 'attack') {
+        if (e.action === 'bite') {
+          const vb = findBot(String(e.target || '').split(/\s+/)[0]);
+          if (vb && fxPopups) {
+            fxPopups.spawnPopup({ x: vb.x, z: vb.z, text: '🩸 BITTEN!', color: '#fc8181' });
+            fxPopups.spawnCombatFlash({ x: vb.x, y: 1.15, z: vb.z, color: '#f56565', scale: 1.15 });
+          }
+          if (sfx) sfx.play('bite');
+        } else if (e.action === 'attack') {
           const wpn = String(e.target || '').split(/\s+/)[1] || b?.heldItem || 'fists';
           const isGun = wpn === 'pistol' || wpn === 'shotgun' || wpn === 'rifle';
           if (sfx) sfx.play(isGun ? 'gunshot' : 'melee', { weapon: wpn });
@@ -164,8 +158,9 @@ export function createCinemaHub(rootElement, {
           if (sfx) sfx.play('kill');
           if (b && b.hp <= 45) slowMo.trigger(storyOn, 1.0);
         } else if (e.action === 'death') {
-          if (b && fxPopups) fxPopups.spawnPopup({ x: b.x, z: b.z, text: `💀 ${b.name || b.id} FELL`, color: '#fc8181', life: 2.3 });
-          showEventPill(`💀 ${b?.name || e.botId} was killed!`, 4.5);
+          const isTurn = String(e.target || '') === 'turned';
+          if (!isTurn && b && fxPopups) fxPopups.spawnPopup({ x: b.x, z: b.z, text: `💀 ${b.name || b.id} FELL`, color: '#fc8181', life: 2.3 });
+          showEventPill(isTurn ? `🧟 ${b?.name || e.botId} turned into a zombie!` : `💀 ${b?.name || e.botId} was killed!`, 4.5);
           if (sfx) sfx.play('death');
           slowMo.trigger(storyOn, 1.35);
         } else if (e.action === 'escape') {
@@ -177,7 +172,7 @@ export function createCinemaHub(rootElement, {
 
     if (fxPopups && helicopter) {
       const hs = helicopter.getState();
-      fxPopups.setHelipadFlare(hs?.status === 'landed', hs?.helipad || null);
+      fxPopups.setHelipadFlare(hs?.status === 'landed', hs?.helipad || hs?.pos || null);
     }
     return slowMo.step(rawDt, Boolean(storyCam?.isEnabled?.()));
   }

@@ -128,7 +128,7 @@ export function createWorldMutators(state, { navGrid, collision }) {
       if (next) obj.props.state = 'barricaded';
       else obj.props.state = obj.props.hp === 0 || obj.props.glass === 'broken' ? 'broken' : 'intact';
     }
-    commitChange('setBoarded', id, { boarded: next, buildingId: obj.props.buildingId || null }, options);
+    commitChange('setBoarded', id, { kind: obj.kind, boarded: next, buildingId: obj.props.buildingId || null }, options);
     return true;
   }
   function setTreeAlive(id, alive, options = {}) {

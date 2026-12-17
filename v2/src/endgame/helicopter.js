@@ -226,6 +226,7 @@ export function createHelicopterController({ world, config = null, botLog = null
     return {
       status, runEnded, endReason,
       helipadId: pad?.id || null, helipadLabel: pad?.label || 'helipad', usedFallback: Boolean(pad?.usedFallback),
+      helipad: pad ? { id: pad.id, label: pad.label, x: pad.x, z: pad.z } : null,
       pos: pad ? { x: pad.x, z: pad.z } : null,
       escapedBots: escapedBots.map((e) => ({ ...e })),
     };

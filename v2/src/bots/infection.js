@@ -16,13 +16,20 @@ const MED_BLDG_RE = /(?:pharmacy|hospital|police_station)/i;
 const hooksByWorld = new WeakMap();
 
 export function registerInfectionHooks(world, hooks = {}) {
-  if (!world) return;
-  const cur = hooksByWorld.get(world) || {};
-  hooksByWorld.set(world, { ...cur, ...hooks });
+  if (!world || !hooks || typeof hooks !== 'object') return;
+  const cur = hooksByWorld.get(world) || { onInfected: [], onCured: [], onTurned: [], events: null };
+  for (const key of ['onInfected', 'onCured', 'onTurned']) {
+    if (typeof hooks[key] === 'function' && !cur[key].includes(hooks[key])) cur[key].push(hooks[key]);
+  }
+  if (hooks.events && typeof hooks.events.emit === 'function') cur.events = hooks.events;
+  hooksByWorld.set(world, cur);
 }
 
-function getWorldHooks(world) {
-  return world ? (hooksByWorld.get(world) || null) : null;
+function emitInfectionHook(world, hookKey, eventName, ev, explicitEvents = null) {
+  const cur = world ? (hooksByWorld.get(world) || null) : null;
+  const bus = (explicitEvents && typeof explicitEvents.emit === 'function') ? explicitEvents : cur?.events;
+  if (bus && typeof bus.emit === 'function') bus.emit(eventName, ev);
+  for (const fn of (cur?.[hookKey] || [])) { try { fn(ev); } catch { /* ignore */ } }
 }
 
 export function resolveInfectionConfig(config = null) {
@@ -65,9 +72,7 @@ export function turnSurvivorIntoZombie(body, { world = null, config = null, botL
     botLog.record(tNow, body.id, 'turned', `${body.name || body.id} rose as zombie`, { ok: true, reason });
   }
   const ev = { bot: body, botId: body.id, x: body.x, z: body.z, facing: body.facing || 0, time: tNow, reason };
-  if (events && typeof events.emit === 'function') events.emit('bot:turned', ev);
-  const h = getWorldHooks(world);
-  if (typeof h?.onTurned === 'function') { try { h.onTurned(ev); } catch { /* ignore */ } }
+  emitInfectionHook(world, 'onTurned', 'bot:turned', ev, events);
   return true;
 }
 
@@ -85,9 +90,7 @@ export function recordBiteDamage(body, dmg, { world = null, config = null, botLo
     infectedNow = true;
     if (botLog) botLog.record(tNow, body.id, 'infect', `biteDmg=${Math.round(body.biteDamageAccum)}/${cfg.triggerBiteDamage}`, { ok: true, reason: 'infected' });
     const ev = { bot: body, botId: body.id, time: tNow, biteDamage: Math.round(body.biteDamageAccum), turnHours: cfg.turnHours };
-    if (events && typeof events.emit === 'function') events.emit('bot:infected', ev);
-    const h = getWorldHooks(world);
-    if (typeof h?.onInfected === 'function') { try { h.onInfected(ev); } catch { /* ignore */ } }
+    emitInfectionHook(world, 'onInfected', 'bot:infected', ev, events);
   }
 
   let turnedNow = false;
@@ -144,9 +147,7 @@ export function useAntibiotics(body, world = null, config = null, { botLog = nul
   if (botLog) botLog.record(tNow, body.id, 'cure', 'antibiotics', { ok: true, reason: wasInfected ? 'cured_infection' : 'took_antibiotics' });
   if (wasInfected) {
     const ev = { bot: body, botId: body.id, time: tNow };
-    if (events && typeof events.emit === 'function') events.emit('bot:cured', ev);
-    const h = getWorldHooks(world);
-    if (typeof h?.onCured === 'function') { try { h.onCured(ev); } catch { /* ignore */ } }
+    emitInfectionHook(world, 'onCured', 'bot:cured', ev, events);
   }
   return { ok: true, reason: 'cured', hp: body.hp };
 }

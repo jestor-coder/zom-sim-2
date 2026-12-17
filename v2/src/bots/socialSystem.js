@@ -89,7 +89,8 @@ export function createSocialSystem({
   }
 
   registerInfectionHooks(world, {
-    onInfected: (ev) => { const t = ev?.time || curTimeInfo(), gs = linkedBotManager?.getElapsedGameSec?.() || 0; shouts.tryShout(ev.botId, 'infected', { gameTimeSec: gs, timeInfo: t, rng, onChatLine: (r) => talk.addChatLine(r), onBubble: emitBubble }); recordDramaAndEmit(drama.recordMoment({ day: t.day || 1, gameTimeSec: gs, timeInfo: t, kind: 'refusedAntibiotics', score: 7, botIds: [ev.botId], fact: `${ev.bot?.name || ev.botId} got infected — needs antibiotics` })); },
+    events,
+    onInfected: (ev) => { const t = ev?.time || curTimeInfo(), gs = linkedBotManager?.getElapsedGameSec?.() || 0; shouts.tryShout(ev.botId, 'infected', { gameTimeSec: gs, timeInfo: t, rng, onChatLine: (r) => talk.addChatLine(r), onBubble: emitBubble }); recordDramaAndEmit(drama.recordMoment({ day: t.day || 1, gameTimeSec: gs, timeInfo: t, kind: 'infected', score: 7, botIds: [ev.botId], fact: `${ev.bot?.name || ev.botId} got infected — needs antibiotics` })); },
     onCured: (ev) => { const t = ev?.time || curTimeInfo(), gs = linkedBotManager?.getElapsedGameSec?.() || 0; shouts.tryShout(ev.botId, 'cured', { gameTimeSec: gs, timeInfo: t, rng, onChatLine: (r) => talk.addChatLine(r), onBubble: emitBubble }); },
     onTurned: (ev) => { const t = ev?.time || curTimeInfo(), gs = linkedBotManager?.getElapsedGameSec?.() || 0; reportedDead.add(ev.botId); recordDramaAndEmit(drama.recordMoment({ day: t.day || 1, gameTimeSec: gs, timeInfo: t, kind: 'death', score: 10, botIds: [ev.botId], fact: `${ev.bot?.name || ev.botId} turned into a zombie` })); },
   });
