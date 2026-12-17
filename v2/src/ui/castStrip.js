@@ -13,6 +13,7 @@ export function computeCriticalBadgeIcons(bot, config = null) {
   const crit = Number(config?.needs?.criticalAt ?? 10);
   const lowHp = Number(config?.brain?.fleeHp ?? 35);
   let icons = '';
+  if (bot.infected) icons += '☣️';
   if (Number(bot.thirst ?? 100) <= crit) icons += '💧';
   if (Number(bot.hunger ?? 100) <= crit) icons += '🍖';
   if (Number(bot.hp ?? 100) <= lowHp) icons += '🩸';
@@ -99,7 +100,7 @@ export function buildCastStripRows({ bots = [], botLog = null, config = null, ap
     const hpPct = b.dead ? 0 : Math.max(0, Math.min(100, Math.round((hp / maxHp) * 100)));
     const kills = Math.max(0, Math.floor(Number(killsByBot[b.id] || 0)));
     const status = b.escaped ? 'escaped' : (b.dead ? 'dead' : 'alive');
-    const statusTag = b.escaped ? `🚁 D${b.escapedDay || 30}` : (b.dead ? `💀 D${b.deathDay || '?'}` : `${hpPct}%`);
+    const statusTag = b.escaped ? `🚁 D${b.escapedDay || 30}` : (b.turned ? `🧟 D${b.deathDay || '?'}` : (b.dead ? `💀 D${b.deathDay || '?'}` : `${hpPct}%`));
     return {
       id: String(b.id), name: redact(String(b.name || b.id), apiKeys).slice(0, 14),
       color: String(b.color || '#7aa7ff'), hp, maxHp, hpPct,
@@ -112,7 +113,7 @@ export function buildCastStripRows({ bots = [], botLog = null, config = null, ap
 const GOAL_LABELS = Object.freeze({
   fight: 'Fighting Zombie', flee: 'Fleeing Danger', flee_shelter: 'Running to Shelter',
   hide: 'Hiding Indoors', hide_close: 'Securing Shelter', eat: 'Eating', drink: 'Drinking',
-  rest: 'Resting', heal: 'Bandaging Wounds', gearUp: 'Searching for Weapon',
+  rest: 'Resting', heal: 'Bandaging Wounds', cureInfection: 'Seeking Antibiotics', gearUp: 'Searching for Weapon',
   upgradeGear: 'Upgrading Gear', localWeapon: 'Scavenging Weapons', secureHome: 'Fortifying Base',
   foodStock: 'Gathering Food', waterStock: 'Refilling Water', gardenUpkeep: 'Tending Garden',
   raid_police: 'Raiding Police Station', raid_army: 'Raiding Army Base', go_helipad: 'Heading to Helipad',
@@ -171,6 +172,7 @@ export function buildSingleBotMonitorData({
       { key: 'water', label: 'Water', pct: Math.max(0, Math.min(100, Math.round(Number(bot.thirst ?? 100)))), color: '#63b3ed' },
       { key: 'energy', label: 'Energy', pct: Math.max(0, Math.min(100, Math.round(Number(bot.energy ?? 100)))), color: '#f6e05e' },
       { key: 'fear', label: 'Fear', pct: Math.max(0, Math.min(100, Math.round(Number(bot.fear ?? 0)))), color: '#b794f4' },
+      ...(bot.infected && !bot.dead ? [{ key: 'infection', label: '☣️ Inf', pct: Math.max(1, Math.min(100, Math.round(Number(bot.infectionProgress ?? 0)))), color: '#48bb78' }] : []),
     ],
     goalLabel: redact(goalLabel, apiKeys),
     thought, gear: gear.slice(0, 5), bonds: bonds.slice(0, 2),

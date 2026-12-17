@@ -18,8 +18,8 @@ import { evaluateDanger, checkFleeProgress, isDangerClockRunning, isIndoorChaseW
 import { createAvoidState, pruneAvoid, avoid, recordFail, isAvoided, clear as clearAvoid, serializeAvoidState, restoreAvoidState } from './avoidList.js';
 import { createNeedCommitState, restoreNeedCommitState, updateNeedCommit, startNeedCommit, finishNeedCommitIfSatisfied, tryShelterIndoorConsume, getCriticalNeedKind } from './needCommit.js';
 import { createWeaponChoiceState, restoreWeaponChoiceState, resetWeaponChoiceCounters, recordFleeStart, trackFleeShelterTime, recordWeaponChoiceDecision } from './weaponChoice.js';
-const SECONDS_PER_GAME_DAY = 24 * 60 * 60;
-const INSTANT_PLANS = new Set(['drink', 'eat', 'use_bandage', 'look_around_scan']);
+import { useAntibiotics } from './infection.js';
+const SECONDS_PER_GAME_DAY = 24 * 60 * 60, INSTANT_PLANS = new Set(['drink', 'eat', 'use_bandage', 'use_antibiotics', 'look_around_scan']);
 function resolveBrainConfig(config) {
   const b = config?.brain || {}; const n = config?.needs || {};
   const dayReal = Number(config?.time?.dayRealSeconds) || 240;
@@ -125,11 +125,11 @@ export function createNeedsBrain(botIndex = 0) {
     if (picked.name === 'flee') { state.lastFleeGameSec = state.gameTimeSec; recordFleeStart(state, state.gameTimeSec, config); state.fleeMoveRealSec = 0; state.fleeSameTileRealSec = 0; state.fleeBestDist = null; state.fleeBestGoalDist = null; }
     if (picked.isWoodGuess) { const d = Math.max(1, Math.floor(Number(world.getTime?.()?.day ?? 1))); if (state.woodGuessDay !== d) { state.woodGuessDay = d; state.woodGuessCount = 0; } state.woodGuessCount += 1; }
     state.rethinkTimer = cfg.rethinkEveryGameSec;
-    if (picked.plan === 'drink' || picked.plan === 'eat' || picked.plan === 'use_bandage') {
-      const v = picked.plan === 'use_bandage' ? 'useBandage' : picked.plan;
-      const res = v === 'drink' ? drink(body, world, config) : (v === 'eat' ? eat(body, world, config) : useBandage(body, world, config));
+    if (picked.plan === 'drink' || picked.plan === 'eat' || picked.plan === 'use_bandage' || picked.plan === 'use_antibiotics') {
+      const v = picked.plan === 'use_bandage' ? 'useBandage' : (picked.plan === 'use_antibiotics' ? 'useAntibiotics' : picked.plan);
+      const res = v === 'drink' ? drink(body, world, config) : (v === 'eat' ? eat(body, world, config) : (v === 'useAntibiotics' ? useAntibiotics(body, world, config, { botLog }) : useBandage(body, world, config)));
       if (res.ok && (v === 'drink' || v === 'eat')) { state.lastEatDrinkHarvestSec = state.gameTimeSec; finishNeedCommitIfSatisfied(state, body, world, botLog, config); }
-      if (botLog) botLog.record(world.getTime(), body.id, v, 'self', res);
+      if (botLog && v !== 'useAntibiotics') botLog.record(world.getTime(), body.id, v, 'self', res);
       clearGoal(body); state.goal = { ...picked, tier, ip: null }; return;
     }
     if (picked.plan === 'fight') { recordTierSwitch(tier, world, picked, switchWhy); equipBest(body, config, { botLog, world }); state.step = 'fighting'; body.currentAction = { type: 'fight', targetId: picked.targetId }; return; }
@@ -264,9 +264,9 @@ export function createNeedsBrain(botIndex = 0) {
     }
     if (state.step === 'post_action' && state.nextVerb) {
       const v = state.nextVerb;
-      const res = v === 'drink' ? drink(body, world, config) : (v === 'useBandage' ? useBandage(body, world, config) : eat(body, world, config));
+      const res = v === 'drink' ? drink(body, world, config) : (v === 'useBandage' ? useBandage(body, world, config) : (v === 'useAntibiotics' ? useAntibiotics(body, world, config, { botLog }) : eat(body, world, config)));
       if (res.ok && (v === 'drink' || v === 'eat')) state.lastEatDrinkHarvestSec = state.gameTimeSec;
-      if (botLog) botLog.record(world.getTime(), body.id, v, 'self', res);
+      if (botLog && v !== 'useAntibiotics') botLog.record(world.getTime(), body.id, v, 'self', res);
       clearGoal(body, { keepDanger: danger.inDanger }); if (!danger.inDanger) return;
     }
     if (state.step === 'sheltering') {

@@ -48,10 +48,25 @@ export function buildRaidStep(body, world, curTile, state, config, isBlk, indoor
     markBuildingSwept(body, state, indoorsBldgId, nowSec);
   }
 
-  // 2. Travel to nearest unswept reachable raid building via gear_enter (reuses arrival sweep + equipBest)
+  // 2. Travel to nearest unswept reachable raid building (raid_army may breach locked army_armoury door)
   const cands = [];
+  const breachCands = [];
   for (const b of bldgs) {
-    if (isBuildingSwept(body, state, b.id) || skipped(b.id) || b.props?.locked === true) continue;
+    if (isBuildingSwept(body, state, b.id) || skipped(b.id)) continue;
+    if (b.props?.locked === true) {
+      if (kind === 'army') {
+        for (const d of (b.props?.doors || [])) {
+          const dObj = d.id ? world.getObject(d.id) : null;
+          if (!dObj || dObj.props?.state === 'broken' || !d.outsideTile) continue;
+          const oIp = { tx: d.outsideTile.tx, tz: d.outsideTile.tz };
+          if ((opts?.ignoreGuarded || !isGuardedByZombie(body, world, oIp, nowSec, config).guarded) && isReachable(world, curTile, oIp)) {
+            breachCands.push({ id: b.id, doorId: dObj.id, ip: oIp, dist: Math.hypot((Number(b.pose?.x) || 0) - body.x, (Number(b.pose?.z) || 0) - body.z) });
+            break;
+          }
+        }
+      }
+      continue;
+    }
     if (body.memory && !body.memory.knows(b.id)) {
       body.memory.seed({ id: b.id, kind: 'building', x: Number(b.pose?.x) || 0, z: Number(b.pose?.z) || 0, state: 'unvisited', seenAt: 0, swept: false, localKnowledge: true });
     }
@@ -69,6 +84,12 @@ export function buildRaidStep(body, world, curTile, state, config, isBlk, indoor
   cands.sort((a, b) => a.dist - b.dist);
   if (cands.length) {
     return { tier: 5, name: 'gearUp', score: 54, need: 'raid', needVal: 0, targetId: cands[0].id, ip: cands[0].ip, plan: 'gear_enter', projectId };
+  }
+  if (breachCands.length) {
+    breachCands.sort((a, b) => a.dist - b.dist);
+    const bc = breachCands[0];
+    if (body.memory && !body.memory.knows(bc.id)) body.memory.seed({ id: bc.id, kind: 'building', x: Number(world.getObject(bc.id)?.pose?.x) || 0, z: Number(world.getObject(bc.id)?.pose?.z) || 0, state: 'locked', seenAt: 0, swept: false, localKnowledge: true });
+    return { tier: 5, name: 'breachDoor', score: 53, need: 'raid', needVal: 0, targetId: bc.id, doorId: bc.doorId, ip: bc.ip, plan: 'break_out', projectId };
   }
 
   // 3. Fallback for raid_army: military trucks if army buildings are locked/swept

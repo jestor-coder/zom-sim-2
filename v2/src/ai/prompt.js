@@ -14,6 +14,9 @@ import { getPlaceRep } from '../bots/placeRep.js';
 import { computeForecast, evaluateProjects, PROJECT_IDS } from '../bots/projects.js';
 import { resolveWavesConfig, getNextHordeInfo } from '../zombies/waves.js';
 import { resolveEndgameConfig, resolveHelipad, getHelipadDistanceFromBase, isAiHelipadAllowed } from '../endgame/helicopter.js';
+import { getRadioPromptLine } from '../endgame/radioBroadcasts.js';
+import { buildBagLine } from './aiDrop.js';
+import { getInfectionHoursLeft } from '../bots/infection.js';
 
 const WOOD_BLDG_RE = /(?:house|maple_house|hardware|garage|warehouse)/i;
 const pad2 = (n) => String(Math.floor(Math.max(0, Number(n) || 0))).padStart(2, '0');
@@ -50,6 +53,7 @@ function buildDangerNowLine(body, world, nowSec, config, ctxOrObs) {
   const hp = Math.round(Number(body?.hp ?? ctxOrObs?.hp ?? 100));
   const maxHp = Math.round(Number(body?.maxHp ?? ctxOrObs?.maxHp ?? 100));
   if (hp < maxHp) parts.push(`HP ${hp}/${maxHp}`);
+  if (body?.infected) parts.push(`INFECTED ${Math.round(body.infectionProgress || 0)}% (~${getInfectionHoursLeft(body, config)}h left — needs antibiotics)`);
   if (ctxOrObs?.bittenToday) parts.push('bitten today');
   else if (ctxOrObs?.bittenYesterday || String(ctxOrObs?.yesterday || '').includes('bitten=yes')) parts.push('bitten yesterday');
   if (ctxOrObs?.weaponChoiceFact) parts.push(String(ctxOrObs.weaponChoiceFact).trim());
@@ -203,17 +207,21 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
   const promiseLine = ctxOrObs?.promiseLine ? String(ctxOrObs.promiseLine).trim() : '';
   const changedFact = ctxOrObs?.changedFact ? String(ctxOrObs.changedFact).trim() : '';
 
+  const bagLine = buildBagLine(body, config);
+  const radioLine = getRadioPromptLine(tInfo, config);
   const lines = [
     'RULES:',
-    `Reply JSON only: {"plan":["id1","id2"],"note":"<max 15 words>"}. IDs only from PICK, 1-3 ids. 1 dawn plan + up to ${evCap} event calls per game day.`,
-    'Menu: localWeapon=nearby houses/containers, weapon=town weapon shops, gearUpgrade=stronger weapon.',
+    `Reply JSON only: {"plan":["id1","id2"],"drop":[],"note":"<max 15 words>"}. IDs only from PICK, 1-3 ids. Optional drop=bag items to toss. 1 dawn + ${evCap} events/day.`,
+    'Menu: localWeapon=nearby houses, weapon=town weapon shops, gearUpgrade=better weapon.',
     'Waves 20:00 from night 3 (alive <= 2). Hordes nights 7, 14, 21. Siege nights 26-29. Helicopter Day 30 06:00-08:00.',
     '',
     `SITUATION (bot=${botId}${body?.name && !/^bot\s*\d+$/i.test(body.name) ? `, name=${body.name}` : ''}, Day ${day}, ${hh}:${mm} - ${phase}, ${daysToHeli} days to helicopter)`,
+    ...(radioLine ? [radioLine] : []),
     ...(dangerLine ? [dangerLine] : []),
     `BIG PROBLEMS: ${bigParts.join('; ')}`,
     ...scheduleFacts,
     `DAILY NEEDS: ${waterPart}; ${foodPart}; hunger=${hunger} thirst=${thirst} energy=${energy}`,
+    ...(bagLine ? [bagLine] : []),
     ...(whereLine ? [whereLine] : []),
     ...(statusParts.length ? [statusParts.join(' | ')] : []),
     `YESTERDAY: ${yesterdayLine}${lastNote ? ` | last_note: "${lastNote}"` : ''}`,

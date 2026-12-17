@@ -24,10 +24,14 @@ function ensureStoryStyles() {
     '.autoclip-pill{position:fixed;left:12px;top:54px;z-index:19;pointer-events:none;display:flex;align-items:center;gap:6px;padding:4px 9px;border-radius:999px;background:rgba(12,18,26,0.84);border:1px solid rgba(252,129,129,0.6);color:#fed7d7;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;font-weight:700;}',
     '.autoclip-pill[hidden]{display:none;}',
     '.autoclip-dot{width:7px;height:7px;border-radius:50%;background:#fc8181;box-shadow:0 0 8px #fc8181;}',
-    '#hud-root.is-clean-view > :not(.clean-restore-btn):not(.rec-modal):not(.end-screen-backdrop):not(.chat-bubble-layer):not(.chat-subtitle):not(.corner-mon):not(.hud-tl-wrap):not(.ai-thought-card):not(.horde-banner):not(.story-lt){display:none !important;}',
+    '#hud-root.is-clean-view > :not(.clean-restore-btn):not(.rec-modal):not(.end-screen-backdrop):not(.chat-bubble-layer):not(.chat-subtitle):not(.corner-mon):not(.hud-tl-wrap):not(.ai-thought-card):not(.horde-banner):not(.story-lt):not(.radio-banner){display:none !important;}',
     '.clean-restore-btn{position:fixed;top:10px;right:10px;z-index:52;pointer-events:auto;touch-action:manipulation;padding:5px 10px;border-radius:999px;border:1px solid rgba(255,255,255,0.28);background:rgba(12,18,26,0.52);color:#edf2f7;font-size:11.5px;font-weight:700;cursor:pointer;opacity:0.55;transition:opacity 0.15s ease;}',
     '.clean-restore-btn:hover,.clean-restore-btn:active{opacity:1;background:rgba(12,18,26,0.9);}',
     '.clean-restore-btn[hidden]{display:none;}',
+    '.radio-banner{position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:26;pointer-events:none;width:min(490px,calc(100vw - 24px));padding:9px 14px;border-radius:11px;background:rgba(12,16,24,0.93);border:1.5px solid rgba(246,224,94,0.8);border-left:5px solid #f6e05e;box-shadow:0 8px 26px rgba(0,0,0,0.68);color:#f7fafc;backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);}',
+    '.radio-banner[hidden]{display:none;}',
+    '.radio-bn-head{font-size:10.5px;font-weight:900;letter-spacing:0.1em;text-transform:uppercase;color:#f6e05e;margin-bottom:2px;}',
+    '.radio-bn-text{font-size:13px;font-weight:700;line-height:1.35;color:#ffffff;}',
   ].join('\n');
   document.head.appendChild(s);
 }
@@ -72,8 +76,13 @@ export function createStoryOverlay(rootElement, { onCleanChange = null } = {}) {
   restoreBtn.hidden = true;
   rootElement.appendChild(restoreBtn);
 
+  const radioEl = document.createElement('div'); radioEl.className = 'radio-banner'; radioEl.hidden = true;
+  const radioHead = document.createElement('div'); radioHead.className = 'radio-bn-head';
+  const radioText = document.createElement('div'); radioText.className = 'radio-bn-text';
+  radioEl.append(radioHead, radioText); rootElement.appendChild(radioEl);
   let cleanView = false;
   let dayCardTimer = 0;
+  let radioTimer = 0;
   let lastCapKey = '';
 
   function setCleanView(next) {
@@ -84,6 +93,13 @@ export function createStoryOverlay(rootElement, { onCleanChange = null } = {}) {
     return cleanView;
   }
   restoreBtn.addEventListener('click', () => setCleanView(false));
+
+  function showRadioBanner(title, text, durSec = 9.0) {
+    radioHead.textContent = `📻 ${redact(String(title || 'EMERGENCY RADIO'))}`;
+    radioText.textContent = redact(String(text || ''));
+    radioEl.hidden = !radioText.textContent;
+    radioTimer = Math.max(3.0, Number(durSec) || 9.0);
+  }
 
   function showDayCard(mainText, subText = 'STORY MODE', quoteText = '') {
     cardMain.textContent = redact(String(mainText || ''));
@@ -96,10 +112,9 @@ export function createStoryOverlay(rootElement, { onCleanChange = null } = {}) {
   }
 
   function update(rawDt, { storyOn = false, caption = null, autoClipStatus = null } = {}) {
-    if (dayCardTimer > 0) {
-      dayCardTimer -= Math.max(0, Math.min(Number(rawDt) || 0, 0.1));
-      if (dayCardTimer <= 0) cardEl.classList.remove('is-show');
-    }
+    const sDt = Math.max(0, Math.min(Number(rawDt) || 0, 0.1));
+    if (dayCardTimer > 0) { dayCardTimer -= sDt; if (dayCardTimer <= 0) cardEl.classList.remove('is-show'); }
+    if (radioTimer > 0) { radioTimer -= sDt; if (radioTimer <= 0) radioEl.hidden = true; }
 
     const showLt = Boolean(storyOn && !cleanView && caption && (caption.kind === 'helicopter' || caption.kind === 'nightBaseWide') && (caption.title || caption.sub));
     ltEl.hidden = !showLt;
@@ -127,10 +142,11 @@ export function createStoryOverlay(rootElement, { onCleanChange = null } = {}) {
 
   return {
     showDayCard,
+    showRadioBanner,
     setCleanView,
     toggleCleanView: () => setCleanView(!cleanView),
     isCleanView: () => cleanView,
     update,
-    dispose: () => { ltEl.remove(); cardEl.remove(); clipPill.remove(); restoreBtn.remove(); },
+    dispose: () => { ltEl.remove(); cardEl.remove(); radioEl.remove(); clipPill.remove(); restoreBtn.remove(); },
   };
 }

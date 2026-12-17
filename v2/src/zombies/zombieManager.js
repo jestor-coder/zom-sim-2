@@ -10,6 +10,7 @@ import { ZOMBIE_MODEL_KEYS } from '../assets/manifest.js';
 import { createCachedPerception } from '../bots/perceptionCache.js';
 import { registerZombieLookup } from '../bots/combat.js';
 import { formatClockStamp } from '../bots/botLog.js';
+import { registerInfectionHooks } from '../bots/infection.js';
 import { createZombieBody, ZOMBIE_STATES } from './zombieBody.js';
 import { createZombieBrain } from './zombieBrain.js';
 import { resolveWavesConfig, planWave } from './waves.js';
@@ -224,6 +225,25 @@ export function createZombieManager(
     if (desc) spawnWave(desc, survivors);
   }
 
+  function spawnTurnedZombie(bot) {
+    if (!bot || !world) return null;
+    const tNow = clock?.getTime?.() || world.getTime?.();
+    const nowSec = typeof world.getGameTimeSec === 'function' ? world.getGameTimeSec() : 0;
+    const stamp = formatClockStamp(tNow);
+    const num = nextZombieNum++;
+    const modelKey = ZOMBIE_MODEL_KEYS[(num - 1) % ZOMBIE_MODEL_KEYS.length];
+    const body = createZombieBody({
+      id: `zombie${num}`, modelKey, x: Number(bot.x) || 0, z: Number(bot.z) || 0,
+      facing: Number(bot.facing) || 0, config, wave: waveCount, spawnedAtSec: nowSec, spawnedStamp: stamp,
+    });
+    body.turnedFromBotId = bot.id; body.turnedFromName = bot.name || bot.id;
+    zombies.push({ body, brain: createZombieBrain() });
+    spawned = true;
+    if (log) log.info('ZOMBIES', `${bot.name || bot.id} turned into ${body.id}!`);
+    return body;
+  }
+  registerInfectionHooks(world, { onTurned: (ev) => { if (ev?.bot) spawnTurnedZombie(ev.bot); } });
+
   function despawn() { zombies = []; spawned = false; }
 
   function update(rawDt, survivors = []) {
@@ -310,7 +330,7 @@ export function createZombieManager(
   }
 
   return {
-    spawn, spawnWave, syncToClockJump, despawn, isEnabled: () => isEnabled, isSpawned: () => spawned,
+    spawn, spawnWave, spawnTurnedZombie, syncToClockJump, despawn, isEnabled: () => isEnabled, isSpawned: () => spawned,
     update, handleNoise, recordFirstThreat, getZombies, getZombie, getStats,
     getSnapshot, loadSnapshot, serialize: getSnapshot, restore: loadSnapshot, dispose,
   };

@@ -1,4 +1,5 @@
 import { classifyDeathCause } from '../debug/deathTag.js';
+import { tickInfection } from './infection.js';
 
 // === SURVIVOR_NEEDS ===
 // Pure survivor needs simulation scaled by game seconds (0..100 scale).
@@ -123,6 +124,7 @@ export function tickNeeds(body, gameSec, config = null, botLog = null, stamp = n
     }
   }
 
+  tickInfection(body, sec, { world: opts?.world || null, config, botLog, stamp, events: opts?.events || null });
   checkDropThreshold(prevHunger, body.hunger, cfg.lowAt, cfg.criticalAt, botLog, stamp, body.id, 'hunger');
   checkDropThreshold(prevThirst, body.thirst, cfg.lowAt, cfg.criticalAt, botLog, stamp, body.id, 'thirst');
   checkDropThreshold(prevEnergy, body.energy, cfg.lowAt, cfg.criticalAt, botLog, stamp, body.id, 'energy');

@@ -5,6 +5,7 @@
 
 import { TAGS } from '../world/worldIndex.js';
 import { formatClockStamp } from '../bots/botLog.js';
+import { createRadioScheduleState, pollRadioBroadcasts } from './radioBroadcasts.js';
 
 export function resolveEndgameConfig(config = null) {
   const e = config?.endgame || {};
@@ -116,6 +117,7 @@ export function createHelicopterController({ world, config = null, botLog = null
   let runEnded = false;
   let endReason = null;
   let radioSent = false;
+  const radioState = createRadioScheduleState();
   let colliderId = null;
   const escapedBots = [];
 
@@ -154,12 +156,12 @@ export function createHelicopterController({ world, config = null, botLog = null
     const stamp = formatClockStamp(timeInfo);
     const list = Array.isArray(bots) ? bots : [];
 
-    // Optional D29 evening radio fact
-    if (!radioSent && day === cfg.day - 1 && hr >= 18 && pad) {
-      radioSent = true;
-      const dist = getHelipadDistanceFromBase(world, config);
-      const msg = `Radio: helicopter D${cfg.day} 0${cfg.arriveHour}:00-0${cfg.departHour}:00 at ${pad.label}${Number.isFinite(dist) ? `, ${dist} m from base` : ''}.`;
-      if (typeof onRadioFact === 'function') onRadioFact(msg, timeInfo);
+    // Scheduled story radio broadcasts: D1 opening, D19-22 army base dawn, D29 18:00 & D30 04/05/06 countdown
+    const dueRadio = pollRadioBroadcasts(radioState, timeInfo, pad, config);
+    for (const rMsg of dueRadio) {
+      if (rMsg.id.startsWith(`d${cfg.day - 1}_`)) radioSent = true;
+      if (events && typeof events.emit === 'function') events.emit('endgame:radio', { ...rMsg, time: timeInfo });
+      if (typeof onRadioFact === 'function') onRadioFact(rMsg.text, timeInfo, rMsg);
     }
 
     // All bots dead ends the run immediately (only when bots exist & none escaped)

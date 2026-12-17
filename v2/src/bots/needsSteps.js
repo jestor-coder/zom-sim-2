@@ -9,7 +9,7 @@ import { getTargetIp, canCloseDoor, isHideSafeToBreak } from './targetFinders.js
 import { resolveDangerConfig } from './dangerModel.js';
 import { avoid } from './avoidList.js';
 import { attack } from './combat.js';
-import { notifyHighlightPickup } from '../record/highlights.js';
+import { notifyHighlightPickup } from '../record/highlights.js'; import { executeSearchAntibioticsArrival } from './infection.js';
 export function tryCloseDoorSafe(body, world, doorId, botLog) {
   if (!doorId) return false;
   { const t = world.getTime(); if ((body.doorCloseWaitUntil?.[doorId] ?? 0) > t.day * 24 + t.hourFloat) return false; } // still waiting after a blocked close
@@ -59,7 +59,7 @@ export function makeRoomFor(body, world, itemId, config, ctx = {}, botLog = null
   if (itemId !== 'empty_bottle') { dropExcessEmptyBottles(body, world, config, botLog); if (body.canAddItem(itemId, 1)) return true; }
   const simInv = body.getInventory();
   const simCount = (id) => simInv.reduce((t, s) => (s.item === id ? t + s.qty : t), 0);
-  const simCanAdd = (id) => simInv.some((s) => s.item === id && s.qty < body.maxStack) || simInv.length < body.maxSlots;
+  const simCanAdd = (id) => { const cp = (id === 'pistol_ammo' || id === 'shotgun_ammo' || id === 'rifle_ammo') ? (body.ammoMaxStack || 30) : body.maxStack; return simInv.some((s) => s.item === id && s.qty < cp) || simInv.length < body.maxSlots; };
   const simBody = { ...body, inventory: simInv, getInventory: () => simInv, countItem: simCount, hasItem: (id, q = 1) => simCount(id) >= q, canAddItem: simCanAdd };
   const plan = [];
   for (let guard = 0; guard < 20 && !simCanAdd(itemId); guard += 1) {
@@ -82,7 +82,7 @@ export function makeRoomFor(body, world, itemId, config, ctx = {}, botLog = null
 export function stockUpContainer(body, world, targetId, itemOrder, botLog, config, gameTimeSec) {
   let tookAny = false;
   for (const item of itemOrder) {
-    const keepEmpty = Math.max(1, Math.floor(Number(config?.brain?.keepEmptyBottles ?? 3))); const maxTake = SINGLE_COPY_SET.has(item) ? (body.hasItem(item, 1) ? 0 : 1) : (item === 'empty_bottle' ? Math.max(0, keepEmpty - body.countItem('empty_bottle')) : 10);
+    const keepEmpty = Math.max(1, Math.floor(Number(config?.brain?.keepEmptyBottles ?? 3))); const isAmmo = item === 'pistol_ammo' || item === 'shotgun_ammo' || item === 'rifle_ammo'; const maxTake = SINGLE_COPY_SET.has(item) ? (body.hasItem(item, 1) ? 0 : 1) : (item === 'empty_bottle' ? Math.max(0, keepEmpty - body.countItem('empty_bottle')) : (isAmmo ? 30 : 10));
     for (let n = 0; n < maxTake; n += 1) {
       const contents = world.getObject(targetId)?.props?.contents || [];
       if (!contents.some((c) => c.item === item && c.qty > 0)) break;
@@ -118,7 +118,8 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
   body.running = false;
   const avoidOpts = { config, botLog, botId: body.id, world }; if (g.plan === 'look_around_scan') { executeLookAroundScan(state, body, world, config, g.buildingId || g.targetId); clearGoal(body); return; }
   if (g.plan === 'look_around') { executeLookAroundArrival(state, body, world, botLog, config, cfg, helpers); return; }
-  if (g.plan === 'gear_enter' || g.plan === 'food_enter') { executeBuildingEnterArrival(state, body, world, botLog, config, cfg, helpers, { isGearTrip: g.plan === 'gear_enter' }); return; }
+  if (g.plan === 'search_antibiotics') { executeSearchAntibioticsArrival(state, body, world, botLog, config, cfg, helpers, makeRoomFor); return; }
+  if (g.plan === 'gear_enter' || g.plan === 'food_enter' || g.plan === 'antibiotics_enter') { executeBuildingEnterArrival(state, body, world, botLog, config, cfg, helpers, { isGearTrip: g.plan === 'gear_enter' }); return; }
   if (g.plan === 'explore' || g.plan === 'flee_away' || g.plan === 'flee_escape_door' || g.plan === 'go_helipad') {
     if (body.memory) body.memory.scan(body, world, world, state.gameTimeSec, config, { force: true });
     clearGoal(body); return;

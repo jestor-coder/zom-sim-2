@@ -42,6 +42,15 @@ export const SHOUT_TEMPLATES = Object.freeze({
     'Zombie down!',
     'Took that one out!',
   ],
+  infected: [
+    'I am infected—need antibiotics fast!',
+    'The bite is turning bad—anyone got antibiotics?',
+    'Fever is setting in, I need antibiotics!',
+  ],
+  cured: [
+    'Antibiotics worked—fever is breaking!',
+    'I am cured! Thought I was done for!',
+  ],
   wave_starting: [
     'Here they come—wave incoming!',
     'More walkers heading in!',
@@ -56,18 +65,21 @@ export function createShoutSystem(config = null) {
   const cooldowns = new Map(); // "botId|kind" -> lastGameSec
   const activeBubbleUntil = new Map(); // botId -> gameTimeSec (keeps 1 shout bubble per bot)
   const prevState = new Map(); // botId -> { critH, critT, armed }
+  let lastBaseShoutSec = -Infinity;
 
   function tryShout(botId, kind, { gameTimeSec = 0, timeInfo = null, rng = null, onChatLine = null, onBubble = null } = {}) {
     const variants = SHOUT_TEMPLATES[kind];
     if (!botId || !variants || !variants.length) return null;
     const nowSec = Math.max(0, Number(gameTimeSec) || 0);
     const cdKey = `${botId}|${kind}`;
+    const minCd = kind === 'zombie_near_base' ? Math.max(cfg.shoutCooldownGameSec, 7200) : cfg.shoutCooldownGameSec;
+    if (kind === 'zombie_near_base' && Number.isFinite(lastBaseShoutSec) && (nowSec - lastBaseShoutSec) < 7200) return null;
     const lastSec = cooldowns.get(cdKey);
-    if (Number.isFinite(lastSec) && (nowSec - lastSec) < cfg.shoutCooldownGameSec) return null;
+    if (Number.isFinite(lastSec) && (nowSec - lastSec) < minCd) return null;
     const busyUntil = activeBubbleUntil.get(botId);
     if (Number.isFinite(busyUntil) && nowSec < busyUntil) return null;
 
-    cooldowns.set(cdKey, nowSec);
+    cooldowns.set(cdKey, nowSec); if (kind === 'zombie_near_base') lastBaseShoutSec = nowSec;
     activeBubbleUntil.set(botId, nowSec + 120); // 2 game min bubble guard per bot
     const idx = rng && typeof rng.int === 'function' ? rng.int(0, variants.length - 1) : (Math.floor(nowSec) % variants.length);
     const text = variants[idx];
@@ -108,13 +120,14 @@ export function createShoutSystem(config = null) {
   }
 
   function serialize() {
-    return { cooldowns: Object.fromEntries(cooldowns.entries()) };
+    return { cooldowns: Object.fromEntries(cooldowns.entries()), lastBaseShoutSec: Number.isFinite(lastBaseShoutSec) ? lastBaseShoutSec : null };
   }
 
   function restore(data) {
     cooldowns.clear();
     activeBubbleUntil.clear();
     prevState.clear();
+    lastBaseShoutSec = Number.isFinite(data?.lastBaseShoutSec) ? Number(data.lastBaseShoutSec) : -Infinity;
     if (data?.cooldowns && typeof data.cooldowns === 'object') {
       for (const [k, v] of Object.entries(data.cooldowns)) if (Number.isFinite(v)) cooldowns.set(k, Number(v));
     }

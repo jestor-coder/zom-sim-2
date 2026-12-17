@@ -27,6 +27,8 @@ export function createBotBody(opts = {}) {
   const maxHp = Math.max(1, Number(botCfg.maxHp ?? 100));
   const maxSlots = Math.max(1, Number(botCfg.maxSlots ?? opts.config?.inventory?.slots ?? 8));
   const maxStack = Math.max(1, Number(botCfg.maxStack ?? 10));
+  const ammoMaxStack = Math.max(maxStack, Number(botCfg.ammoMaxStack ?? opts.config?.inventory?.ammoMaxStack ?? 30));
+  const stackCap = (id) => (id === 'pistol_ammo' || id === 'shotgun_ammo' || id === 'rifle_ammo') ? ammoMaxStack : maxStack;
   const walkSpeedMps = Math.max(0.5, Number(botCfg.walkSpeedMps ?? 2.4));
   const runSpeedMps = Math.max(walkSpeedMps, Number(botCfg.runSpeedMps ?? 3.0));
   const radiusM = Math.max(0.15, Number(botCfg.radiusM ?? 0.35));
@@ -39,12 +41,13 @@ export function createBotBody(opts = {}) {
     x: Number(opts.x ?? 0), z: Number(opts.z ?? 0), facing: Number(opts.facing ?? 0),
     hp: Math.min(maxHp, Math.max(0, Number(opts.hp ?? maxHp))), maxHp,
     dead: Boolean(opts.dead), deathCause: opts.deathCause || null, deathDay: Number.isFinite(opts.deathDay) ? Number(opts.deathDay) : null,
+    infected: Boolean(opts.infected), infectionProgress: Math.max(0, Math.min(100, Number(opts.infectionProgress ?? 0))), biteDamageAccum: Math.max(0, Number(opts.biteDamageAccum ?? 0)), turned: Boolean(opts.turned),
     escaped: Boolean(opts.escaped), escapedDay: Number.isFinite(opts.escapedDay) ? Number(opts.escapedDay) : null, escapedAtStamp: opts.escapedAtStamp || null, running: Boolean(opts.running), runSpeedMps,
     heldItem: opts.heldItem || null, attackCooldownSec: Math.max(0, Number(opts.attackCooldownSec ?? 0)),
     lastAttackSeq: 0, lastAttackWeapon: null,
     hunger: Number(opts.hunger ?? 70), thirst: Number(opts.thirst ?? 70), energy: Number(opts.energy ?? 100), fear: Number(opts.fear ?? 0),
     memory: createMemory(opts.memory || null),
-    maxSlots, maxStack, walkSpeedMps, radiusM, inventory: [], currentAction: null, vault: null,
+    maxSlots, maxStack, ammoMaxStack, walkSpeedMps, radiusM, inventory: [], currentAction: null, vault: null,
     path: [], pathIndex: 0, stuckTimeSec: 0, repathedOnce: false, footstepNoiseTimer: 0,
     lastBlockedTileKey: '', consecBlocksOnTile: 0,
   };
@@ -56,24 +59,26 @@ export function createBotBody(opts = {}) {
   function canAddItem(itemId, qty = 1) {
     if (!APPROVED_ITEM_SET.has(itemId)) return false;
     let rem = Math.max(1, Math.floor(Number(qty) || 1));
+    const cap = stackCap(itemId);
     for (const s of body.inventory) {
-      if (s.item === itemId && s.qty < body.maxStack) { rem -= (body.maxStack - s.qty); if (rem <= 0) return true; }
+      if (s.item === itemId && s.qty < cap) { rem -= (cap - s.qty); if (rem <= 0) return true; }
     }
-    return (body.maxSlots - body.inventory.length) * body.maxStack >= rem;
+    return (body.maxSlots - body.inventory.length) * cap >= rem;
   }
 
   function addItem(itemId, qty = 1) {
     if (!APPROVED_ITEM_SET.has(itemId)) return { ok: false, reason: 'invalid_item_id' };
     let rem = Math.max(1, Math.floor(Number(qty) || 1));
     if (!canAddItem(itemId, rem)) return { ok: false, reason: 'inventory_full' };
+    const cap = stackCap(itemId);
     for (const s of body.inventory) {
-      if (s.item === itemId && s.qty < body.maxStack) {
-        const take = Math.min(rem, body.maxStack - s.qty); s.qty += take; rem -= take;
+      if (s.item === itemId && s.qty < cap) {
+        const take = Math.min(rem, cap - s.qty); s.qty += take; rem -= take;
         if (rem <= 0) return { ok: true, reason: 'added' };
       }
     }
     while (rem > 0 && body.inventory.length < body.maxSlots) {
-      const take = Math.min(rem, body.maxStack); body.inventory.push({ item: itemId, qty: take }); rem -= take;
+      const take = Math.min(rem, cap); body.inventory.push({ item: itemId, qty: take }); rem -= take;
     }
     return { ok: true, reason: 'added' };
   }
@@ -285,7 +290,7 @@ export function createBotBody(opts = {}) {
   function serialize() {
     return {
       id: body.id, name: body.name, color: body.color, x: body.x, z: body.z, facing: body.facing,
-      hp: body.hp, maxHp: body.maxHp, dead: body.dead, deathCause: body.deathCause, deathDay: body.deathDay, escaped: body.escaped, escapedDay: body.escapedDay, escapedAtStamp: body.escapedAtStamp, running: body.running,
+      hp: body.hp, maxHp: body.maxHp, dead: body.dead, deathCause: body.deathCause, deathDay: body.deathDay, infected: body.infected, infectionProgress: body.infectionProgress, biteDamageAccum: body.biteDamageAccum, turned: body.turned, escaped: body.escaped, escapedDay: body.escapedDay, escapedAtStamp: body.escapedAtStamp, running: body.running,
       heldItem: body.heldItem || null, attackCooldownSec: body.attackCooldownSec,
       hunger: body.hunger, thirst: body.thirst, energy: body.energy, fear: body.fear,
       memory: body.memory.serialize(), inventory: cloneInv(body.inventory),
@@ -300,6 +305,7 @@ export function createBotBody(opts = {}) {
     body.x = Number(data.x ?? body.x); body.z = Number(data.z ?? body.z); body.facing = Number(data.facing ?? body.facing);
     body.hp = Number(data.hp ?? body.hp); body.maxHp = Number(data.maxHp ?? body.maxHp);
     body.dead = Boolean(data.dead); body.deathCause = data.deathCause || null; body.deathDay = Number.isFinite(data.deathDay) ? Number(data.deathDay) : null;
+    body.infected = Boolean(data.infected); body.infectionProgress = Math.max(0, Math.min(100, Number(data.infectionProgress ?? 0))); body.biteDamageAccum = Math.max(0, Number(data.biteDamageAccum ?? 0)); body.turned = Boolean(data.turned);
     body.escaped = Boolean(data.escaped); body.escapedDay = Number.isFinite(data.escapedDay) ? Number(data.escapedDay) : null; body.escapedAtStamp = data.escapedAtStamp || null; body.running = Boolean(data.running);
     body.heldItem = data.heldItem || null; body.attackCooldownSec = Math.max(0, Number(data.attackCooldownSec ?? 0));
     body.hunger = Number(data.hunger ?? body.hunger); body.thirst = Number(data.thirst ?? body.thirst);

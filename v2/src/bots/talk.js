@@ -177,7 +177,7 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
       }
       if (answer === 'refuse' && ask.type === 'give') {
         if (memoryBook) memoryBook.recordEvent(starter.id, responder.id, { kind: 'refused', day, gameTimeSec, big: false, fact: `refused you ${ask.item} D${day}` });
-        if (drama && ask.item === 'antibiotics' && starter.hp < 75) {
+        if (drama && ask.item === 'antibiotics' && (starter.infected || starter.hp < 75)) {
           drama.recordMoment({ day, gameTimeSec, timeInfo, kind: 'refusedAntibiotics', botIds: [starter.id, responder.id], fact: `${responder.id} refused ${starter.id} antibiotics` });
         }
         return { outcome: 'refused', detail: `asks: ${ask.item} -> REFUSE` };

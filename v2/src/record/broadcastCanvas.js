@@ -28,7 +28,7 @@ export function buildManualRecFilename({ day = 1, hour = 8, minute = 0, tag = 'b
 
 export function drawBroadcastFrame(ctx, sourceCanvas, {
   timeInfo = null, bots = [], botManager = null, socialSystem = null, aiSettings = null,
-  followedBot = null, placeName = '', activeSubtitle = null, eventToast = '', config = null, overlayMode = 'broadcast',
+  followedBot = null, placeName = '', activeSubtitle = null, radioBanner = null, eventToast = '', config = null, overlayMode = 'broadcast',
 } = {}) {
   if (!ctx || !sourceCanvas) return;
   const w = ctx.canvas.width, h = ctx.canvas.height;
@@ -150,6 +150,18 @@ export function drawBroadcastFrame(ctx, sourceCanvas, {
       ctx.fillText(r.status === 'alive' ? `${r.weaponIcon} ${r.kills}` : r.statusTag, mx + mw - Math.round(9 * sc), ry + Math.round(7 * sc));
       ctx.textAlign = 'left';
     });
+  }
+
+  // 2b. TOP-CENTER: EMERGENCY RADIO BANNER (when active)
+  if (radioBanner && radioBanner.text) {
+    const rW = Math.min(w - pad * 2, Math.round(470 * sc)), rX = Math.round((w - rW) * 0.5), rY = pad + topH + Math.round(8 * sc);
+    const rH = Math.round(48 * sc);
+    ctx.fillStyle = 'rgba(12,16,24,0.92)'; roundRectFill(ctx, rX, rY, rW, rH, Math.round(9 * sc));
+    ctx.fillStyle = '#f6e05e'; ctx.fillRect(rX, rY + Math.round(4 * sc), Math.round(5 * sc), rH - Math.round(8 * sc));
+    ctx.font = `900 ${Math.round(10 * sc)}px ${fontBase}`; ctx.fillStyle = '#f6e05e'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillText(`📻 ${String(radioBanner.title || 'EMERGENCY RADIO').toUpperCase()}`, rX + Math.round(12 * sc), rY + Math.round(7 * sc), rW - Math.round(20 * sc));
+    ctx.font = `700 ${Math.round(12 * sc)}px ${fontBase}`; ctx.fillStyle = '#ffffff';
+    ctx.fillText(String(radioBanner.text), rX + Math.round(12 * sc), rY + Math.round(23 * sc), rW - Math.round(20 * sc));
   }
 
   // 3. BOTTOM-CENTER-RIGHT: BROADCAST SUBTITLE BAR (strictly clear of bottom-left monitor!)

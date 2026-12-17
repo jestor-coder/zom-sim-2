@@ -968,3 +968,29 @@ Base: self-contained on top of `v2.L3.19.0.5` (includes `19.1`..`19.8`, zero gam
 - **All Building Walls Grooved & Textured (`proceduralTextures.js`, `gltfCache.js`, `buildingRenderer.js`, `buildingOpenings.js`, `roofBuilder.js`):** Modular GLB walls (`mod_wall`, `mod_wallCorner`, `mod_wallDoorway`) previously used Kenney's flat 1px swatch UVs, window surround boxes had no map, and house gable triangles had no `uv` attribute. Added metric planar UVs (`applyPlanarWallUVs` + `addWallBoxes` + gable UVs) paired with `256x256` grooved clapboard siding (`getSidingTexture` + `getSidingBumpTexture`) on houses and grooved masonry/stucco (`getTownWallTexture` + `getTownWallBumpTexture`) on town buildings.
 - **Softer Roof Palette (`settings.json`, `config.js`, `proceduralTextures.js`, `roofBuilder.js`):** Lifted all roof colors ~20% into weathered mid-tones (still clearly darker than walls), brightened `getShingleTexture()` base so it no longer darkens roofs, and added `getShingleBumpTexture()` + `getFlatRoofTexture()`.
 - **Check `WC-L3-133`:** Confirms every building palette's roof luminance is `>= 0.30` and `< wallLum - 0.03` -> **PASS**.
+---
+
+# Zombie Sim v2 — L3.19.9 Fix Report (`v2.L3.19.9`)
+
+Base: self-contained patch zip on top of `v2.L3.19.0.5` / `v2.L3.19.8` (contains all 19.1..19.9 patch files + newly updated base files, zero protected files touched).
+**Files to delete:** none.
+
+## 1. Root Causes & Fixes
+- **`chased_unarmed` Never Reached AI (`aiController.js`, `replanTriggers.js`):** Social calls (`chat`/`diary`) overwrote `lastRequestRealMs`, triggering `min_gap` on strategy calls, and `chased_unarmed` was wiped on `min_gap` and capped by `daily_cap=2`. Fixed with separate `lastSocialRealMs`, no wipe on `min_gap`, `daily_cap` exemption, and event-upgrade priority.
+- **Empty `localWeapon` Loop (`weaponChoice.js`, `projects.js`):** Added `isLocalWeaponExhausted()` so once nearby houses are swept empty, `localWeapon` moves to `NOT POSSIBLE NOW` and AIs pick `weapon`.
+- **Dehydration Death Loop (`needCommit.js`):** Critical thirst (`<= 5`) now ignores distant chases and only breaks for close attack-range threats (`<= 2.5 m`) or real non-starvation damage.
+- **Dead-Bot Throttling, Duplicate Death Spotlight & Shout Spam (`aiController.js`, `socialSystem.js`, `shouts.js`):** Filtered dead/escaped bots out of `notifyBigEvent`, serialized `reportedDead`, and added a 2h team cooldown on `zombie_near_base` shouts.
+- **Ammo, Finale Army Base & Locked Armoury (`lootTables.json`, `furnishing.js`, `botBody.js`, `needsSteps.js`, `lookAround.js`, `raidProjects.js`):** Larger `[min, max]` ammo drops, `ammoMaxStack: 30`, guaranteed 4 rifles / 4 grenades / 60 `rifle_ammo` / 2 `military_armour` in `army_armoury`, and `raid_army` door-breach step on locked `door_army_armoury`.
+- **Story Radio & AI Drop Control (`radioBroadcasts.js` NEW, `aiDrop.js` NEW, `helicopter.js`, `prompt.js`, `goals.js`, `storyOverlay.js`, `broadcastCanvas.js`, `main.js`):** D1 shortage, D19-22 army base dawn alerts, D29-30 exact countdowns visible on live view + recordings + prompts, plus zero-extra-cost AI `"drop"` control with safety guards.
+---
+
+# Zombie Sim v2 — L3.19.10 Fix Report (`v2.L3.19.10`)
+
+Base: self-contained patch ZIP on top of `v2.L3.19.0.5` / `v2.L3.19.9` (includes `19.1`–`19.10`, zero protected files touched, zero duplicate files).
+**Files to delete:** none.
+
+## 1. Infection & Turning System
+- **Bite-Damage Threshold (`infection.js` NEW, `zombieVerbs.js`, `settings.json`):** Cumulative bite damage (`triggerBiteDamage: 24`, decays `0.5/h` while uninfected) prevents single-bite insta-infection while making armour (`police_vest` / `military_armour`) meaningfully delay infection.
+- **Cure Window & Antibiotics Seeking (`goalLadder.js`, `needsBrain.js`, `needsSteps.js`, `needCommit.js`, `meeting.js`, `chatAi.js`, `prompt.js`):** Infected survivors have `18` game hours (`2.5 HP/h` drain) to take `antibiotics` (full cure + `+25 HP`), race to `pharmacy`/`st_jude_hospital`/`police_station`, or trigger team meetings/chats asking teammates for `antibiotics`.
+- **Turning Into a Zombie (`zombieManager.js`, `botRenderer.js`, `socialSystem.js`, `castStrip.js`, `main.js`):** At `100%` infection or death while infected, `spawnTurnedZombie(bot)` spawns a live zombie right where they fell, hides the survivor corpse, updates HUD to `🧟 D#`, and triggers Story Cam + Auto-Clip + Drama spotlight.
+- **Checks (`WC-L3-138..139`):** Verified threshold (1–2 bites safe, 24 dmg infects), antibiotics cure, 18h turning into a real zombie, medical seeking, chat asking, and HUD ☣️/bar display.

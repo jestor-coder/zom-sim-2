@@ -33,7 +33,12 @@
       },
       {
         "item": "pistol_ammo",
-        "qty": 1,
+        "qty": 24,
+        "containerTag": "weapon_locker"
+      },
+      {
+        "item": "shotgun_ammo",
+        "qty": 12,
         "containerTag": "weapon_locker"
       }
     ],
@@ -57,17 +62,22 @@
     "army_armoury": [
       {
         "item": "rifle",
-        "qty": 1,
+        "qty": 4,
         "containerTag": "weapon_rack"
       },
       {
+        "item": "grenade",
+        "qty": 4,
+        "containerTag": "ammo_crate"
+      },
+      {
         "item": "rifle_ammo",
-        "qty": 1,
+        "qty": 60,
         "containerTag": "ammo_crate"
       },
       {
         "item": "military_armour",
-        "qty": 1,
+        "qty": 2,
         "containerTag": "ammo_crate"
       }
     ],
@@ -157,7 +167,11 @@
         },
         {
           "item": "pistol_ammo",
-          "weight": 3
+          "weight": 3,
+          "qty": [
+            3,
+            6
+          ]
         }
       ]
     },
@@ -221,7 +235,11 @@
         },
         {
           "item": "pistol_ammo",
-          "weight": 4
+          "weight": 4,
+          "qty": [
+            4,
+            8
+          ]
         }
       ]
     },
@@ -281,11 +299,19 @@
       "entries": [
         {
           "item": "pistol_ammo",
-          "weight": 30
+          "weight": 30,
+          "qty": [
+            8,
+            14
+          ]
         },
         {
           "item": "shotgun_ammo",
-          "weight": 20
+          "weight": 20,
+          "qty": [
+            6,
+            10
+          ]
         },
         {
           "item": "police_vest",
@@ -321,11 +347,19 @@
         },
         {
           "item": "pistol_ammo",
-          "weight": 30
+          "weight": 30,
+          "qty": [
+            10,
+            18
+          ]
         },
         {
           "item": "shotgun_ammo",
-          "weight": 18
+          "weight": 18,
+          "qty": [
+            6,
+            12
+          ]
         },
         {
           "item": "police_vest",
@@ -341,7 +375,11 @@
       "entries": [
         {
           "item": "rifle_ammo",
-          "weight": 35
+          "weight": 35,
+          "qty": [
+            12,
+            20
+          ]
         },
         {
           "item": "military_armour",
@@ -373,7 +411,11 @@
         },
         {
           "item": "rifle_ammo",
-          "weight": 40
+          "weight": 40,
+          "qty": [
+            15,
+            25
+          ]
         },
         {
           "item": "shotgun",
@@ -393,7 +435,11 @@
       "entries": [
         {
           "item": "rifle_ammo",
-          "weight": 55
+          "weight": 55,
+          "qty": [
+            18,
+            28
+          ]
         },
         {
           "item": "military_armour",
@@ -453,11 +499,19 @@
       "entries": [
         {
           "item": "pistol_ammo",
-          "weight": 30
+          "weight": 30,
+          "qty": [
+            8,
+            14
+          ]
         },
         {
           "item": "shotgun_ammo",
-          "weight": 20
+          "weight": 20,
+          "qty": [
+            5,
+            9
+          ]
         },
         {
           "item": "flashlight",
@@ -485,7 +539,11 @@
       "entries": [
         {
           "item": "rifle_ammo",
-          "weight": 45
+          "weight": 45,
+          "qty": [
+            10,
+            18
+          ]
         },
         {
           "item": "bandage",

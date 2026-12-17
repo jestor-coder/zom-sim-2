@@ -7,6 +7,7 @@ import { breakDoor, breakWindow } from '../bots/botActions.js';
 import { getArmourReduction } from '../bots/equip.js';
 import { formatClockStamp } from '../bots/botLog.js';
 import { classifyDeathCause } from '../debug/deathTag.js';
+import { recordBiteDamage } from '../bots/infection.js';
 
 const biteHookByWorld = new WeakMap();
 export function registerBiteHook(world, fn) { if (world && typeof fn === 'function') biteHookByWorld.set(world, fn); }
@@ -102,8 +103,9 @@ export function biteSurvivor(body, target, world, config = null, botLog = null) 
     target.deathDiagLine = dLine;
     if (botLog) botLog.record(world.getTime(), target.id, 'death', body.id, { ok: true, reason: 'killed_by_zombie', deathDiag: dLine });
   }
+  const infRes = recordBiteDamage(target, dmg, { world, config, botLog });
   const bh = world ? biteHookByWorld.get(world) : null; if (bh) bh(target, body);
-  return { ok: true, reason: 'bitten', hp: target.hp, damage: dmg };
+  return { ok: true, reason: 'bitten', hp: target.hp, damage: dmg, infectedNow: infRes.infectedNow, turnedNow: infRes.turnedNow };
 }
 
 function findBuildingContaining(world, tile) {

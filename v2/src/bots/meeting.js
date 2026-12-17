@@ -223,12 +223,13 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
       if (r.started || r.reason === 'daily_meeting_cap' || r.reason === 'not_enough_attendees') { postponed.splice(i, 1); break; }
     }
 
-    // 2. Event (a): someone badly hurt (hp <= 55) while another carries antibiotics
+    // 2. Event (a): someone infected OR badly hurt (hp <= 55) while another carries antibiotics
     const alive = bots.filter((b) => b && !b.dead);
-    const hurtBot = alive.find((b) => b.hp <= 55 && !b.hasItem('antibiotics', 1));
+    const hurtBot = alive.find((b) => (b.infected || b.hp <= 55) && !b.hasItem('antibiotics', 1));
     const hasAbx = hurtBot && alive.some((b) => b.id !== hurtBot.id && b.hasItem('antibiotics', 1));
     if (hurtBot && hasAbx && !talk?.isConversationActive() && meetingsToday < cfg.meetingMaxPerDay) {
-      startMeeting({ eventKind: 'hurt_antibiotics', proposerId: hurtBot.id, target: hurtBot.id, fact: `${hurtBot.id} HP=${Math.round(hurtBot.hp)} needs antibiotics` }, ctx);
+      const infTxt = hurtBot.infected ? `INFECTED (${Math.round(hurtBot.infectionProgress || 0)}%)` : `HP=${Math.round(hurtBot.hp)}`;
+      startMeeting({ eventKind: 'hurt_antibiotics', proposerId: hurtBot.id, target: hurtBot.id, fact: `${hurtBot.id} ${infTxt} needs antibiotics` }, ctx);
       return;
     }
 

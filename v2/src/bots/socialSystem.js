@@ -14,6 +14,7 @@ import { createChatResume } from './chatResume.js';
 import { createMeetingSystem } from './meeting.js';
 import { createDiarySystem } from './diary.js';
 import { redact } from '../ai/aiStats.js';
+import { registerInfectionHooks } from './infection.js';
 
 export function createSocialSystem({
   world = null, config = null, clock = null, rng = null, events = null,
@@ -86,6 +87,12 @@ export function createSocialSystem({
     }
     recordDramaAndEmit(drama.noteFightEvent(killerBody.id, { day, gameTimeSec, timeInfo, desc: 'a heavy fight' }));
   }
+
+  registerInfectionHooks(world, {
+    onInfected: (ev) => { const t = ev?.time || curTimeInfo(), gs = linkedBotManager?.getElapsedGameSec?.() || 0; shouts.tryShout(ev.botId, 'infected', { gameTimeSec: gs, timeInfo: t, rng, onChatLine: (r) => talk.addChatLine(r), onBubble: emitBubble }); recordDramaAndEmit(drama.recordMoment({ day: t.day || 1, gameTimeSec: gs, timeInfo: t, kind: 'refusedAntibiotics', score: 7, botIds: [ev.botId], fact: `${ev.bot?.name || ev.botId} got infected — needs antibiotics` })); },
+    onCured: (ev) => { const t = ev?.time || curTimeInfo(), gs = linkedBotManager?.getElapsedGameSec?.() || 0; shouts.tryShout(ev.botId, 'cured', { gameTimeSec: gs, timeInfo: t, rng, onChatLine: (r) => talk.addChatLine(r), onBubble: emitBubble }); },
+    onTurned: (ev) => { const t = ev?.time || curTimeInfo(), gs = linkedBotManager?.getElapsedGameSec?.() || 0; reportedDead.add(ev.botId); recordDramaAndEmit(drama.recordMoment({ day: t.day || 1, gameTimeSec: gs, timeInfo: t, kind: 'death', score: 10, botIds: [ev.botId], fact: `${ev.bot?.name || ev.botId} turned into a zombie` })); },
+  });
 
   function onBotBitten(victimBody, zombie, bots = [], gameTimeSec = 0) {
     const timeInfo = curTimeInfo();
@@ -232,7 +239,7 @@ export function createSocialSystem({
 
   function serialize() {
     return {
-      spawnGameSec, lastPollMin, trackDay,
+      spawnGameSec, lastPollMin, trackDay, reportedDead: [...reportedDead],
       memoryBook: memoryBook.serialize(),
       promises: promises.serialize(),
       talk: talk.serialize(),
@@ -250,6 +257,7 @@ export function createSocialSystem({
     spawnGameSec = Number.isFinite(data.spawnGameSec) ? Number(data.spawnGameSec) : null;
     lastPollMin = Number.isFinite(data.lastPollMin) ? Number(data.lastPollMin) : -1;
     trackDay = Number.isFinite(data.trackDay) ? Number(data.trackDay) : 0;
+    reportedDead.clear(); if (Array.isArray(data.reportedDead)) for (const id of data.reportedDead) if (id) reportedDead.add(String(id));
     if (data.memoryBook) memoryBook.restore(data.memoryBook);
     if (data.promises) promises.restore(data.promises);
     if (data.talk) talk.restore(data.talk);

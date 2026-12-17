@@ -218,7 +218,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
             }
           }
         }
-        tickNeeds(entry.body, subGameSec, config, botLog, stamp, { zombiesSeen: entry.lastZombiesSeen });
+        tickNeeds(entry.body, subGameSec, config, botLog, stamp, { zombiesSeen: entry.lastZombiesSeen, world, events });
         if (entry.body.dead || entry.body.escaped) continue;
         if (entry.body.vault) { entry.body.stepMovement(world, clampedDt, { botLog }); continue; }
         if (socialSystem && socialSystem.tickChatLock(entry.body, clampedDt, { zombies, gameTimeSec: elapsedGameSec, gameSec: subGameSec })) continue;

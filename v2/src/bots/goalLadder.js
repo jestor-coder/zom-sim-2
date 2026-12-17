@@ -16,6 +16,7 @@ import { isOutdoorPlanStep } from './fallbackPlan.js';
 import { isHelipadWindowActive } from '../endgame/helicopter.js';
 import { isAvoided, isGuardedByZombie } from './avoidList.js';
 import { findSameBuildingSupply, isNeedCommitBlocked, getCriticalNeedKind, resolveNeedCommitConfig } from './needCommit.js';
+import { findAntibioticsTarget } from './infection.js';
 import {
   getTargetIp, isReachable, findWaterTarget, findFoodContainerTarget,
   findWaterContainerTarget, findGardenTarget, findBandageContainerTarget,
@@ -176,14 +177,14 @@ export function pickTier1Danger(ctx) {
 }
 // === TIER 2: CRITICAL NEEDS (B22 / P33 / KEEP fix 4; Fix 3 skips outdoor exit while chaser cooldown holds) ===
 export function pickTier2Critical(ctx) {
-  const { body, cfg, lc, state, config, indoorsClosed } = ctx;
-  const critT = body.thirst <= cfg.criticalAt;
-  const critH = body.hunger <= cfg.criticalAt;
-  const hasHealItem = body.countItem('bandage') > 0 || body.countItem('medkit') > 0;
-  if (body.hp <= lc.hpCriticalAt && (hasHealItem || (!critT && !critH))) {
-    const heal = buildHealGoal(ctx, 2, 100 - body.hp);
-    if (heal) return heal;
+  const { body, world, curTile, cfg, lc, state, isBlacklisted, config, indoorsClosed, indoorsBldgId } = ctx;
+  const critT = body.thirst <= cfg.criticalAt, critH = body.hunger <= cfg.criticalAt;
+  if (body.infected) {
+    if (body.hasItem('antibiotics', 1)) return { tier: 2, name: 'cureInfection', score: 105, need: 'infection', needVal: Math.round(body.infectionProgress || 0), targetId: null, ip: null, plan: 'use_antibiotics' };
+    if (!critT && !critH) { const abx = findAntibioticsTarget(body, world, curTile, isBlacklisted, state, config, indoorsBldgId); if (abx) return { tier: 2, name: 'cureInfection', score: 98, need: 'infection', needVal: Math.round(body.infectionProgress || 0), targetId: abx.id, ip: abx.ip, plan: abx.plan }; }
   }
+  const hasHealItem = body.countItem('bandage') > 0 || body.countItem('medkit') > 0;
+  if (body.hp <= lc.hpCriticalAt && (hasHealItem || (!critT && !critH))) { const heal = buildHealGoal(ctx, 2, 100 - body.hp); if (heal) return heal; }
   if (!critT && !critH) return null;
   const okOut = (g, need) => (g && !(indoorsClosed && !state?.shelterStayCapped && isNeedCommitBlocked(state, need, state.gameTimeSec, config) && isOutdoorPlanStep(g, ctx)) ? g : null);
   if (critT && (!critH || body.thirst <= body.hunger)) return okOut(buildDrinkGoal(ctx, 2, 100 - body.thirst), 'thirst') || (critH ? okOut(buildEatGoal(ctx, 2, 100 - body.hunger), 'hunger') : null);

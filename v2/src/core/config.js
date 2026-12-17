@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.19.8',
+  version: 'v2.L3.19.10',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -103,7 +103,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     noise: { footstep: 5, chop: 25, shout: 25, gunshot: 60, hammer: 20, door: 8 },
   },
   build: { path: ['wood', 'concrete', 'steel'], hp: [60, 120, 200] },
-  inventory: { slots: 8, backpackSlots: 12 },
+  inventory: { slots: 8, backpackSlots: 12, ammoMaxStack: 30 },
+  infection: { enabled: true, triggerBiteDamage: 24, turnHours: 18, hpDrainPerGameHour: 2.5, cureHealHp: 25, biteDecayPerGameHour: 0.5 },
   items: {},
   furnishing: {},
   mapColors: {

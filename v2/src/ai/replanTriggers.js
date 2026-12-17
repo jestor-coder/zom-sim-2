@@ -259,16 +259,19 @@ export function pollReplanTriggers({
     const bSet = botMap[body.id];
     const botAiOn = Boolean(bSet?.enabled && bSet?.apiKey && hasFetch);
 
-    // Fix 2: chased_unarmed trigger (AI-on bots ONLY; backup never raids weapon places)
-    if (botAiOn && !bs.pendingBigEvent) {
+    // Fix 2: chased_unarmed trigger (AI-on bots ONLY; exempt from daily_cap=2, gated by 8h repeatAfterGameSec)
+    if (botAiOn && bs.pendingBigEvent !== 'chased_unarmed') {
       const wcTrig = evaluateWeaponChoiceTrigger(body, world, brainState, config, { zombies, nowSec: curGameSec });
       if (wcTrig) {
-        if (teamCallsToday >= teamCallsPerDayCap || bs.eventCallsToday >= maxEventCallsPerDay) {
+        if (teamCallsToday >= teamCallsPerDayCap) {
           logReplanSkipOncePerHour(bs, bLog, tNow, body.id, wcTrig.id, 'cap', curHour);
         } else {
           bs.triggerLastFiredSec[wcTrig.id] = curGameSec;
           notifyBigEvent(wcTrig.id, body.id, wcTrig.fact, { weaponChoicePlace: wcTrig.placeId });
-          if (bLog) bLog.record(tNow, body.id, 'replan', `trigger=${wcTrig.id} reason=${wcTrig.reason}`, { ok: true, reason: wcTrig.id });
+          if (bLog && bs.replanTracker.skipLoggedHour.wcTrig !== curHour) {
+            bs.replanTracker.skipLoggedHour.wcTrig = curHour;
+            bLog.record(tNow, body.id, 'replan', `trigger=${wcTrig.id} reason=${wcTrig.reason}`, { ok: true, reason: wcTrig.id });
+          }
         }
         continue;
       }

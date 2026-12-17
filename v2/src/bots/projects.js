@@ -11,7 +11,7 @@ import { findBestUpgradeTarget } from './placeRep.js';
 import { isDangerClockRunning, isIndoorChaseWaitActive } from './dangerModel.js';
 import { isAvoided, isGuardedByZombie } from './avoidList.js';
 import { FALLBACK_PLAN, isBackupEvening, isBackupProjectAllowed, isStepBlockedByDangerClock, pickIndoorWaitWork, pickShelterCapResolution, buildBackupEveningHomeGoal, nextStepCollectWood, annotateProjectFeasibility } from './fallbackPlan.js';
-import { buildGetWeaponStep } from './weaponChoice.js';
+import { buildGetWeaponStep, isLocalWeaponExhausted } from './weaponChoice.js';
 import { createRaidProjectEntries, createHelipadProjectEntry, buildHelipadStep } from '../endgame/raidProjects.js';
 import { isBackupHelipadAllowed } from '../endgame/helicopter.js';
 import {
@@ -202,7 +202,8 @@ export function evaluateProjects(body, world, state, config = null, opts = {}) {
   const secWoodShort = !secDone && homeSec.homeChosen && woodNeed > 0 && woodCarried < Math.min(woodNeed, fCfg.woodPerSegment);
   const list = [
     {
-      id: 'localWeapon', progress: () => weaponProg, done: armed, needs: () => (armed ? 'armed' : 'find local weapon'),
+      id: 'localWeapon', progress: () => weaponProg, done: armed, impossible: !armed && Boolean(opts.checkFeasibility && isLocalWeaponExhausted(body, world, state, config)),
+      impossibleReason: 'no weapons in nearby houses', needs: () => (armed ? 'armed' : 'find local weapon'),
       label: () => (weaponProg > 0 ? `localWeapon(${Math.round(weaponProg * 100)}%)` : 'localWeapon'),
       nextStep: (ctx) => { if (armed) return null; const gear = findGearContainerTarget(body, world, curTile, isBlk, ctx.visitedSet, state, ctx.indoorsBldgId, config, { localOnly: true }); return gear ? { tier: 5, name: 'gearUp', score: 50, need: 'weapon', needVal: 0, targetId: gear.id, ip: gear.ip, plan: gear.plan, projectId: 'localWeapon' } : (breakOutGoal(world, curTile, ctx.indoors, 'weapon', 0, 40, 5) || null); },
     },

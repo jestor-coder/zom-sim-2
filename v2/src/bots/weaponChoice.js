@@ -244,6 +244,36 @@ export function evaluateWeaponChoiceTrigger(body, world, brainState, config = nu
 }
 
 // === BUILD_GET_WEAPON_STEP (AI-only step reusing gear_enter / gear_search / look_around) ===
+// Returns true when nearby non-police/non-army houses have been swept with 0 weapons found.
+export function isLocalWeaponExhausted(body, world, state = null, config = null) {
+  if (!body?.memory || !world || hasUsableWeapon(body, config)) return false;
+  const wpnSet = new Set(['bat', 'fire_axe', 'pistol', 'shotgun', 'rifle']);
+  for (const e of body.memory.recall(null, body)) {
+    if (Array.isArray(e?.contents) && e.contents.some((c) => c && wpnSet.has(c.item) && c.qty > 0)) return false;
+  }
+  let sweptHouses = 0, unsearchedHouseConts = 0, knownLocalHouses = 0;
+  for (const b of body.memory.recall('building', body)) {
+    if (!b?.id || isArmyPlace(b.id) || /police|hardware|pharmacy|garage|warehouse/i.test(b.id)) continue;
+    const d = Math.hypot((Number(b.x) || 0) - body.x, (Number(b.z) || 0) - body.z);
+    if (d > 48) continue;
+    knownLocalHouses += 1;
+    if (b.swept || b.state === 'swept' || state?.sweptBuildings?.[b.id]) sweptHouses += 1;
+  }
+  for (const e of body.memory.recall(null, body)) {
+    if (e.kind === 'building' || e.kind === 'door' || e.kind === 'window' || e.kind === 'zombie' || e.kind === 'tree' || e.kind === 'water_source' || e.kind === 'garden_plot') continue;
+    if (e.searched || e.state === 'empty' || e.state === 'locked') continue;
+    const o = world.getObject?.(e.id);
+    if (!o || !o.tags?.includes(TAGS.LOOTABLE) || o.props?.locked === true) continue;
+    const bid = String(o.props?.buildingId || e.buildingId || '');
+    if (!/house/i.test(bid)) continue;
+    if (Math.hypot((Number(e.x) || 0) - body.x, (Number(e.z) || 0) - body.z) <= 48) unsearchedHouseConts += 1;
+  }
+  if (unsearchedHouseConts > 0) return false;
+  if (sweptHouses >= 2) return true;
+  const curDay = Math.max(1, Math.floor(Number(world.getTime?.()?.day ?? 1)));
+  return knownLocalHouses > 0 && sweptHouses >= knownLocalHouses && curDay >= 2;
+}
+
 export function buildGetWeaponStep(body, world, curTile, state, config, isBlk, indoorsBldgId = null) {
   if (!body || !world || !state || hasUsableWeapon(body, config)) return null;
   const wc = state.weaponChoice;

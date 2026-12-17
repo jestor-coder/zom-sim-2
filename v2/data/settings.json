@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.19.8",
+  "version": "v2.L3.19.10",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -824,7 +824,8 @@
   },
   "inventory": {
     "slots": 8,
-    "backpackSlots": 12
+    "backpackSlots": 12,
+    "ammoMaxStack": 30
   },
   "items": {
     "food": {
@@ -1915,7 +1916,7 @@
           "container"
         ],
         "lootTable": "army_ammo_crate",
-        "locked": true,
+        "locked": false,
         "priority": 1
       },
       {
@@ -1927,7 +1928,7 @@
           "container"
         ],
         "lootTable": "army_ammo_crate",
-        "locked": true,
+        "locked": false,
         "priority": 2
       },
       {
@@ -2517,7 +2518,8 @@
     "runSpeedMps": 3.0,
     "bandageHealHp": 30,
     "doorClearMarginM": 0.15,
-    "chopSec": 540
+    "chopSec": 540,
+    "ammoMaxStack": 30
   },
   "needs": {
     "hungerPerGameHour": 2,
@@ -3201,5 +3203,13 @@
     "fogDensity": 0.0042,
     "grassTuftMax": 900,
     "shrubMax": 110
+  },
+  "infection": {
+    "enabled": true,
+    "triggerBiteDamage": 24,
+    "turnHours": 18,
+    "hpDrainPerGameHour": 2.5,
+    "cureHealHp": 25,
+    "biteDecayPerGameHour": 0.5
   }
 }

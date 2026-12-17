@@ -7,6 +7,7 @@
 import { hasUsableWeapon } from '../bots/equip.js';
 import { valueNow, keepOrGive } from '../bots/itemValue.js';
 import { PROJECT_IDS, computeForecast } from '../bots/projects.js';
+import { getInfectionHoursLeft } from '../bots/infection.js';
 import { redact } from './aiStats.js';
 
 export const ALLOWED_TRADE_ITEMS = Object.freeze([
@@ -95,9 +96,9 @@ function buildSituationLines(speaker, other, world, clock, config) {
   const fmtWho = (b) => (b?.name && b.name !== b.id && !/^bot\s*\d+$/i.test(b.name) ? `${b.name} (${b.id})` : (b?.id || 'bot1'));
   return [
     `TIME: Day ${t.day ?? 1} ${pad2(t.hour ?? 8)}:${pad2(t.minute ?? 0)} (${t.phase || 'day'}) | house safety ${fc.baseSafetyPct ?? 0}%`,
-    `YOU (${fmtWho(speaker)}): HP ${Math.round(speaker.hp)}/${Math.round(speaker.maxHp ?? 100)}, ${hWord}, ${tWord}, ${eWord}, armed=${armed ? `yes(${speaker.heldItem})` : 'no'}`,
+    `YOU (${fmtWho(speaker)}): HP ${Math.round(speaker.hp)}/${Math.round(speaker.maxHp ?? 100)}, ${hWord}, ${tWord}, ${eWord}, armed=${armed ? `yes(${speaker.heldItem})` : 'no'}${speaker.infected ? `, INFECTED ${Math.round(speaker.infectionProgress || 0)}% (${getInfectionHoursLeft(speaker, config)}h to turn!)` : ''}`,
     `YOUR BAG: ${summarizeNotableCarry(speaker)}`,
-    ...(other ? [`OTHER (${fmtWho(other)}): HP ${Math.round(other.hp)}/${Math.round(other.maxHp ?? 100)}, armed=${otherArmed}, carries: ${otherCarry}`] : []),
+    ...(other ? [`OTHER (${fmtWho(other)}): HP ${Math.round(other.hp)}/${Math.round(other.maxHp ?? 100)}, armed=${otherArmed}${other.infected ? `, INFECTED ${Math.round(other.infectionProgress || 0)}%` : ''}, carries: ${otherCarry}`] : []),
   ];
 }
 
@@ -248,8 +249,9 @@ export function validateMeetingVote(raw, { maxWords = 8, apiKeys = '' } = {}) {
 // === AI-OFF / FALLBACK TEMPLATES (uses keepOrGive with trust as small likeBonus) ===
 export function templateChatTurn1(speaker, listener, { config = null, rng = null } = {}) {
   const critAt = Number(config?.needs?.criticalAt ?? 10);
-  if (speaker.hp < 55 && listener.hasItem('antibiotics', 1) && !speaker.hasItem('antibiotics', 1)) {
-    return { say: `Hey ${listener.id}, I am hurt—could you spare antibiotics?`, ask: { type: 'give', item: 'antibiotics' }, feel: 'worried' };
+  if ((speaker.infected || speaker.hp < 55) && listener.hasItem('antibiotics', 1) && !speaker.hasItem('antibiotics', 1)) {
+    const say = speaker.infected ? `${listener.name || listener.id}, I'm infected—please spare antibiotics!` : `Hey ${listener.id}, I am hurt—could you spare antibiotics?`;
+    return { say, ask: { type: 'give', item: 'antibiotics' }, feel: 'worried' };
   }
   if (speaker.thirst <= critAt && !speaker.hasItem('water_bottle', 1) && listener.hasItem('water_bottle', 1)) {
     return { say: `${listener.id}, I am running dry. Can I get a water bottle?`, ask: { type: 'give', item: 'water_bottle' }, feel: 'worried' };

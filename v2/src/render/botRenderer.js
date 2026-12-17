@@ -261,7 +261,7 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
 
   function sync(bots, simDt = 0, timeInfo = null) {
     const hr = Number(timeInfo?.hourFloat ?? timeInfo?.hour ?? 12), isNightBeam = hr >= 19.5 || hr < 6.0;
-    const visibleBots = Array.isArray(bots) ? bots.filter((b) => b && !b.escaped) : [];
+    const visibleBots = Array.isArray(bots) ? bots.filter((b) => b && !b.escaped && !b.turned) : [];
     if (visibleBots.length === 0) { if (botNodes.size > 0) clearBotNodes(); return; }
     const activeIds = new Set(visibleBots.map((b) => b.id));
     for (const [id, rec] of botNodes.entries()) {

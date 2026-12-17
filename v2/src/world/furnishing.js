@@ -28,9 +28,9 @@ function pickWeighted(entries, rng) {
   let roll = (rng ? rng.next() : 0.5) * total;
   for (const e of entries) {
     roll -= Math.max(0, Number(e.weight) || 0);
-    if (roll <= 0) return e.item;
+    if (roll <= 0) return e;
   }
-  return entries[entries.length - 1].item;
+  return entries[entries.length - 1];
 }
 
 function shuffleWithRng(list, rng) {
@@ -288,7 +288,11 @@ function populateLoot(allObjects, lootTables, rng) {
     const count = rng ? rng.int(minR, maxR) : minR;
     for (let r = 0; r < count; r += 1) {
       const picked = pickWeighted(td.entries, rng);
-      if (picked) addItemToContents(obj.props.contents, picked, 1);
+      if (picked?.item) {
+        const qSpec = picked.qty;
+        const q = Array.isArray(qSpec) ? (rng ? rng.int(qSpec[0], qSpec[1]) : qSpec[0]) : (Number.isFinite(qSpec) ? qSpec : 1);
+        addItemToContents(obj.props.contents, picked.item, q);
+      }
     }
   }
 

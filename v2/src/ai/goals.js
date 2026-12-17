@@ -5,6 +5,7 @@
 
 import { PROJECT_IDS } from '../bots/projects.js';
 import { isArmyPlace } from '../bots/weaponChoice.js';
+import { sanitizeAiDropList } from './aiDrop.js';
 
 const PROJECT_ID_SET = new Set(PROJECT_IDS);
 
@@ -49,7 +50,8 @@ export function validateProjectPlanReply(reply, maxLen = 4, allowedIds = null) {
     }
     if (!clean.length) return { ok: false, plan: null, note: '', weaponPlaceId: null, reason: 'missing_plan' };
     const cap = Math.max(1, Math.min(4, Math.floor(Number(maxLen) || 4)));
-    return { ok: true, plan: clean.slice(0, cap), note: truncateNoteWords(parsed.note, 15), weaponPlaceId, reason: 'ok' };
+    const drop = sanitizeAiDropList(parsed.drop, 4);
+    return { ok: true, plan: clean.slice(0, cap), note: truncateNoteWords(parsed.note, 15), weaponPlaceId, drop, reason: 'ok' };
   } catch {
     return { ok: false, plan: null, note: '', weaponPlaceId: null, reason: 'validation_error' };
   }

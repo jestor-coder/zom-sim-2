@@ -229,7 +229,7 @@ export function executeLookAroundArrival(state, body, world, botLog, config, cfg
 
   let tookAny = false;
   for (const rec of ranked) {
-    const maxTake = SINGLE_COPY_ITEMS.has(rec.item) ? (body.hasItem(rec.item, 1) ? 0 : 1) : Math.min(rec.qty, 10);
+    const isAmmo = rec.item === 'pistol_ammo' || rec.item === 'shotgun_ammo' || rec.item === 'rifle_ammo'; const maxTake = SINGLE_COPY_ITEMS.has(rec.item) ? (body.hasItem(rec.item, 1) ? 0 : 1) : Math.min(rec.qty, isAmmo ? 30 : 10);
     for (let n = 0; n < maxTake; n += 1) {
       const liveCont = world.getObject(g.targetId)?.props?.contents || [];
       if (!liveCont.some((c) => c.item === rec.item && c.qty > 0)) break;

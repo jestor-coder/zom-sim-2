@@ -14,7 +14,7 @@ import { makeRoomFor } from './needsSteps.js';
 import { notifyHighlightPickup } from '../record/highlights.js';
 
 const CHASE_STATES = new Set(['CHASE', 'ATTACK', 'BREAK_BARRICADE', 'ENTER_OPENING']);
-const COMMITTABLE_PLANS = new Set(['fill_drink', 'drink_source', 'search_drink', 'search_eat', 'harvest_garden', 'food_enter']);
+const COMMITTABLE_PLANS = new Set(['fill_drink', 'drink_source', 'search_drink', 'search_eat', 'harvest_garden', 'food_enter', 'search_antibiotics', 'antibiotics_enter']);
 const WEAPON_TRIP_PROJECTS = new Set(['localWeapon', 'weapon', 'gearUpgrade', 'get_weapon']);
 const WEAPON_TRIP_NAMES = new Set(['gearUp', 'upgradeGear', 'getWeapon', 'get_weapon']);
 const WEAPON_TRIP_PLANS = new Set(['gear_search', 'gear_enter']);
@@ -71,6 +71,7 @@ export function getCriticalNeedKind(picked) {
   if (!COMMITTABLE_PLANS.has(picked.plan)) return null;
   if (picked.name === 'drinkWater' || picked.need === 'thirst') return 'thirst';
   if (picked.name === 'eatFood' || picked.need === 'hunger') return 'hunger';
+  if (picked.name === 'cureInfection' || picked.need === 'infection') return 'infection';
   return null;
 }
 
@@ -113,24 +114,25 @@ export function isRealThreat(body, ctx = {}, config = null) {
   if (ctx.justBitten || hpDrop > expectedStarveDrop + 0.25) {
     return { hit: true, reason: 'damage' };
   }
+  const desperateThirst = Number(body.thirst ?? 100) <= 5;
+  const atkRange = desperateThirst ? Math.max(ncCfg.breakAttackRangeM, 2.5) : ncCfg.breakAttackRangeM;
   if (Array.isArray(ctx.zombies)) {
     for (const z of ctx.zombies) {
       if (!z || z.dead || z.hp <= 0) continue;
-      if (Math.hypot(z.x - body.x, z.z - body.z) <= ncCfg.breakAttackRangeM) return { hit: true, reason: 'attack_range' };
+      if (Math.hypot(z.x - body.x, z.z - body.z) <= atkRange) return { hit: true, reason: 'attack_range' };
     }
+    if (desperateThirst) return { hit: false, reason: null };
     for (const z of ctx.zombies) {
       if (!z || z.dead || z.hp <= 0) continue;
       const dist = Math.hypot(z.x - body.x, z.z - body.z);
-      if (z.targetId === body.id && CHASE_STATES.has(String(z.state || '')) && dist <= dCfg.chaseEnterM) {
-        return { hit: true, reason: 'chase' };
-      }
+      if (z.targetId === body.id && CHASE_STATES.has(String(z.state || '')) && dist <= dCfg.chaseEnterM) return { hit: true, reason: 'chase' };
     }
     return { hit: false, reason: null };
   }
   const nowSec = Number.isFinite(ctx.nowSec) ? Number(ctx.nowSec) : 0;
   const fresh = getFreshZombies(body, dCfg.chaseEnterM, nowSec, 30);
-  if (fresh.some((z) => z.dist <= ncCfg.breakAttackRangeM)) return { hit: true, reason: 'attack_range' };
-  if (fresh.some((z) => z.targetId === body.id && CHASE_STATES.has(String(z.state || '')))) return { hit: true, reason: 'chase' };
+  if (fresh.some((z) => z.dist <= atkRange)) return { hit: true, reason: 'attack_range' };
+  if (!desperateThirst && fresh.some((z) => z.targetId === body.id && CHASE_STATES.has(String(z.state || '')))) return { hit: true, reason: 'chase' };
   return { hit: false, reason: null };
 }
 
@@ -142,8 +144,8 @@ export function startNeedCommit(state, body, picked, world, botLog, config = nul
   const need = getCriticalNeedKind(picked);
   if (!need) return false;
   const critAt = Number(config?.needs?.criticalAt ?? 10);
-  const val = need === 'thirst' ? body.thirst : body.hunger;
-  if (val > critAt) return false;
+  if (need === 'infection') { if (!body.infected) return false; }
+  else { const val = need === 'thirst' ? body.thirst : body.hunger; if (val > critAt) return false; }
   state.needCommit ||= createNeedCommitState();
   if (isNeedCommitBlocked(state, need, state.gameTimeSec, config)) return false;
   const nowSec = Number(state.gameTimeSec ?? 0);
@@ -173,8 +175,8 @@ export function finishNeedCommitIfSatisfied(state, body, world, botLog, config =
   const ncCfg = resolveNeedCommitConfig(config);
   const act = state?.needCommit?.active;
   if (!ncCfg.enabled || !act || !body) return false;
-  const val = act.need === 'thirst' ? body.thirst : body.hunger;
-  if (val <= ncCfg.satisfiedAbove) return false;
+  if (act.need === 'infection') { if (body.infected) return false; }
+  else { const val = act.need === 'thirst' ? body.thirst : body.hunger; if (val <= ncCfg.satisfiedAbove) return false; }
   state.needCommit.active = null;
   logNeedCommit(botLog, world, body.id, 'done', `done:${act.need}`);
   return true;
@@ -207,6 +209,7 @@ export function updateNeedCommit(state, body, world, curTile, ctx = {}, config =
     if (!rec) continue;
     const val = key === 'thirst' ? body.thirst : body.hunger;
     if (val > ncCfg.satisfiedAbove) { delete nc.blocked[key]; continue; }
+    if (key === 'thirst' && val <= 5 && !realThreat.hit) { delete nc.blocked[key]; unblocked = true; continue; }
     if (realThreat.hit) rec.lastRealThreatSec = nowSec;
     else if ((nowSec - rec.lastRealThreatSec) >= ncCfg.recommitQuietGameSec) {
       delete nc.blocked[key];
@@ -226,8 +229,8 @@ export function updateNeedCommit(state, body, world, curTile, ctx = {}, config =
     }
     const lastProg = Number.isFinite(act.lastProgressSec) ? act.lastProgressSec : act.startedAtSec;
     const hardMaxSec = ncCfg.maxCommitGameSec * 5;
-    const val = act.need === 'thirst' ? body.thirst : body.hunger;
-    if (val > ncCfg.satisfiedAbove) {
+    const isDone = act.need === 'infection' ? !body.infected : ((act.need === 'thirst' ? body.thirst : body.hunger) > ncCfg.satisfiedAbove);
+    if (isDone) {
       nc.active = null;
       logNeedCommit(botLog, world, body.id, 'done', `done:${act.need}`);
     } else if (realThreat.hit) {
