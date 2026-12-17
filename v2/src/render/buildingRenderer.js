@@ -5,10 +5,10 @@
 
 import * as THREE from 'three';
 import { TAGS } from '../world/worldIndex.js';
-import { addBoxes, alignRotationForBounds, rebuildBuildingDynamic } from './buildingOpenings.js';
+import { addBoxes, addWallBoxes, alignRotationForBounds, rebuildBuildingDynamic } from './buildingOpenings.js';
 import { resolveBuildingStyle, buildCodeRoof } from './roofBuilder.js';
 import { appendCodeWindow, getWindowSpec, WINDOW_FRAME_COLOR } from './windowBuilder.js';
-import { getSidingTexture, getBrickTexture } from './proceduralTextures.js';
+import { getSidingTexture, getSidingBumpTexture, getTownWallTexture, getTownWallBumpTexture } from './proceduralTextures.js';
 
 export { alignRotationForBounds };
 
@@ -107,9 +107,10 @@ function buildUpperStoreys(parent, b, style, wallTileCoords, openingKeys, ctx) {
     addPerimeterBand(upperGroup, b.pose.x, b.pose.z, widthM, depthM, style.storeys * wallHeightM - 0.36, 0.28, style.stripeColor, disposables);
   }
 
-  if (upperWalls.length) gltfCache.addInstancedAsset(upperGroup, 'mod_wall', upperWalls, disposables, { tintHex: style.wallColor });
-  if (upperCorners.length) gltfCache.addInstancedAsset(upperGroup, 'mod_wallCorner', upperCorners, disposables, { tintHex: style.wallColor });
-  addBoxes(upperGroup, fbWalls, style.wallColor, disposables);
+  const uwOpts = { map: style.isHouse ? getSidingTexture() : getTownWallTexture(), bumpMap: style.isHouse ? getSidingBumpTexture() : getTownWallBumpTexture(), bumpScale: style.isHouse ? 0.045 : 0.032 };
+  if (upperWalls.length) gltfCache.addInstancedAsset(upperGroup, 'mod_wall', upperWalls, disposables, { tintHex: style.wallColor, ...uwOpts });
+  if (upperCorners.length) gltfCache.addInstancedAsset(upperGroup, 'mod_wallCorner', upperCorners, disposables, { tintHex: style.wallColor, ...uwOpts });
+  addWallBoxes(upperGroup, fbWalls, style.wallColor, disposables, uwOpts);
   addBoxes(upperGroup, upperFrameBoxes, WINDOW_FRAME_COLOR, disposables);
   addBoxes(upperGroup, upperGlass, colors.objects.windowGlass || '#63b3ed', disposables, { transparent: true, opacity: 0.45 });
 
@@ -247,10 +248,11 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
       }
     }
 
+    const wOpts = { map: style.isHouse ? getSidingTexture() : getTownWallTexture(), bumpMap: style.isHouse ? getSidingBumpTexture() : getTownWallBumpTexture(), bumpScale: style.isHouse ? 0.045 : 0.032 };
     for (const sKey of ['N', 'S', 'E', 'W']) {
-      if (wallsBySide[sKey].length) gltfCache.addInstancedAsset(sideGroups[sKey], 'mod_wall', wallsBySide[sKey], disposables, { tintHex: style.wallColor });
-      if (cornersBySide[sKey].length) gltfCache.addInstancedAsset(sideGroups[sKey], 'mod_wallCorner', cornersBySide[sKey], disposables, { tintHex: style.wallColor });
-      addBoxes(sideGroups[sKey], fbWallsBySide[sKey], style.wallColor, disposables, { map: style.isHouse ? getSidingTexture() : getBrickTexture() });
+      if (wallsBySide[sKey].length) gltfCache.addInstancedAsset(sideGroups[sKey], 'mod_wall', wallsBySide[sKey], disposables, { tintHex: style.wallColor, ...wOpts });
+      if (cornersBySide[sKey].length) gltfCache.addInstancedAsset(sideGroups[sKey], 'mod_wallCorner', cornersBySide[sKey], disposables, { tintHex: style.wallColor, ...wOpts });
+      addWallBoxes(sideGroups[sKey], fbWallsBySide[sKey], style.wallColor, disposables, wOpts);
     }
 
     // Hospital ground-floor red stripe band

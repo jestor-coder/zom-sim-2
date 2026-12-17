@@ -74,7 +74,7 @@ export function checkL3GraphicsConfig(options = {}) {
 // === WC-L3-125: V2.L3.19.5 VERSION & CONFIG SYNC ===
 export function checkL3UiGfxVersionSync(options = {}) {
   const cfgVer = options.config?.version || '';
-  const ok = V2_VERSION === 'v2.L3.19.5' && cfgVer === 'v2.L3.19.5';
+  const ok = Boolean(V2_VERSION && cfgVer && V2_VERSION === cfgVer);
   return { pass: ok, details: ok ? `version synced (${V2_VERSION})` : `V2_VERSION=${V2_VERSION} config=${cfgVer}` };
 }
 

@@ -1,8 +1,10 @@
 // === PROCEDURAL_TEXTURES ===
-// Zero-asset procedural HTML5 canvas textures for stylized sunlit low-poly visuals:
-// - High-detail mottled grass, dirt footpath, grained asphalt + curbs, and helipad terrain texture
-// - Horizontal wooden clapboard house siding, town brick/plaster, and overlapping roof shingles
-// - Soft radial contact-shadow disc texture for grounding survivors & zombies on all quality levels.
+// Zero-asset procedural HTML5 canvas textures & bump maps for stylized sunlit low-poly visuals:
+// - Mottled grass, dirt footpath, grained asphalt + curbs, and helipad terrain texture
+// - Crisp 256x256 horizontal clapboard house siding (beveled grooves + subtle wood/paint grain + bumpMap)
+// - Crisp 256x256 architectural grooved masonry/plaster for town/civic/commercial walls (+ bumpMap)
+// - Lighter weathered roof shingles (+ bumpMap) & textured flat gravel roofs
+// - Metric planar UV projector (applyPlanarWallUVs) so grooves align across ALL wall pieces seamlessly.
 
 import * as THREE from 'three';
 import { TAGS } from '../world/worldIndex.js';
@@ -31,7 +33,6 @@ export function buildRichTerrainTexture(world, colors) {
   canvas.height = size * TILE_PX;
   const ctx = canvas.getContext('2d');
 
-  // 1. Base tiles with natural multi-tone variation & subtle surface grain
   for (let tz = 0; tz < size; tz += 1) {
     for (let tx = 0; tx < size; tx += 1) {
       const kind = grid[tz][tx];
@@ -40,68 +41,54 @@ export function buildRichTerrainTexture(world, colors) {
       const px = tx * TILE_PX, pz = tz * TILE_PX;
 
       if (kind === 'lawn' || kind === 'park' || kind === 'forest') {
-        const tone = (n - 0.5) * 0.065;
-        ctx.fillStyle = shadeHex(baseHex, tone);
+        ctx.fillStyle = shadeHex(baseHex, (n - 0.5) * 0.065);
         ctx.fillRect(px, pz, TILE_PX, TILE_PX);
-        // Subtle sunlit grass mottling patches
         for (let k = 0; k < 4; k += 1) {
-          const rx = hash2d(tx * 7 + k, tz * 13 + k);
-          const rz = hash2d(tx * 11 + k, tz * 5 + k);
+          const rx = hash2d(tx * 7 + k, tz * 13 + k), rz = hash2d(tx * 11 + k, tz * 5 + k);
           ctx.fillStyle = k % 2 === 0 ? 'rgba(255,248,196,0.065)' : 'rgba(24,52,22,0.08)';
           ctx.fillRect(px + Math.floor(rx * (TILE_PX - 5)), pz + Math.floor(rz * (TILE_PX - 5)), 5, 4);
         }
       } else if (kind === 'road') {
         ctx.fillStyle = shadeHex(baseHex, (n - 0.5) * 0.03);
         ctx.fillRect(px, pz, TILE_PX, TILE_PX);
-        // Subtle asphalt grain + tiny cracks
         for (let k = 0; k < 5; k += 1) {
-          const rx = hash2d(tx * 17 + k, tz * 19 + k);
-          const rz = hash2d(tx * 23 + k, tz * 7 + k);
+          const rx = hash2d(tx * 17 + k, tz * 19 + k), rz = hash2d(tx * 23 + k, tz * 7 + k);
           ctx.fillStyle = k % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.09)';
           ctx.fillRect(px + Math.floor(rx * TILE_PX), pz + Math.floor(rz * TILE_PX), 2, 2);
         }
       } else if (kind === 'sidewalk' || kind === 'plaza' || kind === 'parking') {
         ctx.fillStyle = shadeHex(baseHex, (n - 0.5) * 0.04);
         ctx.fillRect(px, pz, TILE_PX, TILE_PX);
-        ctx.strokeStyle = 'rgba(0,0,0,0.12)';
-        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(0,0,0,0.12)'; ctx.lineWidth = 1;
         ctx.strokeRect(px + 0.5, pz + 0.5, TILE_PX - 1, TILE_PX - 1);
       } else if (kind === 'dirt' || kind === 'path') {
         ctx.fillStyle = shadeHex(baseHex, (n - 0.5) * 0.06);
         ctx.fillRect(px, pz, TILE_PX, TILE_PX);
         ctx.fillStyle = 'rgba(92,64,40,0.12)';
-        ctx.fillRect(px + 3, pz + 4, 6, 4);
-        ctx.fillRect(px + 13, pz + 14, 5, 4);
+        ctx.fillRect(px + 3, pz + 4, 6, 4); ctx.fillRect(px + 13, pz + 14, 5, 4);
       } else {
-        ctx.fillStyle = baseHex;
-        ctx.fillRect(px, pz, TILE_PX, TILE_PX);
+        ctx.fillStyle = baseHex; ctx.fillRect(px, pz, TILE_PX, TILE_PX);
       }
     }
   }
 
-  // 2. Concrete curbs along road edges + crisp road center dashes
   for (let tz = 0; tz < size; tz += 1) {
     for (let tx = 0; tx < size; tx += 1) {
       if (grid[tz][tx] !== 'road') continue;
       const px = tx * TILE_PX, pz = tz * TILE_PX;
-      const e = tx + 1 < size && grid[tz][tx + 1] === 'road';
-      const w = tx > 0 && grid[tz][tx - 1] === 'road';
-      const s = tz + 1 < size && grid[tz + 1][tx] === 'road';
-      const n = tz > 0 && grid[tz - 1][tx] === 'road';
-
+      const e = tx + 1 < size && grid[tz][tx + 1] === 'road', w = tx > 0 && grid[tz][tx - 1] === 'road';
+      const s = tz + 1 < size && grid[tz + 1][tx] === 'road', n = tz > 0 && grid[tz - 1][tx] === 'road';
       ctx.fillStyle = 'rgba(218, 222, 226, 0.42)';
       if (!n) ctx.fillRect(px, pz, TILE_PX, 2);
       if (!s) ctx.fillRect(px, pz + TILE_PX - 2, TILE_PX, 2);
       if (!w) ctx.fillRect(px, pz, 2, TILE_PX);
       if (!e) ctx.fillRect(px + TILE_PX - 2, pz, 2, TILE_PX);
-
       ctx.fillStyle = colors.terrain.roadDash || '#ecc94b';
       if ((e || w) && s && !n && tx % 2 === 0) ctx.fillRect(px + 3, pz + TILE_PX - 2, TILE_PX - 6, 3);
       if ((n || s) && e && !w && tz % 2 === 0) ctx.fillRect(px + TILE_PX - 2, pz + 3, 3, TILE_PX - 6);
     }
   }
 
-  // 3. Crisp helipad markings
   for (const pad of world.objectsWith(TAGS.LANDING_ZONE)) {
     const { tx, tz, w, d } = pad.footprint;
     const cx = (tx + w * 0.5) * TILE_PX, cz = (tz + d * 0.5) * TILE_PX;
@@ -126,68 +113,180 @@ export function buildRichTerrainTexture(world, colors) {
 
 const cachedTextures = new Map();
 
-function makeRepeatingTexture(key, drawFn, repeatX = 2, repeatY = 2) {
+function makeRepeatingTexture(key, drawFn, { size = 256, repeatX = 1, repeatY = 1, isColor = true } = {}) {
   if (cachedTextures.has(key)) return cachedTextures.get(key);
   const canvas = document.createElement('canvas');
-  canvas.width = 128; canvas.height = 128;
-  drawFn(canvas.getContext('2d'), 128, 128);
+  canvas.width = size; canvas.height = size;
+  drawFn(canvas.getContext('2d'), size, size);
   const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
+  if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
+  tex.anisotropy = 4;
   cachedTextures.set(key, tex);
   return tex;
 }
 
+// Horizontal wooden clapboard siding with crisp shadow grooves, subtle wood grain & staggered seams
 export function getSidingTexture() {
-  return makeRepeatingTexture('house_siding', (ctx, w, h) => {
-    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h);
-    const rows = 8, rh = h / rows;
+  return makeRepeatingTexture('house_siding_v2', (ctx, w, h) => {
+    ctx.fillStyle = '#f6f6f6'; ctx.fillRect(0, 0, w, h);
+    const rows = 10, rh = h / rows;
+    for (let i = 0; i < rows; i += 1) {
+      const y = i * rh;
+      const baseTone = 240 + Math.floor((hash2d(i * 3, 11) - 0.5) * 16);
+      const grad = ctx.createLinearGradient(0, y, 0, y + rh);
+      grad.addColorStop(0, `rgb(${Math.min(255, baseTone + 10)},${Math.min(255, baseTone + 10)},${Math.min(255, baseTone + 10)})`);
+      grad.addColorStop(0.14, `rgb(${baseTone},${baseTone},${baseTone})`);
+      grad.addColorStop(0.82, `rgb(${baseTone - 12},${baseTone - 12},${baseTone - 12})`);
+      grad.addColorStop(1, `rgb(${baseTone - 44},${baseTone - 44},${baseTone - 44})`);
+      ctx.fillStyle = grad; ctx.fillRect(0, y, w, rh);
+
+      // Fine horizontal wood grain streaks & paint speckle
+      for (let g = 0; g < 18; g += 1) {
+        const gx = Math.floor(hash2d(i * 19 + g, 3) * w);
+        const gy = y + 3 + Math.floor(hash2d(i * 7 + g, 17) * (rh - 7));
+        const gw = 14 + Math.floor(hash2d(g, i * 13) * 34);
+        ctx.fillStyle = g % 2 === 0 ? 'rgba(0,0,0,0.045)' : 'rgba(255,255,255,0.08)';
+        ctx.fillRect(gx, gy, gw, 1.5);
+      }
+
+      // Subtle staggered vertical plank butt joint
+      const seamX = Math.floor(hash2d(i, 41) * (w - 24)) + 12;
+      ctx.fillStyle = 'rgba(0,0,0,0.13)'; ctx.fillRect(seamX, y + 1, 1.5, rh - 3);
+      ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(seamX + 1.5, y + 1, 1, rh - 3);
+
+      // Crisp sunlit top bevel + distinct dark clapboard shadow groove
+      ctx.fillStyle = 'rgba(255,255,255,0.34)'; ctx.fillRect(0, y, w, 1.5);
+      ctx.fillStyle = 'rgba(0,0,0,0.34)'; ctx.fillRect(0, y + rh - 2.4, w, 2.4);
+    }
+  }, { size: 256, repeatX: 1, repeatY: 1, isColor: true });
+}
+
+export function getSidingBumpTexture() {
+  return makeRepeatingTexture('house_siding_bump_v2', (ctx, w, h) => {
+    ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, w, h);
+    const rows = 10, rh = h / rows;
     for (let i = 0; i < rows; i += 1) {
       const y = i * rh;
       const grad = ctx.createLinearGradient(0, y, 0, y + rh);
-      grad.addColorStop(0, '#fcfcfc');
-      grad.addColorStop(0.84, '#efefef');
-      grad.addColorStop(1, '#c8c8c8');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, y, w, rh);
-      ctx.fillStyle = 'rgba(0,0,0,0.16)';
-      ctx.fillRect(0, y + rh - 1.5, w, 1.5);
+      grad.addColorStop(0, '#c8c8c8');
+      grad.addColorStop(0.84, '#f2f2f2');
+      grad.addColorStop(0.92, '#404040');
+      grad.addColorStop(1, '#181818');
+      ctx.fillStyle = grad; ctx.fillRect(0, y, w, rh);
     }
-  }, 1, 1);
+  }, { size: 256, repeatX: 1, repeatY: 1, isColor: false });
 }
 
-export function getBrickTexture() {
-  return makeRepeatingTexture('town_brick', (ctx, w, h) => {
-    ctx.fillStyle = '#dcdcdc'; ctx.fillRect(0, 0, w, h);
+// Architectural grooved paneling + subtle staggered masonry joints & stucco grain for town buildings
+export function getTownWallTexture() {
+  return makeRepeatingTexture('town_wall_grooved_v2', (ctx, w, h) => {
+    ctx.fillStyle = '#d4d4d4'; ctx.fillRect(0, 0, w, h);
     const rows = 8, cols = 4, rh = h / rows, cw = w / cols;
     for (let r = 0; r < rows; r += 1) {
-      const off = (r % 2) * (cw * 0.5);
+      const y = r * rh, off = (r % 2) * (cw * 0.5);
       for (let c = -1; c <= cols; c += 1) {
-        const shade = 232 + Math.floor((hash2d(c + 5, r + 9) - 0.5) * 28);
+        const shade = 238 + Math.floor((hash2d(c + 5, r + 9) - 0.5) * 18);
         ctx.fillStyle = `rgb(${shade},${shade},${shade})`;
-        ctx.fillRect(c * cw + off + 1, r * rh + 1, cw - 2, rh - 2);
+        ctx.fillRect(c * cw + off + 1.5, y + 1, cw - 3, rh - 3);
       }
+      // Fine plaster/concrete grain
+      for (let k = 0; k < 24; k += 1) {
+        const gx = Math.floor(hash2d(r * 29 + k, 5) * w);
+        const gy = y + 2 + Math.floor(hash2d(r * 13 + k, 23) * (rh - 5));
+        ctx.fillStyle = k % 2 === 0 ? 'rgba(0,0,0,0.055)' : 'rgba(255,255,255,0.09)';
+        ctx.fillRect(gx, gy, 3, 2);
+      }
+      // Crisp horizontal architectural groove
+      ctx.fillStyle = 'rgba(255,255,255,0.28)'; ctx.fillRect(0, y, w, 1.5);
+      ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fillRect(0, y + rh - 2.2, w, 2.2);
     }
-  }, 1, 1);
+  }, { size: 256, repeatX: 1, repeatY: 1, isColor: true });
 }
 
+export function getTownWallBumpTexture() {
+  return makeRepeatingTexture('town_wall_bump_v2', (ctx, w, h) => {
+    ctx.fillStyle = '#d8d8d8'; ctx.fillRect(0, 0, w, h);
+    const rows = 8, cols = 4, rh = h / rows, cw = w / cols;
+    for (let r = 0; r < rows; r += 1) {
+      const y = r * rh, off = (r % 2) * (cw * 0.5);
+      ctx.fillStyle = '#242424'; ctx.fillRect(0, y + rh - 2.5, w, 2.5);
+      for (let c = -1; c <= cols; c += 1) {
+        ctx.fillStyle = '#484848'; ctx.fillRect(c * cw + off, y, 2, rh);
+      }
+    }
+  }, { size: 256, repeatX: 1, repeatY: 1, isColor: false });
+}
+
+// Keep alias export for backwards compatibility
+export const getBrickTexture = getTownWallTexture;
+
+// Brighter, softer weathered shingle texture (preserves lighter roof palette without darkening it)
 export function getShingleTexture() {
-  return makeRepeatingTexture('roof_shingle', (ctx, w, h) => {
-    ctx.fillStyle = '#cccccc'; ctx.fillRect(0, 0, w, h);
+  return makeRepeatingTexture('roof_shingle_v2', (ctx, w, h) => {
+    ctx.fillStyle = '#dedede'; ctx.fillRect(0, 0, w, h);
     const rows = 8, cols = 6, rh = h / rows, cw = w / cols;
     for (let r = 0; r < rows; r += 1) {
-      const off = (r % 2) * (cw * 0.5);
+      const y = r * rh, off = (r % 2) * (cw * 0.5);
       for (let c = -1; c <= cols; c += 1) {
-        const shade = 225 + Math.floor((hash2d(c + 13, r * 3) - 0.5) * 34);
+        const shade = 240 + Math.floor((hash2d(c + 13, r * 3) - 0.5) * 22);
         ctx.fillStyle = `rgb(${shade},${shade},${shade})`;
-        ctx.fillRect(c * cw + off + 1, r * rh + 1, cw - 2, rh - 2);
+        ctx.fillRect(c * cw + off + 1, y + 1, cw - 2, rh - 2);
       }
-      ctx.fillStyle = 'rgba(0,0,0,0.22)';
-      ctx.fillRect(0, (r + 1) * rh - 2, w, 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(0, y, w, 1.5);
+      ctx.fillStyle = 'rgba(0,0,0,0.16)'; ctx.fillRect(0, y + rh - 2, w, 2);
     }
-  }, 2, 2);
+  }, { size: 256, repeatX: 2, repeatY: 2, isColor: true });
+}
+
+export function getShingleBumpTexture() {
+  return makeRepeatingTexture('roof_shingle_bump_v2', (ctx, w, h) => {
+    ctx.fillStyle = '#d4d4d4'; ctx.fillRect(0, 0, w, h);
+    const rows = 8, cols = 6, rh = h / rows, cw = w / cols;
+    for (let r = 0; r < rows; r += 1) {
+      const y = r * rh, off = (r % 2) * (cw * 0.5);
+      ctx.fillStyle = '#383838'; ctx.fillRect(0, y + rh - 2, w, 2);
+      for (let c = -1; c <= cols; c += 1) { ctx.fillStyle = '#606060'; ctx.fillRect(c * cw + off, y, 1.5, rh); }
+    }
+  }, { size: 256, repeatX: 2, repeatY: 2, isColor: false });
+}
+
+export function getFlatRoofTexture() {
+  return makeRepeatingTexture('flat_roof_gravel_v2', (ctx, w, h) => {
+    ctx.fillStyle = '#ececec'; ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 420; i += 1) {
+      const gx = Math.floor(hash2d(i * 3, 7) * w), gy = Math.floor(hash2d(i * 11, 19) * h);
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.14)';
+      ctx.fillRect(gx, gy, 3, 3);
+    }
+    ctx.strokeStyle = 'rgba(0,0,0,0.1)'; ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, w - 2, h - 2);
+    ctx.beginPath(); ctx.moveTo(0, h * 0.5); ctx.lineTo(w, h * 0.5); ctx.stroke();
+  }, { size: 256, repeatX: 2, repeatY: 2, isColor: true });
+}
+
+// Projects exact metric planar UVs onto cloned modular wall geometry so grooves align seamlessly across all walls
+export function applyPlanarWallUVs(srcGeo, localMatrix, tileW = 2.0, tileH = 3.0) {
+  const geo = srcGeo.clone();
+  const pos = geo.attributes.position;
+  if (!pos) return geo;
+  if (!geo.attributes.normal) geo.computeVertexNormals();
+  const nrm = geo.attributes.normal;
+  const nMat = new THREE.Matrix3().getNormalMatrix(localMatrix);
+  const v = new THREE.Vector3(), n = new THREE.Vector3();
+  const uvs = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i += 1) {
+    v.fromBufferAttribute(pos, i).applyMatrix4(localMatrix);
+    if (nrm) n.fromBufferAttribute(nrm, i).applyMatrix3(nMat).normalize();
+    else n.set(0, 0, 1);
+    if (Math.abs(n.y) > 0.72) { uvs[i * 2] = v.x / tileW; uvs[i * 2 + 1] = v.z / tileW; }
+    else if (Math.abs(n.x) > Math.abs(n.z)) { uvs[i * 2] = v.z / tileW; uvs[i * 2 + 1] = v.y / tileH; }
+    else { uvs[i * 2] = v.x / tileW; uvs[i * 2 + 1] = v.y / tileH; }
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  return geo;
 }
 
 export function getContactShadowTexture() {
@@ -199,8 +298,7 @@ export function getContactShadowTexture() {
   g.addColorStop(0, 'rgba(8, 12, 18, 0.52)');
   g.addColorStop(0.55, 'rgba(8, 12, 18, 0.24)');
   g.addColorStop(1, 'rgba(8, 12, 18, 0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 64, 64);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
   const tex = new THREE.CanvasTexture(canvas);
   cachedTextures.set('contact_shadow', tex);
   return tex;

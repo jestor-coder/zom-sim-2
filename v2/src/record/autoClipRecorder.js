@@ -7,6 +7,7 @@
 
 import { redact } from '../ai/aiStats.js';
 import { drawBroadcastFrame } from './broadcastCanvas.js';
+import { fixRecordedVideoBlob } from './videoFixer.js';
 
 const PRIORITY = Object.freeze({ loot: 1, chase: 2, chat: 3, meeting: 3, wave: 4, breach: 4, fight: 5, helicopter: 6, escape: 6, death: 7 });
 
@@ -186,12 +187,13 @@ export function createAutoClipStateMachine(config = null) {
   };
 }
 
-function pickMime() {
+function pickMime(hasAudio = false) {
   if (typeof MediaRecorder === 'undefined') return null;
   if (typeof MediaRecorder.isTypeSupported !== 'function') return '';
-  for (const m of ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']) {
-    if (MediaRecorder.isTypeSupported(m)) return m;
-  }
+  const list = hasAudio
+    ? ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+    : ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+  for (const m of list) if (MediaRecorder.isTypeSupported(m)) return m;
   return '';
 }
 
@@ -257,21 +259,27 @@ export function createAutoClipRecorder(sourceCanvas, { config = null, isManualRe
 
   function startMedia(clip) {
     if (activeRec && activeRec.state === 'recording') return;
-    const mime = pickMime(), strm = ensureComposite();
+    const strm = ensureComposite();
+    const hasAudio = Boolean(strm && typeof strm.getAudioTracks === 'function' && strm.getAudioTracks().length > 0);
+    const mime = pickMime(hasAudio);
     if (mime === null || !strm) return;
     try {
-      chunks = []; pendingSave = false; pendingMeta = clip;
+      chunks = []; pendingSave = false; pendingMeta = clip; const recStartMs = performance.now();
       const rec = mime ? new MediaRecorder(strm, { mimeType: mime, videoBitsPerSecond: cfg.videoBitsPerSecond }) : new MediaRecorder(strm);
       activeRec = rec;
       rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
-      rec.onstop = () => {
-        const copy = chunks.slice(), meta = pendingMeta, save = pendingSave;
+      rec.onstop = async () => {
+        const copy = chunks.slice(), meta = pendingMeta, save = pendingSave, elapsedMs = Math.max(500, performance.now() - recStartMs);
         chunks = []; activeRec = null; pendingMeta = null; pendingSave = false;
-        if (save && copy.length) triggerDownload(new Blob(copy, { type: mime || 'video/webm' }), meta, mime);
+        if (save && copy.length) {
+          const rawBlob = new Blob(copy, { type: mime || 'video/webm' });
+          const fixed = await fixRecordedVideoBlob(rawBlob, elapsedMs, mime || rawBlob.type);
+          triggerDownload(fixed.blob, { ...meta, durationSec: Math.max(1, Math.round(elapsedMs / 1000)) }, fixed.mimeType || mime);
+        }
         if (onFinalizingChange) onFinalizingChange(-1);
         if (onStatusChange) onStatusChange(getStatus());
       };
-      rec.start(500);
+      rec.start(1000);
       if (clip?.label) setCaption(clip.label, '', 3.5);
       if (onStatusChange) onStatusChange(getStatus());
     } catch { activeRec = null; }

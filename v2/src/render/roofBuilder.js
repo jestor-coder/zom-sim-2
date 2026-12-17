@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { hashSeed } from '../core/rng.js';
 import { isHouseBuilding } from '../assets/manifest.js';
-import { getShingleTexture, getSidingTexture } from './proceduralTextures.js';
+import { getShingleTexture, getShingleBumpTexture, getFlatRoofTexture, getSidingTexture, getSidingBumpTexture, getTownWallTexture } from './proceduralTextures.js';
 
 function resolveColorCategory(bldg) {
   const tags = Array.isArray(bldg.tags) ? bldg.tags : [];
@@ -89,8 +89,11 @@ function createGableTriangleGeometry(spanHalf, rise, thick) {
      spanHalf, 0, ht,   spanHalf, 0, -ht,  0, rise, -ht,
      spanHalf, 0, ht,   0, rise, -ht,      0, rise, ht,
   ];
+  const uvs = [];
+  for (let i = 0; i < positions.length; i += 3) { uvs.push(positions[i] / 2.0, positions[i + 1] / 3.0); }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.computeVertexNormals();
   return geo;
 }
@@ -117,7 +120,7 @@ function buildHouseGableRoof(parent, widthM, depthM, baseY, style, bldgCfg, disp
   const eaveDrop = Math.tan(pitchRad) * overhang;
 
   // Two sloped roof planes meeting cleanly at the ridge
-  const roofMat = new THREE.MeshLambertMaterial({ color: new THREE.Color(style.roofColor), map: getShingleTexture() });
+  const roofMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(style.roofColor), map: getShingleTexture(), bumpMap: getShingleBumpTexture(), bumpScale: 0.03, roughness: 0.86, metalness: 0.02 });
   const slopeGeo = new THREE.BoxGeometry(
     ridgeAlongX ? roofRun : slopeLen,
     slabT,
@@ -149,7 +152,7 @@ function buildHouseGableRoof(parent, widthM, depthM, baseY, style, bldgCfg, disp
   parent.add(ridgeMesh);
 
   // Two triangle gable ends seated flush on the wall perimeter
-  const gableMat = new THREE.MeshLambertMaterial({ color: new THREE.Color(style.wallColor), map: getSidingTexture() });
+  const gableMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(style.wallColor), map: getSidingTexture(), bumpMap: getSidingBumpTexture(), bumpScale: 0.045, roughness: 0.88, metalness: 0.02 });
   const gableGeo = createGableTriangleGeometry(halfWallSpan, wallRise + 0.04, 0.24);
   for (const side of [-1, 1]) {
     const gable = new THREE.Mesh(gableGeo, gableMat);
@@ -168,7 +171,7 @@ function buildHouseGableRoof(parent, widthM, depthM, baseY, style, bldgCfg, disp
   if (chimRoll < chimneyChance) {
     const chimH = wallRise + 0.85;
     const chimGeo = new THREE.BoxGeometry(0.75, chimH, 0.75);
-    const chimMat = new THREE.MeshLambertMaterial({ color: new THREE.Color('#7a4236') });
+    const chimMat = new THREE.MeshStandardMaterial({ color: new THREE.Color('#965c4f'), map: getTownWallTexture(), roughness: 0.9, metalness: 0.02 });
     const chim = new THREE.Mesh(chimGeo, chimMat);
     const sideSign = (style.idHash & 1) === 0 ? 1 : -1;
     const endSign = (style.idHash & 2) === 0 ? 1 : -1;
@@ -193,7 +196,7 @@ function buildFlatParapetRoof(parent, widthM, depthM, baseY, style, bldgCfg, dis
   const parapetH = Number(bldgCfg.parapetHeightM ?? 0.3);
   const parapetT = Number(bldgCfg.parapetThicknessM ?? 0.24);
 
-  const slabMat = new THREE.MeshLambertMaterial({ color: new THREE.Color(style.roofColor) });
+  const slabMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(style.roofColor), map: getFlatRoofTexture(), bumpMap: getShingleBumpTexture(), bumpScale: 0.015, roughness: 0.9, metalness: 0.02 });
   const slabGeo = new THREE.BoxGeometry(widthM, slabT, depthM);
   const slab = new THREE.Mesh(slabGeo, slabMat);
   slab.position.set(0, baseY + slabT * 0.5, 0);

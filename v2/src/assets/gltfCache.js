@@ -9,6 +9,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { ASSET_MANIFEST } from './manifest.js';
 import { detectWallHole } from './wallHoleDetect.js';
+import { applyPlanarWallUVs } from '../render/proceduralTextures.js';
 
 function tuneMaterialForMobile(mat, tintHex = null) {
   if (!mat) return mat;
@@ -34,7 +35,44 @@ function isGlassMesh(mesh) {
   });
 }
 
-function extractInstancedParts(normalizedRoot, { excludeGlass = false } = {}) {
+function layCarDoorFlat(root) {
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root);
+  const sz = new THREE.Vector3();
+  box.getSize(sz);
+  if (sz.y <= Math.min(sz.x, sz.z) * 1.35) return root; // already flat
+  const thinIsX = sz.x <= sz.z;
+  // Detect which side along the thin axis carries the painted orange/red exterior normals
+  const nrm = new THREE.Vector3(), nMat = new THREE.Matrix3();
+  let paintBias = 0;
+  root.traverse((c) => {
+    if (!c.isMesh || !c.geometry?.attributes?.normal) return;
+    const m = Array.isArray(c.material) ? c.material[0] : c.material;
+    const col = m?.color;
+    const weight = (col && col.r > col.b * 1.25 && col.r > 0.35) ? 4.0 : 0.25;
+    nMat.getNormalMatrix(c.matrixWorld);
+    const na = c.geometry.attributes.normal;
+    for (let i = 0; i < na.count; i += 1) {
+      nrm.fromBufferAttribute(na, i).applyMatrix3(nMat).normalize();
+      paintBias += (thinIsX ? nrm.x : nrm.z) * weight;
+    }
+  });
+  const wrap = new THREE.Group();
+  wrap.add(root);
+  // Rotate thin axis to +Y so the painted orange exterior side faces UP
+  if (thinIsX) wrap.rotation.z = paintBias >= 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+  else wrap.rotation.x = paintBias >= 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
+  const out = new THREE.Group();
+  out.add(wrap);
+  out.updateMatrixWorld(true);
+  const flatBox = new THREE.Box3().setFromObject(out);
+  const ctr = new THREE.Vector3(); flatBox.getCenter(ctr);
+  wrap.position.x -= ctr.x; wrap.position.z -= ctr.z; wrap.position.y += (0.025 - flatBox.min.y);
+  out.updateMatrixWorld(true);
+  return out;
+}
+
+function extractInstancedParts(normalizedRoot, { excludeGlass = false, planarWallUVs = false } = {}) {
   normalizedRoot.updateMatrixWorld(true);
   const parts = [];
   const rootInv = new THREE.Matrix4().copy(normalizedRoot.matrixWorld).invert();
@@ -46,7 +84,8 @@ function extractInstancedParts(normalizedRoot, { excludeGlass = false } = {}) {
     if (glass) hasGlass = true;
     if (excludeGlass && glass) return;
     const localMatrix = new THREE.Matrix4().multiplyMatrices(rootInv, child.matrixWorld);
-    parts.push({ geometry: child.geometry, material: tuneMaterialForMobile(child.material), localMatrix, isGlass: glass });
+    const geo = (planarWallUVs && !glass) ? applyPlanarWallUVs(child.geometry, localMatrix, 2.0, 3.0) : child.geometry;
+    parts.push({ geometry: geo, material: tuneMaterialForMobile(child.material), localMatrix, isGlass: glass });
   });
   return { parts, hasGlass };
 }
@@ -218,8 +257,9 @@ export function createGltfCache(autoScale, config, logger = null) {
 
       if (def.kind && def.kind.startsWith('modular_')) {
         const mod = normalizeModularPiece(res.gltf.scene, def, { tileSizeM, wallHeightM, wallThicknessM });
-        const full = extractInstancedParts(mod.root, { excludeGlass: false });
-        const noGlass = def.kind === 'modular_window' ? extractInstancedParts(mod.root, { excludeGlass: true }) : null;
+        const isWallMod = def.kind === 'modular_wall' || def.kind === 'modular_corner' || def.kind === 'modular_doorway' || def.kind === 'modular_window';
+        const full = extractInstancedParts(mod.root, { excludeGlass: false, planarWallUVs: isWallMod });
+        const noGlass = def.kind === 'modular_window' ? extractInstancedParts(mod.root, { excludeGlass: true, planarWallUVs: true }) : null;
         loadedByKey.set(key, {
           key, def, normalized: mod.root, localBox: mod.localBox, cornerQuad: mod.cornerQuad, holeBounds: mod.holeBounds,
           measured: mod.measured, parts: full.parts, partsNoGlass: noGlass?.parts || null, hasGlassSubmesh: full.hasGlass,
@@ -239,12 +279,13 @@ export function createGltfCache(autoScale, config, logger = null) {
         const prototype = res.gltf.scene.clone(true);
         const fitBox = def.kind === 'furniture' || Boolean(def.fitBox);
         const norm = autoScale.normalizeModel(prototype, { sizeId: def.sizeId, assetKey: key, name: `proto_${key}`, fitBox });
-        norm.root.updateMatrixWorld(true);
-        const localBox = new THREE.Box3().setFromObject(norm.root);
-        const trunkLocalBox = def.kind === 'tree' ? computeTreeTrunkLocalBox(norm.root, norm.measured.height) : null;
-        const { parts } = extractInstancedParts(norm.root);
+        const finalRoot = key === 'clut_car_door' ? layCarDoorFlat(norm.root) : norm.root;
+        finalRoot.updateMatrixWorld(true);
+        const localBox = new THREE.Box3().setFromObject(finalRoot);
+        const trunkLocalBox = def.kind === 'tree' ? computeTreeTrunkLocalBox(finalRoot, norm.measured.height) : null;
+        const { parts } = extractInstancedParts(finalRoot);
         loadedByKey.set(key, {
-          key, def, normalized: norm.root, localBox, trunkLocalBox,
+          key, def, normalized: finalRoot, localBox, trunkLocalBox,
           measured: norm.measured, spec: norm.spec, check: norm.check, skinned: false, parts,
         });
       }
@@ -270,7 +311,7 @@ export function createGltfCache(autoScale, config, logger = null) {
     return { minX: box.min.x, maxX: box.max.x, minY: box.min.y, maxY: box.max.y, minZ: box.min.z, maxZ: box.max.z };
   }
 
-  function addInstancedAsset(parent, key, instances, disposables, { noGlass = false, tintHex = null, polygonOffset = false, polygonOffsetFactor = 1, polygonOffsetUnits = 1, depthWrite = true, doubleSide = false } = {}) {
+  function addInstancedAsset(parent, key, instances, disposables, { noGlass = false, tintHex = null, map = null, bumpMap = null, bumpScale = 0.04, polygonOffset = false, polygonOffsetFactor = 1, polygonOffsetUnits = 1, depthWrite = true, doubleSide = false } = {}) {
     const entry = loadedByKey.get(key);
     const parts = noGlass && entry?.partsNoGlass ? entry.partsNoGlass : entry?.parts;
     if (!parts || !parts.length || !instances.length) return false;
@@ -280,18 +321,15 @@ export function createGltfCache(autoScale, config, logger = null) {
 
     let meshCount = 0;
     for (const part of parts) {
-      const needCloneMat = (tintHex && !part.isGlass) || polygonOffset || depthWrite === false || doubleSide;
-      const mat = needCloneMat
-        ? tuneMaterialForMobile(part.material, tintHex && !part.isGlass ? tintHex : null)
-        : part.material;
-      if (mat) {
-        if (polygonOffset) {
-          mat.polygonOffset = true;
-          mat.polygonOffsetFactor = polygonOffsetFactor;
-          mat.polygonOffsetUnits = polygonOffsetUnits;
-        }
-        if (depthWrite === false) mat.depthWrite = false;
-        if (doubleSide) mat.side = THREE.DoubleSide;
+      const applyTex = Boolean((map || bumpMap) && !part.isGlass);
+      const needCloneMat = (tintHex && !part.isGlass) || applyTex || polygonOffset || depthWrite === false || doubleSide;
+      const mat = needCloneMat ? tuneMaterialForMobile(part.material, tintHex && !part.isGlass ? tintHex : null) : part.material;
+      const mats = mat ? (Array.isArray(mat) ? mat : [mat]) : [];
+      for (const m of mats) {
+        if (applyTex) { if (map) m.map = map; if (bumpMap) { m.bumpMap = bumpMap; m.bumpScale = bumpScale; } if (typeof m.roughness === 'number') m.roughness = 0.88; if (typeof m.metalness === 'number') m.metalness = 0.02; m.needsUpdate = true; }
+        if (polygonOffset) { m.polygonOffset = true; m.polygonOffsetFactor = polygonOffsetFactor; m.polygonOffsetUnits = polygonOffsetUnits; }
+        if (depthWrite === false) m.depthWrite = false;
+        if (doubleSide) m.side = THREE.DoubleSide;
       }
       const inst = new THREE.InstancedMesh(part.geometry, mat, instances.length);
       inst.userData.sharedGeo = true;

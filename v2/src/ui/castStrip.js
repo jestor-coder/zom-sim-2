@@ -190,8 +190,8 @@ function ensureMonitorStyles() {
     '.cm-team-row.is-dead{opacity:0.5;filter:grayscale(0.85);}',
     '.cm-team-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;}',
     '.cm-team-name{font-size:11.5px;font-weight:800;letter-spacing:0.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
-    '.cm-hp-bg{width:100%;height:5px;border-radius:999px;background:rgba(255,255,255,0.16);overflow:hidden;}',
-    '.cm-hp-fill{height:100%;border-radius:999px;}',
+    '.cm-hp-bg{display:block;width:100%;height:6px;border-radius:999px;background:rgba(255,255,255,0.16);overflow:hidden;}',
+    '.cm-hp-fill{display:block;height:100%;border-radius:999px;transition:width 0.15s ease;}',
     '.cm-team-meta{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;font-weight:700;color:#e2e8f0;white-space:nowrap;}',
     '.cm-single{border-left:4px solid var(--c-col,#7aa7ff);}',
     '.cm-s-head{display:flex;align-items:center;gap:5px;margin-bottom:6px;}',
@@ -257,8 +257,8 @@ export function createCastStrip(rootElement, {
       for (const br of sd.bars) {
         const r = document.createElement('div'); r.className = 'cm-bar-row';
         const lb = document.createElement('span'); lb.textContent = br.label;
-        const tr = document.createElement('span'); tr.className = 'cm-hp-bg';
-        const fl = document.createElement('span'); fl.className = 'cm-hp-fill'; fl.style.width = `${br.pct}%`; fl.style.background = br.color;
+        const tr = document.createElement('div'); tr.className = 'cm-hp-bg';
+        const fl = document.createElement('div'); fl.className = 'cm-hp-fill'; fl.style.width = `${br.pct}%`; fl.style.backgroundColor = br.color;
         tr.appendChild(fl);
         const vl = document.createElement('span'); vl.className = 'cm-bar-val'; vl.textContent = `${br.pct}%`;
         r.append(lb, tr, vl); bars.appendChild(r);

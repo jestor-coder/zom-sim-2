@@ -106,6 +106,45 @@ function classifyMetaPill(meta) {
   return { text: `⚡ ${m}`, tone: 'neutral' };
 }
 
+// Pure 2D AABB de-overlap solver for projected speech bubbles (exported for World Checks)
+export function resolveBubblePositions(items = [], { viewportW = 800, viewportH = 400, topSafe = 66, bottomSafe = 76, gap = 8 } = {}) {
+  const placed = items.map((it) => {
+    const w = Math.max(80, Number(it.w) || 180), h = Math.max(28, Number(it.h) || 52);
+    const cx = Math.max(w * 0.5 + 10, Math.min(viewportW - w * 0.5 - 10, Number(it.x) || 0));
+    const bottom = Math.max(topSafe + h, Math.min(viewportH - bottomSafe, Number(it.y) || (topSafe + h)));
+    return { ...it, w, h, cx, bottom };
+  });
+  // Sort bottom-most first so newer/lower bubbles anchor near their speaker and others stack cleanly above
+  placed.sort((a, b) => (b.bottom - a.bottom) || (a.cx - b.cx));
+  for (let i = 0; i < placed.length; i += 1) {
+    const cur = placed[i];
+    for (let pass = 0; pass < 6; pass += 1) {
+      let moved = false;
+      for (let j = 0; j < i; j += 1) {
+        const prev = placed[j];
+        const dx = Math.abs(cur.cx - prev.cx);
+        const minX = (cur.w + prev.w) * 0.5 + gap;
+        const curTop = cur.bottom - cur.h, prevTop = prev.bottom - prev.h;
+        const overlapY = curTop < prev.bottom + gap && cur.bottom > prevTop - gap;
+        if (dx < minX && overlapY) {
+          const pushedBottom = prevTop - gap;
+          if (pushedBottom - cur.h >= topSafe) {
+            cur.bottom = pushedBottom;
+          } else {
+            const dir = cur.cx >= prev.cx ? 1 : -1;
+            const tryCx = prev.cx + dir * minX;
+            if (tryCx - cur.w * 0.5 >= 10 && tryCx + cur.w * 0.5 <= viewportW - 10) cur.cx = tryCx;
+            else cur.cx = Math.max(cur.w * 0.5 + 10, Math.min(viewportW - cur.w * 0.5 - 10, prev.cx - dir * minX));
+          }
+          moved = true;
+        }
+      }
+      if (!moved) break;
+    }
+  }
+  return placed;
+}
+
 export function createChatUi(rootElement, { scene = null, socialSystem = null, isRecording = null, getBots = null } = {}) {
   ensureChatStyles();
   const bubbleLayer = document.createElement('div');
@@ -260,6 +299,8 @@ export function createChatUi(rootElement, { scene = null, socialSystem = null, i
       activeBubbleByBot.set(botId, { el, rec: next, leftSec: Number(next.durationSec || 4.5), spObj, bInfo });
     }
 
+    const domCandidates = [];
+    const placed3d = [];
     for (const [botId, cur] of activeBubbleByBot.entries()) {
       const b = byId.get(botId);
       if (!b || !camera) { cur.el.style.display = 'none'; continue; }
@@ -270,11 +311,21 @@ export function createChatUi(rootElement, { scene = null, socialSystem = null, i
       } else if (!recOn && cur.spObj && scene) {
         scene.remove(cur.spObj.sprite); cur.spObj.tex.dispose(); cur.spObj.mat.dispose(); cur.spObj = null;
       }
-      if (cur.spObj) cur.spObj.sprite.position.set(b.x, 2.95, b.z);
+      if (cur.spObj) {
+        let y3 = 2.95;
+        for (const p3 of placed3d) if (Math.hypot(b.x - p3.x, b.z - p3.z) < 3.5 && Math.abs(y3 - p3.y) < 0.95) y3 = p3.y + 1.05;
+        cur.spObj.sprite.position.set(b.x, y3, b.z);
+        placed3d.push({ x: b.x, y: y3, z: b.z });
+      }
       projVec.set(b.x, 2.55, b.z).project(camera);
       const onScreen = projVec.z >= -1 && projVec.z <= 1 && projVec.x >= -1.05 && projVec.x <= 1.05 && projVec.y >= -1.05 && projVec.y <= 1.05;
-      if (!onScreen || recOn) cur.el.style.display = 'none';
-      else { cur.el.style.display = 'block'; cur.el.style.left = `${Math.round((projVec.x * 0.5 + 0.5) * w)}px`; cur.el.style.top = `${Math.round((-projVec.y * 0.5 + 0.5) * h)}px`; }
+      if (!onScreen || recOn) { cur.el.style.display = 'none'; continue; }
+      cur.el.style.display = 'block';
+      domCandidates.push({ cur, x: (projVec.x * 0.5 + 0.5) * w, y: (-projVec.y * 0.5 + 0.5) * h, w: cur.el.offsetWidth || 190, h: cur.el.offsetHeight || 54 });
+    }
+    if (domCandidates.length) {
+      const solved = resolveBubblePositions(domCandidates, { viewportW: w, viewportH: h, topSafe: 66, bottomSafe: 76, gap: 8 });
+      for (const s of solved) { s.cur.el.style.left = `${Math.round(s.cx)}px`; s.cur.el.style.top = `${Math.round(s.bottom)}px`; }
     }
 
     if (activeSubtitle) { activeSubtitle.leftSec -= dt; if (activeSubtitle.leftSec <= 0) activeSubtitle = null; }
@@ -293,8 +344,10 @@ export function createChatUi(rootElement, { scene = null, socialSystem = null, i
     if (activeDiaryLeftSec > 0) { activeDiaryLeftSec -= dt; if (activeDiaryLeftSec <= 0) diaryCard.hidden = true; }
     if (activeDiaryLeftSec <= 0 && diaryQueue.length > 0) {
       const d = diaryQueue.shift(), bInfo = resolveBotInfo(d.botId, bots);
+      let dBody = String(d.diary || '');
+      for (const ob of (Array.isArray(bots) ? bots : [])) if (ob?.id && ob?.name && ob.name !== ob.id) dBody = dBody.replace(new RegExp(`\\b${ob.id}\\b`, 'gi'), ob.name);
       dTitle.textContent = `📓 ${bInfo.name} — Day ${d.day} Diary`;
-      dText.textContent = `"${d.diary}"`;
+      dText.textContent = `"${dBody}"`;
       dTom.textContent = d.tomorrow && d.tomorrow !== 'none' ? `Tomorrow: ${d.tomorrow}` : '';
       dTom.hidden = !dTom.textContent; diaryCard.hidden = false; activeDiaryLeftSec = 6.5;
     }

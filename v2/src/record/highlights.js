@@ -278,10 +278,17 @@ export function createHighlights({ config = null, world = null, botManager = nul
         const pos = findBotPos(m.botIds?.[0] || '', botsList);
         const place = resolvePlaceName(w, pos.x, pos.z);
         const icon = DRAMA_ICONS[m.kind] || '⭐';
+        let gTime = m.gameTime || `D${m.day || 1} 00:00`;
+        if (gTime.endsWith('00:00') && Number.isFinite(m.gameTimeSec) && (m.gameTimeSec % 86400) > 60) {
+          const rem = Math.floor(m.gameTimeSec % 86400), hh = String(Math.floor(rem / 3600)).padStart(2, '0'), mm = String(Math.floor((rem % 3600) / 60)).padStart(2, '0');
+          gTime = `D${Math.max(1, Math.floor(m.gameTimeSec / 86400) + 1)} ${hh}:${mm}`;
+        }
+        let factTxt = String(m.fact || m.kind);
+        for (const ob of botsList) if (ob?.id && ob?.name && ob.name !== ob.id) factTxt = factTxt.replace(new RegExp(`\\b${ob.id}\\b`, 'gi'), ob.name);
         addEntry({
-          day: m.day, gameTime: m.gameTime, gameTimeSec: m.gameTimeSec,
+          day: m.day, gameTime: gTime, gameTimeSec: m.gameTimeSec,
           kind: 'drama', subKind: m.kind, icon, botIds: m.botIds || [], x: pos.x, z: pos.z, place,
-          label: `${icon} ${m.fact || m.kind}`,
+          label: `${icon} ${factTxt}`,
         });
       }
     }

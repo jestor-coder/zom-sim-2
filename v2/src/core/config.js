@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.19.6',
+  version: 'v2.L3.19.8',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -62,15 +62,15 @@ export const DEFAULT_SETTINGS = Object.freeze({
     office: 2, apartment: 3, apartments: 3, default: 1,
   },
   buildingColors: {
-    houses: [{ name: 'cream', wall: '#f4ebd6', roof: '#8f4a34', trim: '#5c4033' }],
-    shops: [{ name: 'terracotta', wall: '#e3b386', roof: '#7a533c', trim: '#4f3424' }],
-    hospital: [{ name: 'clinical_white', wall: '#f5f8fa', roof: '#cfdbe3', trim: '#485b6b', stripe: '#d63031' }],
-    police: [{ name: 'precinct_blue', wall: '#4e6fa3', roof: '#2a3c5c', trim: '#1b2840' }],
-    army: [{ name: 'military_olive', wall: '#808c62', roof: '#4d5739', trim: '#303822' }],
-    industrial: [{ name: 'steel_grey', wall: '#9ea6ad', roof: '#586066', trim: '#363c42' }],
-    church: [{ name: 'stone', wall: '#ccc6ba', roof: '#5e5a53', trim: '#423e38' }],
-    civic: [{ name: 'limestone', wall: '#d6cfc2', roof: '#596573', trim: '#3b444f' }],
-    default: [{ name: 'neutral', wall: '#dcd4c6', roof: '#6c7278', trim: '#45494e' }],
+    houses: [{ name: 'cream', wall: '#f4ebd6', roof: '#b87a63', trim: '#7a5e50' }],
+    shops: [{ name: 'terracotta', wall: '#e3b386', roof: '#a6826b', trim: '#6e5140' }],
+    hospital: [{ name: 'clinical_white', wall: '#f5f8fa', roof: '#d4e0e8', trim: '#647887', stripe: '#d63031' }],
+    police: [{ name: 'precinct_blue', wall: '#4e6fa3', roof: '#425c82', trim: '#2e415e' }],
+    army: [{ name: 'military_olive', wall: '#808c62', roof: '#6c7855', trim: '#4b543a' }],
+    industrial: [{ name: 'steel_grey', wall: '#9ea6ad', roof: '#7f8890', trim: '#555d64' }],
+    church: [{ name: 'stone', wall: '#ccc6ba', roof: '#8f8a82', trim: '#635f59' }],
+    civic: [{ name: 'limestone', wall: '#d6cfc2', roof: '#8a96a3', trim: '#5d6875' }],
+    default: [{ name: 'neutral', wall: '#dcd4c6', roof: '#949aa0', trim: '#64696e' }],
   },
   collision: {
     sweepMaxStepTiles: 0.25, defaultAgentRadiusM: 0.35, roofThicknessM: 0.35,

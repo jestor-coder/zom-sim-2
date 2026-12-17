@@ -9,6 +9,7 @@
 
 import { redact } from '../ai/aiStats.js';
 import { computeHordeCountdown, buildCastStripRows, buildSingleBotMonitorData } from '../ui/castStrip.js';
+import { fixRecordedVideoBlob } from './videoFixer.js';
 
 function roundRectFill(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -179,12 +180,13 @@ export function drawBroadcastFrame(ctx, sourceCanvas, {
   ctx.restore();
 }
 
-function pickMime() {
+function pickMime(hasAudio = false) {
   if (typeof MediaRecorder === 'undefined') return null;
   if (typeof MediaRecorder.isTypeSupported !== 'function') return '';
-  for (const m of ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']) {
-    if (MediaRecorder.isTypeSupported(m)) return m;
-  }
+  const list = hasAudio
+    ? ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+    : ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+  for (const m of list) if (MediaRecorder.isTypeSupported(m)) return m;
   return '';
 }
 
@@ -209,31 +211,35 @@ export function createManualBroadcastRecorder(sourceCanvas, { config = null, get
 
   function start(timeInfo = null) {
     if (rec && rec.state === 'recording') return true;
-    const mime = pickMime(), strm = ensureStream();
+    const strm = ensureStream();
+    const hasAudio = Boolean(strm && typeof strm.getAudioTracks === 'function' && strm.getAudioTracks().length > 0);
+    const mime = pickMime(hasAudio);
     if (mime === null || !strm) { if (onToast) onToast('Broadcast recording not supported in this browser.'); return false; }
     try {
       chunks = []; startMs = performance.now(); metaTime = timeInfo || { day: 1, hour: 8, minute: 0 };
       const mr = mime ? new MediaRecorder(strm, { mimeType: mime, videoBitsPerSecond: bps }) : new MediaRecorder(strm);
       rec = mr;
       mr.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
-      mr.onstop = () => {
-        const copy = chunks.slice(), tInfo = metaTime, durSec = Math.max(1, Math.round((performance.now() - startMs) / 1000));
+      mr.onstop = async () => {
+        const copy = chunks.slice(), tInfo = metaTime, elapsedMs = Math.max(500, performance.now() - startMs), durSec = Math.max(1, Math.round(elapsedMs / 1000));
         chunks = []; rec = null;
         if (copy.length && typeof document !== 'undefined') {
-          const blob = new Blob(copy, { type: mime || 'video/webm' });
-          const ext = String(mime || blob.type || '').toLowerCase().includes('mp4') ? 'mp4' : 'webm';
+          const rawBlob = new Blob(copy, { type: mime || 'video/webm' });
+          const fixed = await fixRecordedVideoBlob(rawBlob, elapsedMs, mime || rawBlob.type);
+          const blob = fixed.blob, finalMime = fixed.mimeType || mime || blob.type;
+          const ext = String(finalMime).toLowerCase().includes('mp4') ? 'mp4' : 'webm';
           const fname = buildManualRecFilename({ day: tInfo?.day, hour: tInfo?.hour, minute: tInfo?.minute, tag: overlayMode === 'raw' ? 'raw' : 'broadcast', ext });
           if (onClipSaved) onClipSaved({ filename: fname, source: 'manual', kind: 'broadcast', tier: 'REC', day: tInfo?.day || 1, stamp: `D${tInfo?.day || 1}`, durationSec: durSec, blob });
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a'); a.href = url; a.download = fname; a.style.display = 'none';
           document.body.appendChild(a); a.click(); a.remove();
           setTimeout(() => URL.revokeObjectURL(url), 2500);
-          if (onToast) onToast(`🔴 Saved ${fname} (${durSec}s)`);
+          if (onToast) onToast(`🔴 Saved ${fname} (${durSec}s${fixed.fixed ? ', seekable' : ''})`);
         }
         if (onFinalizingChange) onFinalizingChange(-1);
         if (onStateChange) onStateChange(false);
       };
-      mr.start(500);
+      mr.start(1000);
       if (onStateChange) onStateChange(true);
       if (onToast) onToast('🔴 Broadcast Recording started (stats & chat included)');
       return true;

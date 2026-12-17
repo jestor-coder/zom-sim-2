@@ -198,7 +198,10 @@ export function createSessionClipVault({ maxKeepBlobs = 6, onChange = null } = {
   function recordSavedClip({ filename = 'clip.webm', source = 'auto', kind = 'clip', tier = 'CLIP', day = 1, stamp = '', durationSec = 1, blob = null } = {}) {
     const hasBlob = Boolean(blob && blob.size > 0);
     const sizeKb = hasBlob ? Math.max(1, Math.round(blob.size / 1024)) : 0;
-    const blobUrl = hasBlob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(blob) : null;
+    let blobUrl = null;
+    if (hasBlob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof Blob !== 'undefined' && blob instanceof Blob) {
+      try { blobUrl = URL.createObjectURL(blob); } catch { blobUrl = null; }
+    }
     const rec = {
       id: `clip_${seq++}`, filename: String(filename), source: String(source), kind: String(kind), tier: String(tier),
       day: Math.max(1, Math.floor(Number(day) || 1)), stamp: String(stamp || `D${day}`),

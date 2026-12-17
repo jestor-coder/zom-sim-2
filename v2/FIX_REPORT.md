@@ -944,3 +944,27 @@ Base: self-contained on top of `v2.L3.19.0.5` (includes `19.1`..`19.6` in one si
 ## 3. KEEP & Guardrails
 - Protected files (`testScript.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`, `botActions.js`, `botLog.js`): **untouched** and omitted from zip.
 - Zero gameplay logic touched; all 12 KEEP items preserved; zero API keys anywhere; all JS files <= 400 lines.
+---
+
+# Zombie Sim v2 — L3.19.7 Fix Report (`v2.L3.19.7`)
+
+Base: self-contained on top of `v2.L3.19.0.5` (includes `19.1`..`19.7`, zero gameplay logic changes).
+**Files to delete:** none.
+
+## 1. Root Causes & Fixes
+- **Overlapping Bubbles (`v2/src/ui/chatUi.js`):** Projected DOM bubbles collided whenever 2 bots stood close together. Added `resolveBubblePositions` AABB stacker + viewport clamping + 3D sprite vertical stagger.
+- **Grey/Missing Single-Bot Bar Colors (`v2/src/ui/castStrip.js`):** `.cm-hp-fill` used inline `<span>` which ignored `width`/`height`. Changed to block `<div>` with `display: block`.
+- **Upright Orange Car Doors (`v2/src/assets/gltfCache.js`):** `clut_car_door` GLB is modeled vertically. Added `layCarDoorFlat` detecting thin axis & painted exterior normals to rotate flat (`+Y` orange side up) at `y=0.025 m`.
+- **7-Second Unseekable/Uneditable Recordings (`v2/src/record/videoFixer.js` NEW, `sfx.js`, `broadcastCanvas.js`, `autoClipRecorder.js`):** Raw Chrome fMP4/WebM lacked seek tables & accurate duration, and `sfx.js` audio stream had silent gaps. Added silent audio keepalive + faststart fMP4 remuxer (`stts`/`stsc`/`stsz`/`stco`/`stss`) + WebM `Duration`/`Cues` patcher.
+- **3 Log Check Failures (`WC-L3-108/125/129`) & Drama `00:00` Stamps:** Fixed `storyCam.js` helicopter caption redaction, `worldCheckL3UiGfx.js` dynamic version sync, `episodeExport.js` `instanceof Blob` guard, and `highlights.js` drama `gameTimeSec` formatting.
+---
+
+# Zombie Sim v2 — L3.19.8 Fix Report (`v2.L3.19.8`)
+
+Base: self-contained on top of `v2.L3.19.0.5` (includes `19.1`..`19.8`, zero gameplay or collision changes).
+**Files to delete:** none.
+
+## 1. Visual Fixes
+- **All Building Walls Grooved & Textured (`proceduralTextures.js`, `gltfCache.js`, `buildingRenderer.js`, `buildingOpenings.js`, `roofBuilder.js`):** Modular GLB walls (`mod_wall`, `mod_wallCorner`, `mod_wallDoorway`) previously used Kenney's flat 1px swatch UVs, window surround boxes had no map, and house gable triangles had no `uv` attribute. Added metric planar UVs (`applyPlanarWallUVs` + `addWallBoxes` + gable UVs) paired with `256x256` grooved clapboard siding (`getSidingTexture` + `getSidingBumpTexture`) on houses and grooved masonry/stucco (`getTownWallTexture` + `getTownWallBumpTexture`) on town buildings.
+- **Softer Roof Palette (`settings.json`, `config.js`, `proceduralTextures.js`, `roofBuilder.js`):** Lifted all roof colors ~20% into weathered mid-tones (still clearly darker than walls), brightened `getShingleTexture()` base so it no longer darkens roofs, and added `getShingleBumpTexture()` + `getFlatRoofTexture()`.
+- **Check `WC-L3-133`:** Confirms every building palette's roof luminance is `>= 0.30` and `< wallLum - 0.03` -> **PASS**.

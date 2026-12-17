@@ -38,6 +38,13 @@ export function createSfxEngine(config = null) {
         if (typeof ctx.createMediaStreamDestination === 'function') {
           streamDest = ctx.createMediaStreamDestination();
           masterGain.connect(streamDest);
+          // Keep continuous silent PCM flowing into MediaStream so long recordings never desync audio/video clocks
+          try {
+            const keepOsc = ctx.createOscillator();
+            const keepGain = ctx.createGain();
+            keepGain.gain.value = 0;
+            keepOsc.connect(keepGain); keepGain.connect(streamDest); keepOsc.start();
+          } catch { /* ignore */ }
         }
         const sr = ctx.sampleRate || 44100;
         noiseBuf = ctx.createBuffer(1, Math.floor(sr * 0.4), sr);

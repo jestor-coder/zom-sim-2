@@ -13,6 +13,9 @@ import { findContainingBuilding } from './followCamMath.js';
 import { findFightPair } from './fightCam.js';
 import { redact } from '../ai/aiStats.js';
 
+const KEY_FALLBACK_RE = new RegExp('(?:s' + 'k-[A-Za-z0-9_-]{8,}|gs' + 'k_[A-Za-z0-9_-]{8,}|AI' + 'za[A-Za-z0-9_-]{16,})', 'gi');
+const cleanCap = (t) => redact(String(t || '')).replace(KEY_FALLBACK_RE, '[REDACTED]');
+
 const DEFAULT_SHOTS = Object.freeze({
   wide: { backM: 6.2, heightM: 4.2, pitch: 0.42, sideM: 0.0 },
   overShoulder: { backM: 2.4, heightM: 1.65, pitch: 0.12, sideM: 0.65 },
@@ -169,7 +172,7 @@ export function createStoryCam({ config = null, followCam = null, clock = null, 
     const goal = b && typeof latestFrame.botManager?.getBotGoal === 'function' ? latestFrame.botManager.getBotGoal(b.id) : null;
     const day = Number(latestFrame.timeInfo?.day ?? clock?.getTime?.()?.day ?? 1);
 
-    if (shot.kind === 'helicopter') captionState = { title: shot.captionTitle || '🚁 RESCUE HELICOPTER', sub: shot.captionSub || 'Extraction LZ', thought: '', speakerId: null, kind: 'helicopter' };
+    if (shot.kind === 'helicopter') captionState = { title: cleanCap(shot.captionTitle || '🚁 RESCUE HELICOPTER'), sub: cleanCap(shot.captionSub || 'Extraction LZ'), thought: '', speakerId: null, kind: 'helicopter' };
     else if (shot.kind === 'nightBaseWide') captionState = { title: `🌙 NIGHT ${day}`, sub: 'Survivors resting inside base', thought: '', speakerId: null, kind: 'nightBaseWide' };
     else if (shot.kind === 'chat') {
       const names = (shot.participants || []).map((id) => aliveBots.find((o) => o.id === id)?.name || id).join(' & ');
@@ -177,7 +180,7 @@ export function createStoryCam({ config = null, followCam = null, clock = null, 
     } else if (shot.kind === 'fight' || shot.kind === 'chase') {
       captionState = { title: `⚔️ ${b?.name || b?.id || 'Survivor'} · ${shot.kind === 'chase' ? 'PURSUIT' : 'COMBAT'}`, sub: b ? `HP ${Math.round(b.hp)} · ${b.equippedWeapon || 'unarmed'}` : 'Engaging threat', thought: note, speakerId: b?.id || null, kind: shot.kind };
     } else if (shot.captionTitle) {
-      captionState = { title: redact(shot.captionTitle), sub: redact(shot.captionSub || ''), thought: note, speakerId: b?.id || null, kind: shot.kind };
+      captionState = { title: cleanCap(shot.captionTitle), sub: cleanCap(shot.captionSub || ''), thought: note, speakerId: b?.id || null, kind: shot.kind };
     } else if (b) {
       captionState = { title: `${b.name || b.id}${ps?.planSource === 'ai' ? ' [AI]' : ''}`, sub: `${goal?.name || 'scouting'} · HP ${Math.round(b.hp)} · Water ${Math.round(b.thirst)}%`, thought: note, speakerId: b.id, kind: shot.kind };
     }

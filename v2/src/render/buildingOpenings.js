@@ -10,6 +10,40 @@ import { TAGS } from '../world/worldIndex.js';
 import { pickFurnitureAssetKey } from '../assets/manifest.js';
 import { DEFAULT_DOOR_HOLE, transformHoleToWorld } from '../assets/wallHoleDetect.js';
 import { appendCodeWindow, getWindowSpec, WINDOW_FRAME_COLOR, WINDOW_SHARD_COLOR } from './windowBuilder.js';
+import { getSidingTexture, getSidingBumpTexture, getTownWallTexture, getTownWallBumpTexture } from './proceduralTextures.js';
+
+// Builds a single merged mesh of wall boxes with world-space metric UVs so horizontal grooves align seamlessly with modular GLB walls
+export function addWallBoxes(parent, items, colorHex, disposables, { map = null, bumpMap = null, bumpScale = 0.04, tileW = 2.0, tileH = 3.0 } = {}) {
+  if (!items.length) return null;
+  const pos = [], nrm = [], uvs = [], idx = [];
+  let vOff = 0;
+  const pushQuad = (a, b, c, d, nx, ny, nz, uvFn) => {
+    for (const p of [a, b, c, d]) { pos.push(p[0], p[1], p[2]); nrm.push(nx, ny, nz); const [u, v] = uvFn(p); uvs.push(u, v); }
+    idx.push(vOff, vOff + 1, vOff + 2, vOff, vOff + 2, vOff + 3); vOff += 4;
+  };
+  for (const it of items) {
+    const x0 = it.x - it.sx * 0.5, x1 = it.x + it.sx * 0.5;
+    const y0 = it.y - it.sy * 0.5, y1 = it.y + it.sy * 0.5;
+    const z0 = it.z - it.sz * 0.5, z1 = it.z + it.sz * 0.5;
+    const uvZ = (p) => [p[0] / tileW, p[1] / tileH];
+    const uvX = (p) => [p[2] / tileW, p[1] / tileH];
+    const uvY = (p) => [p[0] / tileW, p[2] / tileW];
+    pushQuad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], 0, 0, 1, uvZ);
+    pushQuad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], 0, 0, -1, uvZ);
+    pushQuad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], 1, 0, 0, uvX);
+    pushQuad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], -1, 0, 0, uvX);
+    pushQuad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], 0, 1, 0, uvY);
+    pushQuad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], 0, -1, 0, uvY);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(idx);
+  const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(colorHex), map, bumpMap, bumpScale, roughness: 0.88, metalness: 0.02 });
+  const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = true; mesh.receiveShadow = true;
+  parent.add(mesh); disposables.push(geo, mat); return mesh;
+}
 
 export function addBoxes(parent, items, colorHex, disposables, matOpts = {}) {
   if (!items.length) return null;
@@ -275,14 +309,17 @@ export function rebuildBuildingDynamic(rec, ctx, recordInitialBounds = false) {
     }
   }
 
+  const wTex = style.isHouse ? getSidingTexture() : getTownWallTexture();
+  const wBump = style.isHouse ? getSidingBumpTexture() : getTownWallBumpTexture();
+  const wOpts = { map: wTex, bumpMap: wBump, bumpScale: style.isHouse ? 0.045 : 0.032 };
   for (const sKey of ['N', 'S', 'E', 'W']) {
     const sb = bySide[sKey];
     const targetGrp = rec.sideOpeningsGroups ? rec.sideOpeningsGroups[sKey] : rec.openingsGroup;
-    if (sb.wallDoorwayTrs.length) gltfCache.addInstancedAsset(targetGrp, 'mod_wallDoorway', sb.wallDoorwayTrs, localDisposables, { tintHex: style.wallColor });
+    if (sb.wallDoorwayTrs.length) gltfCache.addInstancedAsset(targetGrp, 'mod_wallDoorway', sb.wallDoorwayTrs, localDisposables, { tintHex: style.wallColor, ...wOpts });
     if (sb.doorClosedTrs.length) gltfCache.addInstancedAsset(targetGrp, 'mod_doorway', sb.doorClosedTrs, localDisposables, { tintHex: style.trimColor });
     if (sb.doorOpenTrs.length) gltfCache.addInstancedAsset(targetGrp, 'mod_doorwayOpen', sb.doorOpenTrs, localDisposables, { tintHex: style.trimColor });
-    addBoxes(targetGrp, sb.fbDoorWallBoxes, style.wallColor, localDisposables);
-    addBoxes(targetGrp, sb.codeWinWallBoxes, style.wallColor, localDisposables);
+    addWallBoxes(targetGrp, sb.fbDoorWallBoxes, style.wallColor, localDisposables, wOpts);
+    addWallBoxes(targetGrp, sb.codeWinWallBoxes, style.wallColor, localDisposables, wOpts);
     addBoxes(targetGrp, sb.trimBoxes, style.trimColor, localDisposables);
     addBoxes(targetGrp, sb.winFrameBoxes, WINDOW_FRAME_COLOR, localDisposables);
     addBoxes(targetGrp, sb.glassPaneBoxes, colors.objects.windowGlass || '#63b3ed', localDisposables, { transparent: true, opacity: 0.45 });
