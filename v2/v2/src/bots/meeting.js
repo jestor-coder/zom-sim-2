@@ -1,0 +1,293 @@
+// === MEETING_SYSTEM ===
+// Event-driven meetings for big decisions: hurt+antibiotics, raid, base_breached, pre_horde.
+// Cap: 3/day for team. Attendees: within 15m or same building. Shares talk.js 1-at-a-time lock.
+// Each attendee uses ITS OWN AI call (kind='meeting'|'vote') or code rule. Code tallies majority (tie=no).
+// Zero Three.js, zero DOM, zero window.
+
+import { formatClockStamp } from './botLog.js';
+import { findIndoorsBuilding } from './targetFinders.js';
+import { resolveSocialConfig } from './memoryBook.js';
+import { executeAgreedGive } from './talk.js';
+import {
+  buildMeetingPrompt, validateMeetingProposal, validateMeetingVote,
+  templateMeetingProposal, templateMeetingVote,
+} from '../ai/chatAi.js';
+
+const MEETING_SYS_PROMPT = 'You are a survivor at a quick meeting speaking in ultra-short punchy lines (fewest words possible). Reply with a single JSON object only.';
+
+function proposalToProjectId(kind) {
+  if (kind === 'raid') return 'gearUpgrade';
+  if (kind === 'repair_base' || kind === 'prepare_horde') return 'secureHome';
+  return null;
+}
+
+// === CREATE_MEETING_SYSTEM ===
+export function createMeetingSystem({ config = null, talk = null, memoryBook = null, promises = null, diary = null, chatLock = null } = {}) {
+  const cfg = resolveSocialConfig(config);
+  let meetingsDay = 0;
+  let meetingsToday = 0;
+  const postponed = []; // [{ eventKind, proposerId, target, fact, createdSec, day }]
+  const preHordeDays = new Set();
+
+  function getAttendees(proposer, bots, world, day) {
+    if (!proposer || !Array.isArray(bots)) return [];
+    const pBldg = world ? findIndoorsBuilding(proposer, world, proposer.getTile(world))?.obj?.id : null;
+    const out = [proposer];
+    for (const b of bots) {
+      if (!b || b.dead || b.id === proposer.id) continue;
+      const dist = Math.hypot(b.x - proposer.x, b.z - proposer.z);
+      const bBldg = world ? findIndoorsBuilding(b, world, b.getTile(world))?.obj?.id : null;
+      const nearby = dist <= cfg.meetingDistM || (pBldg && bBldg && pBldg === bBldg);
+      if (!nearby) continue;
+      // Task 6 goSolo: blocks meeting join if attendee is goSolo today & low trust (<= -25) in proposer
+      if (diary && memoryBook && diary.getGoSoloForDay(b.id, day)?.active) {
+        if (memoryBook.getTrust(b.id, proposer.id, day) <= -25) continue;
+      }
+      out.push(b);
+    }
+    return out;
+  }
+
+  function callMeetingRole({ bot, proposer, role, eventKind, eventFact, proposal, attendees, ctx }) {
+    const { world, clock, aiController = null, day = 1 } = ctx;
+    const memLines = [];
+    if (memoryBook) {
+      if (proposer && proposer.id !== bot.id) {
+        const ml = memoryBook.summaryLine(bot.id, proposer.id, day);
+        if (ml) memLines.push(ml);
+      }
+      if (proposal?.target && proposal.target !== bot.id && proposal.target !== proposer?.id) {
+        const ml2 = memoryBook.summaryLine(bot.id, proposal.target, day);
+        if (ml2) memLines.push(ml2);
+      }
+    }
+    const prompt = buildMeetingPrompt({ speaker: bot, proposer, eventKind, eventFact, proposal, attendees, world, clock, config, memoryLines: memLines, role });
+    const targetBody = proposal?.target ? (ctx.bots || []).find((b) => b && b.id === proposal.target) : null;
+    const trust = memoryBook && proposer ? memoryBook.getTrust(bot.id, proposer.id, day) : 0;
+
+    const fallback = () => (role === 'propose'
+      ? { ...templateMeetingProposal(bot, { eventKind, target: ctx.target || 'maple_house' }), usedAi: false, prompt }
+      : { ...templateMeetingVote(bot, proposal, { trust, config, targetBody }), usedAi: false, prompt });
+
+    const syncThen = (v) => ({ then(fn) { const r = typeof fn === 'function' ? fn(v) : v; return (r && typeof r.then === 'function') ? r : syncThen(r); } });
+    if (!aiController || typeof aiController.requestSocialCall !== 'function') return syncThen(fallback());
+    const kind = role === 'propose' ? 'meeting' : 'vote';
+    return aiController.requestSocialCall({
+      botId: bot.id, kind, prompt, systemPrompt: MEETING_SYS_PROMPT, maxTokens: 80, clock, world,
+    }).then((res) => {
+      if (!res || !res.ok) return fallback();
+      const chk = role === 'propose'
+        ? validateMeetingProposal(res.text, { maxWords: cfg.chatMaxWords, apiKeys: res.apiKey })
+        : validateMeetingVote(res.text, { maxWords: cfg.meetingVoteMaxWords, apiKeys: res.apiKey });
+      if (!chk.ok) {
+        if (typeof res.reportValidationFail === 'function') res.reportValidationFail(chk.reason);
+        return fallback();
+      }
+      if (typeof res.reportOk === 'function') res.reportOk(role === 'propose' ? chk.proposal.kind : `vote:${chk.vote}`);
+      return { ...chk, usedAi: true, prompt };
+    });
+  }
+
+  function applyMeetingResult(proposer, proposal, attendees, votes, ctx) {
+    const { world, clock, botManager = null, decisionLog = null, gameTimeSec = 0, day = 1 } = ctx;
+    const timeInfo = clock?.getTime?.() || world?.getTime?.();
+    let yesCount = 1; // proposer votes yes
+    let noCount = 0;
+    const yesIds = [proposer.id];
+    for (const v of votes) {
+      if (v.vote === 'yes') { yesCount += 1; yesIds.push(v.botId); }
+      else noCount += 1;
+    }
+    // Majority required; tie = no
+    const passed = yesCount > noCount;
+    const tallyLine = `Tally ${yesCount} yes / ${noCount} no -> ${passed ? 'PASSED' : 'REJECTED'} (${proposal.kind})`;
+    if (talk) talk.addChatLine({ timeInfo, gameTimeSec, speaker: 'meeting', listener: 'all', kind: 'meeting', text: tallyLine });
+    if (!passed) return { passed, yesIds, yesCount, noCount };
+
+    const yesSet = new Set(yesIds);
+    const byId = new Map(attendees.map((b) => [b.id, b]));
+    if (proposal.kind === 'give_antibiotics') {
+      const target = byId.get(proposal.target) || (ctx.bots || []).find((b) => b && b.id === proposal.target);
+      const giver = attendees.find((b) => b.id !== target?.id && yesSet.has(b.id) && b.hasItem('antibiotics', 1));
+      if (giver && target) {
+        const gRes = executeAgreedGive(giver, target, 'antibiotics', config, { botLog: botManager?.botLog, world });
+        if (gRes.ok) {
+          if (memoryBook) memoryBook.recordEvent(target.id, giver.id, { kind: 'gave', day, gameTimeSec, big: false, fact: `gave you antibiotics D${day}` });
+          if (decisionLog) decisionLog.record({ gameTime: formatClockStamp(timeInfo), gameTimeSec, botId: giver.id, kind: 'social_give', goal: 'social_give', targetId: `${target.id}:antibiotics`, source: 'ai', reason: 'meeting_give', data: { giverId: giver.id, takerId: target.id, item: 'antibiotics' } });
+        }
+      }
+    } else {
+      const projId = proposalToProjectId(proposal.kind);
+      if (projId) {
+        for (const bid of yesIds) {
+          const brain = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(bid) : null;
+          if (brain && typeof brain.setAiProjectPlan === 'function') {
+            const cur = brain.getProjectsState?.();
+            const nextPlan = [projId, ...(cur?.dailyPlan || []).filter((id) => id !== projId)].slice(0, 4);
+            brain.setAiProjectPlan(nextPlan, day, `meeting: ${proposal.kind}`);
+          }
+          if (promises && bid !== proposer.id) {
+            promises.addPromise({ fromId: bid, toId: proposer.id, projectId: projId, placeId: proposal.target, text: `${proposal.kind} (${proposal.target})`, nowSec: gameTimeSec, day });
+          }
+        }
+        if (decisionLog) decisionLog.record({ gameTime: formatClockStamp(timeInfo), gameTimeSec, botId: proposer.id, kind: 'social_meeting', goal: 'projectPlan', targetId: projId, source: 'ai', reason: proposal.kind, data: { yesIds, projectId: projId, kind: proposal.kind, target: proposal.target } });
+      }
+    }
+    return { passed, yesIds, yesCount, noCount };
+  }
+
+  function startMeeting({ eventKind, proposerId = null, target = 'maple_house', fact = '' }, ctx = {}) {
+    const { bots = [], world, clock, zombies = [], gameTimeSec = 0, onBubble = null } = ctx;
+    const timeInfo = clock?.getTime?.() || world?.getTime?.() || { day: 1, hour: 8, minute: 0 };
+    const day = Math.max(1, Math.floor(Number(timeInfo.day ?? 1)));
+    if (meetingsDay !== day) { meetingsDay = day; meetingsToday = 0; }
+    if (meetingsToday >= cfg.meetingMaxPerDay) return { started: false, reason: 'daily_meeting_cap' };
+
+    const alive = bots.filter((b) => b && !b.dead);
+    const proposer = alive.find((b) => b.id === proposerId) || alive[0];
+    if (!proposer) return { started: false, reason: 'no_proposer' };
+
+    const attendees = getAttendees(proposer, alive, world, day);
+    if (attendees.length < 2) return { started: false, reason: 'not_enough_attendees' };
+
+    const busyOrDanger = Boolean(
+      (talk && talk.isConversationActive()) ||
+      attendees.some((b) => talk && !talk.isBotCalmForTalk(b, { ...ctx, zombies, gameTimeSec, partnerIds: attendees.map((a) => a.id) }))
+    );
+    if (busyOrDanger) {
+      if (!ctx._fromPostponed) postponed.push({ eventKind, proposerId: proposer.id, target, fact, createdSec: gameTimeSec, day });
+      return { started: false, reason: 'postponed' };
+    }
+
+    meetingsToday += 1;
+    const conv = { kind: 'meeting', participants: attendees.map((b) => b.id), eventKind, eventFact: fact || eventKind, proposal: null, votes: [], remainingVoterIds: attendees.slice(1).map((b) => b.id), turnsDone: 1, turnsLeft: Math.max(1, attendees.length - 1), resumeCount: 0, startedSec: gameTimeSec, endAtSec: gameTimeSec + cfg.chatTurnGameSec * (attendees.length + 1), result: null };
+    if (talk) talk.setActiveConversation(conv);
+    if (chatLock) {
+      chatLock.acquireForParticipants(attendees, {
+        kind: 'meeting', gameTimeSec, endAtSec: conv.endAtSec, botManager: ctx.botManager, botLog: ctx.botManager?.botLog, world,
+      });
+    } else {
+      for (const b of attendees) { b.clearPath(); if (b.id !== proposer.id) b.facePoint(proposer.x, proposer.z); }
+    }
+
+    const runCtx = { ...ctx, day, target, bots: alive };
+    conv.pendingAiCount = 1; conv.pendingAiSinceMs = Date.now();
+    callMeetingRole({ bot: proposer, proposer, role: 'propose', eventKind, eventFact: fact || eventKind, proposal: null, attendees, ctx: runCtx }).then((propRes) => {
+      conv.pendingAiCount = Math.max(0, (Number(conv.pendingAiCount) || 1) - 1);
+      if (talk && talk.getActiveConversation() !== conv) return;
+      const liveSec = Math.max(gameTimeSec, Number(ctx.botManager?.getElapsedGameSec?.() ?? gameTimeSec));
+      if (liveSec > gameTimeSec + 1) { conv.endAtSec = liveSec + cfg.chatTurnGameSec * (attendees.length + 1); if (chatLock?.extendGroup) chatLock.extendGroup(conv.participants, conv.endAtSec, liveSec); }
+      conv.proposal = propRes.proposal;
+      if (talk) talk.addChatLine({ timeInfo, gameTimeSec, speaker: proposer.id, listener: 'meeting', kind: 'meeting', text: propRes.say, meta: `${propRes.proposal.kind}:${propRes.proposal.target}` });
+      if (typeof onBubble === 'function') onBubble({ botId: proposer.id, text: propRes.say, kind: 'meeting', durationSec: cfg.bubbleRealSec });
+
+      const voters = attendees.filter((b) => b.id !== proposer.id);
+      const votes = [];
+      let idx = 0;
+      const stepVoter = () => {
+        if (talk && talk.getActiveConversation() !== conv) return;
+        if (idx >= voters.length) {
+          conv.result = { proposal: propRes.proposal, attendees: attendees.map((b) => b.id), votes, tally: applyMeetingResult(proposer, propRes.proposal, attendees, votes, { ...runCtx, gameTimeSec }) };
+          if (talk) talk.setActiveConversation(null);
+          if (chatLock) chatLock.releaseGroup(attendees.map((b) => b.id), 'end', { bots: alive, botManager: ctx.botManager, botLog: ctx.botManager?.botLog, world, zombies, gameTimeSec });
+          return;
+        }
+        const voter = voters[idx++];
+        conv.pendingAiCount = (Number(conv.pendingAiCount) || 0) + 1; conv.pendingAiSinceMs = Date.now();
+        callMeetingRole({ bot: voter, proposer, role: 'vote', eventKind, eventFact: fact || eventKind, proposal: propRes.proposal, attendees, ctx: runCtx }).then((vRes) => {
+          conv.pendingAiCount = Math.max(0, (Number(conv.pendingAiCount) || 1) - 1);
+          if (talk && talk.getActiveConversation() !== conv) return;
+          votes.push({ botId: voter.id, vote: vRes.vote, say: vRes.say }); conv.votes = votes; conv.remainingVoterIds = voters.slice(idx).map((b) => b.id); conv.turnsDone += 1; conv.turnsLeft = Math.max(0, voters.length - idx);
+          if (talk) talk.addChatLine({ timeInfo, gameTimeSec: gameTimeSec + idx * cfg.chatTurnGameSec, speaker: voter.id, listener: 'meeting', kind: 'vote', text: vRes.say, meta: `vote:${vRes.vote}` });
+          if (typeof onBubble === 'function') onBubble({ botId: voter.id, text: vRes.say, kind: 'vote', durationSec: cfg.bubbleRealSec });
+          stepVoter();
+        });
+      };
+      stepVoter();
+    });
+
+    return { started: true, attendees: attendees.map((b) => b.id), conv };
+  }
+
+  function pollMeetings(ctx = {}) {
+    const { bots = [], world, clock, gameTimeSec = 0 } = ctx;
+    const t = clock?.getTime?.() || world?.getTime?.() || { day: 1, hour: 8 };
+    const day = Math.max(1, Math.floor(Number(t.day ?? 1)));
+    const hour = Number.isFinite(t.hourFloat) ? t.hourFloat : Number(t.hour ?? 8);
+
+    // 1. Retry postponed meetings (drop after 2 game hours)
+    for (let i = postponed.length - 1; i >= 0; i -= 1) {
+      const p = postponed[i];
+      if ((gameTimeSec - p.createdSec) > cfg.meetingPostponeGameSec) { postponed.splice(i, 1); continue; }
+      const r = startMeeting(p, { ...ctx, _fromPostponed: true });
+      if (r.started || r.reason === 'daily_meeting_cap' || r.reason === 'not_enough_attendees') { postponed.splice(i, 1); break; }
+    }
+
+    // 2. Event (a): someone badly hurt (hp <= 55) while another carries antibiotics
+    const alive = bots.filter((b) => b && !b.dead);
+    const hurtBot = alive.find((b) => b.hp <= 55 && !b.hasItem('antibiotics', 1));
+    const hasAbx = hurtBot && alive.some((b) => b.id !== hurtBot.id && b.hasItem('antibiotics', 1));
+    if (hurtBot && hasAbx && !talk?.isConversationActive() && meetingsToday < cfg.meetingMaxPerDay) {
+      startMeeting({ eventKind: 'hurt_antibiotics', proposerId: hurtBot.id, target: hurtBot.id, fact: `${hurtBot.id} HP=${Math.round(hurtBot.hp)} needs antibiotics` }, ctx);
+      return;
+    }
+
+    // 3. Event (d): afternoon before horde night (D6, D13, D20 at 16:00-18:00)
+    if ((day === 6 || day === 13 || day === 20) && hour >= 16 && hour < 18 && !preHordeDays.has(day)) {
+      preHordeDays.add(day);
+      startMeeting({ eventKind: 'pre_horde', target: 'maple_house', fact: `Horde night tomorrow (Day ${day + 1})` }, ctx);
+    }
+  }
+
+  function serialize() {
+    return { meetingsDay, meetingsToday, preHordeDays: [...preHordeDays] };
+  }
+
+  function restore(data) {
+    postponed.length = 0;
+    preHordeDays.clear();
+    if (!data || typeof data !== 'object') return;
+    meetingsDay = Number(data.meetingsDay || 0);
+    meetingsToday = Number(data.meetingsToday || 0);
+    if (Array.isArray(data.preHordeDays)) for (const d of data.preHordeDays) preHordeDays.add(Number(d));
+  }
+
+  function resumeMeeting(rec, ctx = {}) {
+    const { bots = [], world, clock, zombies = [], gameTimeSec = 0, onBubble = null } = ctx;
+    if (!rec || !rec.proposal || (talk && talk.isConversationActive())) return { started: false, reason: 'cannot_resume' };
+    const alive = bots.filter((b) => b && !b.dead);
+    const attendees = rec.participants.map((id) => alive.find((b) => b.id === id)).filter(Boolean);
+    if (attendees.length < 2) return { started: false, reason: 'not_enough_attendees' };
+    const proposer = attendees[0];
+    const timeInfo = clock?.getTime?.() || world?.getTime?.() || { day: 1, hour: 8, minute: 0 };
+    const day = Math.max(1, Math.floor(Number(timeInfo.day ?? 1)));
+    const remVoters = (rec.remainingVoterIds || []).map((id) => attendees.find((b) => b.id === id)).filter(Boolean);
+    const votes = Array.isArray(rec.votes) ? rec.votes.map((v) => ({ ...v })) : [];
+    const conv = { kind: 'meeting', participants: attendees.map((b) => b.id), eventKind: rec.eventKind || 'repair_base', eventFact: rec.eventFact || '', proposal: rec.proposal, votes, remainingVoterIds: remVoters.map((b) => b.id), turnsDone: Number(rec.turnsDone || 1), turnsLeft: remVoters.length, resumed: true, resumeCount: Number(rec.resumeCount || 0) + 1, startedSec: gameTimeSec, endAtSec: gameTimeSec + cfg.chatTurnGameSec * Math.max(1, remVoters.length), result: null };
+    if (talk) talk.setActiveConversation(conv);
+    if (chatLock) chatLock.acquireForParticipants(attendees, { kind: 'meeting', gameTimeSec, endAtSec: conv.endAtSec, botManager: ctx.botManager, botLog: ctx.botManager?.botLog, world });
+    const runCtx = { ...ctx, day, target: rec.proposal.target || 'maple_house', bots: alive };
+    let idx = 0;
+    const stepVoter = () => {
+      if (talk && talk.getActiveConversation() !== conv) return;
+      if (idx >= remVoters.length) {
+        conv.result = { proposal: rec.proposal, attendees: attendees.map((b) => b.id), votes, tally: applyMeetingResult(proposer, rec.proposal, attendees, votes, { ...runCtx, gameTimeSec }) };
+        if (talk) talk.setActiveConversation(null);
+        if (chatLock) chatLock.releaseGroup(attendees.map((b) => b.id), 'end', { bots: alive, botManager: ctx.botManager, botLog: ctx.botManager?.botLog, world, zombies, gameTimeSec });
+        return;
+      }
+      const voter = remVoters[idx++];
+      callMeetingRole({ bot: voter, proposer, role: 'vote', eventKind: conv.eventKind, eventFact: conv.eventFact, proposal: rec.proposal, attendees, ctx: runCtx }).then((vRes) => {
+        if (talk && talk.getActiveConversation() !== conv) return;
+        votes.push({ botId: voter.id, vote: vRes.vote, say: vRes.say }); conv.votes = votes; conv.remainingVoterIds = remVoters.slice(idx).map((b) => b.id); conv.turnsLeft = Math.max(0, remVoters.length - idx);
+        if (talk) talk.addChatLine({ timeInfo, gameTimeSec, speaker: voter.id, listener: 'meeting', kind: 'vote', text: vRes.say, meta: `vote:${vRes.vote}` });
+        if (typeof onBubble === 'function') onBubble({ botId: voter.id, text: vRes.say, kind: 'vote', durationSec: cfg.bubbleRealSec });
+        stepVoter();
+      });
+    };
+    stepVoter();
+    return { started: true, attendees: attendees.map((b) => b.id), conv };
+  }
+
+  return { startMeeting, resumeMeeting, pollMeetings, getAttendees, serialize, restore };
+}

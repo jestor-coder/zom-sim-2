@@ -1,0 +1,3196 @@
+{
+  "version": "v2.L3.19.4",
+  "tileSizeM": 2,
+  "seedDefault": 1337,
+  "defaultMapUrl": "./data/maps/town.json",
+  "time": {
+    "dayRealSeconds": 240,
+    "fixedDt": 0.03333333333333333,
+    "maxDt": 0.05,
+    "startDay": 1,
+    "startHour": 8,
+    "defaultSpeed": 1,
+    "speeds": [
+      0,
+      1,
+      2,
+      4
+    ],
+    "dawn": 6,
+    "dayStart": 8,
+    "dusk": 18,
+    "nightStart": 20
+  },
+  "anim": {
+    "walkRefSpeed": 1.4,
+    "runRefSpeed": 3.5,
+    "fade": 0.2,
+    "vaultDuration": 0.9,
+    "vaultClearance": 0.15
+  },
+  "heldItems": {
+    "weaponNodes": [
+      "Axe",
+      "Guitar",
+      "Knife",
+      "Pistol",
+      "Rifle",
+      "Shotgun",
+      "SMG",
+      "Spear",
+      "WoodenBat_Barbed",
+      "WoodenBat_Saw",
+      "Shoulder"
+    ],
+    "itemToNode": {
+      "fire_axe": "Axe",
+      "bat": "WoodenBat_Barbed",
+      "pistol": "Pistol",
+      "shotgun": "Shotgun",
+      "rifle": "Rifle"
+    },
+    "actionNode": {
+      "chop": "Axe",
+      "chopTree": "Axe",
+      "breakDoor": "Axe",
+      "breakWindow": "Axe"
+    }
+  },
+  "windows": {
+    "size": 1.0,
+    "sillHeight": 1.0,
+    "frameWidth": 0.08
+  },
+  "buildings": {
+    "wallHeightM": 3.0,
+    "roofSlabThicknessM": 0.28,
+    "roofOverhangM": 0.3,
+    "roofPitchDeg": 30,
+    "parapetHeightM": 0.3,
+    "parapetThicknessM": 0.24,
+    "floorTrimHeightM": 0.14,
+    "chimneyChance": 0.55
+  },
+  "storeys": {
+    "hospital": 3,
+    "town_hall": 2,
+    "police": 2,
+    "motel": 2,
+    "office": 2,
+    "apartment": 3,
+    "apartments": 3,
+    "default": 1
+  },
+  "buildingColors": {
+    "houses": [
+      {
+        "name": "cream",
+        "wall": "#f4ebd6",
+        "roof": "#8f4a34",
+        "trim": "#5c4033"
+      },
+      {
+        "name": "light_blue",
+        "wall": "#c4ddf0",
+        "roof": "#47596e",
+        "trim": "#2b3e54"
+      },
+      {
+        "name": "sage",
+        "wall": "#c5dac0",
+        "roof": "#5c4c3d",
+        "trim": "#384c38"
+      },
+      {
+        "name": "pale_yellow",
+        "wall": "#f5e7a6",
+        "roof": "#8a5236",
+        "trim": "#594328"
+      },
+      {
+        "name": "brick_red",
+        "wall": "#d9927c",
+        "roof": "#4f3a34",
+        "trim": "#4a241c"
+      }
+    ],
+    "shops": [
+      {
+        "name": "terracotta",
+        "wall": "#e3b386",
+        "roof": "#7a533c",
+        "trim": "#4f3424"
+      },
+      {
+        "name": "ochre",
+        "wall": "#ebd094",
+        "roof": "#806238",
+        "trim": "#523e21"
+      },
+      {
+        "name": "warm_coral",
+        "wall": "#e0a28f",
+        "roof": "#70423b",
+        "trim": "#4a2924"
+      },
+      {
+        "name": "warm_sand",
+        "wall": "#dfd0b6",
+        "roof": "#6b5d4c",
+        "trim": "#453b2e"
+      },
+      {
+        "name": "amber",
+        "wall": "#e8c080",
+        "roof": "#785732",
+        "trim": "#4d361d"
+      }
+    ],
+    "hospital": [
+      {
+        "name": "clinical_white",
+        "wall": "#f5f8fa",
+        "roof": "#cfdbe3",
+        "trim": "#485b6b",
+        "stripe": "#d63031"
+      }
+    ],
+    "police": [
+      {
+        "name": "precinct_blue",
+        "wall": "#4e6fa3",
+        "roof": "#2a3c5c",
+        "trim": "#1b2840"
+      }
+    ],
+    "army": [
+      {
+        "name": "military_olive",
+        "wall": "#808c62",
+        "roof": "#4d5739",
+        "trim": "#303822"
+      }
+    ],
+    "industrial": [
+      {
+        "name": "steel_grey",
+        "wall": "#9ea6ad",
+        "roof": "#586066",
+        "trim": "#363c42"
+      },
+      {
+        "name": "rust_iron",
+        "wall": "#b57e68",
+        "roof": "#5c3f34",
+        "trim": "#3d2820"
+      }
+    ],
+    "church": [
+      {
+        "name": "stone",
+        "wall": "#ccc6ba",
+        "roof": "#5e5a53",
+        "trim": "#423e38"
+      }
+    ],
+    "civic": [
+      {
+        "name": "limestone",
+        "wall": "#d6cfc2",
+        "roof": "#596573",
+        "trim": "#3b444f"
+      }
+    ],
+    "default": [
+      {
+        "name": "neutral",
+        "wall": "#dcd4c6",
+        "roof": "#6c7278",
+        "trim": "#45494e"
+      }
+    ]
+  },
+  "collision": {
+    "sweepMaxStepTiles": 0.25,
+    "defaultAgentRadiusM": 0.35,
+    "roofThicknessM": 0.35,
+    "roofOverhangM": 0.1,
+    "wallThicknessM": 0.34,
+    "doorClearHeightM": 2.15,
+    "windowSillHeightM": 0.9,
+    "windowHeadHeightM": 2.15,
+    "wallAlignToleranceM": 0.2,
+    "buildingAlignToleranceM": 0.3,
+    "meshCollisionTolerancePct": 5
+  },
+  "breakables": {
+    "window": {
+      "hp": 30,
+      "state": "intact",
+      "climbDelaySec": 1.2,
+      "brokenClimbDelaySec": 0,
+      "barricadeHp": 60
+    },
+    "door": {
+      "hp": 50,
+      "state": "intact",
+      "barricadeHp": 80
+    },
+    "furniture": {
+      "hp": 40,
+      "state": "intact",
+      "dropItem": "wood",
+      "woodDrop": 2,
+      "byType": {
+        "bed": {
+          "item": "wood",
+          "qty": 3
+        },
+        "hospital_bed": {
+          "item": "steel",
+          "qty": 2
+        },
+        "sofa": {
+          "item": "wood",
+          "qty": 2
+        },
+        "bench": {
+          "item": "wood",
+          "qty": 2
+        },
+        "table": {
+          "item": "wood",
+          "qty": 2
+        },
+        "desk": {
+          "item": "wood",
+          "qty": 2
+        },
+        "cupboard": {
+          "item": "wood",
+          "qty": 2
+        },
+        "medical_cabinet": {
+          "item": "steel",
+          "qty": 2
+        },
+        "wardrobe": {
+          "item": "wood",
+          "qty": 3
+        },
+        "kitchen_counter": {
+          "item": "wood",
+          "qty": 2
+        },
+        "shop_counter": {
+          "item": "wood",
+          "qty": 2
+        },
+        "chair": {
+          "item": "wood",
+          "qty": 1
+        },
+        "crate": {
+          "item": "wood",
+          "qty": 1
+        },
+        "ammo_crate": {
+          "item": "wood",
+          "qty": 1
+        },
+        "team_stash": {
+          "item": "wood",
+          "qty": 2
+        },
+        "shelf": {
+          "item": "steel",
+          "qty": 2
+        },
+        "fridge": {
+          "item": "steel",
+          "qty": 2
+        },
+        "locker": {
+          "item": "steel",
+          "qty": 2
+        },
+        "weapon_locker": {
+          "item": "steel",
+          "qty": 2
+        },
+        "weapon_rack": {
+          "item": "steel",
+          "qty": 2
+        }
+      }
+    }
+  },
+  "scale": {
+    "tolerancePct": 10,
+    "vehicleHeightWarnPct": 30,
+    "buildingHeightFlatRatio": 0.4,
+    "buildingHeightTallRatio": 1.15,
+    "minBuildingHeightM": 2.6,
+    "targets": {
+      "survivor": {
+        "mode": "height",
+        "height": 1.75,
+        "width": 0.55,
+        "depth": 0.4
+      },
+      "zombie": {
+        "mode": "height",
+        "height": 1.75,
+        "width": 0.55,
+        "depth": 0.4
+      },
+      "refFigure": {
+        "mode": "height",
+        "height": 1.75,
+        "width": 0.55,
+        "depth": 0.4
+      },
+      "sedan": {
+        "mode": "length",
+        "length": 4.5,
+        "width": 1.85,
+        "height": 1.5
+      },
+      "taxi": {
+        "mode": "length",
+        "length": 4.5,
+        "width": 1.85,
+        "height": 1.5
+      },
+      "police_car": {
+        "mode": "length",
+        "length": 4.5,
+        "width": 1.85,
+        "height": 1.5
+      },
+      "hatchback": {
+        "mode": "length",
+        "length": 4.0,
+        "width": 1.75,
+        "height": 1.5
+      },
+      "pickup": {
+        "mode": "length",
+        "length": 5.5,
+        "width": 2.0,
+        "height": 1.8
+      },
+      "van": {
+        "mode": "length",
+        "length": 5.5,
+        "width": 2.0,
+        "height": 2.0
+      },
+      "ambulance": {
+        "mode": "length",
+        "length": 5.5,
+        "width": 2.1,
+        "height": 2.4
+      },
+      "truck": {
+        "mode": "length",
+        "length": 6.75,
+        "lengthRange": [
+          6.5,
+          7.0
+        ],
+        "width": 2.4,
+        "height": 2.5
+      },
+      "army_truck": {
+        "mode": "length",
+        "length": 6.75,
+        "lengthRange": [
+          6.5,
+          7.0
+        ],
+        "width": 2.4,
+        "height": 2.5
+      },
+      "door": {
+        "mode": "height",
+        "height": 3.0,
+        "width": 2.0,
+        "depth": 0.34
+      },
+      "house": {
+        "mode": "building",
+        "storeyHeight": 3.0,
+        "floors": 1,
+        "fitFootprint": true
+      },
+      "shop": {
+        "mode": "building",
+        "storeyHeight": 3.5,
+        "floors": 1,
+        "fitFootprint": true
+      },
+      "civic": {
+        "mode": "building",
+        "storeyHeight": 3.5,
+        "floors": 1,
+        "fitFootprint": true
+      },
+      "hospital": {
+        "mode": "building",
+        "storeyHeight": 3.5,
+        "floors": 2,
+        "fitFootprint": true
+      },
+      "police": {
+        "mode": "building",
+        "storeyHeight": 3.5,
+        "floors": 2,
+        "fitFootprint": true
+      },
+      "warehouse": {
+        "mode": "building",
+        "storeyHeight": 3.5,
+        "floors": 2,
+        "fitFootprint": true
+      },
+      "army": {
+        "mode": "building",
+        "storeyHeight": 3.5,
+        "floors": 1,
+        "fitFootprint": true
+      },
+      "barracks": {
+        "mode": "building",
+        "storeyHeight": 3.5,
+        "floors": 1,
+        "fitFootprint": true
+      },
+      "armoury": {
+        "mode": "building",
+        "storeyHeight": 3.5,
+        "floors": 1,
+        "fitFootprint": true
+      },
+      "watchtower": {
+        "mode": "building",
+        "storeyHeight": 3.0,
+        "floors": 3,
+        "fitFootprint": true
+      },
+      "streetlamp": {
+        "mode": "height",
+        "height": 5.0,
+        "width": 0.4,
+        "depth": 0.4
+      },
+      "tree_small": {
+        "mode": "height",
+        "height": 7.5,
+        "heightRange": [
+          6,
+          9
+        ],
+        "width": 3.0,
+        "depth": 3.0,
+        "collisionWidth": 1.0,
+        "collisionDepth": 1.0
+      },
+      "tree_medium": {
+        "mode": "height",
+        "height": 10.5,
+        "heightRange": [
+          9,
+          12
+        ],
+        "width": 4.5,
+        "depth": 4.5,
+        "collisionWidth": 1.2,
+        "collisionDepth": 1.2
+      },
+      "tree_large": {
+        "mode": "height",
+        "height": 13.5,
+        "heightRange": [
+          12,
+          15
+        ],
+        "width": 6.0,
+        "depth": 6.0,
+        "collisionWidth": 1.4,
+        "collisionDepth": 1.4
+      },
+      "bush": {
+        "mode": "height",
+        "height": 1.0,
+        "width": 1.2,
+        "depth": 1.2
+      },
+      "fence": {
+        "mode": "height",
+        "height": 1.8,
+        "width": 2.0,
+        "depth": 0.2
+      },
+      "army_wall": {
+        "mode": "height",
+        "height": 2.4,
+        "width": 2.0,
+        "depth": 0.4
+      },
+      "helicopter": {
+        "mode": "length",
+        "length": 12.0,
+        "width": 3.2,
+        "height": 3.6
+      },
+      "bed": {
+        "mode": "length",
+        "length": 2.0,
+        "width": 1.0,
+        "height": 0.6
+      },
+      "hospital_bed": {
+        "mode": "length",
+        "length": 2.2,
+        "width": 1.0,
+        "height": 0.8
+      },
+      "sofa": {
+        "mode": "length",
+        "length": 2.0,
+        "width": 0.9,
+        "height": 0.9
+      },
+      "fridge": {
+        "mode": "height",
+        "height": 1.8,
+        "width": 0.8,
+        "depth": 0.8
+      },
+      "shelf": {
+        "mode": "height",
+        "height": 2.0,
+        "width": 1.2,
+        "depth": 0.45
+      },
+      "cupboard": {
+        "mode": "height",
+        "height": 2.0,
+        "width": 1.0,
+        "depth": 0.55
+      },
+      "wardrobe": {
+        "mode": "height",
+        "height": 2.0,
+        "width": 1.1,
+        "depth": 0.6
+      },
+      "locker": {
+        "mode": "height",
+        "height": 1.9,
+        "width": 0.6,
+        "depth": 0.55
+      },
+      "desk": {
+        "mode": "length",
+        "length": 1.4,
+        "width": 0.75,
+        "height": 0.75
+      },
+      "table": {
+        "mode": "length",
+        "length": 1.6,
+        "width": 0.9,
+        "height": 0.75
+      },
+      "chair": {
+        "mode": "height",
+        "height": 0.9,
+        "width": 0.5,
+        "depth": 0.5
+      },
+      "kitchen_counter": {
+        "mode": "length",
+        "length": 1.8,
+        "width": 0.65,
+        "height": 0.9
+      },
+      "weapon_rack": {
+        "mode": "height",
+        "height": 2.0,
+        "width": 1.2,
+        "depth": 0.45
+      },
+      "ammo_crate": {
+        "mode": "length",
+        "length": 0.8,
+        "width": 0.5,
+        "height": 0.6
+      },
+      "crate": {
+        "mode": "length",
+        "length": 0.8,
+        "width": 0.6,
+        "height": 0.6
+      },
+      "window": {
+        "mode": "height",
+        "height": 3.0,
+        "width": 2.0,
+        "depth": 0.34
+      },
+      "well": {
+        "mode": "height",
+        "height": 2.0,
+        "width": 1.6,
+        "depth": 1.6
+      },
+      "water_filter": {
+        "mode": "height",
+        "height": 1.4,
+        "width": 1.2,
+        "depth": 0.9
+      },
+      "bench": {
+        "mode": "length",
+        "length": 1.8,
+        "width": 0.55,
+        "height": 0.85
+      },
+      "rug": {
+        "mode": "length",
+        "length": 2.0,
+        "width": 1.4,
+        "height": 0.04
+      },
+      "barrel": {
+        "mode": "height",
+        "height": 1.0,
+        "width": 0.65,
+        "depth": 0.65
+      },
+      "cone": {
+        "mode": "height",
+        "height": 0.7,
+        "width": 0.4,
+        "depth": 0.4
+      },
+      "dumpster": {
+        "mode": "length",
+        "length": 1.8,
+        "width": 1.1,
+        "height": 1.2
+      },
+      "sign_stop": {
+        "mode": "height",
+        "height": 2.4,
+        "width": 0.6,
+        "depth": 0.15
+      },
+      "gravestone": {
+        "mode": "height",
+        "height": 1.15,
+        "width": 0.7,
+        "depth": 0.25
+      },
+      "planter": {
+        "mode": "height",
+        "height": 0.65,
+        "width": 1.2,
+        "depth": 0.6
+      },
+      "tent": {
+        "mode": "length",
+        "length": 3.0,
+        "width": 2.2,
+        "height": 1.9
+      },
+      "clut_trashbag_1": {
+        "mode": "height",
+        "height": 0.56,
+        "width": 0.5,
+        "depth": 0.5
+      },
+      "clut_trashbag_2": {
+        "mode": "height",
+        "height": 0.53,
+        "width": 0.91,
+        "depth": 0.52
+      },
+      "clut_trashcan": {
+        "mode": "height",
+        "height": 0.9,
+        "width": 0.45,
+        "depth": 0.45
+      },
+      "clut_pallet_broken": {
+        "mode": "length",
+        "length": 1.22,
+        "width": 0.92,
+        "height": 0.16
+      },
+      "clut_rubble": {
+        "mode": "length",
+        "length": 1.35,
+        "width": 1.3,
+        "height": 0.4
+      },
+      "clut_cinderblock": {
+        "mode": "length",
+        "length": 0.47,
+        "width": 0.21,
+        "height": 0.23
+      },
+      "clut_wheel": {
+        "mode": "length",
+        "length": 0.57,
+        "width": 0.57,
+        "height": 0.2
+      },
+      "clut_wheels_stack": {
+        "mode": "height",
+        "height": 0.61,
+        "width": 0.66,
+        "depth": 0.57
+      },
+      "clut_car_bumper": {
+        "mode": "length",
+        "length": 1.5,
+        "width": 0.5,
+        "height": 0.45
+      },
+      "clut_car_door": {
+        "mode": "length",
+        "length": 1.05,
+        "width": 0.25,
+        "height": 1.0
+      },
+      "clut_barrier_plastic": {
+        "mode": "length",
+        "length": 1.04,
+        "width": 0.33,
+        "height": 0.6
+      },
+      "clut_blood_1": {
+        "mode": "length",
+        "length": 3.56,
+        "width": 3.41
+      },
+      "clut_blood_2": {
+        "mode": "length",
+        "length": 1.71,
+        "width": 1.32
+      },
+      "clut_blood_3": {
+        "mode": "length",
+        "length": 2.14,
+        "width": 1.72
+      }
+    }
+  },
+  "perception": {
+    "survivor": {
+      "dayM": 40,
+      "coneDeg": 120,
+      "nightM": 15,
+      "flashlightM": 25,
+      "closeM": 3
+    },
+    "zombie": {
+      "dayM": 15,
+      "nightM": 8
+    },
+    "noise": {
+      "footstep": 5,
+      "chop": 25,
+      "shout": 25,
+      "gunshot": 60,
+      "hammer": 20,
+      "door": 8
+    }
+  },
+  "build": {
+    "path": [
+      "wood",
+      "concrete",
+      "steel"
+    ],
+    "hp": [
+      60,
+      120,
+      200
+    ]
+  },
+  "inventory": {
+    "slots": 8,
+    "backpackSlots": 12
+  },
+  "items": {
+    "food": {
+      "tags": [
+        "food",
+        "consumable"
+      ]
+    },
+    "water_bottle": {
+      "tags": [
+        "water",
+        "consumable"
+      ]
+    },
+    "empty_bottle": {
+      "tags": [
+        "container",
+        "water"
+      ]
+    },
+    "bandage": {
+      "tags": [
+        "medical",
+        "consumable"
+      ]
+    },
+    "antibiotics": {
+      "tags": [
+        "medical",
+        "consumable",
+        "rare"
+      ]
+    },
+    "flashlight": {
+      "tags": [
+        "tool",
+        "light"
+      ]
+    },
+    "flare": {
+      "tags": [
+        "tool",
+        "signal"
+      ]
+    },
+    "backpack": {
+      "tags": [
+        "gear",
+        "storage"
+      ]
+    },
+    "police_vest": {
+      "tags": [
+        "armour",
+        "police"
+      ]
+    },
+    "military_armour": {
+      "tags": [
+        "armour",
+        "military",
+        "rare"
+      ]
+    },
+    "bat": {
+      "tags": [
+        "weapon",
+        "melee"
+      ]
+    },
+    "fire_axe": {
+      "tags": [
+        "weapon",
+        "melee",
+        "tool",
+        "chop"
+      ]
+    },
+    "pistol": {
+      "tags": [
+        "weapon",
+        "gun"
+      ]
+    },
+    "shotgun": {
+      "tags": [
+        "weapon",
+        "gun"
+      ]
+    },
+    "rifle": {
+      "tags": [
+        "weapon",
+        "gun"
+      ]
+    },
+    "grenade": {
+      "tags": [
+        "weapon",
+        "explosive",
+        "rare"
+      ]
+    },
+    "pistol_ammo": {
+      "tags": [
+        "ammo",
+        "pistol"
+      ]
+    },
+    "shotgun_ammo": {
+      "tags": [
+        "ammo",
+        "shotgun"
+      ]
+    },
+    "rifle_ammo": {
+      "tags": [
+        "ammo",
+        "rifle"
+      ]
+    },
+    "wood": {
+      "tags": [
+        "material",
+        "build"
+      ]
+    },
+    "concrete": {
+      "tags": [
+        "material",
+        "build"
+      ]
+    },
+    "steel": {
+      "tags": [
+        "material",
+        "build"
+      ]
+    }
+  },
+  "furnishing": {
+    "maple_house": [
+      {
+        "type": "fridge",
+        "sizeId": "fridge",
+        "tags": [
+          "fridge",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "house_fridge",
+        "priority": 1
+      },
+      {
+        "type": "cupboard",
+        "sizeId": "cupboard",
+        "tags": [
+          "cupboard",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "house_cupboard",
+        "priority": 1
+      },
+      {
+        "type": "team_stash",
+        "sizeId": "crate",
+        "tags": [
+          "team_stash",
+          "crate",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "maple_stash",
+        "priority": 1
+      },
+      {
+        "type": "bed",
+        "sizeId": "bed",
+        "tags": [
+          "bed",
+          "sleepable"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "sofa",
+        "sizeId": "sofa",
+        "tags": [
+          "sofa"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "kitchen_counter",
+        "sizeId": "kitchen_counter",
+        "tags": [
+          "kitchen_counter"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "wardrobe",
+        "sizeId": "wardrobe",
+        "tags": [
+          "wardrobe",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "house_cupboard",
+        "priority": 2
+      },
+      {
+        "type": "table",
+        "sizeId": "table",
+        "tags": [
+          "table"
+        ],
+        "priority": 3
+      },
+      {
+        "type": "chair",
+        "sizeId": "chair",
+        "tags": [
+          "chair"
+        ],
+        "priority": 3
+      },
+      {
+        "type": "rug",
+        "sizeId": "rug",
+        "tags": [
+          "rug"
+        ],
+        "nonBlocking": true,
+        "priority": 4
+      }
+    ],
+    "house": [
+      {
+        "type": "fridge",
+        "sizeId": "fridge",
+        "tags": [
+          "fridge",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "house_fridge",
+        "priority": 1
+      },
+      {
+        "type": "cupboard",
+        "sizeId": "cupboard",
+        "tags": [
+          "cupboard",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "house_cupboard",
+        "priority": 1
+      },
+      {
+        "type": "bed",
+        "sizeId": "bed",
+        "tags": [
+          "bed",
+          "sleepable"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "sofa",
+        "sizeId": "sofa",
+        "tags": [
+          "sofa"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "kitchen_counter",
+        "sizeId": "kitchen_counter",
+        "tags": [
+          "kitchen_counter"
+        ],
+        "priority": 3
+      },
+      {
+        "type": "table",
+        "sizeId": "table",
+        "tags": [
+          "table"
+        ],
+        "priority": 3
+      },
+      {
+        "type": "rug",
+        "sizeId": "rug",
+        "tags": [
+          "rug"
+        ],
+        "nonBlocking": true,
+        "priority": 4
+      }
+    ],
+    "grocery": [
+      {
+        "type": "fridge",
+        "sizeId": "fridge",
+        "tags": [
+          "fridge",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "house_fridge",
+        "priority": 1
+      },
+      {
+        "type": "fridge",
+        "sizeId": "fridge",
+        "tags": [
+          "fridge",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "house_fridge",
+        "priority": 1
+      },
+      {
+        "type": "shelf",
+        "sizeId": "shelf",
+        "tags": [
+          "shelf",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "shop_shelf",
+        "priority": 1
+      },
+      {
+        "type": "shelf",
+        "sizeId": "shelf",
+        "tags": [
+          "shelf",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "shop_shelf",
+        "priority": 1
+      },
+      {
+        "type": "shelf",
+        "sizeId": "shelf",
+        "tags": [
+          "shelf",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "shop_shelf",
+        "priority": 2
+      },
+      {
+        "type": "shop_counter",
+        "sizeId": "kitchen_counter",
+        "tags": [
+          "shop_counter"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "crate",
+        "sizeId": "crate",
+        "tags": [
+          "crate",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "shop_shelf",
+        "priority": 3
+      }
+    ],
+    "pharmacy": [
+      {
+        "type": "medical_cabinet",
+        "sizeId": "cupboard",
+        "tags": [
+          "medical_cabinet",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "medical_cabinet",
+        "priority": 1
+      },
+      {
+        "type": "medical_cabinet",
+        "sizeId": "cupboard",
+        "tags": [
+          "medical_cabinet",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "medical_cabinet",
+        "priority": 1
+      },
+      {
+        "type": "shelf",
+        "sizeId": "shelf",
+        "tags": [
+          "shelf",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "shop_shelf",
+        "priority": 2
+      },
+      {
+        "type": "fridge",
+        "sizeId": "fridge",
+        "tags": [
+          "fridge",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "house_fridge",
+        "priority": 2
+      },
+      {
+        "type": "shop_counter",
+        "sizeId": "kitchen_counter",
+        "tags": [
+          "shop_counter"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "shelf",
+        "sizeId": "shelf",
+        "tags": [
+          "shelf",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "medical_cabinet",
+        "priority": 3
+      }
+    ],
+    "diner": [
+      {
+        "type": "fridge",
+        "sizeId": "fridge",
+        "tags": [
+          "fridge",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "house_fridge",
+        "priority": 1
+      },
+      {
+        "type": "shop_counter",
+        "sizeId": "kitchen_counter",
+        "tags": [
+          "shop_counter"
+        ],
+        "priority": 1
+      },
+      {
+        "type": "shelf",
+        "sizeId": "shelf",
+        "tags": [
+          "shelf",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "shop_shelf",
+        "priority": 2
+      },
+      {
+        "type": "table",
+        "sizeId": "table",
+        "tags": [
+          "table"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "table",
+        "sizeId": "table",
+        "tags": [
+          "table"
+        ],
+        "priority": 3
+      },
+      {
+        "type": "chair",
+        "sizeId": "chair",
+        "tags": [
+          "chair"
+        ],
+        "priority": 3
+      }
+    ],
+    "cafe": [
+      {
+        "type": "fridge",
+        "sizeId": "fridge",
+        "tags": [
+          "fridge",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "house_fridge",
+        "priority": 1
+      },
+      {
+        "type": "shop_counter",
+        "sizeId": "kitchen_counter",
+        "tags": [
+          "shop_counter"
+        ],
+        "priority": 1
+      },
+      {
+        "type": "shelf",
+        "sizeId": "shelf",
+        "tags": [
+          "shelf",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "shop_shelf",
+        "priority": 2
+      }
+    ],
+    "motel": [
+      {
+        "type": "fridge",
+        "sizeId": "fridge",
+        "tags": [
+          "fridge",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "house_fridge",
+        "priority": 1
+      },
+      {
+        "type": "cupboard",
+        "sizeId": "cupboard",
+        "tags": [
+          "cupboard",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "house_cupboard",
+        "priority": 1
+      },
+      {
+        "type": "bed",
+        "sizeId": "bed",
+        "tags": [
+          "bed",
+          "sleepable"
+        ],
+        "priority": 1
+      },
+      {
+        "type": "bed",
+        "sizeId": "bed",
+        "tags": [
+          "bed",
+          "sleepable"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "bed",
+        "sizeId": "bed",
+        "tags": [
+          "bed",
+          "sleepable"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "wardrobe",
+        "sizeId": "wardrobe",
+        "tags": [
+          "wardrobe",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "house_cupboard",
+        "priority": 2
+      },
+      {
+        "type": "desk",
+        "sizeId": "desk",
+        "tags": [
+          "desk"
+        ],
+        "priority": 3
+      },
+      {
+        "type": "rug",
+        "sizeId": "rug",
+        "tags": [
+          "rug"
+        ],
+        "nonBlocking": true,
+        "priority": 4
+      }
+    ],
+    "hardware": [
+      {
+        "type": "shelf",
+        "sizeId": "shelf",
+        "tags": [
+          "shelf",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "hardware_crate",
+        "priority": 1
+      },
+      {
+        "type": "shelf",
+        "sizeId": "shelf",
+        "tags": [
+          "shelf",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "hardware_crate",
+        "priority": 1
+      },
+      {
+        "type": "crate",
+        "sizeId": "crate",
+        "tags": [
+          "crate",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "hardware_crate",
+        "priority": 1
+      },
+      {
+        "type": "crate",
+        "sizeId": "crate",
+        "tags": [
+          "crate",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "hardware_crate",
+        "priority": 2
+      },
+      {
+        "type": "shop_counter",
+        "sizeId": "kitchen_counter",
+        "tags": [
+          "shop_counter"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "desk",
+        "sizeId": "desk",
+        "tags": [
+          "desk"
+        ],
+        "priority": 3
+      }
+    ],
+    "garage": [
+      {
+        "type": "shelf",
+        "sizeId": "shelf",
+        "tags": [
+          "shelf",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "hardware_crate",
+        "priority": 1
+      },
+      {
+        "type": "crate",
+        "sizeId": "crate",
+        "tags": [
+          "crate",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "hardware_crate",
+        "priority": 1
+      },
+      {
+        "type": "crate",
+        "sizeId": "crate",
+        "tags": [
+          "crate",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "hardware_crate",
+        "priority": 2
+      },
+      {
+        "type": "desk",
+        "sizeId": "desk",
+        "tags": [
+          "desk"
+        ],
+        "priority": 2
+      }
+    ],
+    "gas_station": [
+      {
+        "type": "fridge",
+        "sizeId": "fridge",
+        "tags": [
+          "fridge",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "house_fridge",
+        "priority": 1
+      },
+      {
+        "type": "shelf",
+        "sizeId": "shelf",
+        "tags": [
+          "shelf",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "shop_shelf",
+        "priority": 1
+      },
+      {
+        "type": "shelf",
+        "sizeId": "shelf",
+        "tags": [
+          "shelf",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "shop_shelf",
+        "priority": 2
+      },
+      {
+        "type": "shop_counter",
+        "sizeId": "kitchen_counter",
+        "tags": [
+          "shop_counter"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "crate",
+        "sizeId": "crate",
+        "tags": [
+          "crate",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "hardware_crate",
+        "priority": 3
+      }
+    ],
+    "shop": [
+      {
+        "type": "shelf",
+        "sizeId": "shelf",
+        "tags": [
+          "shelf",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "shop_shelf",
+        "priority": 1
+      },
+      {
+        "type": "fridge",
+        "sizeId": "fridge",
+        "tags": [
+          "fridge",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "house_fridge",
+        "priority": 1
+      },
+      {
+        "type": "shop_counter",
+        "sizeId": "kitchen_counter",
+        "tags": [
+          "shop_counter"
+        ],
+        "priority": 2
+      }
+    ],
+    "hospital": [
+      {
+        "type": "medical_cabinet",
+        "sizeId": "cupboard",
+        "tags": [
+          "medical_cabinet",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "medical_cabinet",
+        "priority": 1
+      },
+      {
+        "type": "medical_cabinet",
+        "sizeId": "cupboard",
+        "tags": [
+          "medical_cabinet",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "medical_cabinet",
+        "priority": 1
+      },
+      {
+        "type": "medical_cabinet",
+        "sizeId": "cupboard",
+        "tags": [
+          "medical_cabinet",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "medical_cabinet",
+        "priority": 1
+      },
+      {
+        "type": "medical_cabinet",
+        "sizeId": "cupboard",
+        "tags": [
+          "medical_cabinet",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "medical_cabinet",
+        "priority": 2
+      },
+      {
+        "type": "hospital_bed",
+        "sizeId": "hospital_bed",
+        "tags": [
+          "hospital_bed",
+          "sleepable"
+        ],
+        "priority": 1
+      },
+      {
+        "type": "hospital_bed",
+        "sizeId": "hospital_bed",
+        "tags": [
+          "hospital_bed",
+          "sleepable"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "hospital_bed",
+        "sizeId": "hospital_bed",
+        "tags": [
+          "hospital_bed",
+          "sleepable"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "desk",
+        "sizeId": "desk",
+        "tags": [
+          "desk"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "chair",
+        "sizeId": "chair",
+        "tags": [
+          "chair"
+        ],
+        "priority": 3
+      },
+      {
+        "type": "fridge",
+        "sizeId": "fridge",
+        "tags": [
+          "fridge",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "medical_cabinet",
+        "priority": 3
+      }
+    ],
+    "police": [
+      {
+        "type": "weapon_locker",
+        "sizeId": "locker",
+        "tags": [
+          "weapon_locker",
+          "locker",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "police_weapon_locker",
+        "priority": 1
+      },
+      {
+        "type": "locker",
+        "sizeId": "locker",
+        "tags": [
+          "locker",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "police_locker",
+        "priority": 1
+      },
+      {
+        "type": "locker",
+        "sizeId": "locker",
+        "tags": [
+          "locker",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "police_locker",
+        "priority": 1
+      },
+      {
+        "type": "locker",
+        "sizeId": "locker",
+        "tags": [
+          "locker",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "police_locker",
+        "priority": 2
+      },
+      {
+        "type": "desk",
+        "sizeId": "desk",
+        "tags": [
+          "desk"
+        ],
+        "priority": 1
+      },
+      {
+        "type": "desk",
+        "sizeId": "desk",
+        "tags": [
+          "desk"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "desk",
+        "sizeId": "desk",
+        "tags": [
+          "desk"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "chair",
+        "sizeId": "chair",
+        "tags": [
+          "chair"
+        ],
+        "priority": 3
+      },
+      {
+        "type": "chair",
+        "sizeId": "chair",
+        "tags": [
+          "chair"
+        ],
+        "priority": 3
+      }
+    ],
+    "barracks": [
+      {
+        "type": "locker",
+        "sizeId": "locker",
+        "tags": [
+          "locker",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "army_locker",
+        "priority": 1
+      },
+      {
+        "type": "locker",
+        "sizeId": "locker",
+        "tags": [
+          "locker",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "army_locker",
+        "priority": 1
+      },
+      {
+        "type": "bed",
+        "sizeId": "bed",
+        "tags": [
+          "bed",
+          "sleepable"
+        ],
+        "priority": 1
+      },
+      {
+        "type": "bed",
+        "sizeId": "bed",
+        "tags": [
+          "bed",
+          "sleepable"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "bed",
+        "sizeId": "bed",
+        "tags": [
+          "bed",
+          "sleepable"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "bed",
+        "sizeId": "bed",
+        "tags": [
+          "bed",
+          "sleepable"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "table",
+        "sizeId": "table",
+        "tags": [
+          "table"
+        ],
+        "priority": 3
+      }
+    ],
+    "armoury": [
+      {
+        "type": "weapon_rack",
+        "sizeId": "weapon_rack",
+        "tags": [
+          "weapon_rack",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "army_weapon_rack",
+        "priority": 1
+      },
+      {
+        "type": "weapon_rack",
+        "sizeId": "weapon_rack",
+        "tags": [
+          "weapon_rack",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "army_weapon_rack",
+        "priority": 1
+      },
+      {
+        "type": "ammo_crate",
+        "sizeId": "ammo_crate",
+        "tags": [
+          "ammo_crate",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "army_ammo_crate",
+        "locked": true,
+        "priority": 1
+      },
+      {
+        "type": "ammo_crate",
+        "sizeId": "ammo_crate",
+        "tags": [
+          "ammo_crate",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "army_ammo_crate",
+        "locked": true,
+        "priority": 2
+      },
+      {
+        "type": "locker",
+        "sizeId": "locker",
+        "tags": [
+          "locker",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "army_locker",
+        "priority": 2
+      }
+    ],
+    "warehouse": [
+      {
+        "type": "crate",
+        "sizeId": "crate",
+        "tags": [
+          "crate",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "warehouse_crate",
+        "priority": 1
+      },
+      {
+        "type": "crate",
+        "sizeId": "crate",
+        "tags": [
+          "crate",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "warehouse_crate",
+        "priority": 1
+      },
+      {
+        "type": "crate",
+        "sizeId": "crate",
+        "tags": [
+          "crate",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "warehouse_crate",
+        "priority": 1
+      },
+      {
+        "type": "shelf",
+        "sizeId": "shelf",
+        "tags": [
+          "shelf",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "warehouse_crate",
+        "priority": 2
+      },
+      {
+        "type": "shelf",
+        "sizeId": "shelf",
+        "tags": [
+          "shelf",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "warehouse_crate",
+        "priority": 2
+      },
+      {
+        "type": "shelf",
+        "sizeId": "shelf",
+        "tags": [
+          "shelf",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "hardware_crate",
+        "priority": 2
+      },
+      {
+        "type": "desk",
+        "sizeId": "desk",
+        "tags": [
+          "desk"
+        ],
+        "priority": 3
+      }
+    ],
+    "town_hall": [
+      {
+        "type": "desk",
+        "sizeId": "desk",
+        "tags": [
+          "desk"
+        ],
+        "priority": 1
+      },
+      {
+        "type": "cupboard",
+        "sizeId": "cupboard",
+        "tags": [
+          "cupboard",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "civic_cupboard",
+        "priority": 1
+      },
+      {
+        "type": "chair",
+        "sizeId": "chair",
+        "tags": [
+          "chair"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "bench",
+        "sizeId": "bench",
+        "tags": [
+          "bench"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "rug",
+        "sizeId": "rug",
+        "tags": [
+          "rug"
+        ],
+        "nonBlocking": true,
+        "priority": 4
+      }
+    ],
+    "church": [
+      {
+        "type": "bench",
+        "sizeId": "bench",
+        "tags": [
+          "bench"
+        ],
+        "priority": 1
+      },
+      {
+        "type": "bench",
+        "sizeId": "bench",
+        "tags": [
+          "bench"
+        ],
+        "priority": 1
+      },
+      {
+        "type": "bench",
+        "sizeId": "bench",
+        "tags": [
+          "bench"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "bench",
+        "sizeId": "bench",
+        "tags": [
+          "bench"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "desk",
+        "sizeId": "desk",
+        "tags": [
+          "desk"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "cupboard",
+        "sizeId": "cupboard",
+        "tags": [
+          "cupboard",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "civic_cupboard",
+        "priority": 2
+      },
+      {
+        "type": "rug",
+        "sizeId": "rug",
+        "tags": [
+          "rug"
+        ],
+        "nonBlocking": true,
+        "priority": 4
+      }
+    ],
+    "civic": [
+      {
+        "type": "desk",
+        "sizeId": "desk",
+        "tags": [
+          "desk"
+        ],
+        "priority": 1
+      },
+      {
+        "type": "bench",
+        "sizeId": "bench",
+        "tags": [
+          "bench"
+        ],
+        "priority": 2
+      },
+      {
+        "type": "cupboard",
+        "sizeId": "cupboard",
+        "tags": [
+          "cupboard",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "civic_cupboard",
+        "priority": 2
+      }
+    ],
+    "watchtower": [
+      {
+        "type": "crate",
+        "sizeId": "ammo_crate",
+        "tags": [
+          "ammo_crate",
+          "lootable",
+          "container"
+        ],
+        "lootTable": "army_locker",
+        "priority": 1
+      }
+    ]
+  },
+  "mapColors": {
+    "terrain": {
+      "jungle": "#1c4e28",
+      "forest_edge": "#46824b",
+      "lawn": "#96c878",
+      "yard": "#b9dc8c",
+      "park": "#78be78",
+      "road": "#46484e",
+      "roadDash": "#e2c856",
+      "sidewalk": "#bebeb9",
+      "park_lot": "#787d87",
+      "graveyard": "#969696",
+      "army_ground": "#969b82",
+      "pad": "#5a5f69",
+      "padRing": "#d2d2d7",
+      "padMark": "#20242c",
+      "water": "#5aa0dc"
+    },
+    "objects": {
+      "buildingDefault": "#d4a373",
+      "doorBar": "#78320a",
+      "army_wall": "#465037",
+      "army_gate": "#28a046",
+      "tree_small": "#2b6e35",
+      "tree_medium": "#1e5c2c",
+      "tree_large": "#144220",
+      "treeTrunk": "#5c4028",
+      "bush": "#2e6e32",
+      "streetlamp": "#fff078",
+      "lampPole": "#59626e",
+      "sedan": "#d23c3c",
+      "ambulance": "#f0f4f8",
+      "police_car": "#2c5282",
+      "pickup": "#c05621",
+      "army_truck": "#3b593b",
+      "doorLocked": "#c53030",
+      "windowGlass": "#63b3ed",
+      "well": "#718096",
+      "wellRoof": "#8b5a2b",
+      "water_filter": "#38b2ac"
+    },
+    "floors": {
+      "maple_house": "#c9a87c",
+      "house": "#bfa07a",
+      "hospital": "#dce8ee",
+      "police": "#9aa7b8",
+      "shop": "#cfc6b4",
+      "civic": "#c4b6a6",
+      "warehouse": "#8e8a84",
+      "army": "#8b927c",
+      "default": "#b5afa4"
+    },
+    "furniture": {
+      "bed": "#5c85b8",
+      "hospital_bed": "#e2eef5",
+      "sofa": "#6b5b95",
+      "fridge": "#e8eef2",
+      "shelf": "#9c6b3b",
+      "cupboard": "#8c5a32",
+      "medical_cabinet": "#81e6d9",
+      "wardrobe": "#6e472b",
+      "locker": "#64748b",
+      "weapon_locker": "#3b5998",
+      "desk": "#a06d3c",
+      "table": "#b07c49",
+      "chair": "#7d5533",
+      "bench": "#7f5539",
+      "kitchen_counter": "#d6cfc2",
+      "shop_counter": "#c7b99e",
+      "weapon_rack": "#4a5d3f",
+      "ammo_crate": "#556b2f",
+      "team_stash": "#d69e2e",
+      "crate": "#a87943",
+      "rug": "#9b2c2c"
+    }
+  },
+  "render": {
+    "maxPixelRatio": 2,
+    "fov": 55,
+    "near": 0.2,
+    "far": 600,
+    "groundSizeM": 192,
+    "groundColor": "#3b5e3c",
+    "skyColor": "#87b8de",
+    "furnitureCullDistanceM": 30
+  },
+  "overlays": {
+    "gridStepM": 1,
+    "gridMajorStepM": 5,
+    "gridMinorColor": "#b8d6b8",
+    "gridMajorColor": "#f4f9d2",
+    "gridMinorOpacity": 0.35,
+    "gridMajorOpacity": 0.72,
+    "gridYOffset": 0.015,
+    "navWalkableColor": "#48bb78",
+    "navBlockedColor": "#f56565",
+    "navOpacity": 0.34,
+    "navYOffset": 0.04,
+    "pathColor": "#ffd166",
+    "pathYOffset": 0.18,
+    "volumeWallColor": "#63b3ed",
+    "volumeRoofColor": "#f6ad55",
+    "volumePropColor": "#fc8181",
+    "ipColor": "#f6e05e",
+    "ipYOffset": 0.14
+  },
+  "scaleCheck": {
+    "sampleOrigin": [
+      94,
+      96
+    ],
+    "sedanColor": "#d9534f",
+    "figureColor": "#ffd166",
+    "figureAccent": "#2b6cb0",
+    "wireColor": "#63e6be",
+    "figureOffsetZ": -2.2
+  },
+  "lighting": {
+    "ambientColor": "#ffffff",
+    "ambientIntensity": 0.95,
+    "sunColor": "#fff4d6",
+    "sunIntensity": 1.35,
+    "sunPosition": [
+      60,
+      90,
+      45
+    ],
+    "nightMinAmbient": 0.34,
+    "sunArcRadiusM": 115,
+    "sunMaxHeightM": 96,
+    "moonHeightM": 68,
+    "keyframes": [
+      {
+        "hour": 0.0,
+        "sky": "#131e36",
+        "ambient": "#4e6b9e",
+        "ambientIntensity": 0.36,
+        "sun": "#8bb0e8",
+        "sunIntensity": 0.42
+      },
+      {
+        "hour": 5.5,
+        "sky": "#1a2947",
+        "ambient": "#5672a6",
+        "ambientIntensity": 0.38,
+        "sun": "#94b4e6",
+        "sunIntensity": 0.4
+      },
+      {
+        "hour": 6.8,
+        "sky": "#e8a174",
+        "ambient": "#ffd7b8",
+        "ambientIntensity": 0.7,
+        "sun": "#ffae70",
+        "sunIntensity": 0.98
+      },
+      {
+        "hour": 8.2,
+        "sky": "#87b8de",
+        "ambient": "#f7fbff",
+        "ambientIntensity": 0.92,
+        "sun": "#fff3d4",
+        "sunIntensity": 1.32
+      },
+      {
+        "hour": 12.5,
+        "sky": "#7bb4e6",
+        "ambient": "#ffffff",
+        "ambientIntensity": 0.98,
+        "sun": "#fff9eb",
+        "sunIntensity": 1.4
+      },
+      {
+        "hour": 17.2,
+        "sky": "#9bc0df",
+        "ambient": "#ffefd6",
+        "ambientIntensity": 0.88,
+        "sun": "#ffe0a8",
+        "sunIntensity": 1.22
+      },
+      {
+        "hour": 18.8,
+        "sky": "#d97b4a",
+        "ambient": "#ffb88a",
+        "ambientIntensity": 0.62,
+        "sun": "#ff884d",
+        "sunIntensity": 0.92
+      },
+      {
+        "hour": 20.2,
+        "sky": "#16233d",
+        "ambient": "#4e6b9e",
+        "ambientIntensity": 0.36,
+        "sun": "#8bb0e8",
+        "sunIntensity": 0.42
+      },
+      {
+        "hour": 24.0,
+        "sky": "#131e36",
+        "ambient": "#4e6b9e",
+        "ambientIntensity": 0.36,
+        "sun": "#8bb0e8",
+        "sunIntensity": 0.42
+      }
+    ]
+  },
+  "camera": {
+    "homeTarget": [
+      96.25,
+      0,
+      95.4
+    ],
+    "homeDistance": 38,
+    "homeYaw": 0.35,
+    "homePitch": 0.68,
+    "minDistance": 3.5,
+    "maxDistance": 210,
+    "minPitch": 0.16,
+    "maxPitch": 1.38,
+    "panSpeed": 0.0018,
+    "rotateSpeed": 0.005,
+    "zoomSpeed": 0.0015,
+    "damping": 10,
+    "keyPanSpeed": 36,
+    "smoothTime": 0.14,
+    "targetY": 0.5,
+    "clampMarginM": 0.3,
+    "minCameraYM": 0.8,
+    "follow": {
+      "backM": 2.6,
+      "upM": 1.7,
+      "sideM": 0.5,
+      "lookAheadM": 2,
+      "smoothTime": 0.12,
+      "fov": 60,
+      "minBackM": 1.2,
+      "maxBackM": 8,
+      "recenterSec": 2,
+      "minPitch": -0.35,
+      "maxPitch": 0.85,
+      "indoorMaxBackM": 1.55,
+      "indoorCeilingClearM": 0.35,
+      "deathHoldSec": 3,
+      "indoorDollhouse": {
+        "backM": 5.8,
+        "heightM": 5.4,
+        "pitchDeg": 45,
+        "fadeOpacity": 0.18,
+        "scanIntervalRealSec": 0.2
+      }
+    },
+    "story": {
+      "evalIntervalRealSec": 0.5,
+      "minHoldRealSec": 4.0,
+      "manualPauseRealSec": 10.0,
+      "idleRotateRealSec": 24.0,
+      "hardCutDistM": 25.0,
+      "logMaxLines": 300,
+      "shots": {
+        "wide": {
+          "backM": 6.2,
+          "heightM": 4.2,
+          "pitch": 0.42,
+          "sideM": 0.0
+        },
+        "overShoulder": {
+          "backM": 2.4,
+          "heightM": 1.65,
+          "pitch": 0.12,
+          "sideM": 0.65
+        },
+        "midLow": {
+          "backM": 2.1,
+          "heightM": 1.15,
+          "pitch": -0.08,
+          "sideM": 0.45
+        }
+      }
+    },
+    "fight": {
+      "heightsM": [
+        0.7,
+        1.3,
+        2.4
+      ],
+      "holdAfterRealSec": 2.0,
+      "indoorHeightM": 5.8,
+      "chaseEngageM": 14.0,
+      "orbitAmpRad": 0.14,
+      "orbitSpeedRad": 0.26
+    },
+    "storyShots": {
+      "twoShotHeightsM": [
+        1.1,
+        1.55,
+        2.35
+      ],
+      "indoorHeightM": 5.8,
+      "nightOrbitRadiusM": 22.0,
+      "nightOrbitHeightM": 16.5,
+      "nightOrbitSpeedRad": 0.08,
+      "heliDistM": 15.5,
+      "heliHeightOffsetM": 6.5
+    }
+  },
+  "bots": {
+    "count": 4,
+    "walkSpeedMps": 2.4,
+    "runSpeedThreshold": 2.5,
+    "closedDoorCost": 2.5,
+    "radiusM": 0.35,
+    "maxHp": 100,
+    "maxSlots": 8,
+    "maxStack": 10,
+    "actionCooldownSec": 0.45,
+    "woodPerTree": 2,
+    "eatHealHp": 15,
+    "drinkHealHp": 5,
+    "longPressMs": 450,
+    "colors": [
+      "#ff7a8a",
+      "#68e8b8",
+      "#ffd966",
+      "#7aa7ff"
+    ],
+    "names": [
+      "Bot 1",
+      "Bot 2",
+      "Bot 3",
+      "Bot 4"
+    ],
+    "startingItems": [
+      {
+        "item": "empty_bottle",
+        "qty": 1
+      },
+      {
+        "item": "food",
+        "qty": 1
+      },
+      {
+        "item": "wood",
+        "qty": 1
+      }
+    ],
+    "runSpeedMps": 3.0,
+    "bandageHealHp": 30,
+    "doorClearMarginM": 0.15,
+    "chopSec": 540
+  },
+  "needs": {
+    "hungerPerGameHour": 2,
+    "thirstPerGameHour": 6,
+    "energyPerGameHour": 3,
+    "fearDecayPerGameHour": 20,
+    "starveHpPerGameHour": 5,
+    "lowAt": 30,
+    "criticalAt": 10,
+    "restPerGameHour": 20,
+    "fearPerZombieSeen": 60
+  },
+  "memory": {
+    "scanEveryGameSec": 30,
+    "staleGameHours": 48,
+    "maxEntries": 300,
+    "maxNoises": 20
+  },
+  "brain": {
+    "default": "needs",
+    "rethinkEveryGameSec": 120,
+    "exploreRadiusM": 60,
+    "maxRetries": 2,
+    "avoidSec": 1800,
+    "restUntil": 90,
+    "fleeDistM": 20,
+    "barricadeWood": 2,
+    "fightDistM": 12,
+    "fleeHp": 35,
+    "maxZombiesToFight": 2,
+    "escapeDoorThreatM": 4.5,
+    "escapeMinAwayM": 2.0,
+    "exploreMinTiles": 4,
+    "hideBreakNeedAt": 10,
+    "hideBreakSafeM": 12,
+    "hideBreakRecentSec": 120,
+    "fightWhenBittenSec": 720,
+    "meleeFightMaxZombies": 1,
+    "gunFightMaxZombies": 3,
+    "fightMinWeaponValue": 2,
+    "restProactiveAt": 45,
+    "restProactiveAtNight": 60,
+    "danger": {
+      "enterM": 12,
+      "chaseEnterM": 20,
+      "exitM": 25,
+      "clockSec": 300,
+      "indoorKeepM": 20,
+      "staleExtraSec": 30,
+      "chaseWaitSec": 1200,
+      "chaseWaitCapSec": 2520,
+      "chaseWaitDayCapSec": 6900
+    },
+    "ladder": {
+      "gunCloseKeepFightM": 3.5,
+      "closeShelterDoorAtNight": true,
+      "hpCriticalAt": 25,
+      "hpLowAt": 60,
+      "shelterHour": 19,
+      "shelterLeadHours": 1,
+      "maxTierSwitchesPerHour": 6,
+      "guardedTargetM": 12,
+      "commitMinTicks": 10
+    },
+    "needCommit": {
+      "enabled": true,
+      "satisfiedAbove": 25,
+      "breakAttackRangeM": 2.0,
+      "recommitQuietGameSec": 120,
+      "maxCommitGameSec": 1800
+    },
+    "woodGuessPerDay": 3,
+    "keepEmptyBottles": 3,
+    "weaponChoice": {
+      "enabled": true,
+      "afterFlees": 2,
+      "windowGameSec": 36000,
+      "repeatAfterGameSec": 28800,
+      "maxDistM": 150
+    }
+  },
+  "world": {
+    "doorsClosedAtStart": 0.5
+  },
+  "zombies": {
+    "count": 6,
+    "walkSpeedMps": 1.0,
+    "chaseSpeedMps": 2.2,
+    "wanderRadiusM": 30,
+    "noticeSec": 1.5,
+    "replanSec": 2,
+    "attackRangeM": 1.1,
+    "damage": 8,
+    "attackEverySec": 1.5,
+    "loseAfterSec": 20,
+    "minSpawnDistM": 40,
+    "hp": 100,
+    "radiusM": 0.35,
+    "barricadeDamage": 15,
+    "fearOnBite": 20,
+    "failedOpeningSec": 12,
+    "flipLimit": 4,
+    "flipWindowSec": 10,
+    "ignoreTargetSec": 8
+  },
+  "combat": {
+    "meleeRangeM": 1.4,
+    "weapons": {
+      "fists": {
+        "damage": 8,
+        "cooldownSec": 1.0,
+        "rangeM": 1.4,
+        "hitChance": 1.0,
+        "ammo": null
+      },
+      "bat": {
+        "damage": 25,
+        "cooldownSec": 1.0,
+        "rangeM": 1.4,
+        "hitChance": 1.0,
+        "ammo": null
+      },
+      "fire_axe": {
+        "damage": 40,
+        "cooldownSec": 1.3,
+        "rangeM": 1.4,
+        "hitChance": 1.0,
+        "ammo": null
+      },
+      "pistol": {
+        "damage": 35,
+        "cooldownSec": 0.6,
+        "rangeM": 25,
+        "hitChance": 0.7,
+        "ammo": "pistol_ammo"
+      },
+      "shotgun": {
+        "damage": 70,
+        "cooldownSec": 1.2,
+        "rangeM": 10,
+        "hitChance": 0.85,
+        "ammo": "shotgun_ammo"
+      },
+      "rifle": {
+        "damage": 60,
+        "cooldownSec": 1.0,
+        "rangeM": 45,
+        "hitChance": 0.8,
+        "ammo": "rifle_ammo"
+      }
+    },
+    "armour": {
+      "police_vest": 0.3,
+      "military_armour": 0.5
+    }
+  },
+  "fence": {
+    "woodPerSegment": 2,
+    "upgradeCost": 2,
+    "hostileDistM": 3.2,
+    "order": [
+      "wood",
+      "concrete",
+      "steel"
+    ],
+    "hp": {
+      "wood": 60,
+      "concrete": 120,
+      "steel": 200
+    },
+    "buildSec": {
+      "wood": 540,
+      "concrete": 540,
+      "steel": 540
+    },
+    "colors": {
+      "wood": "#a67c52",
+      "concrete": "#a0aec0",
+      "steel": "#4a5568",
+      "damaged": "#6b4423",
+      "gate": "#5c3d24",
+      "gatePost": "#3d2817"
+    },
+    "minGates": 2,
+    "roadLookTiles": 8
+  },
+  "lampMood": {
+    "litCount": 5,
+    "minSpacingM": 30,
+    "seedSalt": 4099,
+    "color": "#ffb866",
+    "headColor": "#ffe2a8",
+    "intensity": 18,
+    "distance": 18,
+    "decay": 1.6,
+    "headRadiusM": 0.24,
+    "fadeInStartHour": 17.5,
+    "fadeInEndHour": 19.5,
+    "fadeOutStartHour": 5.5,
+    "fadeOutEndHour": 7.5
+  },
+  "clutter": {
+    "density": 1.0,
+    "maxDensity": 3.0,
+    "seedSalt": 7919,
+    "maxInstances": 450,
+    "maxWrecks": 8,
+    "minWreckSpacingM": 6,
+    "keepClearDoorTiles": 2,
+    "decalYMin": 0.015,
+    "decalYMax": 0.028,
+    "wreckMaxTiltRad": 0.08,
+    "wreckTintHex": "#66625a",
+    "maxDrawCalls": 20,
+    "types": {
+      "trashBags": {
+        "count": 48,
+        "prob": 0.14,
+        "scaleMin": 0.8,
+        "scaleMax": 1.2
+      },
+      "litter": {
+        "count": 110,
+        "prob": 0.28,
+        "scaleMin": 0.16,
+        "scaleMax": 0.3
+      },
+      "tippedBins": {
+        "count": 28,
+        "prob": 0.09,
+        "scaleMin": 0.9,
+        "scaleMax": 1.05
+      },
+      "cratesPallets": {
+        "count": 32,
+        "prob": 0.12,
+        "scaleMin": 0.9,
+        "scaleMax": 1.1
+      },
+      "tires": {
+        "count": 30,
+        "prob": 0.1,
+        "scaleMin": 0.9,
+        "scaleMax": 1.1
+      },
+      "rubble": {
+        "count": 44,
+        "prob": 0.12,
+        "scaleMin": 0.85,
+        "scaleMax": 1.2
+      },
+      "carDebris": {
+        "count": 26,
+        "prob": 0.08,
+        "scaleMin": 0.9,
+        "scaleMax": 1.2
+      },
+      "barriers": {
+        "count": 16,
+        "prob": 0.06,
+        "scaleMin": 0.95,
+        "scaleMax": 1.05
+      },
+      "bloodStains": {
+        "count": 38,
+        "prob": 0.1,
+        "scale1Min": 0.3,
+        "scale1Max": 0.5,
+        "scale23Min": 0.4,
+        "scale23Max": 0.7
+      },
+      "wrecks": {
+        "count": 6,
+        "prob": 0.08,
+        "debrisPerWreck": 2
+      }
+    }
+  },
+  "ai": {
+    "storageKey": "zombieSim_aiSettings_v1",
+    "defaultProvider": "groq",
+    "providers": {
+      "deepseek": {
+        "label": "DeepSeek",
+        "defaultModel": "deepseek-chat",
+        "endpoint": "https://api.deepseek.com/chat/completions"
+      },
+      "groq": {
+        "label": "Groq",
+        "defaultModel": "qwen/qwen3.8-27b",
+        "endpoint": "https://api.groq.com/openai/v1/chat/completions"
+      },
+      "openrouter": {
+        "label": "OpenRouter",
+        "defaultModel": "anthropic/claude-3.5-haiku",
+        "endpoint": "https://openrouter.ai/api/v1/chat/completions"
+      }
+    },
+    "defaultBotId": "bot1",
+    "maxRemembered": 20,
+    "maxNoises": 5,
+    "timeoutMs": 15000,
+    "temperature": 0.2,
+    "maxTokens": 120,
+    "jsonMode": true,
+    "minGapRealSec": 20,
+    "backoffBaseSec": 30,
+    "backoffMaxSec": 300,
+    "decisionLogMax": 200,
+    "logMax": 500,
+    "replanCooldownGameSec": 7200
+  },
+  "debug": {
+    "failTraceMaxLines": 400,
+    "failTraceSampleEveryGameSec": 3600,
+    "failTraceLastLogs": 30,
+    "aiDebugMaxLines": 600,
+    "aiPromptMaxChars": 3000,
+    "aiPromptHistoryMax": 3,
+    "moveFailLogMax": 80,
+    "failTraceMaxLinesPerCheck": 120,
+    "pinDiagMax": 20
+  },
+  "save": {
+    "storageKey": "zombieSim_runSave_v1",
+    "dbName": "zombieSim_runs_v1",
+    "everyRealSec": 30
+  },
+  "values": {
+    "base": {
+      "fists": 0,
+      "bat": 2,
+      "fire_axe": 3,
+      "pistol": 6,
+      "shotgun": 7,
+      "rifle": 9,
+      "grenade": 6,
+      "bandage": 3,
+      "antibiotics": 10,
+      "food": 3,
+      "water_bottle": 3,
+      "empty_bottle": 1.5,
+      "wood": 1,
+      "concrete": 1.5,
+      "steel": 2,
+      "flashlight": 2,
+      "flare": 1,
+      "backpack": 5,
+      "pistol_ammo": 1,
+      "shotgun_ammo": 1,
+      "rifle_ammo": 1,
+      "police_vest": 5,
+      "military_armour": 8
+    },
+    "unknownBase": 1,
+    "ammoMatchBase": 4,
+    "ammoNoGunBase": 1,
+    "gunNoAmmoMult": 0.5,
+    "needMaxMult": 2.0,
+    "medicalNeedMult": 2.0,
+    "injuryNeedThreshold": 20,
+    "ownMult": [
+      1.0,
+      0.6,
+      0.3
+    ],
+    "upgradeGapMin": 3,
+    "upgradeGoalBaseScore": 32,
+    "upgradeGoalPerGap": 2,
+    "upgradeDistPenaltyPerTile": 0.08,
+    "foodRepWeight": 2.5,
+    "foodMenuTopK": 3,
+    "lookAroundSafeM": 8,
+    "lookAroundMaxContainers": 4,
+    "lookAroundMaxGameSec": 5400,
+    "lookAroundGoalScore": 38,
+    "nearbyTilesFromBase": 25,
+    "movingOneShotMaxSec": 0.5,
+    "placeRep": {
+      "police_station": {
+        "weapons": 0.9,
+        "ammo": 0.9,
+        "armour": 0.6,
+        "bestWeapon": "pistol",
+        "tier": "town"
+      },
+      "army_armoury": {
+        "weapons": 1.0,
+        "ammo": 1.0,
+        "armour": 1.0,
+        "bestWeapon": "rifle",
+        "tier": "army"
+      },
+      "army_barracks": {
+        "weapons": 0.7,
+        "ammo": 0.8,
+        "armour": 0.7,
+        "bestWeapon": "rifle",
+        "tier": "army"
+      },
+      "army_watchtower": {
+        "weapons": 0.5,
+        "ammo": 0.6,
+        "armour": 0.5,
+        "bestWeapon": "rifle",
+        "tier": "army"
+      },
+      "st_jude_hospital": {
+        "medical": 0.9,
+        "water": 0.3,
+        "tier": "town"
+      },
+      "pharmacy": {
+        "medical": 0.9,
+        "food": 0.2,
+        "water": 0.3,
+        "tier": "town"
+      },
+      "hardware_store": {
+        "weapons": 0.6,
+        "tools": 0.8,
+        "bestWeapon": "fire_axe",
+        "tier": "town"
+      },
+      "auto_garage": {
+        "weapons": 0.4,
+        "tools": 0.6,
+        "bestWeapon": "fire_axe",
+        "tier": "town"
+      },
+      "warehouse": {
+        "weapons": 0.4,
+        "food": 0.4,
+        "tools": 0.6,
+        "bestWeapon": "fire_axe",
+        "tier": "town"
+      },
+      "grocery": {
+        "food": 0.9,
+        "water": 0.6,
+        "tier": "town"
+      },
+      "diner": {
+        "food": 0.6,
+        "water": 0.3,
+        "tier": "town"
+      },
+      "cafe": {
+        "food": 0.6,
+        "water": 0.3,
+        "tier": "town"
+      },
+      "gas_station": {
+        "food": 0.4,
+        "water": 0.4,
+        "tools": 0.3,
+        "tier": "town"
+      },
+      "pineview_motel": {
+        "food": 0.3,
+        "water": 0.2,
+        "weapons": 0.2,
+        "tier": "town"
+      },
+      "town_hall": {
+        "food": 0.2,
+        "water": 0.3,
+        "tier": "town"
+      },
+      "church": {
+        "food": 0.2,
+        "water": 0.3,
+        "tier": "town"
+      },
+      "maple_house": {
+        "food": 0.4,
+        "water": 0.4,
+        "weapons": 0.2,
+        "tier": "home"
+      },
+      "house_1": {
+        "food": 0.4,
+        "weapons": 0.2,
+        "tier": "home"
+      },
+      "house_2": {
+        "food": 0.4,
+        "weapons": 0.2,
+        "tier": "home"
+      },
+      "house_3": {
+        "food": 0.4,
+        "weapons": 0.2,
+        "tier": "home"
+      },
+      "house_4": {
+        "food": 0.4,
+        "weapons": 0.2,
+        "tier": "home"
+      },
+      "house_5": {
+        "food": 0.4,
+        "weapons": 0.2,
+        "tier": "home"
+      },
+      "house_6": {
+        "food": 0.4,
+        "weapons": 0.2,
+        "tier": "home"
+      },
+      "house_7": {
+        "food": 0.4,
+        "weapons": 0.2,
+        "tier": "home"
+      },
+      "house_8": {
+        "food": 0.4,
+        "weapons": 0.2,
+        "tier": "home"
+      }
+    },
+    "gearTripMaxContainers": 6,
+    "gearTripMaxGameSec": 7200,
+    "gearTripGoalScore": 48,
+    "waterCarryMax": 4,
+    "waterKeepMin": 2,
+    "upgradeTargetMaxGameSec": 18000,
+    "nightNoNewLoot": true,
+    "drinkDirectFromSource": true,
+    "drinkDirectThirst": 40
+  },
+  "garden": {
+    "plotCount": 4,
+    "regrowDays": 3,
+    "yield": 3,
+    "firstRipeDays": 2,
+    "tendBoostPct": 20,
+    "tendCooldownSec": 3600,
+    "tendWish": 24
+  },
+  "projects": {
+    "forecastEveryGameHour": 1,
+    "woodBatchTarget": 10,
+    "stockDaysTarget": 3.0,
+    "waterDaysTarget": 1.5,
+    "secureHomeDonePct": 0.65,
+    "checkFenceMinPct": 50,
+    "threatMemoryHours": 6,
+    "secureHomeWeights": {
+      "home": 0.1,
+      "barricade": 0.3,
+      "fence": 0.6
+    },
+    "aiEventCallsPerDay": 2
+  },
+  "waves": {
+    "enabled": true,
+    "firstNight": 3,
+    "maxAliveToSpawn": 2,
+    "sizeByWeek": [
+      3,
+      4,
+      5,
+      6
+    ],
+    "maxAlive": 12,
+    "edgeMarginTiles": 6,
+    "hordes": {
+      "nights": [
+        7,
+        14,
+        21
+      ],
+      "sizes": [
+        6,
+        8,
+        10
+      ],
+      "maxAlive": 18
+    },
+    "siege": {
+      "firstNight": 26,
+      "lastNight": 29,
+      "size": 4,
+      "maxAlive": 14
+    }
+  },
+  "social": {
+    "aiCallsPerDayCap": 40,
+    "chatDistM": 5,
+    "chatAlertM": 12,
+    "chatPairCooldownGameSec": 7200,
+    "chatMaxPerDay": 6,
+    "chatTurnGameSec": 60,
+    "chatMaxWords": 12,
+    "meetingDistM": 15,
+    "meetingMaxPerDay": 3,
+    "meetingPostponeGameSec": 7200,
+    "shoutCooldownGameSec": 1800,
+    "diaryHour": 21,
+    "diaryMaxWords": 60,
+    "promiseDefaultHours": 12,
+    "smallEventFadeDays": 3,
+    "saveRadiusM": 10,
+    "chatLogMaxLines": 1500,
+    "bubbleRealSec": 4.5,
+    "spotlightBubbleRealSec": 8.0,
+    "spotlightFollowRealSec": 10.0,
+    "spotlightIdleRealSec": 10.0,
+    "spotlightMinScore": 5,
+    "trust": {
+      "gave": 8,
+      "keptPromise": 10,
+      "saved": 25,
+      "refused": -8,
+      "tookLast": -10,
+      "abandoned": -30,
+      "brokePromise": -15,
+      "brokePromiseDanger": -30
+    },
+    "drama": {
+      "death": 10,
+      "betrayal": 8,
+      "savedLife": 7,
+      "refusedAntibiotics": 7,
+      "goSolo": 6,
+      "bigFight": 5,
+      "bigPromiseKept": 3
+    },
+    "chatLockMaxGameSec": 300,
+    "chatResumeMaxDistM": 15,
+    "chatResumeMaxGameSec": 1800,
+    "chatResumeMax": 1,
+    "chatCloseMaxWords": 6,
+    "meetingVoteMaxWords": 8
+  },
+  "endgame": {
+    "helipadId": "helipad_hospital",
+    "fallbackHelipadId": "helipad_army",
+    "day": 30,
+    "arriveHour": 6,
+    "departHour": 8,
+    "escapeRadiusM": 6,
+    "aiAllowHour": 4,
+    "backupAllowHour": 5
+  },
+  "highlights": {
+    "maxEntries": 300,
+    "mergeWindowGameSec": 300,
+    "lootMinValue": 2
+  },
+  "autoClip": {
+    "enabledByDefault": false,
+    "includeLoot": true,
+    "fps": 24,
+    "videoBitsPerSecond": 3500000,
+    "tailSec": 2.0,
+    "deathTailSec": 3.0,
+    "lootClipSec": 5.5,
+    "waveHoldSec": 10.0,
+    "minValidChaseSec": 2.0,
+    "maxFightSec": 45,
+    "maxChatSec": 60,
+    "maxWaveSec": 30,
+    "maxHeliSec": 45,
+    "maxDeathSec": 15,
+    "overlayMode": "broadcast"
+  },
+  "cinema": {
+    "sfxEnabled": true,
+    "sfxVolume": 0.45,
+    "slowMoEnabled": true,
+    "slowMoScale": 0.35,
+    "slowMoSec": 1.25
+  }
+}
