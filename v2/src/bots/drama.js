@@ -130,6 +130,7 @@ export function createDramaTracker(config = null) {
     recordMoment, noteFightEvent, getSpotlightForDay, getAllSpotlights, getTopEventsForBotDay,
     shouldAutoFollow, triggerLiveSpotlight, tickSpotlight, formatSpotlightsSection,
     getActiveSpotlight: () => (activeSpotlight ? { ...activeSpotlight } : null),
+    getMoments: () => moments.map((m) => ({ ...m, botIds: [...(m.botIds || [])] })),
     serialize, restore,
   };
 }

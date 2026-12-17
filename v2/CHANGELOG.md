@@ -1,4 +1,10 @@
-# Changelog — Zombie Sim v2 (`v2.L3.19.0`)
+# Changelog — Zombie Sim v2 (`v2.L3.19.1`)
+
+## v2.L3.19.1 — Highlight Catalog & Cinematic Fight Camera
+- **Version bumped** to `v2.L3.19.1` (`src/version.js`, `data/settings.json`, `src/core/config.js`, `src/debug/worldCheck.js`, `CHANGELOG.md`, `FIX_REPORT.md`).
+- **Highlight Catalog (`src/record/highlights.js` NEW, `src/ui/highlightsPanel.js` NEW, `src/bots/drama.js`, `src/bots/needsSteps.js`, `src/bots/lookAround.js`, `src/bots/needCommit.js`, `src/ui/hud.js`, `src/camera/cameraRig.js`, `src/main.js`):** Pure data-only catalog (no video/MediaRecorder, zero gameplay impact) polling new `botLog` entries by `seq`, reading `drama.getMoments()`, and receiving nice-loot pickup notifications (`fire_axe`, `bat`, `pistol`, `shotgun`, `rifle`, `grenade`, and weapons with `values.base >= 2`; food/ammo/water ignored). Records kills, deaths, nice loot (with 2-min equip merge), drama, and endgame moments (horde/siege, helicopter landing, escape); merges duplicates within 5 game min (e.g. 3 kills -> count 3); caps at 300 newest entries; keeps all entries after run end; adds a mobile-friendly `⭐ Highlights` HUD button and drawer (All/Kills/Loot/Deaths/Drama filters, newest-first day groups, tap-to-jump camera + toast, pauses Story cam) and a key-free `== HIGHLIGHTS ==` Download Log section.
+- **Cinematic Fight Camera (`src/camera/fightCam.js` NEW, `src/camera/storyCam.js`, `src/camera/followCam.js`, `src/camera/followCamMath.js`, `src/main.js`, `data/settings.json`, `src/core/config.js`):** Pure math Story-mode fight camera framing both survivor and zombie side-on to their line looking at the midpoint (`y = 0.95`, distance `clamp(gap * 1.75 + 2.4, 4.8, 11.2)`), locking side per fight (flipping only when blocked and opposite side is clear), rotating outdoor heights `[0.7, 1.3, 2.4]` across fights (constant within a fight), deciding indoor/outdoor strictly from the fight midpoint (dollhouse `5.8 m` + locked clearest of 4 diagonal yaws indoors with `indoorView.js` cutaway), holding 2 s real time after the fight ends, and running v2 3D wall/roof checks (`segmentHitsBox3D` ray pull + `clampCameraPosition`) every frame after smoothing.
+- **Debug Toggles & World Checks (`src/debug/worldCheckL3Highlights.js` NEW, `src/debug/worldCheck.js`, `src/main.js`):** Added `?highlights=0`, `?fightcam=0`, and `?fightcam=debug` on-screen fight-cam readout; added light node-runnable checks `WC-L3-99..104`.
 
 ## v2.L3.19.0 — Part 2: Hordes, Siege, Day 30 Helicopter, End Screen, Raid Projects & Debug Time Jumps
 - **Version bumped** to `v2.L3.19.0` (`src/version.js`, `data/settings.json`, `src/core/config.js`, `src/bots/botLog.js`, `src/bots/botManager.js`, `src/debug/worldCheck.js`, `src/save/decisionLog.js`, `src/save/runSave.js`, test headers, `CHANGELOG.md`, `FIX_REPORT.md`).
@@ -574,5 +580,3 @@
 | `v2/src/world/worldIndex.js` | `52c4a3149bcebf46` |
 
 - v2.L2.10 fixes: an unarmed survivor near zombies indoors now hides instead of fist-fighting; flee also tries sideways angles near walls; WC-L2-33 now runs headless.
-
-

@@ -9,6 +9,7 @@ import { getTargetIp, canCloseDoor, isHideSafeToBreak } from './targetFinders.js
 import { resolveDangerConfig } from './dangerModel.js';
 import { avoid } from './avoidList.js';
 import { attack } from './combat.js';
+import { notifyHighlightPickup } from '../record/highlights.js';
 export function tryCloseDoorSafe(body, world, doorId, botLog) {
   if (!doorId) return false;
   { const t = world.getTime(); if ((body.doorCloseWaitUntil?.[doorId] ?? 0) > t.day * 24 + t.hourFloat) return false; } // still waiting after a blocked close
@@ -88,7 +89,7 @@ export function stockUpContainer(body, world, targetId, itemOrder, botLog, confi
       if (!makeRoomFor(body, world, item, config, { containerContents: contents }, botLog)) break;
       const r = pickUp(body, world, item, targetId);
       if (botLog) botLog.record(world.getTime(), body.id, 'pickUp', targetId, r);
-      if (!r.ok) break;
+      if (!r.ok) break; else notifyHighlightPickup(body.id, r.itemId, r.fromId, world);
       tookAny = true;
     }
   }

@@ -12,6 +12,7 @@ import { makeRoomFor } from './needsSteps.js';
 import { scoreContainerForSweep } from './placeRep.js';
 import { resolveDangerConfig } from './dangerModel.js';
 import { avoid, isAvoided } from './avoidList.js';
+import { notifyHighlightPickup } from '../record/highlights.js';
 
 const SINGLE_COPY_ITEMS = new Set([...WEAPON_ITEM_IDS, ...ARMOUR_ITEM_IDS, 'backpack', 'flashlight']);
 
@@ -235,7 +236,7 @@ export function executeLookAroundArrival(state, body, world, botLog, config, cfg
       if (!makeRoomFor(body, world, rec.item, config, { containerContents: liveCont }, botLog)) break;
       const pRes = pickUp(body, world, rec.item, g.targetId);
       if (botLog) botLog.record(world.getTime(), body.id, 'pickUp', g.targetId, pRes);
-      if (!pRes.ok) break;
+      if (!pRes.ok) break; else notifyHighlightPickup(body.id, pRes.itemId, pRes.fromId, world);
       tookAny = true;
     }
   }

@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.19.0',
+  version: 'v2.L3.19.1',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -168,13 +168,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
     },
     story: {
       evalIntervalRealSec: 0.5, minHoldRealSec: 4.0, manualPauseRealSec: 10.0, idleRotateRealSec: 24.0, hardCutDistM: 25.0, logMaxLines: 300,
-      shots: {
-        wide: { backM: 6.2, heightM: 4.2, pitch: 0.42, sideM: 0.0 },
-        overShoulder: { backM: 2.4, heightM: 1.65, pitch: 0.12, sideM: 0.65 },
-        midLow: { backM: 2.1, heightM: 1.15, pitch: -0.08, sideM: 0.45 },
-      },
+      shots: { wide: { backM: 6.2, heightM: 4.2, pitch: 0.42, sideM: 0.0 }, overShoulder: { backM: 2.4, heightM: 1.65, pitch: 0.12, sideM: 0.65 }, midLow: { backM: 2.1, heightM: 1.15, pitch: -0.08, sideM: 0.45 } },
     },
+    fight: { heightsM: [0.7, 1.3, 2.4], holdAfterRealSec: 2.0, indoorHeightM: 5.8 },
   },
+  highlights: { maxEntries: 300, mergeWindowGameSec: 300, lootMinValue: 2 },
   world: {
     doorsClosedAtStart: 0.5,
   },
@@ -396,5 +394,3 @@ function deepMerge(base, override) {
 export function createConfig(rawSettings = {}) {
   return deepMerge(DEFAULT_SETTINGS, rawSettings);
 }
-
-

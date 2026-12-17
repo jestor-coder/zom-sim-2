@@ -4,6 +4,7 @@
 // never touching gameplay, RNG, or recorder files. Zero Three.js, zero DOM, zero window.
 
 import { formatClockStamp } from '../bots/botLog.js';
+import { findFightPair } from './fightCam.js';
 
 const DEFAULT_SHOTS = Object.freeze({
   wide: { backM: 6.2, heightM: 4.2, pitch: 0.42, sideM: 0.0 },
@@ -30,7 +31,7 @@ export function resolveStoryConfig(config = null) {
 }
 
 // === CREATE_STORY_CAM ===
-export function createStoryCam({ config = null, followCam = null, clock = null } = {}) {
+export function createStoryCam({ config = null, followCam = null, clock = null, fightCam = null } = {}) {
   const cfg = resolveStoryConfig(config);
   let enabled = false;
   let usedEver = false;
@@ -42,6 +43,7 @@ export function createStoryCam({ config = null, followCam = null, clock = null }
   const queuedEvents = [];
   const prevBotSnap = new Map();
   const shotLog = [];
+  const latestFrame = { nowMs: 0, bots: [], zombies: [], botManager: null, volumes: [], buildings: [], tileSizeM: 2 };
 
   function logShot(subjectId, shotType, reason, timeInfo = null) {
     const stamp = formatClockStamp(timeInfo || clock?.getTime?.());
@@ -205,16 +207,28 @@ export function createStoryCam({ config = null, followCam = null, clock = null }
       if (idx >= 0) queuedEvents.splice(idx, 1);
     }
 
+    const wantFightCam = Boolean(fightCam && (cand.kind === 'fight' || (cand.kind === 'spotlight' && cand.shotType === 'midLow')) && findFightPair(nextBody, latestFrame.zombies, latestFrame.botManager));
+    currentShot.usesFightCam = wantFightCam;
     if (followCam) {
       followCam.follow('bot', nextBody.id, { silent: true, hardCut });
-      if (typeof followCam.setShotPreset === 'function') {
-        followCam.setShotPreset(cfg.shots[cand.shotType] || cfg.shots.wide, { hardCut });
+      if (wantFightCam && typeof followCam.setExternalPoseProvider === 'function') {
+        const targetId = nextBody.id;
+        followCam.setExternalPoseProvider((dt) => {
+          const liveBot = latestFrame.bots.find((b) => b && b.id === targetId) || nextBody;
+          return fightCam.step(dt, { nowMs: latestFrame.nowMs, bot: liveBot, bots: latestFrame.bots, zombies: latestFrame.zombies, botManager: latestFrame.botManager, volumes: latestFrame.volumes, buildings: latestFrame.buildings, tileSizeM: latestFrame.tileSizeM });
+        });
+      } else {
+        if (fightCam) fightCam.stop();
+        if (typeof followCam.setExternalPoseProvider === 'function') followCam.setExternalPoseProvider(null);
+        if (typeof followCam.setShotPreset === 'function') followCam.setShotPreset(cfg.shots[cand.shotType] || cfg.shots.wide, { hardCut });
       }
     }
-    logShot(nextBody.id, cand.shotType, cand.reason, timeInfo);
+    logShot(nextBody.id, wantFightCam ? 'fightCam' : cand.shotType, cand.reason, timeInfo);
   }
 
-  function update({ nowMs = realNow(), bots = [], zombies = [], botManager = null, socialSystem = null, isDialogueSpeaking = false, timeInfo = null } = {}) {
+  function update({ nowMs = realNow(), bots = [], zombies = [], botManager = null, socialSystem = null, isDialogueSpeaking = false, timeInfo = null, volumes = [], buildings = [], tileSizeM = 2 } = {}) {
+    latestFrame.nowMs = nowMs; latestFrame.bots = bots; latestFrame.zombies = zombies;
+    latestFrame.botManager = botManager; latestFrame.volumes = volumes; latestFrame.buildings = buildings; latestFrame.tileSizeM = tileSizeM;
     if (!enabled) return currentShot;
     const alive = (Array.isArray(bots) ? bots : []).filter((b) => b && !b.dead && b.hp > 0);
     if (!alive.length) return currentShot;
@@ -239,6 +253,8 @@ export function createStoryCam({ config = null, followCam = null, clock = null }
       const chatBrokenByZombie = !convActive && cand.kind === 'fight';
       if (!cand.isDeath && cand.priority < 5 && !chatBrokenByZombie) return currentShot;
     }
+
+    if (fightCam && currentShot.usesFightCam && fightCam.isHolding(nowMs) && !cand.isDeath && cand.priority < 5) return currentShot;
 
     const heldSec = (nowMs - currentShot.startedRealMs) / 1000;
     if (heldSec < cfg.minHoldRealSec && !cand.isDeath) return currentShot;
@@ -272,6 +288,8 @@ export function createStoryCam({ config = null, followCam = null, clock = null }
       update({ nowMs, bots, zombies, botManager, socialSystem, timeInfo });
     } else {
       currentShot = null;
+      if (fightCam) fightCam.stop();
+      if (typeof followCam?.setExternalPoseProvider === 'function') followCam.setExternalPoseProvider(null);
       if (typeof followCam?.setShotPreset === 'function') followCam.setShotPreset(null);
     }
     return enabled;
@@ -297,4 +315,3 @@ export function createStoryCam({ config = null, followCam = null, clock = null }
     formatStoryCamSection,
   };
 }
-

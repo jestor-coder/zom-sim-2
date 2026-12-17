@@ -177,6 +177,14 @@ export function createCameraRig(domElement, config, options = {}) {
     );
   }
 
+  function focusOn(x, z, distance = 22) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+    goal = clampRigGoal(
+      { x: Number(x), z: Number(z), distance: Number(distance) || 22, yaw: goal.yaw, pitch: Math.max(0.45, Math.min(goal.pitch, 0.9)) },
+      camCfg, worldBoundsM, getRuleVolumes()
+    );
+  }
+
   function update(dt) {
     const safeDt = Math.min(Math.max(dt || 0, 0), 0.1);
 
@@ -231,6 +239,7 @@ export function createCameraRig(domElement, config, options = {}) {
     setEnabled,
     isEnabled: () => enabled,
     home,
+    focusOn,
     getTarget: () => ({ x: current.x, z: current.z, distance: current.distance }),
     getPose: () => ({ ...current }),
     update,

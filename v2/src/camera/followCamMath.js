@@ -44,14 +44,14 @@ export function resolveFollowCfg(config) {
   };
 }
 
-function isObstacleVolume(v, includeRoof) {
+export function isObstacleVolume(v, includeRoof) {
   if (!v) return false;
   if (v.kind === 'roof') return includeRoof;
   return isCameraBlockingVolume(v) || v.kind === 'tree';
 }
 
 // 3D slab test for segment P(t) = a + t*(b - a), t in [0, 1] against inflated AABB
-function segmentHitsBox3D(ax, ay, az, dx, dy, dz, v, margin) {
+export function segmentHitsBox3D(ax, ay, az, dx, dy, dz, v, margin) {
   let lo = 0;
   let hi = 1;
   const minX = v.minX - margin; const maxX = v.maxX + margin;
@@ -259,4 +259,3 @@ export function stepFollowCamState(st, body, dt, { config = null, volumes = [], 
     buildingId: indoors ? indoors.id : null,
   };
 }
-

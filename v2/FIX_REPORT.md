@@ -759,3 +759,70 @@ Base: `v2.L3.18.4.2` (main, commit `36d4759`).
 ## 5. Heavy Checks Potentially Affected
 - **`WC-L3-63` (10d waves ON):** Night 7 now spawns a 6-zombie horde heading for base (`waves.enabled: true`); bots have 7 days of base fortification + weapons by Night 7, so verify Night 7 survival and `<= 6 sw/hr` on Node run.
 - **`WC-L2-41` (30d headless, waves OFF), `WC-L3-50` (3d), `WC-L3-55` (20d), `WC-L3-62` (5d base):** Waves are disabled or end before Night 7 (except `WC-L3-62` ends Day 6 morning before Night 7); unaffected and expected PASS.
+---
+
+# Zombie Sim v2 — L3.19.1 Fix Report (`v2.L3.19.1`)
+
+Base: live build `v2.L3.19.0.5` (`main`, commit `9da84ae`).
+**Files to delete:** none.
+
+## 1. Changes by Feature (File + Function)
+
+### Feature A — Highlight Catalog (Data-Only, Read-Only)
+- **`v2/src/record/highlights.js` (NEW):** `createHighlights`, `isNiceLootItem`, `prettyItemName`, `parseStampInfo`, `resolvePlaceName`, `setPickupHook`, `notifyHighlightPickup`, `resolveHighlightsConfig`. Polls `botLog.getEntries()` by `seq` (`kill`, `death`, `equip` 2-min merge, `wave` horde/siege, `escape`), reads `drama.getMoments()` (skipping `death` to avoid duplicates), accepts nice-loot pickups and `noteHelicopterLanded`, merges duplicates within `mergeWindowGameSec` (`300` s = 5 game min) per bot+kind+place, caps at `maxEntries` (`300`, dropping oldest), keeps all entries after run end, and formats key-redacted `== HIGHLIGHTS ==` log output.
+- **`v2/src/ui/highlightsPanel.js` (NEW):** `createHighlightsPanel` (self-styled drawer with `All / Kills / Loot / Deaths / Drama` chips, day grouping newest-first, tap-to-jump + toast, Story-cam pause callback) and `createFightCamDebugBadge` (`?fightcam=debug` readout).
+- **`v2/src/bots/drama.js`:** Added 1-line `getMoments()` getter returning copied moment records.
+- **`v2/src/bots/needsSteps.js` (`stockUpContainer`), `v2/src/bots/lookAround.js` (`executeLookAroundScan`), `v2/src/bots/needCommit.js` (`consumeAdjacentSupply`):** Added 1-line `notifyHighlightPickup(body.id, r.itemId, r.fromId, world)` immediately after each logged `pickUp` succeeds. `botLog.js` and `botActions.js` remain untouched.
+- **`v2/src/ui/hud.js` (`createHud`, `setToggleStates`):** Added `⭐ Highlights` HUD button and `highlightsOpen` active toggle.
+- **`v2/src/camera/cameraRig.js` (`focusOn`):** Added `focusOn(x, z, distance)` for jumping to a dead bot's saved highlight coordinates.
+- **`v2/src/main.js` (`readUrlParams`, `boot`, `frame`):** Wired `?highlights=0`, `createHighlights`, `setPickupHook`, `endgame:helicopter_landed`, 0.5 s + end-of-run `pollHighlightsNow()`, `createHighlightsPanel` jump handler (follows living bot or focuses overview camera at `(x, z)` without rewinding time), and appended `== HIGHLIGHTS ==` into Download Log via `getStoryCamText`.
+
+### Feature B — Cinematic Fight Camera (Story Mode Only)
+- **`v2/src/camera/fightCam.js` (NEW):** Pure math module (`createFightCam`, `findFightPair`, `resolveFightCamConfig`, `DIAGONAL_YAWS`). Outdoors: places side-on perpendicular to bot->zombie line aiming at midpoint `(y = 0.95)` at `clamp(gap * 1.75 + 2.4, 4.8, 11.2)` m; locks side per fight (flips only if blocked and opposite side clear); rotates heights `[0.7, 1.3, 2.4]` across fights and locks per fight (steps to next height if blocked). Indoors (decided strictly from **fight midpoint only** and remembered for the 2 s hold): uses `indoorHeightM` (`5.8` m) and locks the clearest of 4 diagonal yaws scored by walls between camera and both fighters. Holds `holdAfterRealSec` (`2.0` s real time) after fight ends, shifting look-at smoothly toward the survivor.
+- **`v2/src/camera/followCamMath.js`:** Exported existing `isObstacleVolume` and `segmentHitsBox3D` (zero behavior change; KEEP #1 intact).
+- **`v2/src/camera/followCam.js` (`setExternalPoseProvider`, `noteUserInput`, `update`, `setOverview`):** Added optional external pose hook so `storyCam` applies `fightCam` poses while keeping `lastIndoorState` synced for `indoorView.js`, and `noteUserInput` so opening Highlights pauses Story cam.
+- **`v2/src/camera/storyCam.js` (`createStoryCam`, `applyShot`, `update`, `setEnabled`):** Activates `fightCam` on `fight` shots (and fight spotlights with an active pair), respects `fightCam.isHolding(nowMs)` during the 2 s post-fight hold, and restores normal follow presets outside fights or when `?fightcam=0`.
+- **`v2/src/main.js`:** Wired `?fightcam=0` / `?fightcam=debug`, `createFightCam(config)` (never touching sim `rng`), and passed `volumes` / `buildings` / `tileSizeM` to `storyCam.update`.
+- **`v2/data/settings.json` & `v2/src/core/config.js`:** Added `highlights` and `camera.fight` config blocks and bumped version to `v2.L3.19.1`.
+
+### How Loot Pickups Reach the Catalog
+- `botLog.record(..., 'pickUp', targetId, r)` only stores the container id (not `itemId`). Rather than editing `botLog.js` or `botActions.js`, `v2/src/record/highlights.js` exposes a module-level setter `setPickupHook(fn)` wired once in `main.js` and a 1-line `notifyHighlightPickup(botId, r.itemId, r.fromId, world)` called in the 3 pickup-logging sites (`needsSteps.js`, `lookAround.js`, `needCommit.js`) whenever `r.ok` is true. `notePickup` filters via `isNiceLootItem` (`itemValue.js` `values.base >= 2` + explicit weapons; food/water/ammo/wood/bandages excluded).
+
+### How `fightCam.js` Uses the v2 3D Wall Clamps
+- Every frame, `fightCam.js` checks candidate side sight lines (`mid`, `bot`, `zombie` -> candidate) via `followCamMath.js:segmentHitsBox3D` and `cameraClamp.js:findCollidingVolumes` against obstacle volumes (excluding the active indoor building's own walls/roof when indoors, which `indoorView.js` fades).
+- If blocked on both sides, `enforceWallSafePose` casts a 3D ray from `lookAt` to `pos` (`segmentHitsBox3D`) and pulls the camera forward **along its own side-on line** to just in front of the first wall hit (preserving the side-on angle, preventing old bugs #1 and #6).
+- After critically damped smoothing (`cameraClamp.js:stepCriticallyDamped`), `enforceWallSafePose` runs **again every frame** on the final smoothed position and falls back to `cameraClamp.js:clampCameraPosition` if any corner/roof volume still overlaps (preventing old bugs #7 and #8).
+
+## 2. Step-by-Step Trace of New World Checks (`WC-L3-99..104`)
+- **`WC-L3-99` (`checkL3HighlightsKill`):** Spawns sandbox on seed 1337 -> places `bot2` at `police_station` -> records `kill` at `D3 14:05` -> `hl.poll(...)` parses stamp (`day: 3`, `gameTime: 'D3 14:05'`, `gameTimeSec: 223500`), resolves place `'Police Station'` -> 1 entry (`count: 1`). Records 2 more kills at `14:07` (`+120 s`) and `14:09` (`+240 s <= 300 s`) -> `addEntry` matches same bot+kind+place within `mergeWindowGameSec` -> updates entry to `count: 3`, label `'⚔️ bot2 killed 3 zombies'` -> **PASS**.
+- **`WC-L3-100` (`checkL3HighlightsNiceLoot`):** Calls `hl.notePickup` for `fire_axe`, `pistol`, `food`, `pistol_ammo`, `water_bottle` -> `isNiceLootItem` returns `true` for `fire_axe` & `pistol` (explicit weapon set + `values.base >= 2`) and `false` for `food`, `pistol_ammo`, `water_bottle` (`EXCLUDED_LOOT_ITEMS`) -> `hl.getEntries({ filter: 'loot' })` has length `2` (`fire_axe`, `pistol`) -> **PASS**.
+- **`WC-L3-101` (`checkL3HighlightsLimitsAndLog`):** Adds 325 non-merging kill entries spaced 600 s apart with fake Gemini & Groq keys embedded in `#325` -> `while (entries.length > 300) entries.shift()` keeps `#26..#325` (length 300); `formatLogSection([fakeKey1, fakeKey2])` produces `== HIGHLIGHTS ==` with both keys redacted (`!includes(fakeKey)` and `!KEY_LEAK_RE.test`) -> **PASS**.
+- **`WC-L3-102` (`checkL3FightCamSeesBoth`):** Bot at `(50, 50)`, zombie at `(53, 50)` (`gap = 3 m`, line `(1, 0)`, midpoint `(51.5, 0.95, 50)`), `preferredSide: 1` -> `dist = clamp(3 * 1.75 + 2.4, 4.8, 11.2) = 7.65 m` -> camera placed at `(51.5, 0.7, 57.65)` (perpendicular dot = `0.0 < 0.05`, `lookAt = (51.5, 0.95, 50)`), angle from view forward to bot and zombie = `atan(1.5 / 7.65) = 11.1° < 30°` half-FOV -> **PASS**.
+- **`WC-L3-103` (`checkL3FightCamHeightsAndIndoor`):** Runs 3 consecutive outdoor fights separated by `> 2.0 s` post-fight hold -> `heightRotateIdx` cycles `0 -> 1 -> 2` giving `y = 0.7, 1.3, 2.4`, held constant (`drift = 0.000 m < 0.01 m`) across 12 frames per fight. Then places bot & zombie around `maple_house` center -> midpoint inside building -> `lockedIndoor = true`, `y = 5.8 m`, `yaw` locked to one of `DIAGONAL_YAWS` across 12 frames as bot moves -> **PASS**.
+- **`WC-L3-104` (`checkL3FightCamNeverInWalls`):** Case A places wall at `z in [52, 54]` blocking `side = +1` while `-1` is clear -> `evaluateOutdoorCandidate` detects block on `+1` and clear on `-1` -> flips to `side = -1` (`z = 42.35`), 0 collisions. Case B places walls on both sides (`z in [52, 54]` and `[46, 48]`) + roof (`y in [3.0, 3.5]`) and slides fighters across 20 smoothed frames -> `enforceWallSafePose` pulls camera forward along ray (`pulled = true`) and clamps post-smoothing -> `findCollidingVolumes(..., 0).length === 0` on all 20 frames -> **PASS**.
+
+## 3. KEEP Check (One Word Each)
+1. `followCamMath.js` `pos: { x: st.x, y: st.y, z: st.z }`: kept.
+2. `botManager.js` `getWorld` / `chatLock.js` fallback: kept.
+3. `talk.js` `memoryLine: memLine` / `meeting.js` `memoryLines: memLines`: kept.
+4. `botActions.js` `closeDoor` `body_in_door`: kept.
+5. `WC-L3-86` `syncThen` mock: kept.
+6. `needCommit` / `chatResume` / fence `2, 50, 0.65` settings: kept.
+7. `fallbackPlan.js` order (`localWeapon, secureHome, foodStock, waterStock, gardenUpkeep`): kept.
+8. `v2.L3.19.0.1` (`zombieBrain.js` `curTile`, `worldCheckL3Fix4.js` `DANGER NOW:`): kept.
+9. `v2.L3.19.0.2` (chat wait/live stamps, `chopping` 540 s, fence 540 s, `ignoreGuarded`, `rebuildTrees`, `animState` hurt >= 0.5): kept.
+10. `v2.L3.19.0.3` (`main.js` red crash banner, `error`/`unhandledrejection`/`webglcontextlost`, `try/catch` in `frame` & `onToggleBots`, `mapRenderer.js` static jungle trees): kept.
+11. `v2.L3.19.0.4` (`check.html`): kept.
+12. `v2.L3.19.0.5` (chainable `syncThen` in `aiController.js`, `talk.js`, `meeting.js`): kept.
+
+## 4. Section 8 Rule-Conflict Check
+- **Approach A (body frozen, AI is head; 3 owners BODY/AI/BACKUP):** No conflict — display, logging, and camera only; zero changes to bot decisions or owners.
+- **Per-bot AI isolation & 40 calls/day cap:** No conflict — zero AI prompts, calls, or cap changes.
+- **Shelter caps (~45 min stay, <= 2 h/day daytime, fresh sight/noise refresh):** No conflict — `dangerModel.js` untouched.
+- **Chat lock breaks on any critical situation:** No conflict — `chatLock.js` and `goalLadder.js` untouched.
+- **Rejected features (no claims, forced fist-fight, BT/GOAP, urgent hints, fallback police/army raid, only-door barricade, morning huddle):** No conflict — none added.
+- **Protected files byte-identical (`testScript.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`, `botActions.js`):** No conflict — all 6 untouched and excluded from the zip.
+- **No API keys anywhere:** No conflict — zero key literals, all highlight text and logs passed through `redact()`, verified by regex grep across the entire zip.
+
+## 5. Heavy Checks Potentially Affected
+- **None.** Both features are display/logging/camera only and do not touch simulation RNG, movement, combat, shelter timers, chat locks, or AI planning; all existing light and heavy checks (`WC-L2-17`, `WC-L3-25`, `WC-L3-50`, `WC-L3-67`, `WC-L3-81..98`) are unaffected.

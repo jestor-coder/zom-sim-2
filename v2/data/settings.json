@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.19.0",
+  "version": "v2.L3.19.1",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -2447,6 +2447,15 @@
           "sideM": 0.45
         }
       }
+    },
+    "fight": {
+      "heightsM": [
+        0.7,
+        1.3,
+        2.4
+      ],
+      "holdAfterRealSec": 2.0,
+      "indoorHeightM": 5.8
     }
   },
   "bots": {
@@ -3131,5 +3140,10 @@
     "escapeRadiusM": 6,
     "aiAllowHour": 4,
     "backupAllowHour": 5
+  },
+  "highlights": {
+    "maxEntries": 300,
+    "mergeWindowGameSec": 300,
+    "lootMinValue": 2
   }
 }

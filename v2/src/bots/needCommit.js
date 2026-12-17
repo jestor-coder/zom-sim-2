@@ -11,6 +11,7 @@ import { resolveDangerConfig, getFreshZombies } from './dangerModel.js';
 import { isAvoided } from './avoidList.js';
 import { getTargetIp, isReachable } from './targetFinders.js';
 import { makeRoomFor } from './needsSteps.js';
+import { notifyHighlightPickup } from '../record/highlights.js';
 
 const CHASE_STATES = new Set(['CHASE', 'ATTACK', 'BREAK_BARRICADE', 'ENTER_OPENING']);
 const COMMITTABLE_PLANS = new Set(['fill_drink', 'drink_source', 'search_drink', 'search_eat', 'harvest_garden', 'food_enter']);
@@ -289,7 +290,7 @@ function consumeAdjacentSupply(state, body, world, sup, itemId, verb, botLog, co
   if (!makeRoomFor(body, world, itemId, config, {}, botLog)) return false;
   const pRes = pickUp(body, world, itemId, sup.id);
   if (botLog) botLog.record(world.getTime(), body.id, 'pickUp', sup.id, pRes);
-  if (!pRes.ok) return false;
+  if (!pRes.ok) return false; notifyHighlightPickup(body.id, pRes.itemId, pRes.fromId, world);
   const left = (world.getObject(sup.id)?.props?.contents || []).map((c) => ({ item: c.item, qty: c.qty }));
   if (body.memory) {
     const st = left.length === 0 ? 'empty' : (left.some((c) => c.item === 'food') ? 'has_loot' : 'nofood');

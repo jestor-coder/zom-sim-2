@@ -40,6 +40,7 @@ export function createHud(rootElement, options) {
     onOpenAi,
     onToggleChat,
     onToggleDiaries,
+    onToggleHighlights,
     onToggleCutaway,
     onFullscreenChange,
     onFullscreenUnsupported,
@@ -124,6 +125,7 @@ export function createHud(rootElement, options) {
   addBtn(bar, '🔑 AI', 'AI settings & prompt preview', onOpenAi);
   addBtn(bar, '📻', 'Toggle chat & radio log', onToggleChat);
   const diaryBtn = addBtn(bar, '📓', 'View survivor diaries', onToggleDiaries);
+  const hlBtn = addBtn(bar, '⭐ Highlights', 'View notable run highlights', onToggleHighlights);
   const cutBtn = addBtn(bar, 'Roofs', 'Toggle cutaway roofs', onToggleCutaway);
 
   // === FULLSCREEN TOGGLE BUTTON ===
@@ -206,10 +208,11 @@ export function createHud(rootElement, options) {
     recBtn.textContent = isRecording ? `■ ${elapsedLabel}` : '● Rec';
   }
 
-  function setToggleStates({ botsOn, cutawayOn, diariesOpen } = {}) {
+  function setToggleStates({ botsOn, cutawayOn, diariesOpen, highlightsOpen } = {}) {
     if (botsBtn && typeof botsOn === 'boolean') botsBtn.classList.toggle('is-active', botsOn);
     if (cutBtn && typeof cutawayOn === 'boolean') cutBtn.classList.toggle('is-active', cutawayOn);
     if (diaryBtn && typeof diariesOpen === 'boolean') diaryBtn.classList.toggle('is-active', diariesOpen);
+    if (hlBtn && typeof highlightsOpen === 'boolean') hlBtn.classList.toggle('is-active', highlightsOpen);
   }
 
   let lastCamKey = '';

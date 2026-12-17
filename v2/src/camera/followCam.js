@@ -34,6 +34,7 @@ export function createFollowCam(domElement, config, options = {}) {
   const activePointers = new Map();
   let lastPinchDist = null;
   let lastUserInputMs = -Infinity;
+  let externalPoseProvider = null;
 
   function resolveBody() {
     if (!targetId) return null;
@@ -58,6 +59,7 @@ export function createFollowCam(domElement, config, options = {}) {
     if (!body) { targetKind = null; targetId = null; return false; }
     active = true;
     deathTimer = 0;
+    if (!silent) externalPoseProvider = null;
     if (hardCut || !sameTarget) state.initialized = false;
     state.dragging = false;
     state.idleSec = 0;
@@ -71,6 +73,14 @@ export function createFollowCam(domElement, config, options = {}) {
     if (hardCut) state.initialized = false;
   }
 
+  function setExternalPoseProvider(fn) {
+    externalPoseProvider = typeof fn === 'function' ? fn : null;
+  }
+
+  function noteUserInput(nowMs) {
+    lastUserInputMs = Number.isFinite(nowMs) ? nowMs : performance.now();
+  }
+
   function setOverview({ silent = false } = {}) {
     const wasActive = active;
     active = false;
@@ -78,6 +88,7 @@ export function createFollowCam(domElement, config, options = {}) {
     targetId = null;
     deathTimer = 0;
     state.shotPreset = null;
+    externalPoseProvider = null;
     lastIndoorState = { indoors: false, buildingId: null, camPos: null };
     activePointers.clear();
     lastPinchDist = null;
@@ -232,6 +243,16 @@ export function createFollowCam(domElement, config, options = {}) {
       deathTimer = 0;
     }
 
+    if (externalPoseProvider) {
+      const ext = externalPoseProvider(safeDt);
+      if (ext && ext.pos && ext.lookAt) {
+        lastIndoorState = { indoors: Boolean(ext.indoors), buildingId: ext.buildingId || null, camPos: { ...ext.pos } };
+        camera.position.set(ext.pos.x, ext.pos.y, ext.pos.z);
+        camera.lookAt(ext.lookAt.x, ext.lookAt.y, ext.lookAt.z);
+        return ext;
+      }
+    }
+
     const res = stepFollowCamState(state, body, safeDt, {
       config,
       volumes: getRuleVolumes(),
@@ -263,6 +284,8 @@ export function createFollowCam(domElement, config, options = {}) {
     camera,
     follow,
     setShotPreset,
+    setExternalPoseProvider,
+    noteUserInput,
     setOverview,
     cycle,
     cycleSurvivorOrFree,
@@ -279,5 +302,3 @@ export function createFollowCam(domElement, config, options = {}) {
     },
   };
 }
-
-
