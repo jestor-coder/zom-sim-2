@@ -60,7 +60,7 @@ export function buildDaySummary(bot, {
 export function buildDiaryPrompt(bot, summary, { validPlaces = [] } = {}) {
   const placesShort = (Array.isArray(validPlaces) ? validPlaces : []).slice(0, 8).join(', ');
   const lines = [
-    `DAY ${summary.day} DIARY (${bot.id})`,
+    `DAY ${summary.day} DIARY (${bot.name && !/^bot\s*\d+$/i.test(bot.name) ? `${bot.name} / ${bot.id}` : bot.id})`,
     `EVENTS: ${summary.events.length ? summary.events.join('; ') : 'quiet day'}`,
     `TRUST CHANGES: ${summary.trustDeltas.length ? summary.trustDeltas.join(', ') : 'none'}`,
     `CONDITION: HP ${summary.hp}/${summary.maxHp}, ${summary.hungerWord}, ${summary.thirstWord}, ${summary.energyWord}`,

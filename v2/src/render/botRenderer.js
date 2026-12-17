@@ -9,6 +9,7 @@ import { TAGS } from '../world/worldIndex.js';
 import { ASSET_MANIFEST, SURVIVOR_MODEL_KEYS } from '../assets/manifest.js';
 import { createBotAnimator } from './botAnimator.js';
 import { configureHeldItems, setHeldItem, actionToWeaponNode, itemIdToWeaponNode } from './heldItem.js';
+import { computeCriticalBadgeIcons } from '../ui/castStrip.js';
 import { createAnimTrackState, decideBotAnim } from '../bots/animState.js';
 
 export function computeVaultVisualY(vault, config) {
@@ -48,34 +49,37 @@ function createFallbackBotMesh(colorHex) {
   return g;
 }
 
+function badgeLabelFor(bot, cfg = null) {
+  const n = String(bot?.name || '').trim();
+  const base = (n && !/^bot\s*\d+$/i.test(n)) ? n.slice(0, 11) : String(bot?.id || 'B1').toUpperCase().replace('BOT', 'B');
+  const crit = computeCriticalBadgeIcons(bot, cfg);
+  return crit ? `${base} ${crit}` : base;
+}
+function drawBadgeCanvas(canvas, text, colorHex) {
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = 'rgba(12, 18, 28, 0.9)';
+  ctx.strokeStyle = colorHex || '#7aa7ff'; ctx.lineWidth = 6;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(6, 6, canvas.width - 12, canvas.height - 12, 16);
+  else ctx.rect(6, 6, canvas.width - 12, canvas.height - 12);
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `800 ${text.length > 7 ? 28 : 34}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, canvas.width * 0.5, canvas.height * 0.52, canvas.width - 24);
+}
 function createBotBadge(text, colorHex) {
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = 'rgba(15, 22, 30, 0.88)';
-  ctx.strokeStyle = colorHex;
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  if (ctx.roundRect) ctx.roundRect(6, 6, 116, 52, 12);
-  else ctx.rect(6, 6, 116, 52);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 30px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, 64, 33);
-
+  canvas.width = 256; canvas.height = 68;
+  drawBadgeCanvas(canvas, text, colorHex);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   const mat = new THREE.SpriteMaterial({ map: tex, depthTest: false });
   const sp = new THREE.Sprite(mat);
-  sp.scale.set(0.95, 0.48, 1);
-  sp.position.set(0, 2.25, 0);
-  sp.renderOrder = 18;
-  return { sprite: sp, tex, mat };
+  sp.scale.set(text.length > 3 ? 1.55 : 1.05, 0.44, 1);
+  sp.position.set(0, 2.25, 0); sp.renderOrder = 18;
+  return { sprite: sp, tex, mat, canvas };
 }
 
 export function createBotRenderer(scene, world, gltfCache, events = null, options = {}) {
@@ -151,8 +155,8 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
     group.add(ring);
     ownedDisposables.push(ringGeo, ringMat);
 
-    const shortLabel = bot.id.toUpperCase().replace('BOT', 'B');
-    const badge = createBotBadge(shortLabel, bot.color);
+    const bLabel = badgeLabelFor(bot, config);
+    const badge = createBotBadge(bLabel, bot.color);
     group.add(badge.sprite);
     ownedDisposables.push(badge.tex, badge.mat);
 
@@ -162,7 +166,7 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
 
     const latest = botLog ? (botLog.getLatestActionForBot ? botLog.getLatestActionForBot(bot.id) : botLog.getLatestForBot(bot.id)) : null;
     return {
-      group, modelObj, badgeSprite: badge.sprite, bot, modelKey, modelName, animator, ownedDisposables,
+      group, modelObj, badgeSprite: badge.sprite, badge, ringMat, badgeKey: `${bLabel}|${bot.color}`, bot, modelKey, modelName, animator, ownedDisposables,
       heldItemName: null,
       animTrack: createAnimTrackState(bot, latest ? latest.seq : 0),
     };
@@ -219,6 +223,10 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
 
     const visualY = bot.vault ? computeVaultVisualY(bot.vault, config) : 0;
     if (rec.modelObj) rec.modelObj.position.y = visualY;
+    if (rec.badge) {
+      const lbl = badgeLabelFor(bot, config), bk = `${lbl}|${bot.color}`;
+      if (bk !== rec.badgeKey) { rec.badgeKey = bk; drawBadgeCanvas(rec.badge.canvas, lbl, bot.color); rec.badge.tex.needsUpdate = true; rec.badge.sprite.scale.set(lbl.length > 3 ? 1.55 : 1.05, 0.44, 1); if (rec.ringMat) rec.ringMat.color.set(bot.color); }
+    }
     if (rec.badgeSprite) rec.badgeSprite.position.y = 2.25 + visualY;
 
     if (simDt <= 0) {
@@ -380,4 +388,3 @@ export function buildL3AnimLiveProbe(gltfCache, config = null) {
   animator.dispose();
   return { live: true, pass: afterVaultWalk && afterAttackWalk, details: `live mixer: afterVault=${afterVaultWalk} afterAttack=${afterAttackWalk} end=${endAnim} oneShot=${endOneShot}` };
 }
-

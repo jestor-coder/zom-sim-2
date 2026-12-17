@@ -69,6 +69,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
   const gameSecondsPerRealSecond = SECONDS_PER_GAME_DAY / dayRealSeconds;
 
   let activeBrainType = normalizeBrainType(brain || config?.brain?.default || 'needs');
+  let customIdentities = {};
   const botLog = createBotLog(1000, config);
   const cachedPerc = events ? createCachedPerception(world, config) : null;
   let botRng = rng ? rng.fork('test_bots') : createRng(world.getSeed() ^ 0x4b07);
@@ -154,8 +155,9 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
     for (let i = 0; i < botCount; i += 1) {
       const tile = spawnTiles[i] || spawnTiles[0];
       const pos = world.tileToWorldCenter(tile.tx, tile.tz);
+      const cid = `bot${i + 1}`, cust = customIdentities[cid];
       const body = createBotBody({
-        id: `bot${i + 1}`, name: names[i] || `Bot ${i + 1}`, color: colors[i % colors.length],
+        id: cid, name: cust?.name || names[i] || `Bot ${i + 1}`, color: cust?.color || colors[i % colors.length],
         x: pos.x, z: pos.z, facing: 0, config, startingItems, botLog,
       });
       equipBest(body, config, { botLog, world });
@@ -169,6 +171,16 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
     return getBots();
   }
 
+  function applyBotIdentities(map = {}) {
+    if (!map || typeof map !== 'object') return;
+    customIdentities = { ...map };
+    for (const e of bots) {
+      const c = customIdentities[e.body.id];
+      if (!c) continue;
+      if (c.name) e.body.name = String(c.name);
+      if (c.color) e.body.color = String(c.color);
+    }
+  }
   function despawn() { bots = []; spawned = false; if (log) log.info('BOTS', 'Despawned bots'); }
   function toggle() { if (spawned) { despawn(); return false; } spawn(); return true; }
 
@@ -377,12 +389,10 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
 
   const api = {
     getWorld: () => world,
-    spawn, despawn, toggle, getSocialSystem: () => socialSystem, isSpawned: () => spawned, getBrainType: () => activeBrainType,
+    spawn, despawn, toggle, applyBotIdentities, getSocialSystem: () => socialSystem, isSpawned: () => spawned, getBrainType: () => activeBrainType,
     getBotGoal, getBotBrain, getBotTierSwitches, getBotSwitchJournal, getBotLastPick, getBotProjects, getProjectsLogLines, setFirstThreatHandler, getElapsedGameSec: () => elapsedGameSec, setElapsedGameSec: (sec) => { if (Number.isFinite(sec)) elapsedGameSec = Math.max(0, Number(sec)); }, update, handleNoise, sendNearestBotToIp, getBots, getBot, botLog,
     getSnapshot, loadSnapshot, serialize, restore, dispose,
   };
   if (socialSystem) socialSystem.setBotManager(api);
   return api;
 }
-
-

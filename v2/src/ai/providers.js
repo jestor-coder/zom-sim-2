@@ -1,16 +1,18 @@
 // === AI_PROVIDERS ===
-// OpenAI-compatible chat completions caller for DeepSeek & Groq ONLY (hard endpoint allowlist).
+// OpenAI-compatible chat completions caller for DeepSeek, Groq & OpenRouter ONLY (hard endpoint allowlist).
 // API key is sent ONLY in Authorization header, never in URL, body, logs, or error text.
 // Zero Three.js, zero DOM, zero window.
 
 export const OFFICIAL_ENDPOINTS = Object.freeze({
   deepseek: 'https://api.deepseek.com/chat/completions',
   groq: 'https://api.groq.com/openai/v1/chat/completions',
+  openrouter: 'https://openrouter.ai/api/v1/chat/completions',
 });
 
 export const ALLOWED_ENDPOINTS = Object.freeze([
   OFFICIAL_ENDPOINTS.deepseek,
   OFFICIAL_ENDPOINTS.groq,
+  OFFICIAL_ENDPOINTS.openrouter,
 ]);
 
 const ALLOWED_ENDPOINT_SET = new Set(ALLOWED_ENDPOINTS);
@@ -142,7 +144,7 @@ export function callProvider({
     : (typeof globalThis !== 'undefined' && typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null);
   if (typeof fetchFn !== 'function') return makeSyncThenable(makeResult({ ok: false, reason: 'network_error' }));
 
-  const useModel = String(model || provCfg.defaultModel || (provKey === 'deepseek' ? 'deepseek-chat' : 'qwen/qwen3.8-27b'));
+  const useModel = String(model || provCfg.defaultModel || (provKey === 'deepseek' ? 'deepseek-chat' : (provKey === 'openrouter' ? 'anthropic/claude-3.5-haiku' : 'qwen/qwen3.8-27b')));
   const payload = {
     model: useModel,
     messages: [
@@ -157,12 +159,12 @@ export function callProvider({
   }
 
   const abortCtrl = makeAbortPair();
-  const fetchInit = {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-    body: JSON.stringify(payload),
-    signal: abortCtrl.signal,
-  };
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` };
+  if (provKey === 'openrouter' || endpoint === OFFICIAL_ENDPOINTS.openrouter) {
+    headers['HTTP-Referer'] = (typeof globalThis !== 'undefined' && globalThis.location?.origin && globalThis.location.origin !== 'null') ? globalThis.location.origin : 'https://jestor-coder.github.io/zom-sim-2/';
+    headers['X-Title'] = 'Zombie Sim v2';
+  }
+  const fetchInit = { method: 'POST', headers, body: JSON.stringify(payload), signal: abortCtrl.signal };
   const useTimeoutMs = Math.max(1, Number(timeoutMs ?? aiCfg.timeoutMs ?? 15000));
   const sched = typeof setTimer === 'function' ? setTimer : (fn, ms) => setTimeout(fn, ms);
   const unsched = typeof clearTimer === 'function' ? clearTimer : (id) => clearTimeout(id);

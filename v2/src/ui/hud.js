@@ -41,6 +41,10 @@ export function createHud(rootElement, options) {
     onToggleChat,
     onToggleDiaries,
     onToggleHighlights,
+    onToggleAutoClip,
+    onToggleCleanView,
+    onToggleRivalries,
+    onToggleMute,
     onToggleCutaway,
     onFullscreenChange,
     onFullscreenUnsupported,
@@ -125,7 +129,11 @@ export function createHud(rootElement, options) {
   addBtn(bar, '🔑 AI', 'AI settings & prompt preview', onOpenAi);
   addBtn(bar, '📻', 'Toggle chat & radio log', onToggleChat);
   const diaryBtn = addBtn(bar, '📓', 'View survivor diaries', onToggleDiaries);
+  const rivBtn = addBtn(bar, '💞', 'View alliances & rivalries', onToggleRivalries);
   const hlBtn = addBtn(bar, '⭐ Highlights', 'View notable run highlights', onToggleHighlights);
+  const autoClipBtn = addBtn(bar, '📹 Auto', 'Toggle action-driven auto-download highlight clips & Wake Lock', onToggleAutoClip);
+  const cleanBtn = addBtn(bar, '🎬 Clean', 'Toggle Clean View for cinematic watching/recording (H)', onToggleCleanView);
+  const sfxBtn = addBtn(bar, '🔊', 'Mute or unmute sound effects', onToggleMute);
   const cutBtn = addBtn(bar, 'Roofs', 'Toggle cutaway roofs', onToggleCutaway);
 
   // === FULLSCREEN TOGGLE BUTTON ===
@@ -208,11 +216,15 @@ export function createHud(rootElement, options) {
     recBtn.textContent = isRecording ? `■ ${elapsedLabel}` : '● Rec';
   }
 
-  function setToggleStates({ botsOn, cutawayOn, diariesOpen, highlightsOpen } = {}) {
+  function setToggleStates({ botsOn, cutawayOn, diariesOpen, highlightsOpen, rivalriesOpen, autoClipOn, cleanViewOn, sfxMuted } = {}) {
     if (botsBtn && typeof botsOn === 'boolean') botsBtn.classList.toggle('is-active', botsOn);
     if (cutBtn && typeof cutawayOn === 'boolean') cutBtn.classList.toggle('is-active', cutawayOn);
     if (diaryBtn && typeof diariesOpen === 'boolean') diaryBtn.classList.toggle('is-active', diariesOpen);
+    if (rivBtn && typeof rivalriesOpen === 'boolean') rivBtn.classList.toggle('is-active', rivalriesOpen);
     if (hlBtn && typeof highlightsOpen === 'boolean') hlBtn.classList.toggle('is-active', highlightsOpen);
+    if (autoClipBtn && typeof autoClipOn === 'boolean') { autoClipBtn.classList.toggle('is-active', autoClipOn); autoClipBtn.textContent = autoClipOn ? '📹 Auto ON' : '📹 Auto'; }
+    if (cleanBtn && typeof cleanViewOn === 'boolean') cleanBtn.classList.toggle('is-active', cleanViewOn);
+    if (sfxBtn && typeof sfxMuted === 'boolean') { sfxBtn.textContent = sfxMuted ? '🔇' : '🔊'; sfxBtn.classList.toggle('is-active', !sfxMuted); }
   }
 
   let lastCamKey = '';

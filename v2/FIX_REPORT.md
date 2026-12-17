@@ -826,3 +826,75 @@ Base: live build `v2.L3.19.0.5` (`main`, commit `9da84ae`).
 
 ## 5. Heavy Checks Potentially Affected
 - **None.** Both features are display/logging/camera only and do not touch simulation RNG, movement, combat, shelter timers, chat locks, or AI planning; all existing light and heavy checks (`WC-L2-17`, `WC-L3-25`, `WC-L3-50`, `WC-L3-67`, `WC-L3-81..98`) are unaffected.
+---
+
+# Zombie Sim v2 — L3.19.2 Fix Report (`v2.L3.19.2`)
+
+Base: `v2.L3.19.1` (zip is self-contained relative to `v2.L3.19.0.5`, 24 changed/new files, 0 protected files).
+**Files to delete:** none.
+
+## 1. Changes by Feature
+- **Multi-Subject Chase->Fight Camera (`v2/src/camera/fightCam.js`):** `findFightPair` engages incoming chasers up to `chaseEngageM` (`14 m`) before the first bullet; `collectFightCluster` gathers all nearby zombies + allied bots (up to 7 subjects) and sizes distance from bounding span; gentle horizontal arc starts after `0.25 s` so `WC-L3-102` t=0 perpendicular check and `WC-L3-103` constant height checks stay green; `enforceWallSafePose` runs pre- and post-smoothing every frame.
+- **Multi-Subject Story Shots (`v2/src/camera/storyShots.js` NEW, `v2/src/camera/storyCam.js`):** Added `twoShot` (2+ speakers, outdoor heights `[1.1, 1.55, 2.35]` + `5.8 m` indoor dollhouse + 3D wall clamp), `helicopter` swaying LZ shot, `nightBaseWide` orbit when all alive bots rest indoors at night, outdoor-first awake rotation, and `getCaptionState` / `getActiveSceneInfo`. Kept `shotType: 'overShoulder'` on `chat` candidate so `WC-L3-83` stays green.
+- **Story Mode Overlay (`v2/src/ui/storyOverlay.js` NEW, `v2/src/ui/hud.js`, `v2/src/main.js`):** Lower-third caption bar (redacted), Day Title Cards, pulsing Auto-Clip pill, and Clean View (`🎬 Clean` / `H` / `Esc`).
+- **Action-Driven Auto-Download Clips (`v2/src/record/autoClipRecorder.js` NEW, `v2/src/record/highlights.js`, `v2/src/ui/highlightsPanel.js`, `v2/src/main.js`):** Pure state machine (`createAutoClipStateMachine`) + browser clean-composite recorder (`createAutoClipRecorder`) with immediate chronological auto-download (`URL.revokeObjectURL`), Screen Wake Lock, optional weapon-loot toggle, manual `● Rec` yield, and run-end finalization. Protected `recorder.js`, `mp4Remux.js`, and `mp4Duration.js` are untouched.
+
+## 2. World Check Trace (`WC-L3-105..110`)
+- **`WC-L3-105`:** 9 m chaser triggers `fightCam` (`phase='chase'`) with both in cone; adding 2nd zombie frames all 3 subjects in view cone -> **PASS**.
+- **`WC-L3-106`:** `storyShots` frames 2-bot chat & 3-bot meeting with varied heights and 0 wall clips against an adjacent wall volume; indoor center uses `5.8 m` dollhouse -> **PASS**.
+- **`WC-L3-107`:** `helicopter` sways & `nightBaseWide` orbits; `storyCam` picks outdoor awake `bot3` over indoor resting bots and switches to `nightBaseWide` when all rest indoors at 23:00 -> **PASS**.
+- **`WC-L3-108`:** `storyCam.getCaptionState()` tracks `helicopter` caption and redacts embedded fake API key -> **PASS**.
+- **`WC-L3-109`:** `createAutoClipStateMachine` discards `< 2 s` unverified chase, chains chat -> 18 s fight -> 2 s tail into one `>= 20 s` saved clip, and enforces `45 s` safety cap -> **PASS**.
+- **`WC-L3-110`:** `buildClipFilename` outputs `zom-D07-2004-wave-horde.mp4`, strips Gemini/Groq keys, yields to manual `● Rec`, and finalizes cleanly on `finalizeNow` (`run_end`) -> **PASS**.
+
+## 3. KEEP & Rule Check
+- All 12 KEEP items (including `main.js` crash banner, `followCamMath.js` `pos`, `syncThen`, `WC-L3-83/84/99..104`): **kept**.
+- Protected files (`testScript.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`, `botActions.js`, `botLog.js`): **untouched** and omitted from zip.
+- Display/camera/recording only — zero bot-AI, shelter-cap, chat-lock, or RNG changes; zero API keys anywhere.
+---
+
+# Zombie Sim v2 — L3.19.3 Fix Report (`v2.L3.19.3`)
+
+Base: self-contained on top of `v2.L3.19.0.5` (includes `19.1` + `19.2` + `19.3` Broadcast Essentials).
+**Files to delete:** none.
+
+## 1. Changes by Feature
+- **OpenRouter (`v2/src/ai/providers.js`, `v2/src/ui/aiModal.js`, `settings.json`, `config.js`):** Added `openrouter` official endpoint allowlist entry, `HTTP-Referer`/`X-Title` headers, and OpenRouter model presets (`Claude`, `Gemini`, `Grok`, `DeepSeek`).
+- **Custom Cast Names & Colors (`aiModal.js`, `botManager.js`, `botRenderer.js`, `chatAi.js`, `diaryAi.js`, `prompt.js`, `highlights.js`, `main.js`):** Stored `name`/`color` per bot in `zombieSim_aiSettings_v1`, added `getBotIdentityMap` + `botManager.applyBotIdentities` + dynamic `256x68` 3D badge refresh, and fed names into chat/diary/plan prompts while keeping `bot=bot1` intact.
+- **Short Punchy Chats (`chatAi.js`, `talk.js`, `meeting.js`, `memoryBook.js`, `settings.json`, `config.js`):** Set `chatMaxWords: 12`, `chatCloseMaxWords: 6`, `meetingVoteMaxWords: 8`; kept `diaryMaxWords: 60` untouched.
+- **Broadcast Subtitle Bar, 3D Manual-Rec Bubbles & Drama Feed (`chatUi.js`, `storyOverlay.js`, `main.js`):** Cinema subtitle bar, mid-bubble dynamic `512x160` 3D WebGL bubble sprites for manual `● Rec` & Raw 3D clips, and styled Drama Feed with routine-shout filter.
+- **Top Cast Scoreboard Strip & Auto-Clip Upgrades (`v2/src/ui/castStrip.js` NEW, `autoClipRecorder.js`, `highlightsPanel.js`):** Live top scoreboard (`buildCastStripRows` + `createCastStrip`), `EPIC`/`DRAMA`/`CLIP` filename prefixes, `📺 Broadcast` vs `🎨 Raw 3D` composite toggle, and 4 clip category checkboxes.
+
+## 2. World Check Trace (`WC-L3-111..115`)
+- **`WC-L3-111`:** OpenRouter in `OFFICIAL_ENDPOINTS` & `ALLOWED_ENDPOINTS`; mock fetch verifies `Authorization: Bearer <key>`, `X-Title`, and `HTTP-Referer` -> **PASS**.
+- **`WC-L3-112`:** `getBotIdentityMap` & `botManager.applyBotIdentities` set `Claude/Gemini/Grok/DeepSeek` + colors; chat/diary/plan prompts include names and keep `bot=bot1` -> **PASS**.
+- **`WC-L3-113`:** Chat prompts specify `max 12/6/8 words`, validators trim 20-word replies to `12/6/8`, and 50-word diary passes untouched (cap 60) -> **PASS**.
+- **`WC-L3-114`:** `buildCastStripRows` outputs accurate HP%, `🔫`, kill counts, `💀 D14` (key redacted), and `🚁 D30` -> **PASS**.
+- **`WC-L3-115`:** `tierForClipKind` + `buildClipFilename` output `EPIC-D14-2004-death-grok.mp4`, `DRAMA-...` (0 keys), `CLIP-...`; disabled categories return `action='none'` -> **PASS**.
+
+## 3. KEEP & Guardrails
+- Protected files (`testScript.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`, `botActions.js`, `botLog.js`): **untouched** and omitted from zip.
+- All 12 KEEP items preserved; zero API keys anywhere; all JS files <= 400 lines.
+---
+
+# Zombie Sim v2 — L3.19.4 Fix Report (`v2.L3.19.4`)
+
+Base: self-contained on top of `v2.L3.19.0.5` (includes `19.1` + `19.2` + `19.3` + `19.4` in one single drop-in zip).
+**Files to delete:** none.
+
+## 1. Changes by Feature
+- **Procedural Web Audio SFX (`v2/src/audio/sfx.js` NEW, `hud.js`, `autoClipRecorder.js`):** Zero-asset synthesizer (`gunshot`, `melee`, `bite`, `kill`, `breach`, `chat`, `trust_up`, `betrayal`, `horde`, `death`, `helicopter`), lazy `AudioContext`, headless-safe no-op, `🔊`/`🔇` HUD toggle, and `MediaStreamAudioDestinationNode` track mixed into Auto-Clip recordings when unmuted.
+- **3D Popups, Sparks, Critical Head Icons & Helipad Flare (`v2/src/render/fxPopups.js` NEW, `castStrip.js`, `botRenderer.js`):** Floating 3D sprites for bites/kills/saves/betrayals/trades/escapes, quick muzzle/melee flash spheres, green extraction flare on Day 30 helipad, and `computeCriticalBadgeIcons` appended to `botRenderer.js` badges only when critical.
+- **Cinema Coordinator, Slow-Mo, AI Thought Cards & Horde Banner (`v2/src/ui/cinemaHub.js` NEW, `castStrip.js`, `highlightsPanel.js`, `storyOverlay.js`, `main.js`):** `createSlowMoController` paces `rawDt` in Story Mode only (`0.35x` for ~1.25 s on deaths/clutch kills, toggleable via `🐢 Slow-Mo`); `cinemaHub` flashes redacted `💭` AI plan cards and red Horde/Siege banners.
+- **Rivalries Modal & End-Screen Superlatives (`v2/src/ui/rivalryModal.js` NEW, `v2/src/ui/endScreen.js`):** `💞` pairwise trust & open-promises modal (`buildRivalryData`) and automatic finale awards (`buildSuperlatives`) on the End Screen and `[end]` Download Log block.
+
+## 2. World Check Trace (`WC-L3-116..120`)
+- **`WC-L3-116`:** `computeCriticalBadgeIcons` returns `""` when healthy/dead and `"💧🩸😱"` when parched/low-HP/fleeing -> **PASS**.
+- **`WC-L3-117`:** `createSlowMoController` ignores triggers outside Story Mode/when disabled, drops to `0.35x` in Story Mode, and recovers smoothly to `1.0x` -> **PASS**.
+- **`WC-L3-118`:** `buildRivalryData` produces `Claude ❤️ +25 Gemini`, `Claude 💢 -30 Grok`, 1 open promise, and 0 API keys -> **PASS**.
+- **`WC-L3-119`:** `buildEndScreenData` awards `Sole Survivor` (Claude), `Zombie Slayer` (Grok), `Lifesaver` (Gemini), `Coldest Betrayer` (Grok), `Cardio King` (DeepSeek), redacted with 0 keys -> **PASS**.
+- **`WC-L3-120`:** `createSfxEngine` handles missing `AudioContext` gracefully in Node, toggles mute cleanly, and returns `null` audio track safely -> **PASS**.
+
+## 3. KEEP & Guardrails
+- Protected files (`testScript.js`, `recorder.js`, `mp4Remux.js`, `mp4Duration.js`, `worldCheckStep8.js`, `botActions.js`, `botLog.js`): **untouched** and omitted from zip.
+- All 12 KEEP items preserved; zero API keys anywhere; all JS files <= 400 lines.

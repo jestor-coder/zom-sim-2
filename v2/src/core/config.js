@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.19.1',
+  version: 'v2.L3.19.4',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -170,8 +170,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
       evalIntervalRealSec: 0.5, minHoldRealSec: 4.0, manualPauseRealSec: 10.0, idleRotateRealSec: 24.0, hardCutDistM: 25.0, logMaxLines: 300,
       shots: { wide: { backM: 6.2, heightM: 4.2, pitch: 0.42, sideM: 0.0 }, overShoulder: { backM: 2.4, heightM: 1.65, pitch: 0.12, sideM: 0.65 }, midLow: { backM: 2.1, heightM: 1.15, pitch: -0.08, sideM: 0.45 } },
     },
-    fight: { heightsM: [0.7, 1.3, 2.4], holdAfterRealSec: 2.0, indoorHeightM: 5.8 },
+    fight: { heightsM: [0.7, 1.3, 2.4], holdAfterRealSec: 2.0, indoorHeightM: 5.8, chaseEngageM: 14.0, orbitAmpRad: 0.14, orbitSpeedRad: 0.26 },
+    storyShots: { twoShotHeightsM: [1.1, 1.55, 2.35], indoorHeightM: 5.8, nightOrbitRadiusM: 22.0, nightOrbitHeightM: 16.5, nightOrbitSpeedRad: 0.08, heliDistM: 15.5, heliHeightOffsetM: 6.5 },
   },
+  autoClip: { enabledByDefault: false, includeLoot: true, overlayMode: 'broadcast', fps: 24, videoBitsPerSecond: 3500000, tailSec: 2.0, deathTailSec: 3.0, lootClipSec: 5.5, waveHoldSec: 10.0, minValidChaseSec: 2.0, maxFightSec: 45, maxChatSec: 60, maxWaveSec: 30, maxHeliSec: 45, maxDeathSec: 15 },
+  cinema: { sfxEnabled: true, sfxVolume: 0.45, slowMoEnabled: true, slowMoScale: 0.35, slowMoSec: 1.25 },
   highlights: { maxEntries: 300, mergeWindowGameSec: 300, lootMinValue: 2 },
   world: {
     doorsClosedAtStart: 0.5,
@@ -233,6 +236,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     providers: {
       deepseek: { label: 'DeepSeek', defaultModel: 'deepseek-chat', endpoint: 'https://api.deepseek.com/chat/completions' },
       groq: { label: 'Groq', defaultModel: 'qwen/qwen3.8-27b', endpoint: 'https://api.groq.com/openai/v1/chat/completions' },
+      openrouter: { label: 'OpenRouter', defaultModel: 'anthropic/claude-3.5-haiku', endpoint: 'https://openrouter.ai/api/v1/chat/completions' },
     },
     defaultBotId: 'bot1',
     maxRemembered: 20,
@@ -298,7 +302,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   },
   endgame: { helipadId: 'helipad_hospital', fallbackHelipadId: 'helipad_army', day: 30, arriveHour: 6, departHour: 8, escapeRadiusM: 6, aiAllowHour: 4, backupAllowHour: 5 },
   social: {
-    aiCallsPerDayCap: 40, chatDistM: 5, chatAlertM: 12, chatPairCooldownGameSec: 7200, chatMaxPerDay: 6, chatTurnGameSec: 60, chatLockMaxGameSec: 300, chatResumeMaxDistM: 15, chatResumeMaxGameSec: 1800, chatResumeMax: 1, chatMaxWords: 40,
+    aiCallsPerDayCap: 40, chatDistM: 5, chatAlertM: 12, chatPairCooldownGameSec: 7200, chatMaxPerDay: 6, chatTurnGameSec: 60, chatLockMaxGameSec: 300, chatResumeMaxDistM: 15, chatResumeMaxGameSec: 1800, chatResumeMax: 1, chatMaxWords: 12, chatCloseMaxWords: 6, meetingVoteMaxWords: 8,
     meetingDistM: 15, meetingMaxPerDay: 3, meetingPostponeGameSec: 7200, shoutCooldownGameSec: 1800, diaryHour: 21, diaryMaxWords: 60,
     promiseDefaultHours: 12, smallEventFadeDays: 3, saveRadiusM: 10, chatLogMaxLines: 1500,
     bubbleRealSec: 4.5, spotlightBubbleRealSec: 8.0, spotlightFollowRealSec: 10.0, spotlightIdleRealSec: 10.0, spotlightMinScore: 5,

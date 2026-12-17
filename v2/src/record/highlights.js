@@ -109,13 +109,20 @@ function matchesFilter(entry, filter) {
 }
 
 // === CREATE_HIGHLIGHTS ===
-export function createHighlights({ config = null, world = null, botManager = null, clock = null, enabled = true } = {}) {
+export function createHighlights({ config = null, world = null, botManager = null, clock = null, enabled = true, onNewEntry = null } = {}) {
   const cfg = resolveHighlightsConfig(config);
   let active = Boolean(enabled), nextId = 1, lastBotLogSeq = 0;
   const entries = [];
   const seenDramaKeys = new Set();
   const listeners = new Set();
   const emitChange = () => { for (const fn of [...listeners]) { try { fn(); } catch { /* ignore */ } } };
+
+  function botDisplay(botId, botsList) {
+    const list = Array.isArray(botsList) ? botsList : (botManager?.getBots?.() || []);
+    const b = botId ? list.find((o) => o && o.id === botId) : null;
+    const n = String(b?.name || '').trim();
+    return (n && !/^bot\s*\d+$/i.test(n)) ? n : String(botId || '');
+  }
 
   function findBotPos(botId, botsList, fallbackObj = null) {
     const list = Array.isArray(botsList) ? botsList : (botManager?.getBots?.() || []);
@@ -151,9 +158,9 @@ export function createHighlights({ config = null, world = null, botManager = nul
         e.count = (e.count || 1) + 1;
         e.gameTimeSec = Math.max(e.gameTimeSec, gameTimeSec);
         e.gameTime = gameTime; e.day = day; e.x = x; e.z = z;
-        if (kind === 'kill' && primaryBot) e.label = `⚔️ ${primaryBot} killed ${e.count} zombies`;
+        if (kind === 'kill' && primaryBot) e.label = `⚔️ ${botDisplay(primaryBot)} killed ${e.count} zombies`;
         else if (kind === 'loot' && primaryBot && e.itemId) {
-          e.label = `${e.icon} ${primaryBot} found ${e.count}x ${prettyItemName(e.itemId)}${place ? ` at ${place}` : ''}`;
+          e.label = `${e.icon} ${botDisplay(primaryBot)} found ${e.count}x ${prettyItemName(e.itemId)}${place ? ` at ${place}` : ''}`;
         }
         emitChange();
         return { ...e, botIds: [...e.botIds] };
@@ -163,6 +170,7 @@ export function createHighlights({ config = null, world = null, botManager = nul
     const rec = { id: `hl_${nextId++}`, day, gameTime, gameTimeSec, kind, subKind, itemId, icon, botIds, x, z, place, label, count: 1 };
     entries.push(rec);
     while (entries.length > cfg.maxEntries) entries.shift();
+    if (typeof onNewEntry === 'function') { try { onNewEntry({ ...rec, botIds: [...rec.botIds] }); } catch { /* ignore */ } }
     emitChange();
     return { ...rec, botIds: [...rec.botIds] };
   }
@@ -183,7 +191,7 @@ export function createHighlights({ config = null, world = null, botManager = nul
     return addEntry({
       day: Math.max(1, Math.floor(Number(tInfo?.day ?? parsed.day))), gameTime: stamp, gameTimeSec,
       kind: 'loot', itemId: String(itemId), icon, botIds: [String(botId)], x: pos.x, z: pos.z, place,
-      label: `${icon} ${botId} found a ${prettyItemName(itemId)}${place ? ` at ${place}` : ''}`,
+      label: `${icon} ${botDisplay(botId)} found a ${prettyItemName(itemId)}${place ? ` at ${place}` : ''}`,
     });
   }
 
@@ -212,7 +220,7 @@ export function createHighlights({ config = null, world = null, botManager = nul
       addEntry({
         day: info.day, gameTime: info.gameTime, gameTimeSec: info.gameTimeSec,
         kind: 'kill', icon: '⚔️', botIds: [e.botId], x: pos.x, z: pos.z, place,
-        label: `⚔️ ${e.botId} killed a zombie${weapon ? ` (${weapon})` : ''}`,
+        label: `⚔️ ${botDisplay(e.botId, botsList)} killed a zombie${weapon ? ` (${weapon})` : ''}`,
       });
     } else if (act === 'death') {
       const pos = findBotPos(e.botId, botsList);
@@ -220,7 +228,7 @@ export function createHighlights({ config = null, world = null, botManager = nul
       addEntry({
         day: info.day, gameTime: info.gameTime, gameTimeSec: info.gameTimeSec,
         kind: 'death', icon: '💀', botIds: [e.botId], x: pos.x, z: pos.z, place,
-        label: `💀 ${e.botId} died`,
+        label: `💀 ${botDisplay(e.botId, botsList)} died`,
       });
     } else if (act === 'equip') {
       const wpn = String(e.target || '').trim();
@@ -242,7 +250,7 @@ export function createHighlights({ config = null, world = null, botManager = nul
       addEntry({
         day: info.day, gameTime: info.gameTime, gameTimeSec: info.gameTimeSec,
         kind: 'endgame', subKind: 'escape', icon: '🚁', botIds: [e.botId], x: pos.x, z: pos.z, place,
-        label: `🚁 ${e.botId} escaped on the helicopter`,
+        label: `🚁 ${botDisplay(e.botId, botsList)} escaped on the helicopter`,
       });
     }
   }

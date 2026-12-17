@@ -13,7 +13,7 @@ import {
   templateMeetingProposal, templateMeetingVote,
 } from '../ai/chatAi.js';
 
-const MEETING_SYS_PROMPT = 'You are a survivor at a quick group meeting. Reply with a single JSON object only.';
+const MEETING_SYS_PROMPT = 'You are a survivor at a quick meeting speaking in ultra-short punchy lines (fewest words possible). Reply with a single JSON object only.';
 
 function proposalToProjectId(kind) {
   if (kind === 'raid') return 'gearUpgrade';
@@ -73,12 +73,12 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
     if (!aiController || typeof aiController.requestSocialCall !== 'function') return syncThen(fallback());
     const kind = role === 'propose' ? 'meeting' : 'vote';
     return aiController.requestSocialCall({
-      botId: bot.id, kind, prompt, systemPrompt: MEETING_SYS_PROMPT, maxTokens: 100, clock, world,
+      botId: bot.id, kind, prompt, systemPrompt: MEETING_SYS_PROMPT, maxTokens: 80, clock, world,
     }).then((res) => {
       if (!res || !res.ok) return fallback();
       const chk = role === 'propose'
         ? validateMeetingProposal(res.text, { maxWords: cfg.chatMaxWords, apiKeys: res.apiKey })
-        : validateMeetingVote(res.text, { maxWords: 35, apiKeys: res.apiKey });
+        : validateMeetingVote(res.text, { maxWords: cfg.meetingVoteMaxWords, apiKeys: res.apiKey });
       if (!chk.ok) {
         if (typeof res.reportValidationFail === 'function') res.reportValidationFail(chk.reason);
         return fallback();
@@ -291,4 +291,3 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
 
   return { startMeeting, resumeMeeting, pollMeetings, getAttendees, serialize, restore };
 }
-

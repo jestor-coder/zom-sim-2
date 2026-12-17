@@ -1,11 +1,12 @@
 // === CINEMATIC_FIGHT_CAMERA ===
-// Pure math fight camera for Story mode (NO Three.js, NO DOM, NO window).
-// Outdoors: side-on perpendicular to bot->zombie line, looking at midpoint (y=0.95),
-// distance = clamp(gap * 1.75 + 2.4, 4.8, 11.2), locked side (switches only if blocked
-// & other side clear), rotates heights [0.7, 1.3, 2.4] across fights and locks per fight.
-// Indoors (decided from fight midpoint ONLY): dollhouse height (~5.8 m) + clearest of
-// 4 diagonal yaws locked for the fight. Holds 2 s real time after fight ends.
-// Reuses v2 3D wall/roof checks (segmentHitsBox3D + clampCameraPosition) EVERY frame after smoothing.
+// Pure math multi-subject chase & fight camera for Story mode (NO Three.js, NO DOM, NO window).
+// - Starts early on incoming zombie chases (<= 14 m) so clips catch the zombie running BEFORE the first shot,
+//   then smoothly flows into the dynamic multi-fighter shot without cutting away.
+// - Frames 2+ subjects (fighting bot + all nearby engaged zombies + allied bots) using bounding midpoint & span.
+// - Outdoors: perpendicular side-on angle with rotating heights [0.7, 1.3, 2.4] (locked per fight) + gentle
+//   horizontal cinematic arc after initial framing.
+// - Indoors (decided from fight midpoint ONLY): 5.8 m dollhouse height + locked clearest of 4 diagonal yaws.
+// - Holds 2 s real time after combat ends. Reuses v2 3D wall/roof checks EVERY frame AFTER smoothing.
 
 import { stepCriticallyDamped, clampCameraPosition, findCollidingVolumes } from './cameraClamp.js';
 import { isObstacleVolume, segmentHitsBox3D, findContainingBuilding } from './followCamMath.js';
@@ -23,36 +24,77 @@ export function resolveFightCamConfig(config = null) {
     holdAfterRealSec: Math.max(0.2, Number(f.holdAfterRealSec ?? 2.0)),
     indoorHeightM: Math.max(3.0, Number(f.indoorHeightM ?? 5.8)),
     indoorBackM: Math.max(3.5, Number(dh.backM ?? 5.8)),
-    minDistM: 4.8, maxDistM: 11.2, gapMult: 1.75, gapAdd: 2.4, lookY: 0.95,
+    chaseEngageM: Math.max(6.0, Number(f.chaseEngageM ?? 14.0)),
+    orbitAmpRad: Math.max(0, Math.min(0.28, Number(f.orbitAmpRad ?? 0.14))),
+    orbitSpeedRad: Math.max(0.05, Number(f.orbitSpeedRad ?? 0.26)),
+    minDistM: 4.8, maxDistM: 13.5, gapMult: 1.75, gapAdd: 2.4, lookY: 0.95,
     smoothTime: Math.max(0.02, Number(fol.smoothTime ?? 0.12)),
     margin: Math.min(Math.max(0.15, Number(config?.camera?.clampMarginM ?? 0.3)), 0.25),
     fov: Math.max(30, Math.min(90, Number(fol.fov ?? 60))),
   };
 }
 
-// === FIND_FIGHT_PAIR (explicit fight target first, else nearest live zombie <= 5.5 m) ===
-export function findFightPair(bot, zombies = [], botManager = null) {
+// === FIND_FIGHT_PAIR (explicit target, melee <= 5.5 m, OR incoming chaser <= chaseEngageM) ===
+export function findFightPair(bot, zombies = [], botManager = null, config = null) {
   if (!bot || bot.dead || bot.hp <= 0 || !Array.isArray(zombies) || !zombies.length) return null;
   const aliveZ = zombies.filter((z) => z && !z.dead && z.hp > 0);
   if (!aliveZ.length) return null;
+  const engageM = Math.max(6.0, Number(config?.camera?.fight?.chaseEngageM ?? 14.0));
   const goal = typeof botManager?.getBotGoal === 'function' ? botManager.getBotGoal(bot.id) : null;
   const targetId = (goal?.name === 'fight' && goal.targetId)
     ? goal.targetId : (bot.currentAction?.type === 'fight' ? bot.currentAction.targetId : null);
   if (targetId) {
     const exact = aliveZ.find((z) => z.id === targetId);
-    if (exact) return { bot, zombie: exact, gap: Math.hypot(exact.x - bot.x, exact.z - bot.z) };
+    if (exact) return { bot, zombie: exact, gap: Math.hypot(exact.x - bot.x, exact.z - bot.z), phase: 'fight' };
   }
   let nearest = null, nearestDist = Infinity, chaser = null, chaserDist = Infinity;
   for (const z of aliveZ) {
     const d = Math.hypot(z.x - bot.x, z.z - bot.z);
     if (d <= 5.5 && d < nearestDist) { nearestDist = d; nearest = z; }
-    if (z.targetId === bot.id && (z.state === 'CHASE' || z.state === 'ATTACK' || z.state === 'BREAK_BARRICADE') && d <= 20 && d < chaserDist) {
+    if (z.targetId === bot.id && (z.state === 'CHASE' || z.state === 'ATTACK' || z.state === 'BREAK_BARRICADE') && d <= engageM && d < chaserDist) {
       chaserDist = d; chaser = z;
     }
   }
-  if (nearest) return { bot, zombie: nearest, gap: nearestDist };
-  if (chaser && (goal?.name === 'fight' || chaserDist <= 8)) return { bot, zombie: chaser, gap: chaserDist };
+  if (nearest) return { bot, zombie: nearest, gap: nearestDist, phase: 'fight' };
+  if (chaser) return { bot, zombie: chaser, gap: chaserDist, phase: chaserDist <= 5.5 ? 'fight' : 'chase' };
   return null;
+}
+
+// Collects all nearby fighters (bot + primary zombie + extra close zombies/allies) so camera frames the whole group
+export function collectFightCluster(bot, primaryZombie, bots = [], zombies = []) {
+  const subjects = [bot, primaryZombie];
+  const midX = (bot.x + primaryZombie.x) * 0.5;
+  const midZ = (bot.z + primaryZombie.z) * 0.5;
+  const clusterRadius = Math.max(7.5, Math.hypot(primaryZombie.x - bot.x, primaryZombie.z - bot.z) * 0.7 + 4.0);
+  if (Array.isArray(zombies)) {
+    for (const z of zombies) {
+      if (!z || z.dead || z.hp <= 0 || z.id === primaryZombie.id) continue;
+      if (Math.hypot(z.x - midX, z.z - midZ) <= clusterRadius && Math.hypot(z.x - bot.x, z.z - bot.z) <= 10.5) {
+        subjects.push(z);
+        if (subjects.length >= 6) break;
+      }
+    }
+  }
+  if (Array.isArray(bots)) {
+    for (const b of bots) {
+      if (!b || b.dead || b.hp <= 0 || b.id === bot.id) continue;
+      if (Math.hypot(b.x - midX, b.z - midZ) <= Math.min(7.5, clusterRadius)) {
+        subjects.push(b);
+        if (subjects.length >= 7) break;
+      }
+    }
+  }
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const s of subjects) {
+    if (s.x < minX) minX = s.x;
+    if (s.x > maxX) maxX = s.x;
+    if (s.z < minZ) minZ = s.z;
+    if (s.z > maxZ) maxZ = s.z;
+  }
+  const cx = (minX + maxX) * 0.5;
+  const cz = (minZ + maxZ) * 0.5;
+  const span = Math.max(Math.hypot(primaryZombie.x - bot.x, primaryZombie.z - bot.z), Math.hypot(maxX - minX, maxZ - minZ));
+  return { subjects, cx, cz, span };
 }
 
 function rayMinHitT(ax, ay, az, bx, by, bz, volumes, margin) {
@@ -65,16 +107,23 @@ function rayMinHitT(ax, ay, az, bx, by, bz, volumes, margin) {
   return bestT;
 }
 
-function evaluateOutdoorCandidate(mid, bot, zombie, perpX, perpZ, dist, height, obsVols, margin) {
+function evaluateOutdoorCandidate(mid, subjects, perpX, perpZ, dist, height, obsVols, margin) {
   const cand = { x: mid.x + perpX * dist, y: height, z: mid.z + perpZ * dist };
   const midHitT = rayMinHitT(mid.x, mid.y, mid.z, cand.x, cand.y, cand.z, obsVols, margin);
-  const botHitT = bot ? rayMinHitT(bot.x, mid.y, bot.z, cand.x, cand.y, cand.z, obsVols, margin * 0.5) : 1.0;
-  const zHitT = zombie ? rayMinHitT(zombie.x, mid.y, zombie.z, cand.x, cand.y, cand.z, obsVols, margin * 0.5) : 1.0;
+  let subjClear = true;
+  for (let i = 0; i < subjects.length; i += 1) {
+    const s = subjects[i];
+    if (!s) continue;
+    if (rayMinHitT(s.x, mid.y, s.z, cand.x, cand.y, cand.z, obsVols, margin * 0.5) < 0.999) {
+      subjClear = false;
+      break;
+    }
+  }
   const colCount = findCollidingVolumes(cand, obsVols, margin).length;
-  return { cand, clear: midHitT >= 0.999 && botHitT >= 0.999 && zHitT >= 0.999 && colCount === 0, midHitT, colCount };
+  return { cand, clear: midHitT >= 0.999 && subjClear && colCount === 0, midHitT, colCount };
 }
 
-function pickIndoorDiagonalYaw(mid, bot, zombie, radius, height, allVolumes, otherObsVols, margin) {
+function pickIndoorDiagonalYaw(mid, subjects, radius, height, allVolumes, otherObsVols, margin) {
   const wallVols = allVolumes.filter((v) => v && (v.kind === 'building_wall' || v.kind === 'army_wall'));
   let bestYaw = DIAGONAL_YAWS[0], bestScore = Infinity;
   for (const yaw of DIAGONAL_YAWS) {
@@ -82,8 +131,10 @@ function pickIndoorDiagonalYaw(mid, bot, zombie, radius, height, allVolumes, oth
     let score = 0;
     for (let i = 0; i < wallVols.length; i += 1) {
       const w = wallVols[i];
-      if (bot && segmentHitsBox3D(bot.x, 0.95, bot.z, cx - bot.x, cy - 0.95, cz - bot.z, w, 0.05) !== null) score += 1;
-      if (zombie && segmentHitsBox3D(zombie.x, 0.95, zombie.z, cx - zombie.x, cy - 0.95, cz - zombie.z, w, 0.05) !== null) score += 1;
+      for (let j = 0; j < subjects.length; j += 1) {
+        const s = subjects[j];
+        if (s && segmentHitsBox3D(s.x, 0.95, s.z, cx - s.x, cy - 0.95, cz - s.z, w, 0.05) !== null) score += 1;
+      }
     }
     score += findCollidingVolumes({ x: cx, y: cy, z: cz }, otherObsVols, margin).length * 20;
     const midHit = rayMinHitT(mid.x, mid.y, mid.z, cx, cy, cz, otherObsVols, margin);
@@ -93,8 +144,7 @@ function pickIndoorDiagonalYaw(mid, bot, zombie, radius, height, allVolumes, oth
   return bestYaw;
 }
 
-// Pulls camera forward along its own line toward lookAt before first wall hit; clamps out of any residual volume
-function enforceWallSafePose(pos, lookAt, obsVols, margin, effMinY) {
+export function enforceWallSafePose(pos, lookAt, obsVols, margin, effMinY) {
   let x = Number(pos.x), y = Math.max(effMinY, Number(pos.y)), z = Number(pos.z), pulled = false;
   if (!obsVols.length) return { pos: { x, y, z }, pulled: false };
   const dx = x - lookAt.x, dy = y - lookAt.y, dz = z - lookAt.z;
@@ -127,11 +177,11 @@ function enforceWallSafePose(pos, lookAt, obsVols, margin, effMinY) {
 export function createFightCam(config = null, { rng = null } = {}) {
   const cfg = resolveFightCamConfig(config);
   const st = {
-    active: false, holding: false, botId: null, zombieId: null,
+    active: false, holding: false, botId: null, zombieId: null, phase: 'fight',
     side: 1, heightRotateIdx: 0, lockedHeight: cfg.heightsM[0],
     lockedIndoor: false, lockedBuildingId: null, lockedIndoorYaw: null,
-    lastFightActiveMs: -Infinity, lastLineUx: 1, lastLineUz: 0,
-    lastZombieX: 0, lastZombieZ: 0, lastGap: 3.0, initialized: false,
+    fightStartMs: 0, lastFightActiveMs: -Infinity, lastLineUx: 1, lastLineUz: 0,
+    lastZombieX: 0, lastZombieZ: 0, lastSpan: 3.0, subjectCount: 2, initialized: false,
     x: 0, xVel: 0, y: cfg.heightsM[0], yVel: 0, z: 0, zVel: 0,
     lookX: 0, lookXVel: 0, lookY: cfg.lookY, lookYVel: 0, lookZ: 0, lookZVel: 0,
     lastDebug: null,
@@ -159,40 +209,43 @@ export function createFightCam(config = null, { rng = null } = {}) {
     const activeBot = bot || (st.botId ? bots.find((b) => b && b.id === st.botId) : null);
     if (!activeBot) { stop(); return null; }
 
-    const pair = (!activeBot.dead && activeBot.hp > 0) ? findFightPair(activeBot, zombies, botManager) : null;
+    const pair = (!activeBot.dead && activeBot.hp > 0) ? findFightPair(activeBot, zombies, botManager, config) : null;
+    let cluster = null;
+
     if (pair) {
       const zmb = pair.zombie;
+      cluster = collectFightCluster(activeBot, zmb, bots, zombies);
       const isNewFight = !st.active || st.botId !== activeBot.id;
-      const mid = { x: (activeBot.x + zmb.x) * 0.5, y: cfg.lookY, z: (activeBot.z + zmb.z) * 0.5 };
+      const mid = { x: cluster.cx, y: cfg.lookY, z: cluster.cz };
       const dx = zmb.x - activeBot.x, dz = zmb.z - activeBot.z, dLen = Math.hypot(dx, dz);
       if (dLen > 0.05) { st.lastLineUx = dx / dLen; st.lastLineUz = dz / dLen; }
       else { const f = Number(activeBot.facing) || 0; st.lastLineUx = Math.sin(f); st.lastLineUz = Math.cos(f); }
-      st.lastZombieX = zmb.x; st.lastZombieZ = zmb.z; st.lastGap = pair.gap;
+      st.lastZombieX = zmb.x; st.lastZombieZ = zmb.z; st.lastSpan = cluster.span;
+      st.subjectCount = cluster.subjects.length; st.phase = pair.phase;
       st.lastFightActiveMs = nowMs; st.holding = false; st.botId = activeBot.id; st.zombieId = zmb.id;
 
       if (isNewFight) {
-        st.active = true; st.initialized = false;
-        // Indoor/outdoor decided from FIGHT MIDPOINT ONLY & remembered for post-fight hold
+        st.active = true; st.initialized = false; st.fightStartMs = nowMs;
         const indoorBldg = findContainingBuilding(mid, buildings, tileSizeM);
         st.lockedIndoor = Boolean(indoorBldg);
         st.lockedBuildingId = indoorBldg ? indoorBldg.id : null;
         const obsVols = volumes.filter((v) => !(st.lockedIndoor && st.lockedBuildingId && v.objectId === st.lockedBuildingId) && isObstacleVolume(v, true));
         if (st.lockedIndoor) {
           st.lockedHeight = cfg.indoorHeightM;
-          const indR = clamp(pair.gap * 1.1 + 3.2, 4.2, cfg.indoorBackM);
-          st.lockedIndoorYaw = pickIndoorDiagonalYaw(mid, activeBot, zmb, indR, st.lockedHeight, volumes, obsVols, cfg.margin);
+          const indR = clamp(cluster.span * 1.15 + 3.2, 4.2, Math.max(cfg.indoorBackM, 7.6));
+          st.lockedIndoorYaw = pickIndoorDiagonalYaw(mid, cluster.subjects, indR, st.lockedHeight, volumes, obsVols, cfg.margin);
         } else {
           st.lockedIndoorYaw = null;
           st.side = pickRandomSide(preferredSide);
-          const dist = clamp(pair.gap * cfg.gapMult + cfg.gapAdd, cfg.minDistM, cfg.maxDistM);
+          const dist = clamp(cluster.span * cfg.gapMult + cfg.gapAdd, cfg.minDistM, cfg.maxDistM);
           const baseIdx = st.heightRotateIdx % cfg.heightsM.length;
           st.heightRotateIdx = (baseIdx + 1) % cfg.heightsM.length;
           let chosenH = cfg.heightsM[baseIdx];
           for (let offset = 0; offset < cfg.heightsM.length; offset += 1) {
             const tryH = cfg.heightsM[(baseIdx + offset) % cfg.heightsM.length];
             const pxA = -st.lastLineUz * st.side, pzA = st.lastLineUx * st.side;
-            if (evaluateOutdoorCandidate(mid, activeBot, zmb, pxA, pzA, dist, tryH, obsVols, cfg.margin).clear) { chosenH = tryH; break; }
-            if (evaluateOutdoorCandidate(mid, activeBot, zmb, -pxA, -pzA, dist, tryH, obsVols, cfg.margin).clear) { chosenH = tryH; st.side = -st.side; break; }
+            if (evaluateOutdoorCandidate(mid, cluster.subjects, pxA, pzA, dist, tryH, obsVols, cfg.margin).clear) { chosenH = tryH; break; }
+            if (evaluateOutdoorCandidate(mid, cluster.subjects, -pxA, -pzA, dist, tryH, obsVols, cfg.margin).clear) { chosenH = tryH; st.side = -st.side; break; }
           }
           st.lockedHeight = chosenH;
         }
@@ -204,9 +257,11 @@ export function createFightCam(config = null, { rng = null } = {}) {
     }
 
     let targetMidX, targetMidZ;
-    if (pair) {
-      targetMidX = (activeBot.x + pair.zombie.x) * 0.5;
-      targetMidZ = (activeBot.z + pair.zombie.z) * 0.5;
+    if (pair && cluster) {
+      // During incoming chase (gap > 5.5 m), lead slightly toward the running zombie so camera tracks the charge
+      const chaseLead = pair.phase === 'chase' ? clamp((pair.gap - 5.5) / 16, 0, 0.22) : 0;
+      targetMidX = cluster.cx + (pair.zombie.x - cluster.cx) * chaseLead;
+      targetMidZ = cluster.cz + (pair.zombie.z - cluster.cz) * chaseLead;
     } else {
       const heldFrac = clamp((nowMs - st.lastFightActiveMs) / Math.max(100, cfg.holdAfterRealSec * 1000), 0, 1);
       const deadMidX = (activeBot.x + st.lastZombieX) * 0.5, deadMidZ = (activeBot.z + st.lastZombieZ) * 0.5;
@@ -219,16 +274,22 @@ export function createFightCam(config = null, { rng = null } = {}) {
     let desiredPos, pulled = false;
 
     if (st.lockedIndoor) {
-      const radius = clamp(st.lastGap * 1.1 + 3.2, 4.2, cfg.indoorBackM);
+      const radius = clamp(st.lastSpan * 1.15 + 3.2, 4.2, Math.max(cfg.indoorBackM, 7.6));
       const yaw = st.lockedIndoorYaw ?? DIAGONAL_YAWS[0];
       const safe = enforceWallSafePose({ x: mid.x + Math.sin(yaw) * radius, y: st.lockedHeight, z: mid.z + Math.cos(yaw) * radius }, mid, obsVols, cfg.margin, effMinY);
       desiredPos = safe.pos; pulled = safe.pulled;
     } else {
-      const dist = clamp(st.lastGap * cfg.gapMult + cfg.gapAdd, cfg.minDistM, cfg.maxDistM);
-      const px = -st.lastLineUz * st.side, pz = st.lastLineUx * st.side;
-      const curEval = evaluateOutdoorCandidate(mid, activeBot, pair?.zombie || null, px, pz, dist, st.lockedHeight, obsVols, cfg.margin);
+      const dist = clamp(st.lastSpan * cfg.gapMult + cfg.gapAdd, cfg.minDistM, cfg.maxDistM);
+      const elapsedSec = Math.max(0, (nowMs - st.fightStartMs) / 1000);
+      // Starts strictly perpendicular at t=0, then gently arcs horizontally for cinematic motion
+      const arcAng = elapsedSec > 0.25 ? Math.sin((elapsedSec - 0.25) * cfg.orbitSpeedRad) * cfg.orbitAmpRad : 0;
+      const basePx = -st.lastLineUz * st.side, basePz = st.lastLineUx * st.side;
+      const cosA = Math.cos(arcAng), sinA = Math.sin(arcAng);
+      const px = basePx * cosA - basePz * sinA, pz = basePx * sinA + basePz * cosA;
+      const checkSubj = cluster ? cluster.subjects : [activeBot];
+      const curEval = evaluateOutdoorCandidate(mid, checkSubj, px, pz, dist, st.lockedHeight, obsVols, cfg.margin);
       if (!curEval.clear) {
-        const oppEval = evaluateOutdoorCandidate(mid, activeBot, pair?.zombie || null, -px, -pz, dist, st.lockedHeight, obsVols, cfg.margin);
+        const oppEval = evaluateOutdoorCandidate(mid, checkSubj, -basePx, -basePz, dist, st.lockedHeight, obsVols, cfg.margin);
         if (oppEval.clear) { st.side = -st.side; desiredPos = oppEval.cand; }
         else {
           const bestCand = oppEval.midHitT > curEval.midHitT + 0.15 ? (st.side = -st.side, oppEval.cand) : curEval.cand;
@@ -253,7 +314,7 @@ export function createFightCam(config = null, { rng = null } = {}) {
       st.lookX = lx.value; st.lookXVel = lx.velocity; st.lookY = ly.value; st.lookYVel = ly.velocity; st.lookZ = lz.value; st.lookZVel = lz.velocity;
     }
 
-    // Clamp FINAL camera position EVERY frame AFTER smoothing
+    // Post-smoothing 3D wall/roof clamp EVERY frame
     const postSafe = enforceWallSafePose({ x: st.x, y: st.y, z: st.z }, { x: st.lookX, y: st.lookY, z: st.lookZ }, obsVols, cfg.margin, effMinY);
     st.x = postSafe.pos.x; st.y = postSafe.pos.y; st.z = postSafe.pos.z;
     if (postSafe.pulled) pulled = true;
@@ -261,23 +322,23 @@ export function createFightCam(config = null, { rng = null } = {}) {
     const holdLeftSec = st.holding ? Math.max(0, cfg.holdAfterRealSec - (nowMs - st.lastFightActiveMs) / 1000) : 0;
     const dbg = {
       active: true, holding: st.holding, holdLeftSec: Math.round(holdLeftSec * 10) / 10,
-      side: st.side > 0 ? 'R' : 'L', sideSign: st.side, height: st.lockedHeight,
-      indoors: st.lockedIndoor, buildingId: st.lockedBuildingId, yaw: st.lockedIndoorYaw,
-      yawDeg: st.lockedIndoorYaw !== null ? Math.round((st.lockedIndoorYaw * 180) / Math.PI) : null,
+      phase: st.phase, subjects: st.subjectCount, side: st.side > 0 ? 'R' : 'L', sideSign: st.side,
+      height: st.lockedHeight, indoors: st.lockedIndoor, buildingId: st.lockedBuildingId,
+      yaw: st.lockedIndoorYaw, yawDeg: st.lockedIndoorYaw !== null ? Math.round((st.lockedIndoorYaw * 180) / Math.PI) : null,
       pulled, botId: st.botId, zombieId: st.zombieId,
     };
     st.lastDebug = dbg;
     return {
       pos: { x: st.x, y: st.y, z: st.z }, lookAt: { x: st.lookX, y: st.lookY, z: st.lookZ },
-      indoors: st.lockedIndoor, buildingId: st.lockedBuildingId,
-      side: st.side, height: st.lockedHeight, yaw: st.lockedIndoorYaw, pulled, holding: st.holding, active: true, debug: dbg,
+      indoors: st.lockedIndoor, buildingId: st.lockedBuildingId, side: st.side, height: st.lockedHeight,
+      yaw: st.lockedIndoorYaw, pulled, holding: st.holding, phase: st.phase, subjectCount: st.subjectCount, active: true, debug: dbg,
     };
   }
 
   function formatDebugText() {
     const d = st.lastDebug;
     if (!st.active || !d) return '';
-    return `FIGHT CAM | side:${d.side} | h:${d.height.toFixed(1)}m | ${d.indoors ? `indoor(${d.yawDeg}°)` : 'outdoor'} | pull:${d.pulled ? 'yes' : 'no'}${d.holding ? ` | hold:${d.holdLeftSec.toFixed(1)}s` : ''}`;
+    return `FIGHT CAM (${d.phase}, ${d.subjects} subj) | side:${d.side} | h:${d.height.toFixed(1)}m | ${d.indoors ? `indoor(${d.yawDeg}°)` : 'outdoor'} | pull:${d.pulled ? 'yes' : 'no'}${d.holding ? ` | hold:${d.holdLeftSec.toFixed(1)}s` : ''}`;
   }
 
   return { step, stop, isActive: () => st.active, isHolding, getBotId: () => st.botId, getDebugInfo: () => (st.lastDebug ? { ...st.lastDebug } : null), formatDebugText };

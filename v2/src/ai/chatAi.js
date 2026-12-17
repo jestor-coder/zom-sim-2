@@ -59,7 +59,7 @@ export function normalizePerBotSettings(raw, config = null) {
   return out;
 }
 
-export function cleanSpeech(text, maxWords = 40, apiKeys = '') {
+export function cleanSpeech(text, maxWords = 12, apiKeys = '') {
   const scrubbed = redact(String(text || '').replace(URL_RE, ''), apiKeys).replace(/\s+/g, ' ').trim();
   if (!scrubbed) return '';
   const words = scrubbed.split(' ');
@@ -92,11 +92,12 @@ function buildSituationLines(speaker, other, world, clock, config) {
   const eWord = plainNeedWord(speaker.energy, 'tired', 'rested');
   const otherArmed = other ? (hasUsableWeapon(other, config) ? 'yes' : 'no') : 'unknown';
   const otherCarry = other ? summarizeNotableCarry(other) : 'none';
+  const fmtWho = (b) => (b?.name && b.name !== b.id && !/^bot\s*\d+$/i.test(b.name) ? `${b.name} (${b.id})` : (b?.id || 'bot1'));
   return [
     `TIME: Day ${t.day ?? 1} ${pad2(t.hour ?? 8)}:${pad2(t.minute ?? 0)} (${t.phase || 'day'}) | house safety ${fc.baseSafetyPct ?? 0}%`,
-    `YOU (${speaker.id}): HP ${Math.round(speaker.hp)}/${Math.round(speaker.maxHp ?? 100)}, ${hWord}, ${tWord}, ${eWord}, armed=${armed ? `yes(${speaker.heldItem})` : 'no'}`,
+    `YOU (${fmtWho(speaker)}): HP ${Math.round(speaker.hp)}/${Math.round(speaker.maxHp ?? 100)}, ${hWord}, ${tWord}, ${eWord}, armed=${armed ? `yes(${speaker.heldItem})` : 'no'}`,
     `YOUR BAG: ${summarizeNotableCarry(speaker)}`,
-    ...(other ? [`OTHER (${other.id}): HP ${Math.round(other.hp)}/${Math.round(other.maxHp ?? 100)}, armed=${otherArmed}, carries: ${otherCarry}`] : []),
+    ...(other ? [`OTHER (${fmtWho(other)}): HP ${Math.round(other.hp)}/${Math.round(other.maxHp ?? 100)}, armed=${otherArmed}, carries: ${otherCarry}`] : []),
   ];
 }
 
@@ -111,22 +112,25 @@ export function buildChatPrompt({
     ...sit,
     ...(memoryLine ? [`MEMORY: ${memoryLine}`] : []),
   ];
+  const maxW = Math.max(6, Math.floor(Number(config?.social?.chatMaxWords ?? 12)));
+  const closeW = Math.max(4, Math.floor(Number(config?.social?.chatCloseMaxWords ?? 6)));
+  const otherLbl = listener?.name && !/^bot\s*\d+$/i.test(listener.name) ? listener.name : (listener?.id || 'partner');
   if (turn === 1) {
     lines.push(
       `ITEMS: ${ALLOWED_TRADE_ITEMS.join(', ')}`,
       `PROJECTS: ${PROJECT_IDS.join(', ')}${placeSample ? ` | PLACES: ${placeSample}` : ''}`,
-      'Reply JSON only: {"say":"<max 40 words>","ask":null|{"type":"give","item":"<id>"}|{"type":"offer","item":"<id>"}|{"type":"plan","project":"<id>","place":"<id or null>","forWho":"me|you"},"feel":"calm|worried|angry|friendly"}',
+      `Reply JSON only (1 ultra-short punchy spoken line, fewest words possible, max ${maxW} words): {"say":"<max ${maxW} words>","ask":null|{"type":"give","item":"<id>"}|{"type":"offer","item":"<id>"}|{"type":"plan","project":"<id>","place":"<id or null>","forWho":"me|you"},"feel":"calm|worried|angry|friendly"}`,
     );
   } else if (turn === 2) {
     const askDesc = incomingAsk ? JSON.stringify(incomingAsk) : 'none';
     lines.push(
-      `INCOMING from ${listener.id}: "${incomingSay}" | ask=${askDesc}`,
-      'Reply JSON only: {"say":"<max 40 words>","answer":"accept|refuse|none"}',
+      `INCOMING from ${otherLbl}: "${incomingSay}" | ask=${askDesc}`,
+      `Reply JSON only (1 punchy spoken reply, fewest words possible, max ${maxW} words): {"say":"<max ${maxW} words>","answer":"accept|refuse|none"}`,
     );
   } else {
     lines.push(
-      `REPLY from ${listener.id}: "${incomingSay}"`,
-      'Reply JSON only (short closing line): {"say":"<max 30 words>"}',
+      `REPLY from ${otherLbl}: "${incomingSay}"`,
+      `Reply JSON only (tiny closing line, max ${closeW} words): {"say":"<max ${closeW} words>"}`,
     );
   }
   return lines.join('\n');
@@ -143,12 +147,15 @@ export function buildMeetingPrompt({
     `MEETING (${eventKind}): ${eventFact} | attendees: ${attendees.map((b) => b.id).join(', ')}`,
     ...memoryLines.filter(Boolean).map((m) => `MEMORY: ${m}`),
   ];
+  const maxW = Math.max(6, Math.floor(Number(config?.social?.chatMaxWords ?? 12)));
+  const voteW = Math.max(4, Math.floor(Number(config?.social?.meetingVoteMaxWords ?? 8)));
+  const propLbl = proposer?.name && !/^bot\s*\d+$/i.test(proposer.name) ? `${proposer.name} (${proposer.id})` : (proposer?.id || 'bot1');
   if (role === 'propose') {
-    lines.push('Reply JSON only: {"say":"<max 40 words>","proposal":{"kind":"give_antibiotics|raid|repair_base|prepare_horde","target":"<botId or place>"}}');
+    lines.push(`Reply JSON only (1 short punchy spoken pitch, max ${maxW} words): {"say":"<max ${maxW} words>","proposal":{"kind":"give_antibiotics|raid|repair_base|prepare_horde","target":"<botId or place>"}}`);
   } else {
     lines.push(
-      `PROPOSAL by ${proposer?.id || 'bot1'}: ${JSON.stringify(proposal || {})}`,
-      'Reply JSON only: {"say":"<max 35 words>","vote":"yes|no"}',
+      `PROPOSAL by ${propLbl}: ${JSON.stringify(proposal || {})}`,
+      `Reply JSON only (tiny spoken vote, max ${voteW} words): {"say":"<max ${voteW} words>","vote":"yes|no"}`,
     );
   }
   return lines.join('\n');
@@ -167,7 +174,7 @@ function parseJsonObj(raw) {
   } catch { return null; }
 }
 
-export function validateChatTurn1(raw, { speaker, listener, places = [], maxWords = 40, apiKeys = '' } = {}) {
+export function validateChatTurn1(raw, { speaker, listener, places = [], maxWords = 12, apiKeys = '' } = {}) {
   const obj = parseJsonObj(raw);
   if (!obj) return { ok: false, reason: 'bad_json' };
   const say = cleanSpeech(obj.say, maxWords, apiKeys);
@@ -202,7 +209,7 @@ export function validateChatTurn1(raw, { speaker, listener, places = [], maxWord
   return { ok: true, say, ask, feel };
 }
 
-export function validateChatTurn2(raw, { maxWords = 40, apiKeys = '' } = {}) {
+export function validateChatTurn2(raw, { maxWords = 12, apiKeys = '' } = {}) {
   const obj = parseJsonObj(raw);
   if (!obj) return { ok: false, reason: 'bad_json' };
   const say = cleanSpeech(obj.say, maxWords, apiKeys);
@@ -211,7 +218,7 @@ export function validateChatTurn2(raw, { maxWords = 40, apiKeys = '' } = {}) {
   return { ok: true, say, answer };
 }
 
-export function validateChatTurn3(raw, { maxWords = 30, apiKeys = '' } = {}) {
+export function validateChatTurn3(raw, { maxWords = 6, apiKeys = '' } = {}) {
   const obj = parseJsonObj(raw);
   if (!obj) return { ok: false, reason: 'bad_json' };
   const say = cleanSpeech(obj.say, maxWords, apiKeys);
@@ -219,7 +226,7 @@ export function validateChatTurn3(raw, { maxWords = 30, apiKeys = '' } = {}) {
   return { ok: true, say };
 }
 
-export function validateMeetingProposal(raw, { maxWords = 40, apiKeys = '' } = {}) {
+export function validateMeetingProposal(raw, { maxWords = 12, apiKeys = '' } = {}) {
   const obj = parseJsonObj(raw);
   if (!obj || !obj.proposal || typeof obj.proposal !== 'object') return { ok: false, reason: 'bad_json' };
   const say = cleanSpeech(obj.say, maxWords, apiKeys);
@@ -229,7 +236,7 @@ export function validateMeetingProposal(raw, { maxWords = 40, apiKeys = '' } = {
   return { ok: true, say, proposal: { kind, target: target || 'maple_house' } };
 }
 
-export function validateMeetingVote(raw, { maxWords = 35, apiKeys = '' } = {}) {
+export function validateMeetingVote(raw, { maxWords = 8, apiKeys = '' } = {}) {
   const obj = parseJsonObj(raw);
   if (!obj) return { ok: false, reason: 'bad_json' };
   const say = cleanSpeech(obj.say, maxWords, apiKeys);
@@ -318,4 +325,3 @@ export function templateMeetingVote(voter, proposal, { trust = 0, config = null,
   }
   return { say: 'Agreed, let us lock down the base.', vote: 'yes' };
 }
-

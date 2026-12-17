@@ -27,6 +27,8 @@ function ensureHighlightsStyles() {
     '.hl-title{font-size:14px;font-weight:700;color:#f6e05e;}',
     '.hl-count{font-size:11px;padding:2px 6px;border-radius:10px;background:rgba(246,224,94,0.16);color:#fefcbf;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;}',
     '.hl-filters{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid rgba(255,255,255,0.08);background:rgba(255,255,255,0.02);}',
+    '.hl-autobar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 12px;border-bottom:1px solid rgba(255,255,255,0.08);background:rgba(246,224,94,0.06);font-size:11.5px;color:#e2e8f0;}',
+    '.hl-autobar label{display:flex;align-items:center;gap:5px;cursor:pointer;}',
     '.hl-chip{appearance:none;border:1px solid rgba(255,255,255,0.18);background:rgba(255,255,255,0.06);color:#cbd5e0;font-size:11.5px;font-weight:600;padding:4px 10px;border-radius:999px;cursor:pointer;touch-action:manipulation;}',
     '.hl-chip.is-active{background:#b7791f;border-color:#f6e05e;color:#ffffff;}',
     '.hl-list{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;padding:10px 12px;display:flex;flex-direction:column;gap:8px;}',
@@ -64,7 +66,7 @@ export function createFightCamDebugBadge(rootElement) {
   };
 }
 
-export function createHighlightsPanel(rootElement, { highlights = null, onJump = null, onOpen = null, onToggleChange = null } = {}) {
+export function createHighlightsPanel(rootElement, { highlights = null, autoClip = null, slowMo = null, onJump = null, onOpen = null, onToggleChange = null } = {}) {
   ensureHighlightsStyles();
 
   const backdrop = document.createElement('div');
@@ -95,12 +97,32 @@ export function createHighlightsPanel(rootElement, { highlights = null, onJump =
   closeBtn.title = 'Close highlights';
   head.append(headLeft, closeBtn);
 
+  const autoBar = document.createElement('div');
+  autoBar.className = 'hl-autobar'; autoBar.hidden = !autoClip;
+  const autoBtn = document.createElement('button'); autoBtn.type = 'button'; autoBtn.className = 'hl-chip';
+  const ovBtn = document.createElement('button'); ovBtn.type = 'button'; ovBtn.className = 'hl-chip';
+  const sloBtn = document.createElement('button'); sloBtn.type = 'button'; sloBtn.className = 'hl-chip'; sloBtn.hidden = !slowMo;
+  const autoStat = document.createElement('span'); autoStat.className = 'hl-time';
+  const catRow = document.createElement('div'); catRow.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;width:100%;';
+  const catChks = {};
+  for (const [key, lbl] of [['fights', 'Fights/Deaths'], ['chats', 'Chats/Drama'], ['endgame', 'Hordes/Heli'], ['loot', 'Weapons']]) {
+    const lb = document.createElement('label'); const cb = document.createElement('input'); cb.type = 'checkbox';
+    lb.append(cb, document.createTextNode(lbl)); catRow.appendChild(lb); catChks[key] = cb;
+    if (autoClip) cb.addEventListener('change', () => autoClip.setCategory(key, cb.checked));
+  }
+  autoBar.append(autoBtn, ovBtn, sloBtn, autoStat, catRow);
+  if (autoClip) {
+    autoBtn.addEventListener('click', () => { autoClip.toggle(); render(); });
+    ovBtn.addEventListener('click', () => { autoClip.toggleOverlayMode(); render(); });
+  }
+  if (slowMo) sloBtn.addEventListener('click', () => { slowMo.toggle(); render(); });
+
   const filtersEl = document.createElement('div');
   filtersEl.className = 'hl-filters';
   const listEl = document.createElement('div');
   listEl.className = 'hl-list';
 
-  modal.append(head, filtersEl, listEl);
+  modal.append(head, autoBar, filtersEl, listEl);
   backdrop.appendChild(modal);
   rootElement.appendChild(backdrop);
 
@@ -132,6 +154,16 @@ export function createHighlightsPanel(rootElement, { highlights = null, onJump =
   }
 
   function render() {
+    if (autoClip) {
+      const st = autoClip.getStatus();
+      autoBtn.textContent = st.enabled ? '📹 Auto-Clip: ON' : '📹 Auto-Clip: OFF';
+      autoBtn.classList.toggle('is-active', st.enabled);
+      ovBtn.textContent = st.overlayMode === 'raw' ? '🎨 Raw 3D' : '📺 Broadcast';
+      ovBtn.classList.toggle('is-active', st.overlayMode !== 'raw');
+      if (slowMo) { sloBtn.textContent = slowMo.isEnabled() ? '🐢 Slow-Mo: ON' : '🐢 Slow-Mo: OFF'; sloBtn.classList.toggle('is-active', slowMo.isEnabled()); }
+      for (const [k, cb] of Object.entries(catChks)) cb.checked = st.categories?.[k] !== false;
+      autoStat.textContent = st.recording ? `REC ${st.kind || ''} · ${st.saved} saved` : `${st.saved} saved`;
+    }
     renderFilters();
     const items = highlights ? highlights.getEntries({ filter: activeFilter, order: 'newest' }) : [];
     const total = highlights ? highlights.getCount() : 0;

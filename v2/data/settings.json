@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.19.1",
+  "version": "v2.L3.19.4",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -2455,7 +2455,23 @@
         2.4
       ],
       "holdAfterRealSec": 2.0,
-      "indoorHeightM": 5.8
+      "indoorHeightM": 5.8,
+      "chaseEngageM": 14.0,
+      "orbitAmpRad": 0.14,
+      "orbitSpeedRad": 0.26
+    },
+    "storyShots": {
+      "twoShotHeightsM": [
+        1.1,
+        1.55,
+        2.35
+      ],
+      "indoorHeightM": 5.8,
+      "nightOrbitRadiusM": 22.0,
+      "nightOrbitHeightM": 16.5,
+      "nightOrbitSpeedRad": 0.08,
+      "heliDistM": 15.5,
+      "heliHeightOffsetM": 6.5
     }
   },
   "bots": {
@@ -2793,6 +2809,11 @@
         "label": "Groq",
         "defaultModel": "qwen/qwen3.8-27b",
         "endpoint": "https://api.groq.com/openai/v1/chat/completions"
+      },
+      "openrouter": {
+        "label": "OpenRouter",
+        "defaultModel": "anthropic/claude-3.5-haiku",
+        "endpoint": "https://openrouter.ai/api/v1/chat/completions"
       }
     },
     "defaultBotId": "bot1",
@@ -3091,7 +3112,7 @@
     "chatPairCooldownGameSec": 7200,
     "chatMaxPerDay": 6,
     "chatTurnGameSec": 60,
-    "chatMaxWords": 40,
+    "chatMaxWords": 12,
     "meetingDistM": 15,
     "meetingMaxPerDay": 3,
     "meetingPostponeGameSec": 7200,
@@ -3129,7 +3150,9 @@
     "chatLockMaxGameSec": 300,
     "chatResumeMaxDistM": 15,
     "chatResumeMaxGameSec": 1800,
-    "chatResumeMax": 1
+    "chatResumeMax": 1,
+    "chatCloseMaxWords": 6,
+    "meetingVoteMaxWords": 8
   },
   "endgame": {
     "helipadId": "helipad_hospital",
@@ -3145,5 +3168,29 @@
     "maxEntries": 300,
     "mergeWindowGameSec": 300,
     "lootMinValue": 2
+  },
+  "autoClip": {
+    "enabledByDefault": false,
+    "includeLoot": true,
+    "fps": 24,
+    "videoBitsPerSecond": 3500000,
+    "tailSec": 2.0,
+    "deathTailSec": 3.0,
+    "lootClipSec": 5.5,
+    "waveHoldSec": 10.0,
+    "minValidChaseSec": 2.0,
+    "maxFightSec": 45,
+    "maxChatSec": 60,
+    "maxWaveSec": 30,
+    "maxHeliSec": 45,
+    "maxDeathSec": 15,
+    "overlayMode": "broadcast"
+  },
+  "cinema": {
+    "sfxEnabled": true,
+    "sfxVolume": 0.45,
+    "slowMoEnabled": true,
+    "slowMoScale": 0.35,
+    "slowMoSec": 1.25
   }
 }

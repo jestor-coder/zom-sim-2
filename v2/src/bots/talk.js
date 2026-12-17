@@ -14,7 +14,7 @@ import {
 } from '../ai/chatAi.js';
 import { redact } from '../ai/aiStats.js';
 
-const CHAT_SYS_PROMPT = 'You are a survivor speaking briefly in character. Reply with a single JSON object only.';
+const CHAT_SYS_PROMPT = 'You are a survivor speaking in ultra-short, punchy dialogue (fewest words possible, 1 tiny sentence). Reply with a single JSON object only.';
 
 function pairKey(aId, bId) {
   return [String(aId), String(bId)].sort().join('|');
@@ -138,7 +138,7 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
     const syncThen = (v) => ({ then(fn) { const r = typeof fn === 'function' ? fn(v) : v; return (r && typeof r.then === 'function') ? r : syncThen(r); } });
     if (!aiController || typeof aiController.requestSocialCall !== 'function') return syncThen(makeFallback());
     const callP = aiController.requestSocialCall({
-      botId: bot.id, kind: 'chat', prompt, systemPrompt: CHAT_SYS_PROMPT, maxTokens: 110, clock, world,
+      botId: bot.id, kind: 'chat', prompt, systemPrompt: CHAT_SYS_PROMPT, maxTokens: 85, clock, world,
     });
     return callP.then((res) => {
       if (!res || !res.ok) return makeFallback();
@@ -146,7 +146,7 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
         ? validateChatTurn1(res.text, { speaker: bot, listener: other, places, maxWords: cfg.chatMaxWords, apiKeys: res.apiKey })
         : (turn === 2
           ? validateChatTurn2(res.text, { maxWords: cfg.chatMaxWords, apiKeys: res.apiKey })
-          : validateChatTurn3(res.text, { maxWords: 30, apiKeys: res.apiKey }));
+          : validateChatTurn3(res.text, { maxWords: cfg.chatCloseMaxWords, apiKeys: res.apiKey }));
       if (!chk.ok) {
         if (typeof res.reportValidationFail === 'function') res.reportValidationFail(chk.reason);
         return makeFallback();
@@ -388,4 +388,3 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
     serialize, restore,
   };
 }
-

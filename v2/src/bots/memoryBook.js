@@ -31,7 +31,9 @@ export function resolveSocialConfig(config = null) {
     chatResumeMaxDistM: Math.max(2, Number(s.chatResumeMaxDistM ?? 15)),
     chatResumeMaxGameSec: Math.max(60, Number(s.chatResumeMaxGameSec ?? 1800)),
     chatResumeMax: Math.max(0, Math.floor(Number(s.chatResumeMax ?? 1))),
-    chatMaxWords: Math.max(8, Math.floor(Number(s.chatMaxWords ?? 40))),
+    chatMaxWords: Math.max(6, Math.floor(Number(s.chatMaxWords ?? 12))),
+    chatCloseMaxWords: Math.max(4, Math.floor(Number(s.chatCloseMaxWords ?? 6))),
+    meetingVoteMaxWords: Math.max(4, Math.floor(Number(s.meetingVoteMaxWords ?? 8))),
     meetingDistM: Math.max(4, Number(s.meetingDistM ?? 15)),
     meetingMaxPerDay: Math.max(1, Math.floor(Number(s.meetingMaxPerDay ?? 3))),
     meetingPostponeGameSec: Math.max(60, Number(s.meetingPostponeGameSec ?? 7200)),
@@ -283,4 +285,3 @@ export function createMemoryBook(config = null) {
     onZombieKilled, onBotBitten, onTookLastShared, formatTrustSection, serialize, restore,
   };
 }
-

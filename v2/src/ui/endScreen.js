@@ -12,9 +12,51 @@ function extractDeathTagCause(bot) {
 }
 
 // === BUILD_END_SCREEN_DATA (pure, node-runnable, zero API keys) ===
+export function buildSuperlatives({ rows = [], botLog = null, socialSystem = null, currentDay = 1, apiKeys = '' } = {}) {
+  if (!rows.length) return [];
+  const awards = [];
+  const escaped = rows.filter((r) => r.status === 'escaped');
+  if (escaped.length === 1) awards.push({ icon: '🏆', title: 'Sole Survivor', winner: escaped[0].name, detail: `Escaped ${escaped[0].escapedAtStamp || `D${currentDay}`}` });
+  else if (escaped.length > 1) {
+    const first = [...escaped].sort((a, b) => String(a.escapedAtStamp || '').localeCompare(String(b.escapedAtStamp || '')))[0];
+    awards.push({ icon: '🏆', title: 'First to Escape', winner: first.name, detail: `${escaped.length}/${rows.length} extracted` });
+  } else {
+    const last = [...rows].sort((a, b) => (b.daysSurvived - a.daysSurvived) || (b.kills - a.kills))[0];
+    awards.push({ icon: '🕯️', title: 'Last Standing', winner: last.name, detail: `Lasted until Day ${last.daysSurvived}` });
+  }
+  const topKiller = [...rows].sort((a, b) => b.kills - a.kills)[0];
+  if (topKiller && topKiller.kills > 0) awards.push({ icon: '⚔️', title: 'Zombie Slayer', winner: topKiller.name, detail: `${topKiller.kills} zombie kills` });
+  const mb = socialSystem?.getSubsystems?.()?.memoryBook || null;
+  if (mb && typeof mb.getBook === 'function') {
+    const betrayScore = new Map(), saveScore = new Map();
+    for (const r of rows) {
+      const bk = mb.getBook(r.id, currentDay) || {};
+      for (const [oid, info] of Object.entries(bk)) {
+        for (const ev of (info.events || [])) {
+          if (ev.kind === 'abandoned' || ev.kind === 'refused' || ev.kind === 'broke_promise' || ev.kind === 'broke_promise_danger') betrayScore.set(oid, (betrayScore.get(oid) || 0) + Math.abs(Number(ev.weight) || 10));
+          if (ev.kind === 'saved' || ev.kind === 'gave' || ev.kind === 'kept_promise') saveScore.set(oid, (saveScore.get(oid) || 0) + Math.abs(Number(ev.weight) || 8));
+        }
+      }
+    }
+    const topBetray = [...betrayScore.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (topBetray && topBetray[1] > 0) { const w = rows.find((r) => r.id === topBetray[0]); if (w) awards.push({ icon: '🐍', title: 'Coldest Betrayer', winner: w.name, detail: `-${topBetray[1]} trust damage` }); }
+    const topSave = [...saveScore.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (topSave && topSave[1] > 0) { const w = rows.find((r) => r.id === topSave[0]); if (w) awards.push({ icon: '🛡️', title: 'Lifesaver', winner: w.name, detail: `+${topSave[1]} trust earned` }); }
+  }
+  const fleeCounts = new Map();
+  if (botLog && typeof botLog.getEntries === 'function') {
+    for (const e of botLog.getEntries()) {
+      if (e && (e.action === 'flee' || (e.action === 'goal' && String(e.target || '').includes('flee')))) fleeCounts.set(e.botId, (fleeCounts.get(e.botId) || 0) + 1);
+    }
+  }
+  const topRunner = [...fleeCounts.entries()].sort((a, b) => b[1] - a[1])[0];
+  if (topRunner && topRunner[1] >= 2) { const w = rows.find((r) => r.id === topRunner[0]); if (w) awards.push({ icon: '🏃', title: 'Cardio King', winner: w.name, detail: `${topRunner[1]} escapes/flees` }); }
+  return awards.map((a) => ({ ...a, winner: redact(a.winner, apiKeys), detail: redact(a.detail, apiKeys) }));
+}
+
 export function buildEndScreenData({
   bots = [], world = null, botManager = null, zombieManager = null, aiController = null,
-  clock = null, endReason = 'helicopter_departed', apiKeys = '',
+  socialSystem = null, clock = null, endReason = 'helicopter_departed', apiKeys = '',
 } = {}) {
   const timeInfo = clock?.getTime?.() || world?.getTime?.() || { day: 1, hour: 8, minute: 0 };
   const currentDay = Math.max(1, Math.floor(Number(timeInfo.day ?? 1)));
@@ -71,10 +113,12 @@ export function buildEndScreenData({
     ? `Run Ended — All Survivors Died (Day ${currentDay})`
     : `Day ${currentDay} Extraction — ${escapedCount}/${rows.length} Escaped`;
 
+  const superlatives = buildSuperlatives({ rows, botLog, socialSystem: socialSystem || botManager?.getSocialSystem?.() || null, currentDay, apiKeys });
   return {
     reason: cleanReason,
     title: redact(title, apiKeys),
     rows,
+    superlatives,
     totals: {
       daysSurvived: currentDay,
       escapedCount,
@@ -98,6 +142,9 @@ export function formatEndLogBlock(endData, apiKeys = '') {
   for (const r of (endData.rows || [])) {
     lines.push(`[end] ${r.id} (${r.name}): ${r.statusLabel} | days=${r.daysSurvived} kills=${r.kills} weapon=${r.weapon}`);
   }
+  for (const a of (endData.superlatives || [])) {
+    lines.push(`[end] award ${a.title}: ${a.winner} (${a.detail})`);
+  }
   return redact(lines.join('\n'), apiKeys);
 }
 
@@ -120,6 +167,11 @@ function ensureEndScreenStyles() {
     '.end-pill-ok{color:#9ae6b4;}',
     '.end-pill-dead{color:#feb2b2;}',
     '.end-row-sub{font-size:11px;color:#cbd5e0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;}',
+    '.end-awards{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:6px;}',
+    '.end-award{padding:7px 9px;border-radius:8px;background:rgba(246,224,94,0.09);border:1px solid rgba(246,224,94,0.32);display:flex;flex-direction:column;gap:2px;}',
+    '.end-award-k{font-size:10.5px;font-weight:800;color:#f6e05e;text-transform:uppercase;letter-spacing:0.04em;}',
+    '.end-award-w{font-size:13px;font-weight:800;color:#ffffff;}',
+    '.end-award-d{font-size:10.5px;color:#cbd5e0;}',
     '.end-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;}',
   ].join('\n');
   document.head.appendChild(s);
@@ -139,8 +191,8 @@ export function createEndScreen(rootElement, { onDownloadLog = null } = {}) {
   titleEl.className = 'end-title';
   const statsGrid = document.createElement('div');
   statsGrid.className = 'end-stats';
-  const rowsBox = document.createElement('div');
-  rowsBox.className = 'end-rows';
+  const awardsBox = document.createElement('div'); awardsBox.className = 'end-awards';
+  const rowsBox = document.createElement('div'); rowsBox.className = 'end-rows';
   const actions = document.createElement('div');
   actions.className = 'end-actions';
 
@@ -152,7 +204,7 @@ export function createEndScreen(rootElement, { onDownloadLog = null } = {}) {
   closeBtn.addEventListener('click', () => { backdrop.hidden = true; });
   actions.append(dlBtn, closeBtn);
 
-  card.append(titleEl, statsGrid, rowsBox, actions);
+  card.append(titleEl, statsGrid, awardsBox, rowsBox, actions);
   backdrop.appendChild(card);
   rootElement.appendChild(backdrop);
 
@@ -179,6 +231,16 @@ export function createEndScreen(rootElement, { onDownloadLog = null } = {}) {
       const dk = document.createElement('div'); dk.className = 'end-stat-k'; dk.textContent = k;
       d.append(dv, dk);
       statsGrid.appendChild(d);
+    }
+    awardsBox.innerHTML = '';
+    const sup = Array.isArray(data.superlatives) ? data.superlatives : [];
+    awardsBox.hidden = sup.length === 0;
+    for (const a of sup) {
+      const c = document.createElement('div'); c.className = 'end-award';
+      const k = document.createElement('div'); k.className = 'end-award-k'; k.textContent = `${a.icon} ${a.title}`;
+      const w = document.createElement('div'); w.className = 'end-award-w'; w.textContent = a.winner;
+      const d = document.createElement('div'); d.className = 'end-award-d'; d.textContent = a.detail;
+      c.append(k, w, d); awardsBox.appendChild(c);
     }
     rowsBox.innerHTML = '';
     for (const r of (data.rows || [])) {

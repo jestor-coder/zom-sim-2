@@ -209,7 +209,7 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
     'Menu: localWeapon=nearby houses/containers, weapon=town weapon shops, gearUpgrade=stronger weapon.',
     'Waves 20:00 from night 3 (alive <= 2). Hordes nights 7, 14, 21. Siege nights 26-29. Helicopter Day 30 06:00-08:00.',
     '',
-    `SITUATION (bot=${botId}, Day ${day}, ${hh}:${mm} - ${phase}, ${daysToHeli} days to helicopter)`,
+    `SITUATION (bot=${botId}${body?.name && !/^bot\s*\d+$/i.test(body.name) ? `, name=${body.name}` : ''}, Day ${day}, ${hh}:${mm} - ${phase}, ${daysToHeli} days to helicopter)`,
     ...(dangerLine ? [dangerLine] : []),
     `BIG PROBLEMS: ${bigParts.join('; ')}`,
     ...scheduleFacts,
@@ -224,6 +224,3 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
   ];
   return lines.join('\n');
 }
-
-
-
