@@ -24,8 +24,7 @@ export function isRunningNeedErrand(state, body) {
   const g = state.goal;
   if (g.tier !== 2 && g.tier !== 4) return false;
   if (g.name !== 'drinkWater' && g.name !== 'eatFood' && g.name !== 'heal' && g.name !== 'cureInfection') return false;
-  const heldSec = getHeldGameSec(state);
-  if (heldSec !== null ? heldSec >= NEED_ERRAND_MAX_GAME_SEC : getHeldTicks(state) >= NEED_ERRAND_MAX_TICKS) return false;
+  if (getHeldTicks(state) >= NEED_ERRAND_MAX_TICKS) return false;
   return Array.isArray(body?.path) && body.path.length > 0;
 }
 
@@ -33,9 +32,7 @@ export function isCommitted(state, body, cfg) {
   if (!state || !state.goal || state.step === 'idle') return false;
   if (state.goal.tier === 1) return false;
   const minTicks = Math.max(1, Math.floor(Number(cfg?.ladder?.commitMinTicks ?? 10)));
-  const heldSec = getHeldGameSec(state);
-  if (heldSec !== null) { if (heldSec < minTicks * 12) return true; }
-  else if (Number.isFinite(state.goalStartTick) && getHeldTicks(state) < minTicks) return true;
+  if (Number.isFinite(state.goalStartTick) && getHeldTicks(state) < minTicks) return true;
   return isRunningNeedErrand(state, body);
 }
 

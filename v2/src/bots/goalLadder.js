@@ -267,10 +267,7 @@ export function pickTier4Needs(ctx) {
 export function pickTier5Progress(ctx) {
   const { state, indoors, inShelterWin, lc, world, config } = ctx;
   const curPlanVer = Number(state?.projects?.planVersion ?? 0);
-  if (inShelterWin && indoors && !isHelipadWindowActive(world, state, config)) {
-    if (state.goal?.tier === 5 && state.step !== 'idle' && state.goal.plan !== 'shelter_wait' && state.goal.planVersion === curPlanVer && !isOutdoorPlanStep(state.goal, ctx)) return state.goal;
-    const nextIn = pickProjectGoal(ctx);
-    if (nextIn && nextIn.plan !== 'shelter_wait' && !isOutdoorPlanStep(nextIn, ctx)) return nextIn;
+  if (inShelterWin && indoors && state.goal?.plan !== 'home_barricade_window' && state.goal?.plan !== 'home_barricade_door' && !isHelipadWindowActive(world, state, config)) {
     return { tier: 5, name: 'shelter', score: 1, need: 'night', needVal: Math.round(Number(world.getTime?.()?.hourFloat ?? lc.shelterHour)), targetId: indoors.id, ip: null, plan: 'shelter_wait', planVersion: curPlanVer };
   }
   if (state.goal?.tier === 5 && state.step !== 'idle' && state.goal.plan !== 'shelter_wait' && state.goal.planVersion === curPlanVer) return state.goal;

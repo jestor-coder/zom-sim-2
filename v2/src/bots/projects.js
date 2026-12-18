@@ -102,7 +102,8 @@ export function estimateSupplyDays(body, world, config = null, nowSec = 0) {
     for (const e of body.memory.recall(null, body)) {
       if (e.kind === 'water_source') knownWaterSrc = true;
       else if (e.kind === 'garden_plot') {
-        if (e.state === 'ripe' || (Number.isFinite(e.readyAtGameSec) && e.readyAtGameSec <= nowSec + 21600)) foodUnits += Math.min(0.6, gCfg.yield * 0.15);
+        const o = world?.getObject?.(e.id);
+        if ((o && isPlotRipe(o, nowSec + 86400)) || e.state === 'ripe' || (Number.isFinite(e.readyAtGameSec) && e.readyAtGameSec <= nowSec + 86400)) foodUnits += gCfg.yield * 0.5;
       } else if (homeId && e.buildingId === homeId && e.searched && Array.isArray(e.contents) && e.state !== 'empty' && e.state !== 'broken' && e.state !== 'locked') {
         for (const c of e.contents) {
           if (c.item === 'food' && c.qty > 0) foodUnits += c.qty * 0.5;

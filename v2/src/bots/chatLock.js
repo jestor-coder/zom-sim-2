@@ -56,7 +56,8 @@ export function createChatLockManager(config = null) {
         score: 95,
         need: 'talk',
         needVal: 0,
-        targetId: partnerIds[0] || null,
+        targetId: null,
+        partnerId: partnerIds[0] || null,
         ip: null,
       };
       if (typeof brain?.enterChatHold === 'function') brain.enterChatHold(holdGoal, world);

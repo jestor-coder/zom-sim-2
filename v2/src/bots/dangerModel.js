@@ -139,11 +139,6 @@ export function checkEntryThreat({ body, world, allFresh, noiseEnter, liveMap, i
   if (chase20.length > 0) {
     return { active: true, reason: 'chase20', ts: maxFreshTs(chase20, null, nowSec), threats };
   }
-  if (effFightDistM > dCfg.enterM && threats.length > 0) {
-    const gunCap = Math.min(Number(effFightDistM), 30);
-    const gunLos = threats.filter((z) => z.dist <= gunCap && (typeof world?.hasLineOfSight !== 'function' || world.hasLineOfSight({ x: body.x, z: body.z }, { x: z.x, z: z.z })));
-    if (gunLos.length > 0) return { active: true, reason: 'gun_range', ts: maxFreshTs(gunLos, null, nowSec), threats: gunLos };
-  }
   return { active: false, reason: null, ts: null, threats };
 }
 
