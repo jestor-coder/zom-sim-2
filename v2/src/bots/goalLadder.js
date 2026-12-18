@@ -106,11 +106,10 @@ export function pickTier1Danger(ctx) {
   const meleeCountOk = nearbyZombies.length <= meleeCap;
   const gunCountOk = (threat && threat.dist > 5.0) || nearbyZombies.length <= cfg.gunFightMaxZombies || beingBitten || (threat && threat.dist <= lc.gunCloseKeepFightM);
   const hpOkForFight = body.hp > cfg.fleeHp || (gunArmed && (beingBitten || (threat && (threat.dist <= lc.gunCloseKeepFightM || threat.dist > 6.0))));
-  const inFightRange = Boolean(
-    threat && (threat.dist <= cfg.fightDistM || (gunArmed && threat.dist <= gunRangeM &&
-      (threat.dist <= cfg.fleeDistM || world.hasLineOfSight({ x: body.x, z: body.z }, { x: threat.x, z: threat.z }))))
-  );
-  const lockedDoorHold = Boolean(ctx.indoorsClosed && !gunArmed && !beingBitten && threat && threat.dist > lc.gunCloseKeepFightM);
+  const inFightRange = Boolean(threat && (threat.dist <= cfg.fightDistM || (gunArmed && threat.dist <= gunRangeM && (threat.dist <= cfg.fleeDistM || world.hasLineOfSight({ x: body.x, z: body.z }, { x: threat.x, z: threat.z })))));
+  const fpIn = indoors?.obj?.footprint, tTile = threat ? world.worldToTile(threat.x, threat.z) : null;
+  const sameBldgThreat = Boolean(fpIn && tTile && tTile.tx > fpIn.tx && tTile.tx < fpIn.tx + fpIn.w - 1 && tTile.tz > fpIn.tz && tTile.tz < fpIn.tz + fpIn.d - 1);
+  const lockedDoorHold = Boolean(ctx.indoorsClosed && !sameBldgThreat && !gunArmed && !beingBitten && threat && threat.dist > lc.gunCloseKeepFightM);
   if (!lockedDoorHold && usefulWeapon && inFightRange && hpOkForFight && (gunArmed ? gunCountOk : meleeCountOk) &&
       canEngageTarget(body, world, curTile, threat, gunArmed)) {
     return { tier: 1, name: 'fight', score: 100 - threat.dist, need: beingBitten ? 'bitten' : 'zombie', needVal: dVal, targetId: threat.id, ip: null, plan: 'fight' };

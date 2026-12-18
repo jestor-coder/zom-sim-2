@@ -109,6 +109,7 @@
     .wc-id { font-weight: 700; color: #90cdf4; flex-shrink: 0; }
     .wc-title { font-weight: 600; color: #edf2f7; }
     .wc-details { color: #a0aec0; word-break: break-word; }
+    .row-run { margin-left: auto; flex-shrink: 0; padding: 3px 9px; font-size: 11px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.22); background: rgba(43,108,176,0.55); color: #fff; font-weight: 700; cursor: pointer; }
     .toast {
       font-size: 12px;
       color: #9ae6b4;
@@ -199,7 +200,8 @@
         const { createGameClock } = await loadStep('clock', './src/clock/gameClock.js');
         const { parseMap, createWorld } = await loadStep('world', './src/world/worldIndex.js');
         const { createBotManager } = await loadStep('botManager', './src/bots/botManager.js');
-        const { runWorldCheck, formatWorldCheckReport } = await loadStep('worldCheck', './src/debug/worldCheck.js');
+        const { runWorldCheck, formatWorldCheckReport, HEAVY_CHECK_IDS } = await loadStep('worldCheck', './src/debug/worldCheck.js');
+        const { runSingleHeavyCheck } = await loadStep('heavyChecks', './src/debug/heavyChecks.js');
 
         metaEl.textContent = 'Step 2/5: Fetching settings.json, lootTables.json & map…';
         await yieldFrame();
@@ -237,32 +239,68 @@
           ? 'Step 5/5: Running ALL World Checks (incl. heavy)…'
           : 'Step 5/5: Running light World Checks…';
         await yieldFrame();
-        const skipHeavy = !(includeHeavy || params.heavy);
-        const report = runWorldCheck(world, { version: loadedVersion, seed: rng.getSeed(), config, rawMap, lootTables, skipHeavy });
-        lastReportText = formatWorldCheckReport(report);
-
-        headingEl.textContent = `Zombie Sim World Check — ${report.version}`;
+        const wcOpts = { version: loadedVersion, seed: rng.getSeed(), config, rawMap, lootTables, skipHeavy: true };
+        const report = runWorldCheck(world, wcOpts);
+        const rowMap = new Map();
+        const refreshBanner = () => {
+          report.allPass = report.results.every((x) => x.pass);
+          report.summary = report.allPass ? 'ALL PASS' : 'FAIL';
+          lastReportText = formatWorldCheckReport(report);
+          headingEl.textContent = `Zombie Sim World Check — ${report.version}`;
+          summaryEl.textContent = report.summary;
+          summaryEl.className = `summary ${report.allPass ? 'is-pass' : 'is-fail'}`;
+        };
+        const updateRow = (r) => {
+          const ref = rowMap.get(r.id); if (!ref) return;
+          ref.pill.className = `pill ${r.skipped ? '' : (r.pass ? 'is-pass' : 'is-fail')}`;
+          ref.pill.textContent = r.skipped ? 'SKIP' : (r.pass ? 'PASS' : 'FAIL');
+          ref.detailsEl.textContent = `(${r.details})`;
+        };
+        const runOneHeavy = async (id) => {
+          const ref = rowMap.get(id);
+          if (ref) { ref.pill.textContent = '…'; ref.pill.className = 'pill'; ref.detailsEl.textContent = '(running…)'; }
+          metaEl.textContent = `Running heavy check ${id}…`;
+          await new Promise((res) => setTimeout(res, 40));
+          const fresh = runSingleHeavyCheck(id, world, wcOpts);
+          if (fresh) {
+            const idx = report.results.findIndex((x) => x.id === id);
+            if (idx >= 0) report.results[idx] = fresh;
+            updateRow(fresh);
+          }
+          refreshBanner();
+          metaEl.textContent = `Map: ${report.mapId} · Seed: ${report.seed} · ${report.date}`;
+        };
+        refreshBanner();
         metaEl.textContent = `Map: ${report.mapId} · Seed: ${report.seed} · ${report.date}`;
-        summaryEl.textContent = report.summary;
-        summaryEl.classList.add(report.allPass ? 'is-pass' : 'is-fail');
-
         for (const r of report.results) {
-          const li = document.createElement('li');
-          li.className = 'row';
+          const li = document.createElement('li'); li.className = 'row';
           const pill = document.createElement('span');
           pill.className = `pill ${r.skipped ? '' : (r.pass ? 'is-pass' : 'is-fail')}`;
           pill.textContent = r.skipped ? 'SKIP' : (r.pass ? 'PASS' : 'FAIL');
-          const idSpan = document.createElement('span');
-          idSpan.className = 'wc-id';
-          idSpan.textContent = r.id;
+          const idSpan = document.createElement('span'); idSpan.className = 'wc-id'; idSpan.textContent = r.id;
           const body = document.createElement('span');
           body.innerHTML = `<span class="wc-title"></span> <span class="wc-details"></span>`;
           body.querySelector('.wc-title').textContent = r.title;
-          body.querySelector('.wc-details').textContent = `(${r.details})`;
-          li.appendChild(pill);
-          li.appendChild(idSpan);
-          li.appendChild(body);
+          const detailsEl = body.querySelector('.wc-details');
+          detailsEl.textContent = `(${r.details})`;
+          li.append(pill, idSpan, body);
+          if (r.heavy) {
+            const rb = document.createElement('button'); rb.type = 'button'; rb.className = 'row-run'; rb.textContent = 'Run';
+            rb.addEventListener('click', async () => { rb.disabled = true; await runOneHeavy(r.id); rb.disabled = false; });
+            li.appendChild(rb);
+          }
           listEl.appendChild(li);
+          rowMap.set(r.id, { pill, detailsEl });
+        }
+        if (includeHeavy || params.heavy) {
+          btnHeavy.disabled = true;
+          const listIds = HEAVY_CHECK_IDS || [];
+          for (let i = 0; i < listIds.length; i += 1) {
+            metaEl.textContent = `Running heavy ${i + 1}/${listIds.length}: ${listIds[i]}…`;
+            await runOneHeavy(listIds[i]);
+          }
+          btnHeavy.disabled = false;
+          metaEl.textContent = `Map: ${report.mapId} · Seed: ${report.seed} · Heavy complete`;
         }
       } catch (err) {
         setFail('CHECK_BOOT', err);
@@ -288,7 +326,7 @@
       a.href = url;
       a.download = `world-check-${loadedVersion}.txt`;
       a.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => { try { URL.revokeObjectURL(url); } catch {} }, 15000);
       toastEl.textContent = `Downloaded world-check-${loadedVersion}.txt`;
     });
 

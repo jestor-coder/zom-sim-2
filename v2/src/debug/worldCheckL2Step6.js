@@ -173,14 +173,15 @@ export function checkL2UpgradeFenceOrder(options = {}) {
   const hpSteel = world.getObject(built.segmentId)?.props?.hp;
   const rBad = upgradeFenceSegment(bot, world, home.id, config);
 
+  const expConc = Number(config?.fence?.hp?.concrete ?? 300), expSteel = Number(config?.fence?.hp?.steel ?? 500);
   const pass = !rSkip.ok && rSkip.reason === 'must upgrade in order' &&
-    rConc.ok && hpConc === 120 && bot.countItem('concrete') === 0 &&
-    rSteel.ok && hpSteel === 200 && bot.countItem('steel') === 0 &&
+    rConc.ok && hpConc === expConc && bot.countItem('concrete') === 0 &&
+    rSteel.ok && hpSteel === expSteel && bot.countItem('steel') === 0 &&
     !rBad.ok && rBad.reason === 'not a segment';
   return {
     pass,
     details: pass
-      ? 'skip=must upgrade in order; wood->concrete(120)->steel(200) OK'
+      ? `skip=must upgrade in order; wood->concrete(${expConc})->steel(${expSteel}) OK`
       : `skip=${rSkip.reason} conc=${rConc.ok}/${hpConc} steel=${rSteel.ok}/${hpSteel}`,
   };
 }

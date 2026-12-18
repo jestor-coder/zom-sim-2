@@ -328,7 +328,7 @@ export function createNeedsBrain(botIndex = 0) {
     state.switchJournal = Array.isArray(data.switchJournal) ? data.switchJournal.map((j) => ({ ...j })) : [];
     state.tickCount = Number.isFinite(data.tickCount) ? Math.max(0, Math.floor(data.tickCount)) : 0;
     state.goalStartTick = Number.isFinite(data.goalStartTick) ? Math.floor(data.goalStartTick) : null; state.goalStartGameSec = Number.isFinite(data.goalStartGameSec) ? Number(data.goalStartGameSec) : null;
-    state.commitLogTick = Number.isFinite(data.commitLogTick) ? Math.floor(data.commitLogTick) : -1;
+    state.commitLogTick = Number.isFinite(data.commitLogTick) ? Math.floor(data.commitLogTick) : -1; state.restDeposited = Boolean(data.restDeposited);
     state.lastTileKey = String(data.lastTileKey || ''); state.sameTileGameSec = Number(data.sameTileGameSec ?? 0);
     state.dangerActive = data.dangerActive !== undefined ? Boolean(data.dangerActive) : (state.goal?.tier === 1);
     state.fleeMoveRealSec = Number.isFinite(data.fleeMoveRealSec) ? Number(data.fleeMoveRealSec) : 0;

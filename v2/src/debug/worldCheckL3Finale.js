@@ -13,11 +13,20 @@ import { createRadioScheduleState, pollRadioBroadcasts, getRadioPromptLine } fro
 import { buildBagLine, sanitizeAiDropList, applySafeAiDrops } from '../ai/aiDrop.js';
 import { validateProjectPlanReply } from '../ai/goals.js';
 import { isRealThreat } from '../bots/needCommit.js';
-import { buildRaidStep } from '../endgame/raidProjects.js';
+import { buildRaidStep, isRaidDone } from '../endgame/raidProjects.js';
 import { createZombieBody } from '../zombies/zombieBody.js';
-import { recordBiteDamage, tickInfection, useAntibiotics, findAntibioticsTarget } from '../bots/infection.js';
+import { recordBiteDamage, tickInfection, useAntibiotics, findAntibioticsTarget, dropCorpseLoot } from '../bots/infection.js';
 import { templateChatTurn1 } from '../ai/chatAi.js';
 import { buildSingleBotMonitorData, buildCastStripRows } from '../ui/castStrip.js';
+import { shouldThrowGrenade, throwGrenade } from '../bots/combat.js';
+import { rest } from '../bots/rest.js';
+import { findFenceUpgradeTarget } from '../bots/buildFence.js';
+import { createNeedsBrain } from '../bots/needsBrain.js';
+import { equipBest } from '../bots/equip.js';
+import { createAiController } from '../ai/aiController.js';
+import { valueNow } from '../bots/itemValue.js';
+import { createHelicopterController } from '../endgame/helicopter.js';
+import { buildDaySummary } from '../ai/diaryAi.js';
 import { makeL3Sandbox, makeFakeKey, makeFakeGroqKey } from './worldCheckL3Step2Heavy.js';
 
 const KEY_RE = new RegExp('(?:s' + 'k-[A-Za-z0-9_-]{8,}|gs' + 'k_[A-Za-z0-9_-]{8,}|AI' + 'za[A-Za-z0-9_-]{16,})', 'i');
@@ -210,7 +219,7 @@ export function checkL3ThirstGuardAndArmouryBreach(options = {}) {
   const sb = makeL3Sandbox({ ...options, seed: 1337 }, 0, false);
   if (!sb) return { pass: false, details: 'rawMap missing' };
   const { world, config } = sb;
-  const b = createBotBody({ id: 'b_th', x: 30, z: 30, thirst: 3, hunger: 60, config });
+  const b = createBotBody({ id: 'b_th', x: 30, z: 30, hp: 50, thirst: 3, hunger: 60, config });
   const zFar = createZombieBody({ id: 'zf', x: 38, z: 30, state: 'CHASE', targetId: 'b_th', config });
   const zNear = createZombieBody({ id: 'zn', x: 31.8, z: 30, state: 'CHASE', targetId: 'b_th', config });
   const farIgnored = !isRealThreat(b, { zombies: [zFar] }, config).hit;
@@ -231,23 +240,21 @@ export function checkL3InfectionAndTurning(options = {}) {
   const { world, bots, zombies, config } = sb;
   const list = bots.spawn(); zombies.spawn(list);
   const b = list[0]; b.hp = 100;
-  recordBiteDamage(b, 8, { world, config });
-  const notAfter1 = !b.infected;
-  recordBiteDamage(b, 8, { world, config });
-  const notAfter2 = !b.infected;
-  const r3 = recordBiteDamage(b, 8, { world, config });
-  const infAfter3 = r3.infectedNow && b.infected;
+  for (let k = 0; k < 4; k += 1) recordBiteDamage(b, 8, { world, config });
+  const notAfter4 = !b.infected;
+  const r5 = recordBiteDamage(b, 8, { world, config });
+  const infAfter5 = r5.infectedNow && b.infected;
   b.hp = 60; b.addItem('antibiotics', 1);
   const cRes = useAntibiotics(b, world, config);
   const curedOk = cRes.ok && !b.infected && b.hp > 60 && b.countItem('antibiotics') === 0;
   const zBefore = zombies.getZombies().length;
-  recordBiteDamage(b, 24, { world, config });
+  recordBiteDamage(b, 40, { world, config });
   const tRes = tickInfection(b, 19 * 3600, { world, config });
   const zAfter = zombies.getZombies();
   const turnedZ = zAfter.find((z) => z.turnedFromBotId === b.id);
   const turnedOk = tRes.turned && b.dead && b.turned && zAfter.length === zBefore + 1 && Boolean(turnedZ);
-  const ok = notAfter1 && notAfter2 && infAfter3 && curedOk && turnedOk;
-  return { pass: ok, details: ok ? `1-2 bites safe, 24 dmg->infected, antibiotics cured, 18h->turned into ${turnedZ.id}` : `1=${notAfter1} 2=${notAfter2} 3=${infAfter3} cure=${curedOk} turn=${turnedOk}` };
+  const ok = notAfter4 && infAfter5 && curedOk && turnedOk;
+  return { pass: ok, details: ok ? `1-4 bites safe, 40 dmg (5 bites)->infected, antibiotics cured, 18h->turned into ${turnedZ.id}` : `4=${notAfter4} 5=${infAfter5} cure=${curedOk} turn=${turnedOk}` };
 }
 
 export function checkL3InfectedSeekAndAsk(options = {}) {
@@ -269,6 +276,104 @@ export function checkL3InfectedSeekAndAsk(options = {}) {
   return { pass: ok, details: ok ? `infected seeks ${abxTarget.id} (${abxTarget.plan}), asks for antibiotics, HUD ☣️+bar OK` : `tgt=${abxTarget?.id} ask=${chatAsk?.ask?.item} bar=${hasInfBar} bio=${hasBioBadge}` };
 }
 
+export function checkL3GrenadesAndHordeCombat(options = {}) {
+  const sb = makeL3Sandbox({ ...options, seed: 1337 }, 0, true);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { world, config } = sb;
+  const b = createBotBody({ id: 'b_grn', x: 50, z: 50, hp: 100, hunger: 90, thirst: 90, energy: 90, config });
+  b.addItem('grenade', 1); b.addItem('rifle', 1); b.addItem('rifle_ammo', 20); equipBest(b, config);
+  const zCluster = [0, 1, 2, 3, 4].map((k) => createZombieBody({ id: `zg_${k}`, x: 58 + (k % 2), z: 50 + Math.floor(k / 2), hp: 100, config }));
+  const zFar = createZombieBody({ id: 'zg_far', x: 70, z: 50, hp: 100, config });
+  const allZ = [...zCluster, zFar];
+  const wantThrow = shouldThrowGrenade(b, zCluster[0], allZ, config);
+  const gRes = throwGrenade(b, world, zCluster[0], config, { zombies: allZ });
+  const blastOk = wantThrow && gRes.ok && gRes.kills >= 4 && !zFar.dead && b.countItem('grenade') === 0;
+  const zHorde = [0, 1, 2, 3, 4, 5].map((k) => createZombieBody({ id: `zh_${k}`, x: 59 + k * 0.5, z: 50, hp: 100, state: 'CHASE', targetId: 'b_grn', config }));
+  b.attackCooldownSec = 0;
+  for (const z of zHorde) b.memory.seed({ id: z.id, kind: 'zombie', x: z.x, z: z.z, state: 'CHASE', seenAt: 0 });
+  const br = createNeedsBrain(0);
+  br.tick(b, world, 0.05, { config, gameTimeSec: 18, gameSec: 18, zombies: zHorde });
+  const fightsHorde = br.getGoal()?.name === 'fight';
+  const axeDmgOk = Number(config?.combat?.weapons?.fire_axe?.damage ?? 0) === 50;
+  const ok = blastOk && fightsHorde && axeDmgOk;
+  return { pass: ok, details: ok ? `grenade killed ${gRes.kills}/5 cluster (far safe), rifle fights 6-zombie horde at range, axe=50` : `blast=${blastOk}(k=${gRes.kills}) horde=${fightsHorde}(${br.getGoal()?.name}) axe=${axeDmgOk}` };
+}
+
+export function checkL3FenceUpgradeAndRestHeal(options = {}) {
+  const sb = makeL3Sandbox({ ...options, seed: 1337 }, 0, false);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { world, config } = sb;
+  const home = world.objectsWith(TAGS.HOME_BASE)[0] || world.objectsWith(TAGS.BUILDING)[0];
+  const ent = home ? world.getEntranceTile(home) : { tx: 19, tz: 80 };
+  const fTx = ent.tx + 2, fTz = ent.tz;
+  const segId = world.addFenceSegment({ tx: fTx, tz: fTz, facing: 'N', material: 'wood', hp: 150, buildingId: home.id }, { silent: true });
+  const b = createBotBody({ id: 'b_upg', x: (ent.tx + 0.5) * 2, z: (ent.tz + 0.5) * 2, hp: 70, hunger: 80, thirst: 80, energy: 50, config });
+  b.addItem('concrete', 2);
+  const uTarget = findFenceUpgradeTarget(b, world, b.getTile(world), home.id, () => false, config);
+  const upgOk = Boolean(segId && uTarget && uTarget.segmentId === segId && uTarget.material === 'concrete');
+  rest(b, 3600, config, { indoors: true });
+  const healedOk = Math.abs(b.hp - 73) < 0.05;
+  b.infected = true;
+  rest(b, 3600, config, { indoors: true });
+  const noInfHeal = Math.abs(b.hp - 73) < 0.05;
+  const gardenOk = Number(config?.garden?.yield ?? 0) === 4 && Number(config?.fence?.hp?.wood ?? 0) === 150 && Number(config?.zombies?.barricadeDamage ?? 0) === 10;
+  const ok = upgOk && healedOk && noInfHeal && gardenOk;
+  return { pass: ok, details: ok ? 'concrete upgrade target OK, indoor rest +3 HP/h (blocked when infected), garden=4, fence=150/300/500, zBarDmg=10' : `upg=${upgOk} heal=${healedOk}(${b.hp}) noInf=${noInfHeal} gard=${gardenOk}` };
+}
+
+export function checkL3BackpackDropAndInfectedValue(options = {}) {
+  const sb = makeL3Sandbox({ ...options, seed: 1337 }, 0, false);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { world, config } = sb;
+  const b = createBotBody({ id: 'b_bp', x: 30, z: 30, hp: 95, config });
+  const beforeSlots = b.maxSlots;
+  b.addItem('backpack', 1);
+  const expandedSlots = b.maxSlots;
+  b.addItem('empty_bottle', 5);
+  const parsed = sanitizeAiDropList(['empty_bottlex3']);
+  const dr = applySafeAiDrops(b, world, parsed, null, config);
+  const drop3Ok = parsed.length === 3 && dr.dropped.length === 3 && b.countItem('empty_bottle') === 2;
+  const vNormal = valueNow(b, 'antibiotics', { config });
+  b.infected = true;
+  const vInf = valueNow(b, 'antibiotics', { config });
+  const infValOk = vInf > vNormal * 1.5;
+  const ok = beforeSlots === 8 && expandedSlots === 12 && drop3Ok && infValOk;
+  return { pass: ok, details: ok ? `backpack 8->12 slots, empty_bottlex3 dropped 3 (left=2), infected abx val ${vNormal}->${vInf}` : `slots=${beforeSlots}->${expandedSlots} drop=${drop3Ok}(${dr.dropped.length}) val=${vNormal}->${vInf}` };
+}
+
+export function checkL3Day30WakeAndSaveRadio(options = {}) {
+  const sb = makeL3Sandbox({ ...options, seed: 1337 }, 0, false);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { world, bots, clock, config } = sb;
+  const list = bots.spawn();
+  for (let i = 1; i < list.length; i += 1) { list[i].dead = true; list[i].hp = 0; }
+  clock.setTime({ day: 30, hour: 4, minute: 5 });
+  let asked = 0;
+  const mockFetch = () => { asked += 1; return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ choices: [{ message: { content: '{"plan":["go_helipad"],"drop":[],"note":"sprint to heli"}' } }], usage: { prompt_tokens: 60, completion_tokens: 15 } }) }); };
+  const settings = { bots: { bot1: { enabled: true, provider: 'deepseek', model: 'deepseek-chat', apiKey: makeFakeKey('143') } } };
+  const ctrl = createAiController({ config, getSettings: () => settings, fetchImpl: mockFetch, nowMs: () => 50000 });
+  const r = ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 29 * 86400 + 4 * 3600 });
+  const wakeOk = r.asked && r.trigger === 'helipad_window' && asked === 1;
+  const h1 = createHelicopterController({ world, config }); h1.update({ day: 1, hour: 8, hourFloat: 8 }, list);
+  let reFired = 0; const h2 = createHelicopterController({ world, config, onRadioFact: () => { reFired += 1; } });
+  h2.restore(h1.serialize()); h2.update({ day: 1, hour: 8, hourFloat: 8 }, list);
+  const fakeDrama = { getTopEventsForBotDay: () => [{ fact: 'Grok got infected — needs antibiotics' }] };
+  const ds = buildDaySummary({ id: 'bot2', name: 'Grok', hp: 80, maxHp: 100, hunger: 70, thirst: 70, energy: 70 }, { day: 4, drama: fakeDrama });
+  const firstPersonOk = ds.events[0] && ds.events[0].startsWith('I got infected');
+  const ok = wakeOk && reFired === 0 && firstPersonOk;
+  return { pass: ok, details: ok ? 'D30 04:05 helipad_window AI wake OK, radio save/restore 0 replay, first-person diary OK' : `wake=${wakeOk}(${r.trigger}) re=${reFired} fp=${firstPersonOk}(${ds.events[0]})` };
+}
+
+export function checkL3RaidArmouryAndCorpseLoot(options = {}) {
+  const sb = makeL3Sandbox({ ...options, seed: 1337 }, 0, false); if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { world, bots } = sb; const b = bots.spawn()[0]; b.addItem('shotgun', 1); b.addItem('antibiotics', 1);
+  const raidOpen = !isRaidDone(b, world, { gameTimeSec: 0, sweptBuildings: { army_barracks: true, army_watchtower: true } }, 'army');
+  const dropped = dropCorpseLoot(b, world, null);
+  const hasFloor = world.getObjects().some((o) => o.kind === 'floor_drop' && o.props?.contents?.some((c) => c.item === 'shotgun'));
+  const ok = raidOpen && dropped >= 2 && hasFloor && b.countItem('shotgun') === 0;
+  return { pass: ok, details: ok ? `raid_army stays open while army_armoury locked; corpse dropped ${dropped} items` : `open=${raidOpen} drop=${dropped} floor=${hasFloor}` };
+}
+
 export function runL3FinaleChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-126', 'L3: live API USD spend estimator computes model-weighted cost cleanly', () => checkL3SpendEstimator()));
   results.push(runCheck('WC-L3-127', 'L3: survivor diaries bundle exports custom AI names with 0 keys', () => checkL3DiariesBundle(options)));
@@ -282,6 +387,11 @@ export function runL3FinaleChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-135', 'L3: story radio broadcasts (D1 shortage, D19-22 army base, D29-30 exact countdowns)', () => checkL3RadioSchedule(options)));
   results.push(runCheck('WC-L3-136', 'L3: AI inventory drop JSON validated & safe guards protect weapon/water/backpack', () => checkL3AiDropGuards(options)));
   results.push(runCheck('WC-L3-137', 'L3: critical thirst ignores distant chases & raid_army breaches locked door_army_armoury', () => checkL3ThirstGuardAndArmouryBreach(options)));
-  results.push(runCheck('WC-L3-138', 'L3: bite-damage infection threshold (24 dmg), antibiotics cure & 18h zombie turning', () => checkL3InfectionAndTurning(options)));
+  results.push(runCheck('WC-L3-138', 'L3: bite-damage infection threshold (40 dmg / 5 bites), antibiotics cure & 18h turning', () => checkL3InfectionAndTurning(options)));
   results.push(runCheck('WC-L3-139', 'L3: infected survivor seeks medical antibiotics, asks teammates & shows ☣️ HUD bar', () => checkL3InfectedSeekAndAsk(options)));
+  results.push(runCheck('WC-L3-140', 'L3: throwable AoE grenades clear clusters, gun bots fight hordes at range & fire_axe=50', () => checkL3GrenadesAndHordeCombat(options)));
+  results.push(runCheck('WC-L3-141', 'L3: concrete/steel fence upgrade wired, indoor rest +3 HP/h (0 when infected), garden=4, tough walls', () => checkL3FenceUpgradeAndRestHeal(options)));
+  results.push(runCheck('WC-L3-142', 'L3: backpack expands bag 8->12 slots, aiDrop parses itemxN & infected boosts antibiotics value', () => checkL3BackpackDropAndInfectedValue(options)));
+  results.push(runCheck('WC-L3-143', 'L3: D30 04:00 helipad_window AI wake, radio state save/restore & first-person diary summary', () => checkL3Day30WakeAndSaveRadio(options)));
+  results.push(runCheck('WC-L3-144', 'L3: raid_army stays open for locked army_armoury & fallen survivor drops recoverable corpse loot', () => checkL3RaidArmouryAndCorpseLoot(options)));
 }
