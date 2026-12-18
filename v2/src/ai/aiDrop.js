@@ -29,7 +29,7 @@ export function sanitizeAiDropList(rawDrop, maxDrops = 6) {
   const out = [];
   for (const raw of rawDrop) {
     if (typeof raw !== 'string') continue;
-    const m = raw.trim().match(/^([a-z0-9_]+)(?:\s*[x*]\s*(\d+))?$/i);
+    const m = raw.trim().match(/^([a-z0-9_]+?)(?:\s*[x*]\s*(\d+))?$/i);
     if (!m) continue;
     const id = m[1].toLowerCase();
     if (!APPROVED_ITEM_SET.has(id)) continue;

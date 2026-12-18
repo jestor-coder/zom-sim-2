@@ -25,7 +25,9 @@ export function createBotBody(opts = {}) {
   const botCfg = opts.config?.bots || {};
   const animCfg = opts.config?.anim || {};
   const maxHp = Math.max(1, Number(botCfg.maxHp ?? 100));
-  const maxSlots = Math.max(1, Number(botCfg.maxSlots ?? opts.config?.inventory?.slots ?? 8));
+  const baseMaxSlots = Math.max(1, Number(botCfg.maxSlots ?? opts.config?.inventory?.slots ?? 8));
+  const backpackSlots = Math.max(baseMaxSlots, Number(opts.config?.inventory?.backpackSlots ?? 12));
+  const maxSlots = baseMaxSlots;
   const maxStack = Math.max(1, Number(botCfg.maxStack ?? 10));
   const ammoMaxStack = Math.max(maxStack, Number(botCfg.ammoMaxStack ?? opts.config?.inventory?.ammoMaxStack ?? 30));
   const stackCap = (id) => (id === 'pistol_ammo' || id === 'shotgun_ammo' || id === 'rifle_ammo') ? ammoMaxStack : maxStack;
@@ -33,7 +35,7 @@ export function createBotBody(opts = {}) {
   const runSpeedMps = Math.max(walkSpeedMps, Number(botCfg.runSpeedMps ?? 3.0));
   const radiusM = Math.max(0.15, Number(botCfg.radiusM ?? 0.35));
   const doorClearMarginM = Math.max(0, Number(botCfg.doorClearMarginM ?? 0.15));
-  const vaultDurationSec = Math.max(0.1, Number(animCfg.vaultDuration ?? 0.9));
+  const vaultDurationSec = Math.max(0.1, Number(animCfg.vaultDuration ?? 0.45));
   const defaultBotLog = opts.botLog || null;
 
   const body = {
@@ -55,6 +57,7 @@ export function createBotBody(opts = {}) {
   const getTile = (world) => world.worldToTile(body.x, body.z);
   function countItem(itemId) { let t = 0; for (const s of body.inventory) if (s.item === itemId) t += s.qty; return t; }
   const hasItem = (itemId, qty = 1) => countItem(itemId) >= Math.max(1, Math.floor(Number(qty) || 1));
+  const syncMaxSlots = () => { body.maxSlots = hasItem('backpack', 1) ? backpackSlots : baseMaxSlots; };
 
   function canAddItem(itemId, qty = 1) {
     if (!APPROVED_ITEM_SET.has(itemId)) return false;
@@ -80,6 +83,7 @@ export function createBotBody(opts = {}) {
     while (rem > 0 && body.inventory.length < body.maxSlots) {
       const take = Math.min(rem, cap); body.inventory.push({ item: itemId, qty: take }); rem -= take;
     }
+    syncMaxSlots();
     return { ok: true, reason: 'added' };
   }
 
@@ -91,6 +95,7 @@ export function createBotBody(opts = {}) {
       const take = Math.min(rem, s.qty); s.qty -= take; rem -= take;
       if (s.qty <= 0) body.inventory.splice(i, 1);
     }
+    syncMaxSlots();
     return { ok: true, reason: 'removed' };
   }
 
@@ -311,7 +316,7 @@ export function createBotBody(opts = {}) {
     body.hunger = Number(data.hunger ?? body.hunger); body.thirst = Number(data.thirst ?? body.thirst);
     body.energy = Number(data.energy ?? 100); body.fear = Number(data.fear ?? 0);
     if (data.memory) body.memory.restore(data.memory); else body.memory.clear();
-    body.inventory = Array.isArray(data.inventory) ? cloneInv(data.inventory) : [];
+    body.inventory = Array.isArray(data.inventory) ? cloneInv(data.inventory) : []; syncMaxSlots();
     body.currentAction = cloneAction(data.currentAction); body.vault = cloneVault(data.vault);
     body.path = Array.isArray(data.path) ? data.path.map((p) => ({ tx: p.tx, tz: p.tz })) : [];
     body.pathIndex = Number(data.pathIndex ?? 0); body.stuckTimeSec = Number(data.stuckTimeSec ?? 0);
