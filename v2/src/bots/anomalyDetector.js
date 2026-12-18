@@ -59,7 +59,7 @@ export function analyzeBotLog(entries = [], counts = {}, combatStats = null, mov
 
     if (act === 'death' && e.ok) deaths += 1;
     if (act === 'kill' && e.ok) kills += 1;
-    if (act === 'buildFence' && e.ok) { fenceBuilt += 1; itemsUsed += 4; }
+    if (act === 'buildFence' && e.ok) { fenceBuilt += 1; itemsUsed += 2; }
     if (act === 'upgradeFence' && e.ok) { itemsUsed += 2; }
     if (act === 'barricadeWindow' && e.ok) { windowsBoarded += 1; itemsUsed += 1; }
     if (act === 'barricadeDoor' && e.ok) { doorsBoarded += 1; itemsUsed += 1; }
@@ -152,7 +152,7 @@ export function analyzeBotLog(entries = [], counts = {}, combatStats = null, mov
   itemsUsed = Math.max(
     itemsUsed,
     Number(counts?.eat?.pass || 0) + Number(counts?.drink?.pass || 0) +
-      doorsBoarded + windowsBoarded + fenceBuilt * 4 +
+      doorsBoarded + windowsBoarded + fenceBuilt * 2 +
       Number(counts?.upgradeFence?.pass || 0) * 2 + Number(cStats.ammoUsed || 0)
   );
 

@@ -35,7 +35,7 @@ export function createDiarySystem({ config = null, memoryBook = null, promises =
         if (drama) {
           drama.recordMoment({
             day, gameTimeSec, timeInfo, kind: 'goSolo', botIds: [bot.id],
-            fact: `${bot.id} decided to go solo to ${placeId}`,
+            fact: `${bot.name || bot.id} decided to go solo to ${placeId}`,
           });
         }
       }
@@ -56,7 +56,7 @@ export function createDiarySystem({ config = null, memoryBook = null, promises =
     const projectsDone = ev ? ev.list.filter((p) => p.done && p.id !== 'explore').map((p) => p.id) : [];
     const validPlaces = world && typeof world.getPlaces === 'function' ? world.getPlaces().map((p) => p.id) : [];
 
-    const summary = buildDaySummary(bot, { day, memoryBook, promises, drama, killsToday, bittenToday, projectsDone });
+    const summary = buildDaySummary(bot, { day, memoryBook, promises, drama, killsToday, bittenToday, projectsDone, bots: botManager?.getBots?.() || [] });
     const fallbackSave = () => {
       const tpl = buildTemplateDiary(bot, summary);
       return saveDiaryRecord(bot, day, { ...tpl, source: 'template' }, { gameTimeSec, timeInfo });
@@ -68,7 +68,7 @@ export function createDiarySystem({ config = null, memoryBook = null, promises =
     }
     const prompt = buildDiaryPrompt(bot, summary, { validPlaces });
     return aiController.requestSocialCall({
-      botId: bot.id, kind: 'diary', prompt, systemPrompt: DIARY_SYS_PROMPT, maxTokens: 130, clock, world,
+      botId: bot.id, kind: 'diary', prompt, systemPrompt: DIARY_SYS_PROMPT, maxTokens: 160, clock, world,
     }).then((res) => {
       if (!res || !res.ok) return fallbackSave();
       const chk = validateDiaryReply(res.text, { validPlaces, maxWords: cfg.diaryMaxWords, apiKeys: res.apiKey });
@@ -89,11 +89,13 @@ export function createDiarySystem({ config = null, memoryBook = null, promises =
     const hour = Number.isFinite(t.hourFloat) ? t.hourFloat : Number(t.hour ?? 8);
     const out = [];
     for (const b of bots) {
-      if (!b || b.dead) continue;
+      if (!b || b.dead || b.escaped) continue;
       if (writtenDayByBot.get(b.id) === day) continue;
+      const slotIdx = Math.max(0, (parseInt(String(b.id || '').replace(/\D+/g, ''), 10) || 1) - 1);
+      const staggerHr = slotIdx * 0.05;
       const brain = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(b.id) : null;
       const sleeping = Boolean(b.currentAction?.resting || brain?.getStep?.() === 'resting');
-      if (hour >= cfg.diaryHour || (hour >= 18 && sleeping)) {
+      if (hour >= cfg.diaryHour + staggerHr || (hour >= 18 + staggerHr && sleeping)) {
         out.push(writeDiaryForBot(b, ctx));
       }
     }

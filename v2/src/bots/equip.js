@@ -8,6 +8,7 @@ export const AMMO_ITEM_IDS = Object.freeze(['rifle_ammo', 'shotgun_ammo', 'pisto
 export const ARMOUR_ITEM_IDS = Object.freeze(['military_armour', 'police_vest']);
 export const COMBAT_LOOT_ITEMS = Object.freeze([
   ...WEAPON_ITEM_IDS,
+  'grenade',
   ...AMMO_ITEM_IDS,
   ...ARMOUR_ITEM_IDS,
 ]);
@@ -15,7 +16,7 @@ export const COMBAT_LOOT_ITEMS = Object.freeze([
 const DEFAULT_WEAPONS = Object.freeze({
   fists: { damage: 8, cooldownSec: 1.0, rangeM: 1.4, hitChance: 1.0, ammo: null },
   bat: { damage: 25, cooldownSec: 1.0, rangeM: 1.4, hitChance: 1.0, ammo: null },
-  fire_axe: { damage: 40, cooldownSec: 1.3, rangeM: 1.4, hitChance: 1.0, ammo: null },
+  fire_axe: { damage: 50, cooldownSec: 1.3, rangeM: 1.4, hitChance: 1.0, ammo: null },
   pistol: { damage: 35, cooldownSec: 0.6, rangeM: 25, hitChance: 0.7, ammo: 'pistol_ammo' },
   shotgun: { damage: 70, cooldownSec: 1.2, rangeM: 10, hitChance: 0.85, ammo: 'shotgun_ammo' },
   rifle: { damage: 60, cooldownSec: 1.0, rangeM: 45, hitChance: 0.8, ammo: 'rifle_ammo' },
@@ -48,7 +49,8 @@ export function getBestWeaponId(body, config = null) {
     const isGun = Boolean(spec.ammo);
     const dmg = Number(spec.damage ?? 0);
     const hit = Number(spec.hitChance ?? 1);
-    const score = (isGun ? 1000 : 0) + dmg * hit;
+    const rngBonus = isGun ? Math.min(45, Number(spec.rangeM ?? 0)) * 0.4 : 0;
+    const score = (isGun ? 1000 : 0) + dmg * hit + rngBonus;
     if (score > bestScore) {
       bestScore = score;
       bestId = id;
@@ -58,7 +60,7 @@ export function getBestWeaponId(body, config = null) {
 }
 
 export function hasUsableWeapon(body, config = null) {
-  return getBestWeaponId(body, config) !== null;
+  return getBestWeaponId(body, config) !== null || Boolean(body && typeof body.hasItem === 'function' && body.hasItem('grenade', 1));
 }
 
 export function hasGunWithAmmo(body, config = null) {

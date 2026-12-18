@@ -157,6 +157,9 @@ export function callProvider({
   if (jsonMode !== undefined ? Boolean(jsonMode) : (aiCfg.jsonMode !== false)) {
     payload.response_format = { type: 'json_object' };
   }
+  if ((provKey === 'groq' || endpoint === OFFICIAL_ENDPOINTS.groq) && /qwen3/i.test(useModel)) {
+    payload.reasoning_effort = 'none';
+  }
 
   const abortCtrl = makeAbortPair();
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` };

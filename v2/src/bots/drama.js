@@ -11,6 +11,7 @@ export function createDramaTracker(config = null) {
   const moments = []; // all scored moments
   const fightTracker = new Map(); // botId -> [gameTimeSec, ...]
   let activeSpotlight = null; // { moment, startedRealMs, botId }
+  let onMomentHook = null;
 
   function scoreForKind(kind) {
     return Number(cfg.drama[kind] ?? 0);
@@ -31,18 +32,19 @@ export function createDramaTracker(config = null) {
     };
     moments.push(rec);
     if (moments.length > 200) moments.shift();
+    if (typeof onMomentHook === 'function') { try { onMomentHook({ ...rec }); } catch { /* ignore */ } }
     return { ...rec };
   }
 
   // Track rapid combat kills/bites -> bigFight (score 5) when >= 2 events in 10 game min
-  function noteFightEvent(botId, { day = 1, gameTimeSec = 0, timeInfo = null, desc = 'heavy fight' } = {}) {
+  function noteFightEvent(botId, { day = 1, gameTimeSec = 0, timeInfo = null, desc = 'heavy fight', botName = null } = {}) {
     if (!botId) return null;
     const arr = fightTracker.get(botId) || [];
     arr.push(gameTimeSec);
     while (arr.length && (gameTimeSec - arr[0]) > 600) arr.shift();
     fightTracker.set(botId, arr);
     if (arr.length === 2) {
-      return recordMoment({ day, gameTimeSec, timeInfo, kind: 'bigFight', botIds: [botId], fact: `${botId} in ${desc}` });
+      return recordMoment({ day, gameTimeSec, timeInfo, kind: 'bigFight', botIds: [botId], fact: `${botName || botId} in ${desc}` });
     }
     return null;
   }
@@ -127,7 +129,7 @@ export function createDramaTracker(config = null) {
   }
 
   return {
-    recordMoment, noteFightEvent, getSpotlightForDay, getAllSpotlights, getTopEventsForBotDay,
+    recordMoment, noteFightEvent, setOnMoment: (fn) => { onMomentHook = typeof fn === 'function' ? fn : null; }, getSpotlightForDay, getAllSpotlights, getTopEventsForBotDay,
     shouldAutoFollow, triggerLiveSpotlight, tickSpotlight, formatSpotlightsSection,
     getActiveSpotlight: () => (activeSpotlight ? { ...activeSpotlight } : null),
     getMoments: () => moments.map((m) => ({ ...m, botIds: [...(m.botIds || [])] })),

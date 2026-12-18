@@ -59,7 +59,7 @@ function findBaseTargetForWave(world) {
   const home = world.objectsWith(TAGS.HOME_BASE)[0] || world.objectsWith(TAGS.BUILDING)[0];
   if (!home) return null;
   const door = home.props?.doorIds?.[0] ? world.getObject(home.props.doorIds[0]) : null;
-  const ent = door?.props?.outsideTile || world.getEntranceTile(home) || { tx: home.tx, tz: home.tz };
+  const ent = door?.props?.insideTile || door?.props?.outsideTile || world.getEntranceTile(home) || { tx: home.tx, tz: home.tz };
   const c = world.tileToWorldCenter(ent.tx, ent.tz);
   return { tx: ent.tx, tz: ent.tz, x: c.x, z: c.z, buildingId: home.id };
 }
@@ -102,7 +102,7 @@ export function createZombieManager(
   let unsubWorld = null;
   if (events && typeof events.on === 'function') {
     unsubNoise = events.on('noise', handleNoise);
-    unsubWorld = events.on('world:changed', () => { if (cachedPerc) cachedPerc.refresh(); });
+    unsubWorld = events.on('world:changed', (ev) => { if (cachedPerc && ev?.type !== 'takeFromContainer' && ev?.type !== 'putInContainer' && ev?.type !== 'damageBreakable' && ev?.type !== 'updateGardenPlot') cachedPerc.refresh(); });
   }
 
   function recordFirstThreat(botId, zombieId, timeInfo = null, distM = null) {
@@ -232,8 +232,18 @@ export function createZombieManager(
     const stamp = formatClockStamp(tNow);
     const num = nextZombieNum++;
     const modelKey = ZOMBIE_MODEL_KEYS[(num - 1) % ZOMBIE_MODEL_KEYS.length];
+    let sx = Number(bot.x) || 0, sz = Number(bot.z) || 0;
+    const bt = world.worldToTile ? world.worldToTile(sx, sz) : null;
+    if (bt && (!world.isWalkable(bt.tx, bt.tz, { mode: 'zombie' }) || (typeof world.isCircleClear === 'function' && !world.isCircleClear(sx, sz, 0.35)))) {
+      outer: for (let r = 1; r <= 2; r += 1) for (let dz = -r; dz <= r; dz += 1) for (let dx = -r; dx <= r; dx += 1) {
+        const nx = bt.tx + dx, nz = bt.tz + dz;
+        if (!world.inBounds(nx, nz) || !world.isWalkable(nx, nz, { mode: 'zombie' })) continue;
+        const c = world.tileToWorldCenter(nx, nz);
+        if (typeof world.isCircleClear !== 'function' || world.isCircleClear(c.x, c.z, 0.35)) { sx = c.x; sz = c.z; break outer; }
+      }
+    }
     const body = createZombieBody({
-      id: `zombie${num}`, modelKey, x: Number(bot.x) || 0, z: Number(bot.z) || 0,
+      id: `zombie${num}`, modelKey, x: sx, z: sz,
       facing: Number(bot.facing) || 0, config, wave: waveCount, spawnedAtSec: nowSec, spawnedStamp: stamp,
     });
     body.turnedFromBotId = bot.id; body.turnedFromName = bot.name || bot.id;
@@ -246,17 +256,18 @@ export function createZombieManager(
 
   function despawn() { zombies = []; spawned = false; }
 
-  function update(rawDt, survivors = []) {
+  function update(rawDt, survivors = [], opts = null) {
     if (!spawned) return;
     const speed = clock ? clock.getSpeed() : 1;
     if (speed === 0) return;
+    const steps = Number.isFinite(opts?.steps) ? Math.max(1, Math.floor(opts.steps)) : speed;
     const clampedDt = Math.min(Math.max(Number(rawDt) || 0, 0), maxDt);
     if (clampedDt <= 0) return;
 
     checkNightWave(survivors);
     if (!zombies.length) return;
     const perc = cachedPerc || world;
-    for (let s = 0; s < speed; s += 1) {
+    for (let s = 0; s < steps; s += 1) {
       for (const entry of zombies) {
         entry.brain.tick(entry.body, world, clampedDt, { survivors, perc, rng: zRng, botLog, config });
       }

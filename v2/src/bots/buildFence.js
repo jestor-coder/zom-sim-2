@@ -8,7 +8,7 @@ import { computePerimeter, computePerimeterGates, computePerimeterLayout } from 
 import { getZombiesForWorld } from './combat.js';
 
 const DEFAULT_ORDER = ['wood', 'concrete', 'steel'];
-const DEFAULT_HP = { wood: 60, concrete: 120, steel: 200 };
+const DEFAULT_HP = { wood: 150, concrete: 300, steel: 500 };
 const DEFAULT_BUILD_SEC = { wood: 25, concrete: 25, steel: 25 };
 
 export function resolveFenceConfig(config) {
@@ -16,7 +16,7 @@ export function resolveFenceConfig(config) {
   const b = config?.build || {};
   const order = Array.isArray(f.order) && f.order.length ? f.order : (Array.isArray(b.path) && b.path.length ? b.path : DEFAULT_ORDER);
   return {
-    woodPerSegment: Math.max(1, Math.floor(Number(f.woodPerSegment ?? 4))),
+    woodPerSegment: Math.max(1, Math.floor(Number(f.woodPerSegment ?? 2))),
     upgradeCost: Math.max(1, Math.floor(Number(f.upgradeCost ?? 2))),
     hostileDistM: Math.max(1.5, Number(f.hostileDistM ?? 3.2)),
     order,
@@ -161,7 +161,7 @@ export function upgradeFenceSegment(body, world, segmentId, configOrMat = null, 
   const rem = body.removeItem(nextMat, cfg.upgradeCost);
   if (!rem.ok) return { ok: false, reason: 'not enough material' };
 
-  const nextHp = Number(cfg.hp[nextMat] ?? (nextMat === 'concrete' ? 120 : 200));
+  const nextHp = Number(cfg.hp[nextMat] ?? (nextMat === 'concrete' ? 300 : 500));
   const ok = world.upgradeFenceSegmentObj(segmentId, nextMat, nextHp);
   if (!ok) {
     body.addItem(nextMat, cfg.upgradeCost);
@@ -215,6 +215,43 @@ export function findFenceBuildTarget(body, world, curTile, isBlacklisted) {
         return { baseId: baseEntry.id, key: pt.key, tile: pt, ip: adj };
       }
       return { baseId: baseEntry.id, key: pt.key, tile: pt, ip: stand };
+    }
+  }
+  return null;
+}
+
+// === TARGET PICKER FOR CONCRETE/STEEL FENCE UPGRADES ===
+export function findFenceUpgradeTarget(body, world, curTile, homeId, isBlacklisted, config = null) {
+  if (!body || !world || !curTile || !homeId) return null;
+  const cfg = resolveFenceConfig(config);
+  const canConc = body.hasItem('concrete', cfg.upgradeCost);
+  const canSteel = body.hasItem('steel', cfg.upgradeCost);
+  if (!canConc && !canSteel) return null;
+  const cands = [];
+  for (const obj of world.objectsWith(TAGS.FENCE)) {
+    if (!obj || obj.kind !== 'fence_segment' || obj.props?.broken || obj.props?.state === 'broken') continue;
+    if (obj.props?.buildingId && obj.props.buildingId !== homeId) continue;
+    const mat = String(obj.props?.material || 'wood');
+    const nextMat = mat === 'wood' && canConc ? 'concrete' : (mat === 'concrete' && canSteel ? 'steel' : null);
+    if (!nextMat) continue;
+    const k = `upg_${obj.id}`;
+    if (typeof isBlacklisted === 'function' && (isBlacklisted(k) || isBlacklisted(obj.id))) continue;
+    const d = (obj.tx - curTile.tx) ** 2 + (obj.tz - curTile.tz) ** 2;
+    cands.push({ baseId: homeId, segmentId: obj.id, key: k, tx: obj.tx, tz: obj.tz, material: nextMat, d });
+  }
+  cands.sort((a, b) => a.d - b.d);
+  for (const c of cands.slice(0, 10)) {
+    const p = world.findPath(curTile, { tx: c.tx, tz: c.tz }, { adjacent: true });
+    if (p && p.length > 0) {
+      const stand = p[p.length - 1];
+      if (stand.tx === c.tx && stand.tz === c.tz) {
+        const adj = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+          .map(([dx, dz]) => ({ tx: c.tx + dx, tz: c.tz + dz }))
+          .find((t) => world.isWalkable(t.tx, t.tz) && world.findPath(curTile, t));
+        if (!adj) continue;
+        return { baseId: c.baseId, segmentId: c.segmentId, key: c.key, material: c.material, tile: { tx: c.tx, tz: c.tz }, ip: adj };
+      }
+      return { baseId: c.baseId, segmentId: c.segmentId, key: c.key, material: c.material, tile: { tx: c.tx, tz: c.tz }, ip: stand };
     }
   }
   return null;

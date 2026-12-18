@@ -159,7 +159,7 @@ async function boot() {
   const cameraRig = createCameraRig(worldRenderer.domElement, config, { worldBoundsM: mapInfo.worldSizeM, homeTarget: world.getHomeFocus(), getRuleVolumes: () => world.getRuleVolumes() });
   const overlays = createOverlays(worldRenderer.scene, config, { world, events, worldSizeM: mapInfo.worldSizeM, debugMode: urlParams.debug, gridVisible: false, navVisible: false, volumesVisible: false, ipVisible: false });
   const debugAgentOverlay = createDebugAgentOverlay(worldRenderer.scene, hudRoot, world, config, { enabled: urlParams.debug });
-  const breakablePopup = createBreakablePopup(hudRoot, worldRenderer.domElement, { world, camera: cameraRig.camera, isEnabled: () => overlays.isIpVisible() });
+  const breakablePopup = createBreakablePopup(hudRoot, worldRenderer.domElement, { world, getCamera: () => activeCam(), isEnabled: () => overlays.isIpVisible() });
 
   // === LAYER 2 STEP 1 ANIMATED SURVIVOR TEST BOTS ===
   const botManager = createBotManager(world, { config, clock, rng, events, log, brain: urlParams.brain }); const botRenderer = createBotRenderer(worldRenderer.scene, world, gltfCache, events, { config, botLog: botManager.botLog, log }); const zombieManager = createZombieManager(world, { config, clock, rng, events, botLog: botManager.botLog, log, enabled: urlParams.zombies });
@@ -172,20 +172,22 @@ async function boot() {
   const aiController = createAiController({ config, getSettings: () => getAiSettings(config), fetchImpl: replayDriver ? null : (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null), onDecision: (rec) => { const ks = collectAllApiKeys(getAiSettings(config)); decisionLog.record(rec, ks); if (cinemaHub) cinemaHub.onAiDecision(rec, ks); if (!replayDriver && saveCtrl) saveCtrl.triggerAutoSave(); } });
   botManager.applyBotIdentities(getBotIdentityMap(getAiSettings(config), config)); const socialSys = botManager.getSocialSystem?.() || null; if (socialSys) { socialSys.setAiController(aiController); socialSys.setDecisionLog(decisionLog); }
   events.on('wave:spawned', (ev) => { aiController.notifyBigEvent('wave_arrived'); const k = ev?.kind || 'wave'; if (storyCam) storyCam.notifyBigEvent({ kind: 'wave', reason: `${k}_started`, captionTitle: `🌊 ${k.toUpperCase()} ARRIVED`, captionSub: `Night ${clock.getTime().day}` }, performance.now()); if (autoClip) autoClip.noteEvent('wave', { nowMs: performance.now(), timeInfo: clock.getTime(), tag: k, label: `🌊 ${k.toUpperCase()} Night ${clock.getTime().day}` }); });
-  events.on('world:changed', (ev) => { const isBarKind = ev?.kind === 'door' || ev?.kind === 'window' || ev?.kind === 'fence_segment'; if ((ev?.type === 'breakObject' && isBarKind) || (ev?.type === 'setBoarded' && ev?.boarded === false)) { aiController.notifyBigEvent('barricade_broken', null, `${ev.kind || 'barricade'} broken (${ev.id || ''})`); if (storyCam) storyCam.notifyBigEvent({ kind: 'base_break', reason: `breach:${ev.kind || 'wall'}`, captionTitle: '⚠️ BASE BREACHED', captionSub: `${ev.kind || 'barricade'} broken` }, performance.now()); if (autoClip) autoClip.noteEvent('breach', { nowMs: performance.now(), timeInfo: clock.getTime(), tag: ev.kind || 'wall', label: `⚠️ ${ev.kind || 'barricade'} broken` }); if (socialSys) socialSys.onBaseBreached(ev, botManager.getBots(), botManager.getElapsedGameSec()); } });
-  saveCtrl = createSaveController({ version: V2_VERSION, seed: rng.getSeed(), config, world, botManager, zombieManager, clock, decisionLog, runSaveStore, aiController, onStateRestored: () => { if (hud) hud.setResumeAvailable(false); if (diaryModal) diaryModal.refresh(); syncDebugUi(); syncAiHud(); } });
-  let endScreen = null, lastEndData = null, botPanel = null, autoClip = null, broadcastRec = null, storyOverlay = null, activeRadioBanner = null, radioBannerTimer = 0; const clipVault = createSessionClipVault({ maxKeepBlobs: 6, onChange: () => { if (endScreen) endScreen.refreshClips(); } }); const nameTag = (bid) => { const b = botManager.getBot?.(bid); return b?.name || bid || ''; };
+  let helicopter = null;
+  const isHomeOrOccupied = (ev) => { const bid = ev?.buildingId || world.getObject?.(ev?.id)?.props?.buildingId; if (!bid) return ev?.kind === 'fence_segment'; const b = world.getObject?.(bid); if (b?.tags?.includes(TAGS.HOME_BASE)) return true; const fp = b?.footprint; return Boolean(fp && botManager.getBots().some((o) => o && !o.dead && !o.escaped && o.x >= fp.tx * mapInfo.tileSizeM && o.x <= (fp.tx + fp.w) * mapInfo.tileSizeM && o.z >= fp.tz * mapInfo.tileSizeM && o.z <= (fp.tz + fp.d) * mapInfo.tileSizeM)); };
+  events.on('world:changed', (ev) => { const isBarKind = ev?.kind === 'door' || ev?.kind === 'window' || ev?.kind === 'fence_segment'; if (((ev?.type === 'breakObject' && isBarKind) || (ev?.type === 'setBoarded' && ev?.boarded === false)) && isHomeOrOccupied(ev)) { aiController.notifyBigEvent('barricade_broken', null, `${ev.kind || 'barricade'} broken (${ev.id || ''})`); if (storyCam) storyCam.notifyBigEvent({ kind: 'base_break', reason: `breach:${ev.kind || 'wall'}`, captionTitle: '⚠️ BASE BREACHED', captionSub: `${ev.kind || 'barricade'} broken` }, performance.now()); if (autoClip) autoClip.noteEvent('breach', { nowMs: performance.now(), timeInfo: clock.getTime(), tag: ev.kind || 'wall', label: `⚠️ ${ev.kind || 'barricade'} broken` }); if (socialSys) socialSys.onBaseBreached(ev, botManager.getBots(), botManager.getElapsedGameSec()); } });
+  let endScreen = null, lastEndData = null, botPanel = null, autoClip = null, broadcastRec = null, storyOverlay = null, activeRadioBanner = null, radioBannerTimer = 0; const clipVault = createSessionClipVault({ maxKeepBlobs: 25, maxKeepManualBlobs: 2, onChange: () => { if (endScreen) endScreen.refreshClips(); if (hlPanel) hlPanel.refresh(); } }); const nameTag = (bid) => { const b = botManager.getBot?.(bid); return b?.name || bid || ''; };
   const highlights = createHighlights({ config, world, botManager, clock, enabled: urlParams.highlights, onNewEntry: (e) => { if (!autoClip) return; if (e.kind === 'kill' || e.kind === 'death' || e.subKind === 'escape') autoClip.noteEvent(e.subKind === 'escape' ? 'escape' : e.kind, { nowMs: performance.now(), timeInfo: clock.getTime(), tag: nameTag(e.botIds?.[0]), label: e.label }); } });
   setPickupHook(urlParams.highlights ? (botId, itemId, fromId, w) => { const rec = highlights.notePickup(botId, itemId, fromId, w); if (rec && autoClip) autoClip.noteEvent('loot', { nowMs: performance.now(), timeInfo: clock.getTime(), tag: `${nameTag(botId)}-${itemId}`, label: rec.label }); } : null);
   const pollHighlightsNow = () => highlights.poll({ botLog: botManager.botLog, bots: botManager.getBots(), drama: socialSys?.getSubsystems?.()?.drama || null, world });
   const buildEndData = (reason) => buildEndScreenData({ bots: botManager.getBots(), world, botManager, zombieManager, aiController, socialSystem: socialSys, clock, endReason: reason, apiKeys: collectAllApiKeys(getAiSettings(config)) });
-  const helicopter = createHelicopterController({
+  helicopter = createHelicopterController({
     world, config, botLog: botManager.botLog, events,
     onRadioFact: (msg, t, meta) => { const tk = socialSys?.getSubsystems?.()?.talk; if (tk) tk.addChatLine({ timeInfo: t, gameTimeSec: botManager.getElapsedGameSec(), speaker: 'radio', listener: 'all', kind: 'shout', text: msg }); const ttl = meta?.title || 'EMERGENCY RADIO', hold = meta?.holdSec || 9.0; activeRadioBanner = { title: ttl, text: msg }; radioBannerTimer = hold; if (storyOverlay) storyOverlay.showRadioBanner(ttl, msg, hold); },
     onRunEnded: ({ reason }) => { pollHighlightsNow(); if (autoClip) autoClip.finalizeOnRunEnd(performance.now()); if (broadcastRec?.isRecording()) broadcastRec.stop(); lastEndData = buildEndData(reason); clock.setSpeed(0); if (endScreen) endScreen.show(lastEndData); },
   });
+  saveCtrl = createSaveController({ version: V2_VERSION, seed: rng.getSeed(), config, world, botManager, zombieManager, clock, decisionLog, runSaveStore, aiController, helicopter, onStateRestored: () => { if (hud) hud.setResumeAvailable(false); if (diaryModal) diaryModal.refresh(); syncDebugUi(); syncAiHud(); } });
   events.on('endgame:helicopter_landed', (ev) => { const pad = helicopter.getState().helipad; highlights.noteHelicopterLanded(ev?.time, pad); if (storyCam) storyCam.notifyBigEvent({ kind: 'helicopter', reason: 'heli_landed', holdMs: 12000, captionTitle: '🚁 RESCUE HELICOPTER', captionSub: `Landed at ${pad?.label || 'helipad'}` }, performance.now()); if (autoClip) autoClip.noteEvent('helicopter', { nowMs: performance.now(), timeInfo: ev?.time || clock.getTime(), tag: 'landed', label: '🚁 Helicopter landed' }); });
-  events.on('bot:turned', (ev) => { const nm = nameTag(ev?.botId); if (storyCam) storyCam.notifyBigEvent({ kind: 'death', reason: 'turned', holdMs: 9000, captionTitle: `🧟 ${nm.toUpperCase()} TURNED!`, captionSub: 'Infected survivor rose as a zombie' }, performance.now()); if (autoClip) autoClip.noteEvent('death', { nowMs: performance.now(), timeInfo: ev?.time || clock.getTime(), tag: `${nm}-turned`, label: `🧟 ${nm} turned into a zombie!` }); if (fxPopups && ev?.bot) fxPopups.spawnPopup({ x: ev.bot.x, z: ev.bot.z, text: '🧟 TURNED!', color: '#68d391', life: 2.4 }); });
+  events.on('bot:turned', (ev) => { const nm = nameTag(ev?.botId); if (storyCam) storyCam.notifyBigEvent({ kind: 'death', subjectId: ev?.botId || null, isDeath: true, reason: 'turned', holdMs: 9000, captionTitle: `🧟 ${nm.toUpperCase()} TURNED!`, captionSub: 'Infected survivor rose as a zombie' }, performance.now()); if (autoClip) autoClip.noteEvent('death', { nowMs: performance.now(), timeInfo: ev?.time || clock.getTime(), tag: `${nm}-turned`, label: `🧟 ${nm} turned into a zombie!` }); if (fxPopups && ev?.bot) fxPopups.spawnPopup({ x: ev.bot.x, z: ev.bot.z, text: '🧟 TURNED!', color: '#68d391', life: 2.4 }); });
   const heliVisual = createHelicopterVisual(THREE, worldRenderer.scene, helicopter, config); botPanel = createBotPanel(hudRoot, {
     botManager, zombieManager, world, version: V2_VERSION, seed: rng.getSeed(), clutterStats: clutterPass.stats, config,
     getWorldCheckReport: () => worldCheckReport, getAiDebugText: () => aiController.formatDebugText(), getSocialLogText: () => socialSys ? socialSys.formatDownloadLogSections(botManager.getBots().map((b) => b.id), collectAllApiKeys(getAiSettings(config))) : '',
@@ -214,7 +216,7 @@ async function boot() {
 
   function activeCam() { return followCam.isActive() ? followCam.camera : cameraRig.camera; }
 
-  overlays.attachTapHandler(worldRenderer.domElement, cameraRig.camera, {
+  overlays.attachTapHandler(worldRenderer.domElement, () => activeCam(), {
     longPressMs: config.bots?.longPressMs ?? 450,
     pickBotAt: (x, y, el) => botRenderer.pickBotAt(x, y, el, activeCam()),
     onTapIp: (ip) => { if (botManager.isSpawned()) { botManager.sendNearestBotToIp(ip); botPanel.update(); } },
@@ -320,34 +322,31 @@ async function boot() {
     }
   });
 
-  strategyHud = createStrategyHud(hudRoot, { botManager, isRecording: () => recorder.isRecording() });
-  castStrip = createCastStrip(hudRoot, { botManager, socialSystem: socialSys, getAiSettings: () => getAiSettings(config), getFollowedBot: () => { const f = followCam.getFollowed(); return f?.kind === 'bot' ? f.body : null; }, onSelectBot: (id) => { if (storyCam) storyCam.setEnabled(false); followCam.follow('bot', id); syncCamButton(); }, isRecording: () => recorder.isRecording(), config });
-  const chatUi = createChatUi(hudRoot, { scene: worldRenderer.scene, socialSystem: socialSys, isRecording: () => recorder.isRecording(), getBots: () => botManager.getBots() }); diaryModal = createDiaryModal(hudRoot, { socialSystem: socialSys, onToggleChange: (open) => { if (hud) hud.setToggleStates({ diariesOpen: open }); } }); storyOverlay = createStoryOverlay(hudRoot, { onCleanChange: (on) => { if (hud) hud.setToggleStates({ cleanViewOn: on }); } });
+  const isAnyCleanRec = () => recorder.isRecording() || Boolean(broadcastRec?.isRecordingRaw?.());
+  strategyHud = createStrategyHud(hudRoot, { botManager, isRecording: isAnyCleanRec });
+  castStrip = createCastStrip(hudRoot, { botManager, socialSystem: socialSys, getAiSettings: () => getAiSettings(config), getFollowedBot: () => { const f = followCam.getFollowed(); return f?.kind === 'bot' ? f.body : null; }, onSelectBot: (id) => { if (storyCam) storyCam.setEnabled(false); followCam.follow('bot', id); syncCamButton(); }, isRecording: isAnyCleanRec, config });
+  const chatUi = createChatUi(hudRoot, { scene: worldRenderer.scene, socialSystem: socialSys, isRecording: isAnyCleanRec, getBots: () => botManager.getBots() }); diaryModal = createDiaryModal(hudRoot, { socialSystem: socialSys, getBots: () => botManager.getBots(), onToggleChange: (open) => { if (hud) hud.setToggleStates({ diariesOpen: open }); } }); storyOverlay = createStoryOverlay(hudRoot, { onCleanChange: (on) => { if (hud) hud.setToggleStates({ cleanViewOn: on }); } });
   broadcastRec = createManualBroadcastRecorder(worldRenderer.domElement, { config, getAudioTrack: () => sfx.getAudioTrack(), onClipSaved: (c) => clipVault.recordSavedClip(c), onFinalizingChange: (d) => clipVault.markFinalizing(d), onStateChange: () => syncDebugUi(), onToast: (msg) => showNoticeToast(hudRoot, msg) });
-  autoClip = createAutoClipRecorder(worldRenderer.domElement, { config, isManualRecording: () => recorder.isRecording() || Boolean(broadcastRec?.isRecording()), getAudioTrack: () => sfx.getAudioTrack(), onClipSaved: (c) => clipVault.recordSavedClip(c), onFinalizingChange: (d) => clipVault.markFinalizing(d), onStatusChange: () => { if (hud) hud.setToggleStates({ autoClipOn: autoClip.isEnabled() }); if (hlPanel) hlPanel.refresh(); }, onToast: (msg) => showNoticeToast(hudRoot, msg) });
+  autoClip = createAutoClipRecorder(worldRenderer.domElement, { config, isManualRecording: () => recorder.isRecording(), getAudioTrack: () => sfx.getAudioTrack(), onClipSaved: (c) => clipVault.recordSavedClip(c), onFinalizingChange: (d) => clipVault.markFinalizing(d), onStatusChange: () => { if (hud) hud.setToggleStates({ autoClipOn: autoClip.isEnabled() }); if (hlPanel) hlPanel.refresh(); }, onToast: (msg) => showNoticeToast(hudRoot, msg) });
   const fightCam = urlParams.fightcam !== '0' ? createFightCam(config) : null, storyShots = urlParams.fightcam !== '0' ? createStoryShots(config) : null;
   const fightCamDbg = urlParams.fightcam === 'debug' ? createFightCamDebugBadge(hudRoot) : null;
   storyCam = createStoryCam({ config, followCam, clock, fightCam, storyShots });
-  cinemaHub = createCinemaHub(hudRoot, { config, botManager, socialSys, sfx, fxPopups, autoClip, storyCam, helicopter, events });
+  cinemaHub = createCinemaHub(hudRoot, { config, botManager, socialSys, sfx, fxPopups, autoClip, storyCam, helicopter, events, isHomeOrOccupied });
   rivModal = createRivalryModal(hudRoot, { getBots: () => botManager.getBots(), socialSystem: socialSys, clock, onToggleChange: (open) => { if (hud) hud.setToggleStates({ rivalriesOpen: open }); } });
-  hlPanel = urlParams.highlights ? createHighlightsPanel(hudRoot, { highlights, autoClip, slowMo: cinemaHub.slowMo, onOpen: () => { followCam.noteUserInput(performance.now()); pollHighlightsNow(); }, onToggleChange: (open) => { if (hud) hud.setToggleStates({ highlightsOpen: open }); }, onJump: (entry) => { followCam.noteUserInput(performance.now()); const b = entry.botIds?.[0] ? botManager.getBots().find((o) => o && o.id === entry.botIds[0] && !o.dead && o.hp > 0) : null; if (b) { if (storyCam) storyCam.setEnabled(false); followCam.follow('bot', b.id); } else { if (storyCam) storyCam.setEnabled(false); followCam.setOverview(); cameraRig.focusOn(entry.x, entry.z, 22); } syncCamButton(); } }) : null;
+  hlPanel = urlParams.highlights ? createHighlightsPanel(hudRoot, { highlights, autoClip, clipVault, slowMo: cinemaHub.slowMo, onToggleOverlayMode: () => { const m = autoClip?.toggleOverlayMode?.(); if (broadcastRec && m) broadcastRec.setOverlayMode(m); if (hud && m) hud.setToggleStates({ overlayMode: m }); }, onOpen: () => { pollHighlightsNow(); }, onToggleChange: (open) => { if (hud) hud.setToggleStates({ highlightsOpen: open }); } }) : null;
   if (socialSys) socialSys.onSpotlight((m) => { const now = performance.now(); if (storyCam.isEnabled()) { storyCam.notifySpotlight(m, now); return; } const dr = socialSys.getSubsystems().drama; if (m.botIds?.[0] && dr.shouldAutoFollow({ lastUserInputMs: followCam.getLastUserInputMs(), nowMs: now, isRecording: recorder.isRecording() })) { dr.triggerLiveSpotlight(m, now); followCam.follow('bot', m.botIds[0]); } });
   lighting.update(clock.getTime()); lampMood.update(clock.getTime()); hud.update(clock.getTime()); strategyHud.update(clock.getTime(), true); syncAiHud(); syncDebugUi(); if (replayNotice) showNoticeToast(hudRoot, replayNotice); if (!replayDriver) runSaveStore.hasSave().then((has) => { if (has && !botManager.isSpawned()) hud.setResumeAvailable(true); });
   setProgress(100, 'Ready'); if (loadEl) loadEl.classList.add('is-done');
   window.addEventListener('resize', () => { worldRenderer.resize(); cameraRig.resize(); followCam.resize(); });
-  let lastTs = performance.now(), fpsFrames = 0, fpsAccum = 0, hlPollAccum = 0, lastStoryDay = clock.getTime().day;
-  const assetStats = gltfCache.getStats(), maxDt = Number(config.time?.maxDt ?? 0.05); let frameCrashed = false;
+  let lastTs = performance.now(), fpsFrames = 0, fpsAccum = 0, hlPollAccum = 0, lastStoryDay = clock.getTime().day, frameCrashed = false; const assetStats = gltfCache.getStats(), maxDt = Number(config.time?.maxDt ?? 0.05);
   function frame(nowTs) { if (frameCrashed) return; try {
     const rawDt = Math.max(0, (nowTs - lastTs) / 1000); lastTs = nowTs; const pacedDt = rawDt * (cinemaHub ? cinemaHub.slowMo.getScale() : 1);
     const simDt = computeSimDt(pacedDt, clock.getSpeed(), maxDt);
     clock.advance(pacedDt);
-    const timeInfo = clock.getTime(), liveZombies = zombieManager.getZombies();
-    botManager.update(pacedDt, liveZombies);
-    if (botManager.isSpawned() && clock.getSpeed() > 0) {
-      if (replayDriver) { if (replayDriver.step({ bots: botManager.getBots(), botManager, gameTimeSec: botManager.getElapsedGameSec() }) > 0) syncAiHud(); }
-      else { aiController.update({ bots: botManager.getBots(), botManager, world, clock }); saveCtrl.tick(rawDt, false); }
-    }
-    zombieManager.update(pacedDt, botManager.getBots());
+    const timeInfo = clock.getTime(), subSteps = Math.max(1, clock.getSpeed());
+    for (let s = 0; s < subSteps && clock.getSpeed() > 0; s += 1) { botManager.update(pacedDt, zombieManager.getZombies(), { steps: 1 }); zombieManager.update(pacedDt, botManager.getBots(), { steps: 1 }); }
+    const liveZombies = zombieManager.getZombies();
+    if (botManager.isSpawned() && clock.getSpeed() > 0) { if (replayDriver) { if (replayDriver.step({ bots: botManager.getBots(), botManager, world, config, gameTimeSec: botManager.getElapsedGameSec() }) > 0) syncAiHud(); } else { aiController.update({ bots: botManager.getBots(), botManager, world, clock, zombies: liveZombies }); saveCtrl.tick(rawDt, false); } }
     if (botManager.isSpawned()) helicopter.update(timeInfo, botManager.getBots()); heliVisual.update(simDt || rawDt);
     botRenderer.sync(botManager.getBots(), simDt, timeInfo); fxPopups.update(rawDt); if (cinemaHub) cinemaHub.update(rawDt, { bots: botManager.getBots(), zombies: liveZombies });
     zombieRenderer.sync(zombieManager.getZombies(), simDt); overlays.syncZombiePaths(zombieManager.getZombies());
@@ -356,13 +355,15 @@ async function boot() {
     botPanel.update();
 
     lighting.update(timeInfo); lampMood.update(timeInfo);
+    const needFrameGeo = storyCam.isEnabled() || followCam.isActive();
+    const frameVols = needFrameGeo ? world.getRuleVolumes() : null, frameBldgs = needFrameGeo ? world.objectsWith(TAGS.BUILDING) : null;
     if (storyCam.isEnabled()) {
       if (timeInfo.day !== lastStoryDay) { lastStoryDay = timeInfo.day; const sub = timeInfo.day === 30 ? 'EXTRACTION DAY' : ([7, 14, 21].includes(timeInfo.day) ? 'HORDE NIGHT AHEAD' : (timeInfo.day >= 26 ? 'SIEGE NIGHT AHEAD' : 'DAWN')); storyOverlay.showDayCard(`DAY ${timeInfo.day}`, sub); }
-      storyCam.update({ nowMs: nowTs, bots: botManager.getBots(), zombies: liveZombies, botManager, socialSystem: socialSys, isDialogueSpeaking: chatUi.hasActiveBubble(), timeInfo, volumes: world.getRuleVolumes(), buildings: world.objectsWith(TAGS.BUILDING), tileSizeM: mapInfo.tileSizeM, world, helicopter });
+      storyCam.update({ nowMs: nowTs, bots: botManager.getBots(), zombies: liveZombies, botManager, socialSystem: socialSys, isDialogueSpeaking: chatUi.hasActiveBubble(), timeInfo, volumes: frameVols, buildings: frameBldgs, tileSizeM: mapInfo.tileSizeM, world, helicopter });
     } else lastStoryDay = timeInfo.day;
     if (followCam.isActive()) {
       followCam.update(rawDt);
-      mapRenderer.setDollhouseState(indoorView.update(rawDt, { followCam, volumes: world.getRuleVolumes(), buildings: world.objectsWith(TAGS.BUILDING), tileSizeM: mapInfo.tileSizeM }));
+      mapRenderer.setDollhouseState(indoorView.update(rawDt, { followCam, volumes: frameVols, buildings: frameBldgs, tileSizeM: mapInfo.tileSizeM }));
       const ft = followCam.getTarget(); lighting.focusShadowOn(ft.x, ft.z); mapRenderer.update(ft);
       worldRenderer.render(followCam.camera);
     } else {
@@ -376,12 +377,12 @@ async function boot() {
     const rawRecNow = recorder.isRecording() || Boolean(autoClip?.isRecordingRaw()) || Boolean(broadcastRec?.isRecordingRaw());
     chatUi.update(rawDt, { bots: botManager.getBots(), camera: activeCam(), domElement: worldRenderer.domElement, show3dBubbles: rawRecNow });
     if (castStrip) castStrip.update(false, timeInfo.day);
-    hud.updateOffscreenCast({ bots: botManager.getBots(), botLog: botManager.botLog, followedBotId: folBot?.id || null, visible: Boolean(folBot && botManager.isSpawned() && !recorder.isRecording()) });
+    hud.updateOffscreenCast({ bots: botManager.getBots(), botLog: botManager.botLog, followedBotId: folBot?.id || null, visible: Boolean(folBot && botManager.isSpawned() && !isAnyCleanRec()) });
     if (socialSys && !storyCam.isEnabled()) socialSys.getSubsystems().drama.tickSpotlight({ nowMs: nowTs, followCam, isRecording: recorder.isRecording() });
     hud.setRecordingState(recorder.isRecording(), recorder.getElapsedLabel(), { isBroadcastRec: Boolean(broadcastRec?.isRecording()), bcElapsed: broadcastRec?.getElapsedLabel?.() || '00:00', isAutoRec: Boolean(autoClip?.getStatus?.()?.recording) });
     const sceneInfo = storyCam.getActiveSceneInfo(); if (storyOverlay) storyOverlay.update(rawDt, { storyOn: storyCam.isEnabled(), caption: storyCam.getCaptionState(), autoClipStatus: autoClip?.getStatus() });
     if (radioBannerTimer > 0) { radioBannerTimer -= rawDt; if (radioBannerTimer <= 0) activeRadioBanner = null; }
-    const bcFrameOpts = { timeInfo, bots: botManager.getBots(), botManager, socialSystem: socialSys, aiSettings: getAiSettings(config), followedBot: folBot, placeName: activePlace, activeSubtitle: chatUi.getActiveSubtitle(), radioBanner: activeRadioBanner, eventToast: cinemaHub?.getEventToast?.() || '' };
+    const bcFrameOpts = { config, timeInfo, bots: botManager.getBots(), botManager, socialSystem: socialSys, aiSettings: getAiSettings(config), followedBot: folBot, placeName: activePlace, activeSubtitle: chatUi.getActiveSubtitle(), radioBanner: activeRadioBanner, eventToast: cinemaHub?.getEventToast?.() || '' };
     if (broadcastRec?.isRecording()) broadcastRec.drawFrame(bcFrameOpts);
     if (autoClip && botManager.isSpawned()) autoClip.update(rawDt, { nowMs: nowTs, ...bcFrameOpts, isDialogueSpeaking: chatUi.hasActiveBubble(), ...sceneInfo, subjectTag: nameTag(sceneInfo.subjectTag) });
     if (fightCamDbg) fightCamDbg.update(storyCam.isEnabled() && fightCam ? fightCam.formatDebugText() : '');

@@ -14,7 +14,7 @@ import { callProvider, testConnection } from './providers.js';
 import { createAiStats, redact, summarizeObservationNeeds } from './aiStats.js';
 import { createReplanTracker, pollReplanTriggers, computeNightInfo, isBarricadeThrottled } from './replanTriggers.js';
 import { normalizePerBotSettings, stripJsonFence } from './chatAi.js';
-import { isAiHelipadAllowed } from '../endgame/helicopter.js';
+import { isAiHelipadAllowed, resolveEndgameConfig } from '../endgame/helicopter.js';
 import { applySafeAiDrops } from './aiDrop.js';
 const PLAN_SYSTEM_RULES = 'Reply with a single JSON object {"plan":["id1","id2"],"drop":[],"note":"<max 15 words>"} and nothing else.';
 function hashStr(s) { let h = 2166136261 >>> 0; for (let i = 0; i < s.length; i += 1) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
@@ -41,14 +41,14 @@ export function createAiController({
   const listeners = new Set();
   const botStates = new Map();
   let lastStamp = 'D1 08:00', lastGameSec = 0, lastNightInfo = { isNightWin: false, nightKey: 1, throttleKey: 'D1' };
-  const deadBotIds = new Set();
+  const deadBotIds = new Set(); const lastProviderSendMs = new Map();
   function getBotState(botId) {
     let bs = botStates.get(botId);
     if (!bs) {
       bs = {
         inFlight: false, lastRequestRealMs: -Infinity, backoffUntilRealMs: 0, consecutive429: 0,
         pausedStatus: null, pausedLogged: false, lastSettingsSig: '', lastSkipKey: '',
-        lastDawnPlanDay: 0, eventCallsDay: 0, eventCallsToday: 0, pendingBigEvent: null, pendingBigFact: '', pendingBigMeta: null,
+        lastDawnPlanDay: 0, lastHeliWakeDay: 0, eventCallsDay: 0, eventCallsToday: 0, pendingBigEvent: null, pendingBigFact: '', pendingBigMeta: null,
         lastBarricadeBrokenSec: -Infinity, lastBarricadeBrokenNightKey: null, barricadeThrottleLoggedKey: null,
         lastMiddayReplanSec: -Infinity, triggerLastFiredSec: {}, replanTracker: createReplanTracker(),
         trackDay: 0, dayStartHp: 100, dayStartKills: 0, bittenToday: false, bittenYesterday: false, prevHp: null,
@@ -115,7 +115,8 @@ export function createAiController({
     stats.setStatus('idle');
   }
   function updateYesterdayTracker(bs, body, brain, world, botManager, curDay) {
-    if (bs.prevHp !== null && body.hp < bs.prevHp - 0.5) bs.bittenToday = true;
+    const recentBite = botManager?.botLog?.getEntries?.(15)?.some((e) => e && e.action === 'bite' && String(e.target || '').startsWith(body.id));
+    if (bs.prevHp !== null && body.hp < bs.prevHp - 0.5 && (recentBite || (body.hunger > 0 && body.thirst > 0 && !body.infected))) bs.bittenToday = true;
     bs.prevHp = body.hp;
     const killsNow = Number(botManager?.botLog?.getCombatStats?.()?.killsByBot?.[body.id] || 0);
     if (bs.trackDay === 0) {
@@ -130,7 +131,7 @@ export function createAiController({
       const hpDelta = Math.round(body.hp) - bs.dayStartHp;
       const killsDelta = Math.max(0, killsNow - bs.dayStartKills);
       bs.yesterdaySummary = `plan=${prevPlan.join('>') || 'none'} finished=${finished.join(',') || 'none'} hp_delta=${hpDelta >= 0 ? `+${hpDelta}` : hpDelta} kills=${killsDelta} bitten=${bs.bittenToday ? 'yes' : 'no'}`;
-      bs.trackDay = curDay; bs.dayStartHp = Math.round(body.hp); bs.dayStartKills = killsNow; bs.bittenToday = false;
+      bs.bittenYesterday = Boolean(bs.bittenToday); bs.trackDay = curDay; bs.dayStartHp = Math.round(body.hp); bs.dayStartKills = killsNow; bs.bittenToday = false;
     }
   }
   function notifyBigEvent(kind, targetBotId = null, fact = '', meta = null) {
@@ -201,8 +202,9 @@ export function createAiController({
       if (bs.eventCallsDay !== curDay) { bs.eventCallsDay = curDay; bs.eventCallsToday = 0; }
       const curGoal = typeof botManager?.getBotGoal === 'function' ? botManager.getBotGoal(body.id) : null;
       const threatNearby = Boolean(findNearestThreatZombie(body, dCfg.chaseEnterM, curGameSec, dCfg.clockSec));
+      const isHeliWakeDue = Boolean(isAiHelipadAllowed(tNow, config) && bs.lastHeliWakeDay !== curDay);
       const isWeaponChoicePending = bs.pendingBigEvent === 'chased_unarmed';
-      const reflexActive = isWeaponChoicePending
+      const reflexActive = (isWeaponChoicePending || isHeliWakeDue)
         ? false
         : Boolean((curGoal && Number.isFinite(curGoal.tier) && curGoal.tier >= 1 && curGoal.tier <= 4) || threatNearby || body.hunger <= criticalAt || body.thirst <= criticalAt || body.energy <= criticalAt);
       if (reflexActive) { lastReason = 'reflex_active'; continue; }
@@ -212,9 +214,9 @@ export function createAiController({
       }
       // N3 / L9 / Task 2: dawn call is always reserved & never blocked by daily event cap
       const isDawnPlanDue = curHour >= dawnH && bs.lastDawnPlanDay !== curDay;
-      const trigger = forceProjectPlan ? 'dawn_plan' : (isWeaponChoicePending ? 'chased_unarmed' : (isDawnPlanDue ? 'dawn_plan' : bs.pendingBigEvent));
+      const trigger = forceProjectPlan ? 'dawn_plan' : (isHeliWakeDue ? 'helipad_window' : (isWeaponChoicePending ? 'chased_unarmed' : (isDawnPlanDue ? 'dawn_plan' : bs.pendingBigEvent)));
       if (!trigger) continue;
-      const isReservedDawn = trigger === 'dawn_plan' && bs.lastDawnPlanDay !== curDay, isWcPriority = trigger === 'chased_unarmed';
+      const isReservedDawn = (trigger === 'dawn_plan' && bs.lastDawnPlanDay !== curDay) || trigger === 'helipad_window', isWcPriority = trigger === 'chased_unarmed';
       if (!isReservedDawn && (isWcPriority ? (teamCallsToday >= teamCallsPerDayCap) : (bs.eventCallsToday >= maxEventCallsPerDay))) {
         if (bs.pendingBigEvent === trigger) { bs.pendingBigEvent = null; bs.pendingBigFact = ''; bs.pendingBigMeta = null; }
         const sk = `daycap|${curDay}|${trigger}`; if (sk !== bs.lastSkipKey) { bs.lastSkipKey = sk; stats.addLog('SKIPPED', stamp, body.id, `daily_cap=${maxEventCallsPerDay} trigger=${trigger}`, apiKey); emitChange(); }
@@ -224,6 +226,8 @@ export function createAiController({
         const sk = `gap|${Math.floor(bs.lastRequestRealMs)}|${trigger}`; if (sk !== bs.lastSkipKey) { bs.lastSkipKey = sk; stats.addLog('SKIPPED', stamp, body.id, `min_gap trigger=${trigger}`, apiKey); emitChange(); }
         lastReason = 'min_gap'; continue;
       }
+      const provKey = String(bSet.provider || 'groq');
+      if (provKey === 'groq' && (now - (lastProviderSendMs.get(provKey) ?? -Infinity)) < 1800) { lastReason = 'provider_stagger'; continue; }
       if (typeof brain?.setAiProjectPlan !== 'function') continue;
       const brainState = typeof brain.serialize === 'function' ? brain.serialize() : { gameTimeSec: curGameSec, visited: [], projects: brain.getProjectsState?.() };
       const fc = computeForecast(body, world, brainState, config);
@@ -231,13 +235,13 @@ export function createAiController({
       const isWcCall = trigger === 'chased_unarmed';
       const wcPlace = isWcCall ? (bs.pendingBigMeta?.weaponChoicePlace || null) : null;
       const wcFact = isWcCall ? String(bs.pendingBigFact || '') : '';
-      const changedFact = (trigger === 'dawn_plan' || isWcCall) ? '' : String(bs.pendingBigFact || '');
+      const changedFact = trigger === 'helipad_window' ? `Day ${resolveEndgameConfig(config).day} extraction window open — go_helipad now!` : ((trigger === 'dawn_plan' || isWcCall) ? '' : String(bs.pendingBigFact || ''));
       const extras = typeof botManager?.getSocialSystem?.()?.getPromptExtras === 'function' ? botManager.getSocialSystem().getPromptExtras(body.id, curDay) : {};
       const prompt = buildProjectPlanPrompt({ body, world, clock, brainState, config, forecast: fc, projectsEval: ev, bots: list, bittenToday: bs.bittenToday, bittenYesterday: bs.bittenYesterday, yesterday: bs.yesterdaySummary, lastNote: brainState?.projects?.aiNote || '', ...extras, ...(changedFact ? { changedFact } : {}), ...(wcFact ? { weaponChoiceFact: wcFact, weaponChoicePlace: wcPlace } : {}) }, PROJECT_IDS);
       const obs = buildObservation(body, world, clock, config, { currentGoal: curGoal });
       const needsCtx = summarizeObservationNeeds(obs);
-      if (isReservedDawn) bs.lastDawnPlanDay = curDay; else if (!isWcPriority) bs.eventCallsToday += 1;
-      teamCallsToday += 1;
+      if (trigger === 'helipad_window') bs.lastHeliWakeDay = curDay; else if (isReservedDawn) bs.lastDawnPlanDay = curDay; else if (!isWcPriority) bs.eventCallsToday += 1;
+      teamCallsToday += 1; lastProviderSendMs.set(provKey, now);
       if (trigger === 'barricade_broken') { bs.lastBarricadeBrokenSec = curGameSec; if (lastNightInfo.isNightWin) bs.lastBarricadeBrokenNightKey = lastNightInfo.nightKey; }
       if (bs.pendingBigEvent === trigger) { bs.pendingBigEvent = null; bs.pendingBigFact = ''; bs.pendingBigMeta = null; }
       bs.inFlight = true;
@@ -250,7 +254,7 @@ export function createAiController({
       const req = { botId: body.id, provider: bSet.provider, model: bSet.model, apiKey };
       callProvider({
         provider: req.provider, model: req.model, apiKey: req.apiKey, prompt,
-        systemPrompt: PLAN_SYSTEM_RULES, maxTokens: Math.max(120, Number(aiCfg.maxTokens ?? 120)),
+        systemPrompt: PLAN_SYSTEM_RULES, maxTokens: Math.max(180, Number(aiCfg.maxTokens ?? 180)),
         config, fetchImpl, nowMs: clockNow, setTimer, clearTimer,
       }).then((res) => {
         bs.inFlight = false;
@@ -259,7 +263,7 @@ export function createAiController({
         const replyGameSec = Number.isFinite(gameTimeSec) ? curGameSec : (typeof botManager?.getElapsedGameSec === 'function' ? botManager.getElapsedGameSec() : Number(clock?.getState?.()?.totalGameSeconds ?? curGameSec));
 
         if (!res || !res.ok) {
-          const reason = redact(res?.reason || 'network_error', req.apiKey);
+          if (trigger === 'helipad_window') bs.lastHeliWakeDay = 0; const reason = redact(res?.reason || 'network_error', req.apiKey);
           stats.recordPromptReply(promptRec, `ERROR: ${reason}`, req.apiKey);
           stats.recordFallback(replyStamp, body.id, reason, res, req.apiKey, needsCtx, trigger);
           pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: 'projectPlan', targetId: null, source: 'fallback', reason }, req.apiKey);
@@ -293,7 +297,7 @@ export function createAiController({
         }
         if (Array.isArray(pChk.drop) && pChk.drop.length && !body.dead) applySafeAiDrops(body, world, pChk.drop, botManager?.botLog || null, config);
         if (targetBrain && typeof targetBrain.setAiProjectPlan === 'function') targetBrain.setAiProjectPlan(pChk.plan, curDay, safeNote);
-        pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: 'projectPlan', targetId: planStr, note: safeNote, source: 'ai', reason: 'ok' }, req.apiKey);
+        pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: 'projectPlan', targetId: planStr, note: safeNote, source: 'ai', reason: 'ok', data: { drop: Array.isArray(pChk.drop) ? pChk.drop : null, weaponChoice: isWcCall ? (pChk.plan.includes('get_weapon') ? (pChk.weaponPlaceId || wcPlace) : 'flee') : null } }, req.apiKey);
         refreshAggregateStatus(normalizePerBotSettings(readSettings(), config));
         emitChange();
       });
@@ -331,9 +335,10 @@ export function createAiController({
     refreshAggregateStatus(botMap);
     emitChange();
   }
-  function resetAfterLoad() {
-    const now = clockNow();
-    for (const bs of botStates.values()) { bs.inFlight = false; bs.lastRequestRealMs = now; }
+  function resetAfterLoad({ bots = null, botManager = null, clock = null } = {}) {
+    const now = clockNow(), curDay = Math.max(1, Math.floor(Number(clock?.getTime?.()?.day ?? 0)));
+    const ids = new Set([...botStates.keys(), ...(Array.isArray(bots) ? bots.filter(Boolean).map((b) => b.id) : [])]);
+    for (const bid of ids) { const bs = getBotState(bid), ps = botManager?.getBotBrain?.(bid)?.getProjectsState?.() || null; bs.inFlight = false; bs.lastRequestRealMs = now; bs.prevHp = null; if (Number.isFinite(ps?.aiSetDay)) bs.lastDawnPlanDay = ps.aiSetDay; bs.lastHeliWakeDay = (ps?.aiSetDay === curDay && ps?.dailyPlan?.includes('go_helipad')) ? curDay : 0; }
   }
   // === REQUEST_SOCIAL_CALL (Step B: per-bot chat/meeting/vote/diary under 40/day team cap) ===
   function requestSocialCall({ botId, kind = 'chat', prompt = '', systemPrompt = '', maxTokens = 110, clock = null, world = null } = {}) {
@@ -382,9 +387,7 @@ export function createAiController({
   return {
     update, notifyBigEvent, requestSocialCall, runTestConnection, notifySettingsChanged, resetAfterLoad,
     getTeamCallsToday: () => ({ day: teamCallsDay, count: teamCallsToday, cap: teamCallsPerDayCap }),
-    getStats: () => stats.getSnapshot(),
-    getChangeSeq: () => stats.getChangeSeq(),
-    getDecisionLog: () => decisions.map((d) => ({ ...d })),
+    getStats: () => stats.getSnapshot(), getChangeSeq: () => stats.getChangeSeq(), getDecisionLog: () => decisions.map((d) => ({ ...d })),
     formatDebugText: () => stats.formatAiDebug(readSettings(), config),
     isInFlight: () => [...botStates.values()].some((bs) => bs.inFlight),
     onChange(fn) { if (typeof fn !== 'function') return () => {}; listeners.add(fn); return () => listeners.delete(fn); },

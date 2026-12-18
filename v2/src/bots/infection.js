@@ -6,13 +6,13 @@
 
 import { TAGS } from '../world/worldIndex.js';
 import { formatClockStamp } from './botLog.js';
-import { searchContainer, pickUp } from './botActions.js';
+import { searchContainer, pickUp, drop } from './botActions.js';
 import { isAvoided, isGuardedByZombie } from './avoidList.js';
 import { getTargetIp, isReachable } from './targetFinders.js';
-import { isBuildingSwept } from './lookAround.js';
+import { isBuildingSwept, markBuildingSwept } from './lookAround.js';
 import { notifyHighlightPickup } from '../record/highlights.js';
 
-const MED_BLDG_RE = /(?:pharmacy|hospital|police_station)/i;
+const MED_BLDG_RE = /(?:pharmacy|hospital)/i;
 const hooksByWorld = new WeakMap();
 
 export function registerInfectionHooks(world, hooks = {}) {
@@ -36,7 +36,7 @@ export function resolveInfectionConfig(config = null) {
   const inf = config?.infection || {};
   return {
     enabled: inf.enabled !== undefined ? Boolean(inf.enabled) : true,
-    triggerBiteDamage: Math.max(8, Number(inf.triggerBiteDamage ?? 24)),
+    triggerBiteDamage: Math.max(8, Number(inf.triggerBiteDamage ?? 40)),
     turnHours: Math.max(1, Number(inf.turnHours ?? 18)),
     hpDrainPerGameHour: Math.max(0, Number(inf.hpDrainPerGameHour ?? 2.5)),
     cureHealHp: Math.max(0, Number(inf.cureHealHp ?? 25)),
@@ -51,8 +51,40 @@ export function getInfectionHoursLeft(body, config = null) {
   return Math.max(0.1, Math.round((remPct / 100) * cfg.turnHours * 10) / 10);
 }
 
+// Drops a fallen survivor's inventory as a recoverable floor_drop so teammates can claim guns/meds.
+export function dropCorpseLoot(body, world, botLog = null) {
+  if (!body || !world || typeof body.getInventory !== 'function') return 0;
+  let count = 0;
+  const inv = body.getInventory();
+  for (const slot of inv) {
+    if (!slot?.item || !(slot.qty > 0)) continue;
+    for (let k = 0; k < slot.qty; k += 1) {
+      const res = drop(body, world, slot.item, null);
+      if (!res.ok) break;
+      count += 1;
+    }
+  }
+  body.heldItem = null;
+  if (count > 0 && botLog) botLog.record(world.getTime?.(), body.id, 'drop', `corpse_loot(${count})`, { ok: true, reason: 'corpse_loot' });
+  return count;
+}
+
+// Direct cure helper for full-bag antibiotics handoffs (when an infected teammate receives a dose).
+export function applyAntibioticsDose(body, world = null, config = null, { botLog = null, events = null } = {}) {
+  if (!body || body.dead || body.escaped) return { ok: false, reason: 'dead' };
+  const cfg = resolveInfectionConfig(config);
+  const wasInfected = Boolean(body.infected);
+  body.infected = false; body.infectionProgress = 0; body.biteDamageAccum = 0;
+  if (cfg.cureHealHp > 0) body.hp = Math.min(Number(body.maxHp ?? 100), Number(body.hp ?? 0) + cfg.cureHealHp);
+  const tNow = world?.getTime?.() || { day: 1, hour: 8, minute: 0 };
+  if (botLog) botLog.record(tNow, body.id, 'cure', 'antibiotics', { ok: true, reason: wasInfected ? 'cured_infection' : 'took_antibiotics' });
+  if (wasInfected) emitInfectionHook(world, 'onCured', 'bot:cured', { bot: body, botId: body.id, time: tNow }, events);
+  return { ok: true, reason: 'cured', hp: body.hp };
+}
+
 export function turnSurvivorIntoZombie(body, { world = null, config = null, botLog = null, stamp = null, events = null, reason = 'infection' } = {}) {
   if (!body || body.turned) return false;
+  const alreadyDead = Boolean(body.dead);
   const tNow = stamp || world?.getTime?.() || { day: 1, hour: 8, minute: 0 };
   body.dead = true;
   body.turned = true;
@@ -63,12 +95,13 @@ export function turnSurvivorIntoZombie(body, { world = null, config = null, botL
   body.deathCause = 'turned';
   body.running = false;
   if (typeof body.clearPath === 'function') body.clearPath();
+  if (world) dropCorpseLoot(body, world, botLog);
   body.currentAction = { type: 'death' };
   const stTxt = formatClockStamp(tNow);
   const dLine = `[death] ${body.id} ${stTxt} by turned (${reason}) at (${Math.round(body.x ?? 0)},${Math.round(body.z ?? 0)})`;
   body.deathDiagLine = dLine;
   if (botLog) {
-    botLog.record(tNow, body.id, 'death', 'turned', { ok: true, reason: 'turned', deathDiag: dLine });
+    if (!alreadyDead) botLog.record(tNow, body.id, 'death', 'turned', { ok: true, reason: 'turned', deathDiag: dLine });
     botLog.record(tNow, body.id, 'turned', `${body.name || body.id} rose as zombie`, { ok: true, reason });
   }
   const ev = { bot: body, botId: body.id, x: body.x, z: body.z, facing: body.facing || 0, time: tNow, reason };
@@ -83,7 +116,7 @@ export function recordBiteDamage(body, dmg, { world = null, config = null, botLo
   body.biteDamageAccum = Math.max(0, Number(body.biteDamageAccum || 0)) + add;
 
   let infectedNow = false;
-  if (!body.infected && body.biteDamageAccum >= cfg.triggerBiteDamage) {
+  if (!body.dead && !body.infected && body.biteDamageAccum >= cfg.triggerBiteDamage) {
     const tNow = world?.getTime?.() || { day: 1, hour: 8, minute: 0 };
     body.infected = true;
     body.infectionProgress = 0;
@@ -171,12 +204,21 @@ export function findAntibioticsTarget(body, world, curTile, isBlk = null, state 
       }
     }
   }
+  const home = world.objectsWith(TAGS.HOME_BASE)[0];
+  if (home && (!body.memory || body.memory.knows(home.id))) {
+    const stash = world.objectsWith(TAGS.LOOTABLE).find((o) => o.props?.buildingId === home.id && (o.tags?.includes('team_stash') || o.props?.furnitureType === 'team_stash') && !o.props?.locked && !skipped(o.id) && Array.isArray(o.props?.contents) && o.props.contents.some((c) => c.item === 'antibiotics' && c.qty > 0));
+    const sip = stash ? getTargetIp(world, stash.id, ['search']) : null;
+    if (stash && sip && isReachable(world, curTile, sip)) {
+      if (body.memory && !body.memory.knows(stash.id)) body.memory.seed({ id: stash.id, kind: 'team_stash', x: Number(stash.pose?.x) || 0, z: Number(stash.pose?.z) || 0, buildingId: home.id, state: 'has_loot', lootable: true, seenAt: nowSec });
+      knownConts.push({ id: stash.id, ip: sip, plan: 'search_antibiotics', dist: Math.hypot((Number(stash.pose?.x) || 0) - body.x, (Number(stash.pose?.z) || 0) - body.z) });
+    }
+  }
   if (knownConts.length) {
     knownConts.sort((a, b) => a.dist - b.dist);
     return knownConts[0];
   }
 
-  // 2. Nearest reachable unswept medical building (pharmacy, hospital, police_station)
+  // 2. Nearest reachable unswept medical building (pharmacy & hospital ONLY — never houses)
   const bldgs = [];
   for (const b of world.objectsWith(TAGS.BUILDING)) {
     if (!b || !b.id || b.props?.locked === true || !MED_BLDG_RE.test(b.id)) continue;
@@ -193,6 +235,7 @@ export function findAntibioticsTarget(body, world, curTile, isBlk = null, state 
           return { id: o.id, ip, plan: 'search_antibiotics' };
         }
       }
+      markBuildingSwept(body, state, b.id, nowSec);
       continue;
     }
     for (const d of (b.props?.doors || [])) {

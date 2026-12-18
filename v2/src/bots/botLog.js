@@ -57,7 +57,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
   const actionFailStats = {};
   const failEvents = [];
   const planHistory = [];
-  const combatStats = { killsByBot: {}, shotsFired: 0, shotsHit: 0, ammoUsed: 0, deaths: 0 };
+  const combatStats = { killsByBot: {}, fleesByBot: {}, shotsFired: 0, shotsHit: 0, ammoUsed: 0, deaths: 0 };
 
   function resetCounts() {
     for (const act of TRACKED_ACTIONS) {
@@ -167,6 +167,8 @@ export function createBotLog(maxEntries = 1000, config = null) {
       combatStats.killsByBot[botId] = (combatStats.killsByBot[botId] || 0) + 1;
     } else if (action === 'death' && ok) {
       combatStats.deaths += 1;
+    } else if (action === 'flee' || (action === 'goal' && targetStr.includes('flee'))) {
+      combatStats.fleesByBot[botId] = (combatStats.fleesByBot[botId] || 0) + 1;
     }
 
     if (action === 'plan' || action === 'review' || action === 'replan') { planHistory.push(line); if (planHistory.length > 24) planHistory.shift(); }
@@ -320,13 +322,16 @@ export function createBotLog(maxEntries = 1000, config = null) {
   }
 
   function getCombatStats() {
-    return {
-      killsByBot: { ...combatStats.killsByBot },
-      shotsFired: combatStats.shotsFired,
-      shotsHit: combatStats.shotsHit,
-      ammoUsed: combatStats.ammoUsed,
-      deaths: combatStats.deaths,
-    };
+    return { killsByBot: { ...combatStats.killsByBot }, fleesByBot: { ...combatStats.fleesByBot }, shotsFired: combatStats.shotsFired, shotsHit: combatStats.shotsHit, ammoUsed: combatStats.ammoUsed, deaths: combatStats.deaths };
+  }
+  function restoreCombatStats(data) {
+    if (!data || typeof data !== 'object') return;
+    combatStats.killsByBot = data.killsByBot && typeof data.killsByBot === 'object' ? { ...data.killsByBot } : {};
+    combatStats.fleesByBot = data.fleesByBot && typeof data.fleesByBot === 'object' ? { ...data.fleesByBot } : {};
+    combatStats.shotsFired = Math.max(0, Math.floor(Number(data.shotsFired || 0)));
+    combatStats.shotsHit = Math.max(0, Math.floor(Number(data.shotsHit || 0)));
+    combatStats.ammoUsed = Math.max(0, Math.floor(Number(data.ammoUsed || 0)));
+    combatStats.deaths = Math.max(0, Math.floor(Number(data.deaths || 0)));
   }
 
   function getAnalysis() {
@@ -344,6 +349,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
     failEvents.length = 0;
     planHistory.length = 0;
     combatStats.killsByBot = {};
+    combatStats.fleesByBot = {};
     combatStats.shotsFired = 0;
     combatStats.shotsHit = 0;
     combatStats.ammoUsed = 0;
@@ -367,6 +373,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
     getLatestActionForBot,
     getTotals,
     getCombatStats,
+    restoreCombatStats,
     getAnalysis,
     formatDownloadLog,
     clear,

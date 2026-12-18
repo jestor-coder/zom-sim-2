@@ -127,16 +127,13 @@ export function createChatResume({ config = null, talk = null, meeting = null, c
   function startWalkBack(list, ctx) {
     const { world, botManager } = ctx;
     if (!world || !botManager || list.length < 2) return false;
-    const b0 = list[0]; const b1 = list[1];
-    const br0 = botManager.getBotBrain?.(b0.id);
-    const br1 = botManager.getBotBrain?.(b1.id);
-    const t0 = b0.getTile(world); const t1 = b1.getTile(world);
+    const b0 = list[0], t0 = b0.getTile(world), t1 = list[1].getTile(world);
     let anyStarted = false;
-    if (br0 && typeof br0.enterChatResumeWalk === 'function') {
-      if (br0.enterChatResumeWalk({ name: 'chat_resume_walk', plan: 'chat_resume_walk', targetId: b1.id, ip: t1, score: 90, need: 'talk', needVal: 0 }, b0, world)) anyStarted = true;
-    }
-    if (br1 && typeof br1.enterChatResumeWalk === 'function') {
-      if (br1.enterChatResumeWalk({ name: 'chat_resume_walk', plan: 'chat_resume_walk', targetId: b0.id, ip: t0, score: 90, need: 'talk', needVal: 0 }, b1, world)) anyStarted = true;
+    const br0 = botManager.getBotBrain?.(b0.id);
+    if (br0?.enterChatResumeWalk?.({ name: 'chat_resume_walk', plan: 'chat_resume_walk', targetId: list[1].id, ip: t1, score: 90, need: 'talk', needVal: 0 }, b0, world)) anyStarted = true;
+    for (let i = 1; i < list.length; i += 1) {
+      const br = botManager.getBotBrain?.(list[i].id);
+      if (br?.enterChatResumeWalk?.({ name: 'chat_resume_walk', plan: 'chat_resume_walk', targetId: b0.id, ip: t0, score: 90, need: 'talk', needVal: 0 }, list[i], world)) anyStarted = true;
     }
     if (anyStarted) pending.walking = true;
     return anyStarted;

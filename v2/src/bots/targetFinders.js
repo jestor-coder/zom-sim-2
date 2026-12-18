@@ -157,7 +157,8 @@ export function findGearContainerTarget(body, world, curTile, isBlacklisted, vis
     const bObj = world.getObject(bE.id);
     if (!bObj || bObj.props?.locked === true || !isPriorityGearRef(bE.id, bObj) || (localOnly && isPoliceOrArmyRef(bE.id, bObj))) continue;
     for (const d of (bObj.props?.doors || [])) {
-      if (d.locked || !d.insideTile || (visitedSet && visitedSet.has(`${d.insideTile.tx},${d.insideTile.tz}`))) continue;
+      const dObj = d.id ? world.getObject(d.id) : null;
+      if (d.locked || !d.insideTile || (dObj && (dObj.props?.locked || dObj.props?.state === 'barricaded' || dObj.props?.boarded))) continue;
       const ip = { tx: d.insideTile.tx, tz: d.insideTile.tz };
       if (!isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) {
         bldgCands.push({ id: bE.id, ip, plan: 'gear_enter', prio: 0, dist: Math.hypot(bE.x - body.x, bE.z - body.z) });
@@ -185,7 +186,7 @@ export function findIndoorsBuilding(body, world, curTile) {
   }
   for (const dE of body.memory.recall('door', body)) {
     const bId = world.getObject(dE.id)?.props?.buildingId; const bObj = bId ? world.getObject(bId) : null; const fp = bObj?.footprint;
-    if (fp && curTile.tx > fp.tx && curTile.tx < fp.tx + fp.w - 1 && curTile.tz > fp.tz && curTile.tz < fp.tz + fp.d - 1) return { id: dE.id, obj: bObj, doorId: dE.id };
+    if (fp && curTile.tx > fp.tx && curTile.tx < fp.tx + fp.w - 1 && curTile.tz > fp.tz && curTile.tz < fp.tz + fp.d - 1) return { id: bObj.id, obj: bObj, doorId: dE.id };
   }
   return null;
 }
@@ -260,13 +261,12 @@ export function findRestTarget(body, world, curTile, isBlacklisted, state = null
     if (bId && isEntryAvoided(state, bId, nowSec, isBlacklisted)) continue;
     addC(e.id, e.id, bId ? world.getObject(bId) : null, getTargetIp(world, e.id, ['exit']));
   }
+  if (!homeCands.length) { const hObj = world.objectsWith?.(TAGS.HOME_BASE)?.[0]; if (hObj && !hObj.props?.locked && body.memory.knows(hObj.id)) for (const d of (hObj.props?.doors || [])) { const dO = d.id ? world.getObject(d.id) : null; if (!d.locked && d.insideTile && !(dO && (dO.props?.state === 'barricaded' || dO.props?.boarded))) addC(hObj.id, d.id, hObj, { tx: d.insideTile.tx, tz: d.insideTile.tz }); } }
   homeCands.sort((a, b) => a.dist - b.dist);
   for (const c of homeCands) if (isReachable(world, curTile, c.ip)) return { id: c.id, doorId: c.doorId, ip: c.ip, insideNow: false };
   otherCands.sort((a, b) => (a.dist - (a.secured ? 16 : 0)) - (b.dist - (b.secured ? 16 : 0)));
-  const reachableOther = [];
-  for (const c of otherCands) { if (isReachable(world, curTile, c.ip)) { reachableOther.push(c); if (reachableOther.length >= 4) break; } }
-  const picked = reachableOther[0] || null;
-  return picked ? { id: picked.id, doorId: picked.doorId, ip: picked.ip, insideNow: false } : null;
+  for (const c of otherCands) if (isReachable(world, curTile, c.ip)) return { id: c.id, doorId: c.doorId, ip: c.ip, insideNow: false };
+  return null;
 }
 
 // === FLEE_SPOT_OK & FLEE SHELTER (P13 / KEEP 19 / N2) ===

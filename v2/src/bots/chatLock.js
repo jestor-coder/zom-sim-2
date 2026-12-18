@@ -186,11 +186,7 @@ export function createChatLockManager(config = null) {
       counts.breaksByReason = data.counts.breaksByReason && typeof data.counts.breaksByReason === 'object'
         ? { ...data.counts.breaksByReason } : {};
     }
-    if (data.active && typeof data.active === 'object') {
-      for (const [id, rec] of Object.entries(data.active)) {
-        if (rec && rec.botId) locks.set(id, { ...rec, baseBarrierSnap: null, savedState: null });
-      }
-    }
+    // Transient chat locks cleared on save-restore so bots never freeze in dead chats.
   }
 
   function extendGroup(botIds = [], nextEndAtSec, curGameSec = null) {

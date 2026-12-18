@@ -18,16 +18,23 @@ function plainState(val, low, ok) {
 // === BUILD_DAY_SUMMARY (~100-150 tokens, code-written) ===
 export function buildDaySummary(bot, {
   day = 1, memoryBook = null, promises = null, drama = null,
-  killsToday = 0, bittenToday = false, projectsDone = [],
+  killsToday = 0, bittenToday = false, projectsDone = [], bots = [],
 } = {}) {
+  const nmOf = (id) => { const f = Array.isArray(bots) ? bots.find((x) => x && x.id === id) : null; return (f?.name && !/^bot\s*\d+$/i.test(f.name)) ? f.name : id; };
   const topDrama = drama ? drama.getTopEventsForBotDay(bot.id, day, 3) : [];
   const trustEvs = memoryBook ? memoryBook.getDayChanges(bot.id, day) : [];
   const promList = promises ? promises.getDayPromises(bot.id, day) : [];
 
-  const dramaFacts = topDrama.map((m) => m.fact);
+  const toFirstPerson = (s) => {
+    let out = String(s || '');
+    const names = [bot?.id, bot?.name].filter((v) => v && String(v).trim()).map((v) => String(v).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    for (const nm of names) out = out.replace(new RegExp(`\\b${nm}\\b`, 'gi'), 'I');
+    return out.replace(/\bI in getting mauled\b/gi, 'I got mauled').replace(/\bI in a heavy fight\b/gi, 'I fought a heavy battle');
+  };
+  const dramaFacts = topDrama.map((m) => toFirstPerson(m.fact));
   for (const te of trustEvs) {
     if (dramaFacts.length >= 3) break;
-    dramaFacts.push(`${te.otherId}: ${te.fact}`);
+    dramaFacts.push(`${nmOf(te.otherId)}: ${te.fact}`);
   }
   if (bittenToday && dramaFacts.length < 3) dramaFacts.push('bitten by a zombie');
   if (killsToday > 0 && dramaFacts.length < 3) dramaFacts.push(`killed ${killsToday} zombie(s)`);
@@ -36,15 +43,15 @@ export function buildDaySummary(bot, {
   for (const te of trustEvs) {
     trustDeltaMap.set(te.otherId, (trustDeltaMap.get(te.otherId) || 0) + (Number(te.weight) || 0));
   }
-  const trustDeltas = [...trustDeltaMap.entries()].map(([oid, w]) => `${oid} ${w >= 0 ? `+${w}` : w}`);
-  const promStr = promList.slice(0, 2).map((p) => `${p.fromId}->${p.toId}:${p.text}(${p.status})`).join('; ');
+  const trustDeltas = [...trustDeltaMap.entries()].map(([oid, w]) => `${nmOf(oid)} ${w >= 0 ? `+${w}` : w}`);
+  const promStr = promList.slice(0, 2).map((p) => `${nmOf(p.fromId)}->${nmOf(p.toId)}:${p.text}(${p.status})`).join('; ');
 
   return {
     day,
     botId: bot.id,
     events: dramaFacts.slice(0, 3),
     trustDeltas,
-    trustChangesRaw: trustEvs,
+    trustChangesRaw: trustEvs.map((e) => ({ ...e, otherName: nmOf(e.otherId) })),
     hp: Math.round(Number(bot.hp ?? 100)),
     maxHp: Math.round(Number(bot.maxHp ?? 100)),
     hungerWord: plainState(bot.hunger, 'hungry', 'fed'),
@@ -103,8 +110,8 @@ export function buildTemplateDiary(bot, summary) {
 
   const badEv = summary.trustChangesRaw?.find((e) => e.weight < 0);
   const goodEv = summary.trustChangesRaw?.find((e) => e.weight > 0);
-  if (badEv) parts.push(`${badEv.otherId} ${badEv.fact}, I will not forget it.`);
-  else if (goodEv) parts.push(`${goodEv.otherId} ${goodEv.fact}, good to have backup.`);
+  if (badEv) parts.push(`${badEv.otherName || badEv.otherId} ${badEv.fact}, I will not forget it.`);
+  else if (goodEv) parts.push(`${goodEv.otherName || goodEv.otherId} ${goodEv.fact}, good to have backup.`);
   else if (summary.projectsDone.length) parts.push(`Finished ${summary.projectsDone[0]}.`);
   else if (bot.heldItem) parts.push(`Still holding onto my ${bot.heldItem}.`);
 

@@ -4,6 +4,8 @@
 // Small events fade after social.smallEventFadeDays (3); big events NEVER fade.
 // Zero Three.js, zero DOM, zero window.
 
+import { hasUsableWeapon } from './equip.js';
+
 export const BIG_EVENT_KINDS = Object.freeze(new Set(['saved', 'abandoned', 'broke_promise_danger']));
 
 const DEFAULT_TRUST_WEIGHTS = Object.freeze({
@@ -191,11 +193,11 @@ export function createMemoryBook(config = null) {
     if (!killerBody || !zombie || !Array.isArray(bots)) return [];
     const savedList = [];
     for (const b of bots) {
-      if (!b || b.dead || b.id === killerBody.id) continue;
-      const zChasingVictim = zombie.targetId === b.id || Math.hypot(zombie.x - b.x, zombie.z - b.z) <= cfg.saveRadiusM;
-      const killerNear = Math.hypot(killerBody.x - b.x, killerBody.z - b.z) <= cfg.saveRadiusM;
-      const zNearVictim = Math.hypot(zombie.x - b.x, zombie.z - b.z) <= cfg.saveRadiusM;
-      if (zChasingVictim && zNearVictim && killerNear) {
+      if (!b || b.dead || b.escaped || b.id === killerBody.id) continue;
+      const zDist = Math.hypot(zombie.x - b.x, zombie.z - b.z);
+      const zChasingVictim = zombie.targetId === b.id || (zDist <= 3.5 && String(zombie.state || '') !== 'WANDER');
+      const zNearVictim = zDist <= cfg.saveRadiusM;
+      if (zChasingVictim && zNearVictim) {
         const ev = recordEvent(b.id, killerBody.id, {
           kind: 'saved', day, gameTimeSec, big: true, fact: `saved your life D${day}`,
         });
@@ -212,7 +214,8 @@ export function createMemoryBook(config = null) {
       if (!other || other.dead || other.id === victimBody.id) continue;
       if (Math.hypot(other.x - victimBody.x, other.z - victimBody.z) > cfg.saveRadiusM) continue;
       const g = typeof getBotGoal === 'function' ? getBotGoal(other.id) : null;
-      const fleeingOrHiding = Boolean(other.running || g?.name === 'flee' || g?.name === 'hide' || other.currentAction?.hiding);
+      if (!hasUsableWeapon(other, config)) continue;
+      const fleeingOrHiding = Boolean(g?.name === 'flee' || g?.name === 'hide' || other.currentAction?.hiding);
       if (!fleeingOrHiding) continue;
       const cdKey = `${victimBody.id}|${other.id}`;
       const lastSec = abandonCooldown.get(cdKey);

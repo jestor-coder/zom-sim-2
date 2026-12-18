@@ -194,14 +194,12 @@ export function findNearestLikelyWeaponPlace(body, world, state = null, config =
   }
   for (const o of world.objectsWith(TAGS.LOOTABLE)) {
     if (!o || o.kind !== 'vehicle' || o.props?.locked === true || !o.pose || isArmyPlace(o)) continue;
-    const contents = Array.isArray(o.props?.contents) ? o.props.contents : [];
-    if (!contents.some((c) => c && MELEE_ITEMS.has(c.item) && c.qty > 0)) continue;
+    const mem = body.memory ? body.memory.get(o.id) : null;
+    if (!mem?.searched || !Array.isArray(mem.contents) || !mem.contents.some((c) => c && MELEE_ITEMS.has(c.item) && c.qty > 0)) continue;
     if (isPlaceSweptEmpty(o.id, body, state, o)) continue;
     const distM = Math.round(Math.hypot((Number(o.pose.x) || 0) - body.x, (Number(o.pose.z) || 0) - body.z));
     if (distM > cfg.maxDistM) continue;
-    const mem = body.memory ? body.memory.get(o.id) : null;
-    const status = mem ? 'known' : 'unvisited';
-    cands.push({ id: o.id, kind: 'vehicle', distM, status });
+    cands.push({ id: o.id, kind: 'vehicle', distM, status: 'known' });
   }
   if (!cands.length) return null;
   cands.sort((a, b) => a.distM - b.distM);

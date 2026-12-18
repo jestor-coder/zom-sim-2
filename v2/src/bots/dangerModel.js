@@ -139,6 +139,11 @@ export function checkEntryThreat({ body, world, allFresh, noiseEnter, liveMap, i
   if (chase20.length > 0) {
     return { active: true, reason: 'chase20', ts: maxFreshTs(chase20, null, nowSec), threats };
   }
+  if (effFightDistM > dCfg.enterM && threats.length > 0) {
+    const gunCap = Math.min(Number(effFightDistM), 30);
+    const gunLos = threats.filter((z) => z.dist <= gunCap && (typeof world?.hasLineOfSight !== 'function' || world.hasLineOfSight({ x: body.x, z: body.z }, { x: z.x, z: z.z })));
+    if (gunLos.length > 0) return { active: true, reason: 'gun_range', ts: maxFreshTs(gunLos, null, nowSec), threats: gunLos };
+  }
   return { active: false, reason: null, ts: null, threats };
 }
 
@@ -171,8 +176,9 @@ export function evaluateDanger(body, world, state, ctx = {}, config = null) {
     const idx = allFresh.findIndex((m) => m.id === lz.id);
     const rec = { id: lz.id, kind: 'zombie', x: lz.x, z: lz.z, state: String(lz.state || 'CHASE'), targetId: lz.targetId || null, seenAt: nowSec, dist };
     if (idx >= 0) allFresh[idx] = rec; else allFresh.push(rec);
-    if (commit && body?.memory && !body.memory.update(lz.id, { x: lz.x, z: lz.z, state: rec.state }, nowSec)) body.memory.seed(rec);
+    if (commit && body?.memory && !body.memory.update(lz.id, { x: lz.x, z: lz.z, state: rec.state, targetId: rec.targetId }, nowSec)) body.memory.seed(rec);
   }
+  if (allFresh.length > 1) allFresh.sort((a, b) => a.dist - b.dist);
   const noiseEnter = getFreshZombieNoises(body, indoorsClosed ? dCfg.escapeDoorThreatM : dCfg.enterM, nowSec, dCfg.clockSec);
   const noiseExit = getFreshZombieNoises(body, indoorsClosed ? dCfg.escapeDoorThreatM : dCfg.exitM, nowSec, dCfg.clockSec);
 

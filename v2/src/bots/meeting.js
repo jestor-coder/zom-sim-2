@@ -28,13 +28,14 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
   let meetingsToday = 0;
   const postponed = []; // [{ eventKind, proposerId, target, fact, createdSec, day }]
   const preHordeDays = new Set();
+  const hurtMeetCdByBot = new Map();
 
   function getAttendees(proposer, bots, world, day) {
     if (!proposer || !Array.isArray(bots)) return [];
     const pBldg = world ? findIndoorsBuilding(proposer, world, proposer.getTile(world))?.obj?.id : null;
     const out = [proposer];
     for (const b of bots) {
-      if (!b || b.dead || b.id === proposer.id) continue;
+      if (!b || b.dead || b.escaped || b.id === proposer.id) continue;
       const dist = Math.hypot(b.x - proposer.x, b.z - proposer.z);
       const bBldg = world ? findIndoorsBuilding(b, world, b.getTile(world))?.obj?.id : null;
       const nearby = dist <= cfg.meetingDistM || (pBldg && bBldg && pBldg === bBldg);
@@ -66,14 +67,14 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
     const trust = memoryBook && proposer ? memoryBook.getTrust(bot.id, proposer.id, day) : 0;
 
     const fallback = () => (role === 'propose'
-      ? { ...templateMeetingProposal(bot, { eventKind, target: ctx.target || 'maple_house' }), usedAi: false, prompt }
+      ? { ...templateMeetingProposal(bot, { eventKind, target: ctx.target || 'maple_house', targetName: (ctx.bots || []).find((o) => o && o.id === ctx.target)?.name || null }), usedAi: false, prompt }
       : { ...templateMeetingVote(bot, proposal, { trust, config, targetBody }), usedAi: false, prompt });
 
     const syncThen = (v) => ({ then(fn) { const r = typeof fn === 'function' ? fn(v) : v; return (r && typeof r.then === 'function') ? r : syncThen(r); } });
     if (!aiController || typeof aiController.requestSocialCall !== 'function') return syncThen(fallback());
     const kind = role === 'propose' ? 'meeting' : 'vote';
     return aiController.requestSocialCall({
-      botId: bot.id, kind, prompt, systemPrompt: MEETING_SYS_PROMPT, maxTokens: 80, clock, world,
+      botId: bot.id, kind, prompt, systemPrompt: MEETING_SYS_PROMPT, maxTokens: 140, clock, world,
     }).then((res) => {
       if (!res || !res.ok) return fallback();
       const chk = role === 'propose'
@@ -143,7 +144,7 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
     if (meetingsDay !== day) { meetingsDay = day; meetingsToday = 0; }
     if (meetingsToday >= cfg.meetingMaxPerDay) return { started: false, reason: 'daily_meeting_cap' };
 
-    const alive = bots.filter((b) => b && !b.dead);
+    const alive = bots.filter((b) => b && !b.dead && !b.escaped);
     const proposer = alive.find((b) => b.id === proposerId) || alive[0];
     if (!proposer) return { started: false, reason: 'no_proposer' };
 
@@ -189,7 +190,8 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
         if (idx >= voters.length) {
           conv.result = { proposal: propRes.proposal, attendees: attendees.map((b) => b.id), votes, tally: applyMeetingResult(proposer, propRes.proposal, attendees, votes, { ...runCtx, gameTimeSec }) };
           if (talk) talk.setActiveConversation(null);
-          if (chatLock) chatLock.releaseGroup(attendees.map((b) => b.id), 'end', { bots: alive, botManager: ctx.botManager, botLog: ctx.botManager?.botLog, world, zombies, gameTimeSec });
+          const relSec = Math.max(gameTimeSec, Number(ctx.botManager?.getElapsedGameSec?.() ?? gameTimeSec));
+          if (chatLock) chatLock.releaseGroup(attendees.map((b) => b.id), 'end', { bots: alive, botManager: ctx.botManager, botLog: ctx.botManager?.botLog, world, zombies, gameTimeSec: relSec });
           return;
         }
         const voter = voters[idx++];
@@ -223,13 +225,15 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
       if (r.started || r.reason === 'daily_meeting_cap' || r.reason === 'not_enough_attendees') { postponed.splice(i, 1); break; }
     }
 
-    // 2. Event (a): someone infected OR badly hurt (hp <= 55) while another carries antibiotics
-    const alive = bots.filter((b) => b && !b.dead);
-    const hurtBot = alive.find((b) => (b.infected || b.hp <= 55) && !b.hasItem('antibiotics', 1));
-    const hasAbx = hurtBot && alive.some((b) => b.id !== hurtBot.id && b.hasItem('antibiotics', 1));
+    // 2. Event (a): someone actually infected while another carries antibiotics
+    const alive = bots.filter((b) => b && !b.dead && !b.escaped);
+    const hurtBot = alive.find((b) => b.infected && !b.hasItem('antibiotics', 1) && (gameTimeSec - (hurtMeetCdByBot.get(b.id) ?? -Infinity)) >= 10800);
+    const hurtAtt = hurtBot ? getAttendees(hurtBot, alive, world, day) : [];
+    const hasAbx = hurtBot && hurtAtt.some((b) => b.id !== hurtBot.id && b.hasItem('antibiotics', 1));
     if (hurtBot && hasAbx && !talk?.isConversationActive() && meetingsToday < cfg.meetingMaxPerDay) {
-      const infTxt = hurtBot.infected ? `INFECTED (${Math.round(hurtBot.infectionProgress || 0)}%)` : `HP=${Math.round(hurtBot.hp)}`;
-      startMeeting({ eventKind: 'hurt_antibiotics', proposerId: hurtBot.id, target: hurtBot.id, fact: `${hurtBot.id} ${infTxt} needs antibiotics` }, ctx);
+      hurtMeetCdByBot.set(hurtBot.id, gameTimeSec);
+      const infTxt = `INFECTED (${Math.round(hurtBot.infectionProgress || 0)}%)`;
+      startMeeting({ eventKind: 'hurt_antibiotics', proposerId: hurtBot.id, target: hurtBot.id, fact: `${hurtBot.name || hurtBot.id} ${infTxt} needs antibiotics` }, ctx);
       return;
     }
 
@@ -256,7 +260,7 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
   function resumeMeeting(rec, ctx = {}) {
     const { bots = [], world, clock, zombies = [], gameTimeSec = 0, onBubble = null } = ctx;
     if (!rec || !rec.proposal || (talk && talk.isConversationActive())) return { started: false, reason: 'cannot_resume' };
-    const alive = bots.filter((b) => b && !b.dead);
+    const alive = bots.filter((b) => b && !b.dead && !b.escaped);
     const attendees = rec.participants.map((id) => alive.find((b) => b.id === id)).filter(Boolean);
     if (attendees.length < 2) return { started: false, reason: 'not_enough_attendees' };
     const proposer = attendees[0];
@@ -274,11 +278,14 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
       if (idx >= remVoters.length) {
         conv.result = { proposal: rec.proposal, attendees: attendees.map((b) => b.id), votes, tally: applyMeetingResult(proposer, rec.proposal, attendees, votes, { ...runCtx, gameTimeSec }) };
         if (talk) talk.setActiveConversation(null);
-        if (chatLock) chatLock.releaseGroup(attendees.map((b) => b.id), 'end', { bots: alive, botManager: ctx.botManager, botLog: ctx.botManager?.botLog, world, zombies, gameTimeSec });
+        const relSec = Math.max(gameTimeSec, Number(ctx.botManager?.getElapsedGameSec?.() ?? gameTimeSec));
+        if (chatLock) chatLock.releaseGroup(attendees.map((b) => b.id), 'end', { bots: alive, botManager: ctx.botManager, botLog: ctx.botManager?.botLog, world, zombies, gameTimeSec: relSec });
         return;
       }
       const voter = remVoters[idx++];
+      conv.pendingAiCount = (Number(conv.pendingAiCount) || 0) + 1; conv.pendingAiSinceMs = Date.now();
       callMeetingRole({ bot: voter, proposer, role: 'vote', eventKind: conv.eventKind, eventFact: conv.eventFact, proposal: rec.proposal, attendees, ctx: runCtx }).then((vRes) => {
+        conv.pendingAiCount = Math.max(0, (Number(conv.pendingAiCount) || 1) - 1);
         if (talk && talk.getActiveConversation() !== conv) return;
         votes.push({ botId: voter.id, vote: vRes.vote, say: vRes.say }); conv.votes = votes; conv.remainingVoterIds = remVoters.slice(idx).map((b) => b.id); conv.turnsLeft = Math.max(0, remVoters.length - idx);
         if (talk) talk.addChatLine({ timeInfo, gameTimeSec, speaker: voter.id, listener: 'meeting', kind: 'vote', text: vRes.say, meta: `vote:${vRes.vote}` });

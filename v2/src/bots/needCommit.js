@@ -40,7 +40,7 @@ export function restoreNeedCommitState(data) {
   if (data.active && typeof data.active === 'object' && data.active.need) {
     const started = Number(data.active.startedAtSec ?? 0);
     out.active = {
-      need: data.active.need === 'hunger' ? 'hunger' : 'thirst',
+      need: data.active.need === 'hunger' ? 'hunger' : (data.active.need === 'infection' ? 'infection' : 'thirst'),
       startedAtSec: started,
       lastProgressSec: Number.isFinite(data.active.lastProgressSec) ? Number(data.active.lastProgressSec) : started,
       bestTargetDist: Number.isFinite(data.active.bestTargetDist) ? Number(data.active.bestTargetDist) : null,
@@ -50,7 +50,7 @@ export function restoreNeedCommitState(data) {
   }
   if (data.blocked && typeof data.blocked === 'object') {
     for (const [k, rec] of Object.entries(data.blocked)) {
-      if ((k === 'thirst' || k === 'hunger') && rec && Number.isFinite(rec.lastRealThreatSec)) {
+      if ((k === 'thirst' || k === 'hunger' || k === 'infection') && rec && Number.isFinite(rec.lastRealThreatSec)) {
         out.blocked[k] = {
           brokenAtSec: Number(rec.brokenAtSec ?? rec.lastRealThreatSec),
           lastRealThreatSec: Number(rec.lastRealThreatSec),
@@ -114,7 +114,7 @@ export function isRealThreat(body, ctx = {}, config = null) {
   if (ctx.justBitten || hpDrop > expectedStarveDrop + 0.25) {
     return { hit: true, reason: 'damage' };
   }
-  const desperateThirst = Number(body.thirst ?? 100) <= 5;
+  const desperateThirst = Number(body.thirst ?? 100) <= 10 && Number(body.hp ?? 100) <= 65;
   const atkRange = desperateThirst ? Math.max(ncCfg.breakAttackRangeM, 2.5) : ncCfg.breakAttackRangeM;
   if (Array.isArray(ctx.zombies)) {
     for (const z of ctx.zombies) {
@@ -204,12 +204,13 @@ export function updateNeedCommit(state, body, world, curTile, ctx = {}, config =
   const botLog = ctx.botLog || null;
 
   let unblocked = false;
-  for (const key of ['thirst', 'hunger']) {
+  for (const key of ['thirst', 'hunger', 'infection']) {
     const rec = nc.blocked[key];
     if (!rec) continue;
+    if (key === 'infection') { if (!body.infected) { delete nc.blocked[key]; continue; } }
+    else { const val = key === 'thirst' ? body.thirst : body.hunger; if (val > ncCfg.satisfiedAbove) { delete nc.blocked[key]; continue; } }
     const val = key === 'thirst' ? body.thirst : body.hunger;
-    if (val > ncCfg.satisfiedAbove) { delete nc.blocked[key]; continue; }
-    if (key === 'thirst' && val <= 5 && !realThreat.hit) { delete nc.blocked[key]; unblocked = true; continue; }
+    if (key === 'thirst' && val <= 10 && Number(body.hp ?? 100) <= 65 && !realThreat.hit) { delete nc.blocked[key]; unblocked = true; continue; }
     if (realThreat.hit) rec.lastRealThreatSec = nowSec;
     else if ((nowSec - rec.lastRealThreatSec) >= ncCfg.recommitQuietGameSec) {
       delete nc.blocked[key];
@@ -228,7 +229,7 @@ export function updateNeedCommit(state, body, world, curTile, ctx = {}, config =
       }
     }
     const lastProg = Number.isFinite(act.lastProgressSec) ? act.lastProgressSec : act.startedAtSec;
-    const hardMaxSec = ncCfg.maxCommitGameSec * 5;
+    const hardMaxSec = ncCfg.maxCommitGameSec * (act.need === 'infection' ? 12 : 5);
     const isDone = act.need === 'infection' ? !body.infected : ((act.need === 'thirst' ? body.thirst : body.hunger) > ncCfg.satisfiedAbove);
     if (isDone) {
       nc.active = null;
@@ -246,8 +247,9 @@ export function updateNeedCommit(state, body, world, curTile, ctx = {}, config =
       logNeedCommit(botLog, world, body.id, 'timeout', 'timeout');
     } else if (!state.goal || state.step === 'idle' || (state.goal.tier !== 2 && state.step !== 'post_action') ||
         (state.step === 'moving' && (!body.path.length || (state.goal.ip && !isReachable(world, curTile, state.goal.ip))))) {
+      const wasInf = act.need === 'infection';
       nc.active = null;
-      logNeedCommit(botLog, world, body.id, 'impossible', 'impossible');
+      if (!wasInf) logNeedCommit(botLog, world, body.id, 'impossible', 'impossible');
     }
   }
 

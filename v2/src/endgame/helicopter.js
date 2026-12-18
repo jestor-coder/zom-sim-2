@@ -5,7 +5,7 @@
 
 import { TAGS } from '../world/worldIndex.js';
 import { formatClockStamp } from '../bots/botLog.js';
-import { createRadioScheduleState, pollRadioBroadcasts } from './radioBroadcasts.js';
+import { createRadioScheduleState, restoreRadioScheduleState, pollRadioBroadcasts } from './radioBroadcasts.js';
 
 export function resolveEndgameConfig(config = null) {
   const e = config?.endgame || {};
@@ -18,7 +18,7 @@ export function resolveEndgameConfig(config = null) {
     departHour: Number.isFinite(e.departHour) ? Number(e.departHour) : 8,
     escapeRadiusM: Math.max(2, Number(e.escapeRadiusM ?? 6)),
     aiAllowHour: Number.isFinite(e.aiAllowHour) ? Number(e.aiAllowHour) : 4,
-    backupAllowHour: Number.isFinite(e.backupAllowHour) ? Number(e.backupAllowHour) : 5,
+    backupAllowHour: Number.isFinite(e.backupAllowHour) ? Number(e.backupAllowHour) : 4.5,
     lengthM: Number(hSpec.length ?? 12.0),
     widthM: Number(hSpec.width ?? 3.2),
     heightM: Number(hSpec.height ?? 3.6),
@@ -76,7 +76,8 @@ export function isHelipadWindowActive(world, state, config = null) {
   const t = world?.getTime?.();
   if (!t) return false;
   const ps = state?.projects;
-  if (ps?.planSource === 'ai') {
+  const cfg = resolveEndgameConfig(config);
+  if (ps?.planSource === 'ai' && ps.aiSetDay === cfg.day) {
     const plan = Array.isArray(ps.dailyPlan) ? ps.dailyPlan : [];
     return plan.includes('go_helipad') && isAiHelipadAllowed(t, config);
   }
@@ -200,6 +201,11 @@ export function createHelicopterController({ world, config = null, botLog = null
           }
         }
       }
+      if (!runEnded && list.length > 0 && escapedBots.length > 0 && list.every((b) => b && (b.dead || b.escaped))) {
+        status = 'departed'; applyCollider(false);
+        if (events && typeof events.emit === 'function') events.emit('endgame:helicopter_departed', { helipadId: pad?.id || null, time: timeInfo });
+        finishRun('helicopter_departed', timeInfo);
+      }
       return getState();
     }
 
@@ -218,7 +224,7 @@ export function createHelicopterController({ world, config = null, botLog = null
     const hr = Number.isFinite(timeInfo?.hourFloat) ? timeInfo.hourFloat : Number(timeInfo?.hour ?? 0);
     if (day < cfg.day || (day === cfg.day && hr < cfg.departHour)) {
       runEnded = false; endReason = null;
-      if (day < cfg.day || hr < cfg.arriveHour) { status = 'waiting'; applyCollider(false); }
+      if (day < cfg.day || hr < cfg.arriveHour) { status = 'waiting'; applyCollider(false); escapedBots.length = 0; radioSent = false; radioState.sentIds = {}; }
     }
   }
 
@@ -232,13 +238,19 @@ export function createHelicopterController({ world, config = null, botLog = null
     };
   }
 
+  const serialize = () => ({ status, runEnded, endReason, radioSent, radioState: { sentIds: { ...(radioState.sentIds || {}) } }, escapedBots: escapedBots.map((e) => ({ ...e })) });
+  const restore = (data) => {
+    if (!data || typeof data !== 'object') return false;
+    status = data.status === 'landed' || data.status === 'departed' ? data.status : 'waiting';
+    runEnded = Boolean(data.runEnded); endReason = data.endReason || null; radioSent = Boolean(data.radioSent);
+    const rs = restoreRadioScheduleState(data.radioState); radioState.sentIds = rs.sentIds;
+    escapedBots.length = 0; if (Array.isArray(data.escapedBots)) for (const e of data.escapedBots) if (e?.botId) escapedBots.push({ ...e });
+    applyCollider(status === 'landed'); return true;
+  };
   return {
-    update, resetForTimeJump, getState,
-    isLanded: () => status === 'landed',
-    isDeparted: () => status === 'departed',
-    isRunEnded: () => runEnded,
-    getHelipad: () => pad,
-    dispose: () => applyCollider(false),
+    update, resetForTimeJump, getState, serialize, restore,
+    isLanded: () => status === 'landed', isDeparted: () => status === 'departed', isRunEnded: () => runEnded,
+    getHelipad: () => pad, dispose: () => applyCollider(false),
   };
 }
 

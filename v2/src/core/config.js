@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.19.10',
+  version: 'v2.L3.19.15',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -23,7 +23,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     walkRefSpeed: 1.4,
     runRefSpeed: 3.5,
     fade: 0.2,
-    vaultDuration: 0.9,
+    vaultDuration: 0.45,
     vaultClearance: 0.15,
   },
   heldItems: {
@@ -57,10 +57,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     floorTrimHeightM: 0.14,
     chimneyChance: 0.55,
   },
-  storeys: {
-    hospital: 3, town_hall: 2, police: 2, motel: 2,
-    office: 2, apartment: 3, apartments: 3, default: 1,
-  },
+  storeys: { hospital: 3, town_hall: 2, police: 2, motel: 2, office: 2, apartment: 3, apartments: 3, default: 1 },
   buildingColors: {
     houses: [{ name: 'cream', wall: '#f4ebd6', roof: '#b87a63', trim: '#7a5e50' }],
     shops: [{ name: 'terracotta', wall: '#e3b386', roof: '#a6826b', trim: '#6e5140' }],
@@ -79,8 +76,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     buildingAlignToleranceM: 0.3, meshCollisionTolerancePct: 5,
   },
   breakables: {
-    window: { hp: 30, state: 'intact', climbDelaySec: 1.2, brokenClimbDelaySec: 0, barricadeHp: 60 },
-    door: { hp: 50, state: 'intact', barricadeHp: 80 },
+    window: { hp: 30, state: 'intact', climbDelaySec: 1.2, brokenClimbDelaySec: 0, barricadeHp: 180 },
+    door: { hp: 90, state: 'intact', barricadeHp: 220 },
     furniture: { hp: 40, state: 'intact', dropItem: 'wood', woodDrop: 2, byType: {} },
   },
   scale: {
@@ -102,9 +99,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
     zombie: { dayM: 15, nightM: 8 },
     noise: { footstep: 5, chop: 25, shout: 25, gunshot: 60, hammer: 20, door: 8 },
   },
-  build: { path: ['wood', 'concrete', 'steel'], hp: [60, 120, 200] },
+  build: { path: ['wood', 'concrete', 'steel'], hp: [150, 300, 500] },
   inventory: { slots: 8, backpackSlots: 12, ammoMaxStack: 30 },
-  infection: { enabled: true, triggerBiteDamage: 24, turnHours: 18, hpDrainPerGameHour: 2.5, cureHealHp: 25, biteDecayPerGameHour: 0.5 },
+  infection: { enabled: true, triggerBiteDamage: 40, turnHours: 18, hpDrainPerGameHour: 2.5, cureHealHp: 25, biteDecayPerGameHour: 0.5 },
   items: {},
   furnishing: {},
   mapColors: {
@@ -189,7 +186,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     fearDecayPerGameHour: 20,
     fearPerZombieSeen: 60,
     starveHpPerGameHour: 5,
-    restPerGameHour: 20,
+    restPerGameHour: 20, restHealHpPerGameHour: 3,
     lowAt: 30,
     criticalAt: 10,
   },
@@ -210,12 +207,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
     barricadeWood: 2,
     fightDistM: 12,
     fleeHp: 35,
-    maxZombiesToFight: 2,
     escapeDoorThreatM: 4.5,
     escapeMinAwayM: 2.0,
     exploreMinTiles: 4,
     hideBreakNeedAt: 10, hideBreakSafeM: 12, hideBreakRecentSec: 120,
-    fightWhenBittenSec: 720, meleeFightMaxZombies: 1, gunFightMaxZombies: 3, fightMinWeaponValue: 2,
+    fightWhenBittenSec: 720, meleeFightMaxZombies: 2, maxZombiesToFight: 3, gunFightMaxZombies: 6, fightMinWeaponValue: 2,
     restProactiveAt: 45, restProactiveAtNight: 60,
     danger: {
       enterM: 12, chaseEnterM: 20, exitM: 25, clockSec: 300, indoorKeepM: 20, staleExtraSec: 30, chaseWaitSec: 1200, chaseWaitCapSec: 2520, chaseWaitDayCapSec: 6900,
@@ -260,7 +256,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     foodRepWeight: 2.5, foodMenuTopK: 3, lookAroundSafeM: 8, lookAroundMaxContainers: 4, lookAroundMaxGameSec: 5400, lookAroundGoalScore: 38,
     gearTripMaxContainers: 6, gearTripMaxGameSec: 7200, gearTripGoalScore: 48, nightNoNewLoot: true,
     waterCarryMax: 4, waterKeepMin: 2, drinkDirectFromSource: true, drinkDirectThirst: 40,
-    upgradeTargetMaxGameSec: 18000,
+    upgradeTargetMaxGameSec: 43200,
     nearbyTilesFromBase: 25, movingOneShotMaxSec: 0.5,
     placeRep: {
       police_station: { weapons: 0.9, ammo: 0.9, armour: 0.6, bestWeapon: 'pistol', tier: 'town' },
@@ -289,10 +285,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
     aiDebugMaxLines: 600,
     aiPromptMaxChars: 3000, aiPromptHistoryMax: 3, moveFailLogMax: 80, failTraceMaxLinesPerCheck: 120, pinDiagMax: 20,
   },
-  garden: { plotCount: 4, regrowDays: 3, yield: 3, firstRipeDays: 2, tendBoostPct: 20, tendCooldownSec: 3600, tendWish: 24 },
+  garden: { plotCount: 4, regrowDays: 3, yield: 4, firstRipeDays: 2, tendBoostPct: 20, tendCooldownSec: 3600, tendWish: 24 },
   projects: {
     forecastEveryGameHour: 1,
-    woodBatchTarget: 10, stockDaysTarget: 3.0, waterDaysTarget: 1.5, secureHomeDonePct: 0.65, checkFenceMinPct: 50,
+    woodBatchTarget: 10, stockDaysTarget: 3.0, waterDaysTarget: 1.0, secureHomeDonePct: 0.65, checkFenceMinPct: 50,
     threatMemoryHours: 6, aiEventCallsPerDay: 2, secureHomeWeights: { home: 0.1, barricade: 0.3, fence: 0.6 },
   },
   waves: {
@@ -300,7 +296,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     hordes: { nights: [7, 14, 21], sizes: [6, 8, 10], maxAlive: 18 },
     siege: { firstNight: 26, lastNight: 29, size: 4, maxAlive: 14 },
   },
-  endgame: { helipadId: 'helipad_hospital', fallbackHelipadId: 'helipad_army', day: 30, arriveHour: 6, departHour: 8, escapeRadiusM: 6, aiAllowHour: 4, backupAllowHour: 5 },
+  endgame: { helipadId: 'helipad_hospital', fallbackHelipadId: 'helipad_army', day: 30, arriveHour: 6, departHour: 8, escapeRadiusM: 6, aiAllowHour: 4, backupAllowHour: 4.5 },
   social: {
     aiCallsPerDayCap: 40, chatDistM: 5, chatAlertM: 12, chatPairCooldownGameSec: 7200, chatMaxPerDay: 6, chatTurnGameSec: 60, chatLockMaxGameSec: 300, chatResumeMaxDistM: 15, chatResumeMaxGameSec: 1800, chatResumeMax: 1, chatMaxWords: 12, chatCloseMaxWords: 6, meetingVoteMaxWords: 8,
     meetingDistM: 15, meetingMaxPerDay: 3, meetingPostponeGameSec: 7200, shoutCooldownGameSec: 1800, diaryHour: 21, diaryMaxWords: 60,
@@ -314,7 +310,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     upgradeCost: 2,
     hostileDistM: 3.2,
     order: ['wood', 'concrete', 'steel'],
-    hp: { wood: 60, concrete: 120, steel: 200 },
+    hp: { wood: 150, concrete: 300, steel: 500 },
     buildSec: { wood: 540, concrete: 540, steel: 540 },
     minGates: 2,
     roadLookTiles: 8,
@@ -325,15 +321,13 @@ export const DEFAULT_SETTINGS = Object.freeze({
     weapons: {
       fists: { damage: 8, cooldownSec: 1.0, rangeM: 1.4, hitChance: 1.0, ammo: null },
       bat: { damage: 25, cooldownSec: 1.0, rangeM: 1.4, hitChance: 1.0, ammo: null },
-      fire_axe: { damage: 40, cooldownSec: 1.3, rangeM: 1.4, hitChance: 1.0, ammo: null },
+      fire_axe: { damage: 50, cooldownSec: 1.3, rangeM: 1.4, hitChance: 1.0, ammo: null },
       pistol: { damage: 35, cooldownSec: 0.6, rangeM: 25, hitChance: 0.7, ammo: 'pistol_ammo' },
       shotgun: { damage: 70, cooldownSec: 1.2, rangeM: 10, hitChance: 0.85, ammo: 'shotgun_ammo' },
       rifle: { damage: 60, cooldownSec: 1.0, rangeM: 45, hitChance: 0.8, ammo: 'rifle_ammo' },
     },
-    armour: {
-      police_vest: 0.3,
-      military_armour: 0.5,
-    },
+    grenade: { damage: 120, blastRadiusM: 4.5, rangeM: 14.0, minSafeDistM: 3.0, cooldownSec: 1.6, minCluster: 2, noiseRadiusM: 75 },
+    armour: { police_vest: 0.3, military_armour: 0.5 },
   },
   zombies: {
     count: 6,
@@ -349,7 +343,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     minSpawnDistM: 40,
     hp: 100,
     radiusM: 0.35,
-    barricadeDamage: 15,
+    barricadeDamage: 10,
     fearOnBite: 20,
     failedOpeningSec: 12,
     flipLimit: 4,

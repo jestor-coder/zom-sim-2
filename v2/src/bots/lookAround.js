@@ -59,7 +59,7 @@ function isSweepCancelled(body, state, config, cfg) {
   if (hasZombieWithinSafeM(body, Math.max(vc.lookAroundSafeM, dCfg.enterM), state.gameTimeSec, dCfg.clockSec)) return true;
   const critAt = Number(cfg?.criticalAt ?? config?.needs?.criticalAt ?? 10);
   const hpCrit = Number(cfg?.ladder?.hpCriticalAt ?? config?.brain?.ladder?.hpCriticalAt ?? 25);
-  const hasHeal = body.countItem('bandage') > 0 || body.countItem('medkit') > 0;
+  const hasHeal = body.countItem('bandage') > 0;
   return body.hunger <= critAt || body.thirst <= critAt || (body.hp <= hpCrit && hasHeal);
 }
 
@@ -118,7 +118,8 @@ export function advanceBuildingSweep(state, body, world, botLog, config, cfg, he
   const elapsed = (state.gameTimeSec || 0) - Number(sw.startedGameSec || 0);
 
   if (isSweepCancelled(body, state, config, cfg) || sw.count >= maxCont || elapsed >= maxSec) {
-    markBuildingSwept(body, state, bldgId, state.gameTimeSec);
+    if (sw.mode !== 'medical') markBuildingSwept(body, state, bldgId, state.gameTimeSec);
+    else state.sweep = null;
     clearGoal(body);
     return;
   }
@@ -162,7 +163,7 @@ export function advanceBuildingSweep(state, body, world, botLog, config, cfg, he
 }
 
 // === EXECUTE_BUILDING_ENTER_ARRIVAL (gear_enter & food_enter -> immediate sweep) ===
-export function executeBuildingEnterArrival(state, body, world, botLog, config, cfg, helpers, { isGearTrip = true } = {}) {
+export function executeBuildingEnterArrival(state, body, world, botLog, config, cfg, helpers, { isGearTrip = true, mode = null } = {}) {
   const { clearGoal } = helpers;
   const g = state.goal;
   const bldgId = g?.targetId || null;
@@ -171,8 +172,9 @@ export function executeBuildingEnterArrival(state, body, world, botLog, config, 
   const vc = resolveValuesConfig(config);
   scanRoomDirections(body, world, config, bldgId, state.gameTimeSec);
 
+  const effMode = mode || (isGearTrip ? 'gear' : 'food');
   if (isSweepCancelled(body, state, config, cfg)) {
-    markBuildingSwept(body, state, bldgId, state.gameTimeSec);
+    if (effMode !== 'medical') markBuildingSwept(body, state, bldgId, state.gameTimeSec);
     clearGoal(body);
     return;
   }
@@ -182,9 +184,9 @@ export function executeBuildingEnterArrival(state, body, world, botLog, config, 
     count: 0,
     startedGameSec: state.gameTimeSec,
     searchedIds: [],
-    maxContainers: isGearTrip ? vc.gearTripMaxContainers : vc.lookAroundMaxContainers,
-    maxGameSec: isGearTrip ? vc.gearTripMaxGameSec : vc.lookAroundMaxGameSec,
-    mode: isGearTrip ? 'gear' : 'food',
+    maxContainers: effMode === 'medical' ? Math.max(8, vc.gearTripMaxContainers) : (isGearTrip ? vc.gearTripMaxContainers : vc.lookAroundMaxContainers),
+    maxGameSec: effMode === 'medical' ? vc.gearTripMaxGameSec : (isGearTrip ? vc.gearTripMaxGameSec : vc.lookAroundMaxGameSec),
+    mode: effMode,
     projectId: g.projectId || null,
   };
   advanceBuildingSweep(state, body, world, botLog, config, cfg, helpers);
@@ -199,7 +201,8 @@ export function executeLookAroundArrival(state, body, world, botLog, config, cfg
   const vc = resolveValuesConfig(config);
 
   if (isSweepCancelled(body, state, config, cfg)) {
-    markBuildingSwept(body, state, bldgId, state.gameTimeSec);
+    if (state.sweep?.mode !== 'medical') markBuildingSwept(body, state, bldgId, state.gameTimeSec);
+    else state.sweep = null;
     clearGoal(body);
     return;
   }
@@ -229,7 +232,7 @@ export function executeLookAroundArrival(state, body, world, botLog, config, cfg
 
   let tookAny = false;
   for (const rec of ranked) {
-    const isAmmo = rec.item === 'pistol_ammo' || rec.item === 'shotgun_ammo' || rec.item === 'rifle_ammo'; const maxTake = SINGLE_COPY_ITEMS.has(rec.item) ? (body.hasItem(rec.item, 1) ? 0 : 1) : Math.min(rec.qty, isAmmo ? 30 : 10);
+    const isAmmo = rec.item === 'pistol_ammo' || rec.item === 'shotgun_ammo' || rec.item === 'rifle_ammo'; const maxTake = SINGLE_COPY_ITEMS.has(rec.item) ? (body.hasItem(rec.item, 1) ? 0 : 1) : (rec.item === 'antibiotics' ? Math.max(0, Math.min(rec.qty, 2 - body.countItem('antibiotics'))) : Math.min(rec.qty, isAmmo ? 30 : 10));
     for (let n = 0; n < maxTake; n += 1) {
       const liveCont = world.getObject(g.targetId)?.props?.contents || [];
       if (!liveCont.some((c) => c.item === rec.item && c.qty > 0)) break;

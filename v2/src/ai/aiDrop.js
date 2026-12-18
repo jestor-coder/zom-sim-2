@@ -24,14 +24,17 @@ export function buildBagLine(body, config = null) {
   return `BAG (${used}/${maxSlots}): ${parts.join(', ')}`;
 }
 
-export function sanitizeAiDropList(rawDrop, maxDrops = 4) {
+export function sanitizeAiDropList(rawDrop, maxDrops = 6) {
   if (!Array.isArray(rawDrop) || !rawDrop.length) return [];
   const out = [];
   for (const raw of rawDrop) {
     if (typeof raw !== 'string') continue;
-    const id = raw.trim();
-    if (!id || !APPROVED_ITEM_SET.has(id) || out.includes(id)) continue;
-    out.push(id);
+    const m = raw.trim().match(/^([a-z0-9_]+)(?:\s*[x*]\s*(\d+))?$/i);
+    if (!m) continue;
+    const id = m[1].toLowerCase();
+    if (!APPROVED_ITEM_SET.has(id)) continue;
+    const qty = Math.max(1, Math.min(6, Number(m[2] || 1)));
+    for (let k = 0; k < qty && out.length < maxDrops; k += 1) out.push(id);
     if (out.length >= maxDrops) break;
   }
   return out;
@@ -54,7 +57,7 @@ function isProtectedDropItem(body, itemId, config) {
   if (itemId === 'empty_bottle' && body.countItem('empty_bottle') <= 1) return true;
   if (itemId === 'water_bottle' && Number(body.thirst ?? 100) < 60 && body.countItem('water_bottle') <= 1) return true;
   if (itemId === 'food' && Number(body.hunger ?? 100) < 40 && body.countItem('food') <= 1) return true;
-  if (itemId === 'antibiotics' && Number(body.hp ?? 100) < Number(body.maxHp ?? 100)) return true;
+  if (itemId === 'antibiotics' && (body.infected || body.countItem('antibiotics') <= 1)) return true;
   return false;
 }
 

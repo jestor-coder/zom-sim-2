@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.19.10",
+  "version": "v2.L3.19.15",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -25,7 +25,7 @@
     "walkRefSpeed": 1.4,
     "runRefSpeed": 3.5,
     "fade": 0.2,
-    "vaultDuration": 0.9,
+    "vaultDuration": 0.45,
     "vaultClearance": 0.15
   },
   "heldItems": {
@@ -229,12 +229,12 @@
       "state": "intact",
       "climbDelaySec": 1.2,
       "brokenClimbDelaySec": 0,
-      "barricadeHp": 60
+      "barricadeHp": 180
     },
     "door": {
-      "hp": 50,
+      "hp": 90,
       "state": "intact",
-      "barricadeHp": 80
+      "barricadeHp": 220
     },
     "furniture": {
       "hp": 40,
@@ -817,9 +817,9 @@
       "steel"
     ],
     "hp": [
-      60,
-      120,
-      200
+      150,
+      300,
+      500
     ]
   },
   "inventory": {
@@ -2417,7 +2417,7 @@
         "backM": 5.8,
         "heightM": 5.4,
         "pitchDeg": 45,
-        "fadeOpacity": 0.18,
+        "fadeOpacity": 0.13,
         "scanIntervalRealSec": 0.2
       }
     },
@@ -2530,7 +2530,8 @@
     "lowAt": 30,
     "criticalAt": 10,
     "restPerGameHour": 20,
-    "fearPerZombieSeen": 60
+    "fearPerZombieSeen": 60,
+    "restHealHpPerGameHour": 3
   },
   "memory": {
     "scanEveryGameSec": 30,
@@ -2549,7 +2550,7 @@
     "barricadeWood": 2,
     "fightDistM": 12,
     "fleeHp": 35,
-    "maxZombiesToFight": 2,
+    "maxZombiesToFight": 3,
     "escapeDoorThreatM": 4.5,
     "escapeMinAwayM": 2.0,
     "exploreMinTiles": 4,
@@ -2557,8 +2558,8 @@
     "hideBreakSafeM": 12,
     "hideBreakRecentSec": 120,
     "fightWhenBittenSec": 720,
-    "meleeFightMaxZombies": 1,
-    "gunFightMaxZombies": 3,
+    "meleeFightMaxZombies": 2,
+    "gunFightMaxZombies": 6,
     "fightMinWeaponValue": 2,
     "restProactiveAt": 45,
     "restProactiveAtNight": 60,
@@ -2618,7 +2619,7 @@
     "minSpawnDistM": 40,
     "hp": 100,
     "radiusM": 0.35,
-    "barricadeDamage": 15,
+    "barricadeDamage": 10,
     "fearOnBite": 20,
     "failedOpeningSec": 12,
     "flipLimit": 4,
@@ -2643,7 +2644,7 @@
         "ammo": null
       },
       "fire_axe": {
-        "damage": 40,
+        "damage": 50,
         "cooldownSec": 1.3,
         "rangeM": 1.4,
         "hitChance": 1.0,
@@ -2674,6 +2675,15 @@
     "armour": {
       "police_vest": 0.3,
       "military_armour": 0.5
+    },
+    "grenade": {
+      "damage": 120,
+      "blastRadiusM": 4.5,
+      "rangeM": 14.0,
+      "minSafeDistM": 3.0,
+      "cooldownSec": 1.6,
+      "minCluster": 2,
+      "noiseRadiusM": 75
     }
   },
   "fence": {
@@ -2686,9 +2696,9 @@
       "steel"
     ],
     "hp": {
-      "wood": 60,
-      "concrete": 120,
-      "steel": 200
+      "wood": 150,
+      "concrete": 300,
+      "steel": 500
     },
     "buildSec": {
       "wood": 540,
@@ -2823,7 +2833,7 @@
     "maxNoises": 5,
     "timeoutMs": 15000,
     "temperature": 0.2,
-    "maxTokens": 120,
+    "maxTokens": 180,
     "jsonMode": true,
     "minGapRealSec": 20,
     "backoffBaseSec": 30,
@@ -3046,7 +3056,7 @@
     "gearTripGoalScore": 48,
     "waterCarryMax": 4,
     "waterKeepMin": 2,
-    "upgradeTargetMaxGameSec": 18000,
+    "upgradeTargetMaxGameSec": 43200,
     "nightNoNewLoot": true,
     "drinkDirectFromSource": true,
     "drinkDirectThirst": 40
@@ -3054,7 +3064,7 @@
   "garden": {
     "plotCount": 4,
     "regrowDays": 3,
-    "yield": 3,
+    "yield": 4,
     "firstRipeDays": 2,
     "tendBoostPct": 20,
     "tendCooldownSec": 3600,
@@ -3064,7 +3074,7 @@
     "forecastEveryGameHour": 1,
     "woodBatchTarget": 10,
     "stockDaysTarget": 3.0,
-    "waterDaysTarget": 1.5,
+    "waterDaysTarget": 1.0,
     "secureHomeDonePct": 0.65,
     "checkFenceMinPct": 50,
     "threatMemoryHours": 6,
@@ -3164,7 +3174,7 @@
     "departHour": 8,
     "escapeRadiusM": 6,
     "aiAllowHour": 4,
-    "backupAllowHour": 5
+    "backupAllowHour": 4.5
   },
   "highlights": {
     "maxEntries": 300,
@@ -3174,7 +3184,7 @@
   "autoClip": {
     "enabledByDefault": false,
     "includeLoot": true,
-    "fps": 24,
+    "fps": 30,
     "videoBitsPerSecond": 3500000,
     "tailSec": 2.0,
     "deathTailSec": 3.0,
@@ -3206,7 +3216,7 @@
   },
   "infection": {
     "enabled": true,
-    "triggerBiteDamage": 24,
+    "triggerBiteDamage": 40,
     "turnHours": 18,
     "hpDrainPerGameHour": 2.5,
     "cureHealHp": 25,

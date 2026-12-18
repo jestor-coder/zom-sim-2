@@ -285,6 +285,73 @@ export function nextStepCollectWood(ctx, homeSec, isBlk) {
   return breakOutGoal(world, curTile, ctx.indoors, 'wood', woodQty, 40, 5) || null;
 }
 
+// === FIND_FORTIFY_MATERIAL_TARGET (warehouse / hardware / known concrete & steel for wall upgrades) ===
+export function findFortifyMaterialTarget(body, world, curTile, isBlk, state = null, config = null) {
+  if (!body?.memory || !world || !curTile || !body.canAddItem('concrete', 1)) return null;
+  const nowSec = Number(state?.gameTimeSec ?? 0);
+  const skipped = (id) => Boolean(!id || isAvoided(state, id, nowSec) || (typeof isBlk === 'function' && isBlk(id)));
+  const conts = [];
+  for (const e of body.memory.recall(null, body)) {
+    if (skipped(e.id) || e.state === 'empty' || e.state === 'broken' || e.state === 'locked') continue;
+    if (!Array.isArray(e.contents) || !e.contents.some((c) => (c.item === 'concrete' || c.item === 'steel') && c.qty > 0)) continue;
+    const obj = world.getObject(e.id);
+    if (!obj || !obj.tags?.includes(TAGS.LOOTABLE) || obj.props?.locked === true) continue;
+    const ip = getTargetIp(world, e.id, ['search']);
+    if (ip && !isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) {
+      conts.push({ id: e.id, ip, plan: 'search_wood', dist: Math.hypot((Number(e.x) || 0) - body.x, (Number(e.z) || 0) - body.z) });
+    }
+  }
+  if (conts.length) { conts.sort((a, b) => a.dist - b.dist); return pickForBot(conts, body); }
+  for (const bId of ['warehouse', 'hardware_store']) {
+    if (skipped(bId) || state?.sweptBuildings?.[bId]) continue;
+    const bObj = world.getObject(bId); if (!bObj) continue;
+    const mem = body.memory.get(bId); if (mem && (mem.swept || mem.state === 'swept')) continue;
+    for (const d of (bObj.props?.doors || [])) {
+      const dObj = d.id ? world.getObject(d.id) : null;
+      const isLocked = Boolean(bObj.props?.locked || d.locked || dObj?.props?.locked);
+      if (isLocked && dObj && dObj.props?.state !== 'broken' && d.outsideTile) {
+        const oIp = { tx: d.outsideTile.tx, tz: d.outsideTile.tz };
+        if (!isGuardedByZombie(body, world, oIp, nowSec, config).guarded && isReachable(world, curTile, oIp)) {
+          if (!body.memory.knows(bId)) body.memory.seed({ id: bId, kind: 'building', x: Number(bObj.pose?.x) || 0, z: Number(bObj.pose?.z) || 0, state: 'locked', swept: false, seenAt: 0, localKnowledge: true });
+          return { id: bId, doorId: dObj.id, ip: oIp, plan: 'break_out' };
+        }
+        continue;
+      }
+      if (!d.insideTile || (dObj && (dObj.props?.state === 'barricaded' || dObj.props?.boarded))) continue;
+      const ip = { tx: d.insideTile.tx, tz: d.insideTile.tz };
+      if (!isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) {
+        if (!body.memory.knows(bId)) body.memory.seed({ id: bId, kind: 'building', x: Number(bObj.pose?.x) || 0, z: Number(bObj.pose?.z) || 0, state: 'unvisited', swept: false, seenAt: 0, localKnowledge: true });
+        return { id: bId, ip, plan: 'gear_enter' };
+      }
+    }
+  }
+  return null;
+}
+
+// Deposits surplus food/water/antibiotics into Maple House team_stash when indoors at home.
+export function tryDepositHomeStash(body, world, indoorsBldgId, botLog = null) {
+  if (!body || !world || !indoorsBldgId) return 0;
+  const bObj = world.getObject(indoorsBldgId);
+  if (!bObj?.tags?.includes(TAGS.HOME_BASE)) return 0;
+  const stash = world.objectsWith(TAGS.LOOTABLE).find((o) => o.props?.buildingId === indoorsBldgId && (o.tags?.includes('team_stash') || o.props?.furnitureType === 'team_stash') && !o.props?.locked);
+  if (!stash || typeof world.putInContainer !== 'function') return 0;
+  let moved = 0;
+  for (const [itemId, keepMax] of [['food', 4], ['water_bottle', 4], ['antibiotics', 2]]) {
+    const excess = body.countItem(itemId) - keepMax;
+    if (excess <= 0) continue;
+    if (body.removeItem(itemId, excess).ok) {
+      world.putInContainer(stash.id, itemId, excess);
+      moved += excess;
+    }
+  }
+  if (moved > 0) {
+    const cur = (world.getObject(stash.id)?.props?.contents || []).map((c) => ({ item: c.item, qty: c.qty }));
+    if (body.memory) body.memory.update(stash.id, { searched: true, contents: cur, state: 'has_loot' }, world.getGameTimeSec?.() || 0);
+    if (botLog) botLog.record(world.getTime?.(), body.id, 'drop', `team_stash(+${moved})`, { ok: true, reason: 'stash_deposit' });
+  }
+  return moved;
+}
+
 // === ANNOTATE_PROJECT_FEASIBILITY (Task 1 & 3: marks impossible projects for AI PICK menu) ===
 export function annotateProjectFeasibility(list, { body, world, curTile, state, config, isBlk, indoorsBldgId = null, visitedSet = null }) {
   const fCtx = { body, world, curTile, state, config, isBlacklisted: isBlk, indoorsBldgId, inShelterWin: false, isNight: false, dangerClockRunning: false, visitedSet, ignoreGuarded: true };

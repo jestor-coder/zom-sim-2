@@ -49,7 +49,7 @@ export function resolveValuesConfig(config = null) {
     waterKeepMin: Math.max(0, Math.floor(Number(v.waterKeepMin ?? def.waterKeepMin ?? 2))),
     drinkDirectFromSource: v.drinkDirectFromSource !== undefined ? Boolean(v.drinkDirectFromSource) : Boolean(def.drinkDirectFromSource ?? true),
     drinkDirectThirst: Math.max(5, Number(v.drinkDirectThirst ?? def.drinkDirectThirst ?? 40)),
-    upgradeTargetMaxGameSec: Math.max(60, Number(v.upgradeTargetMaxGameSec ?? def.upgradeTargetMaxGameSec ?? 18000)),
+    upgradeTargetMaxGameSec: Math.max(60, Number(v.upgradeTargetMaxGameSec ?? def.upgradeTargetMaxGameSec ?? 43200)),
     nearbyTilesFromBase: Math.max(1, Number(v.nearbyTilesFromBase ?? def.nearbyTilesFromBase ?? 25)),
     movingOneShotMaxSec: Math.max(0.1, Number(v.movingOneShotMaxSec ?? def.movingOneShotMaxSec ?? 0.5)),
     placeRep: v.placeRep && typeof v.placeRep === 'object' ? v.placeRep : def.placeRep,
@@ -104,7 +104,7 @@ function getNeedMult(body, itemId, config, ctx) {
     const maxHp = Math.max(1, Number(body?.maxHp ?? 100));
     const hp = clamp(Number(ctx?.hp ?? body?.hp ?? maxHp), 0, maxHp);
     const injury = 100 - (hp * 100) / maxHp;
-    const sick = Boolean(ctx?.sick || body?.sick);
+    const sick = Boolean(ctx?.sick || body?.sick || body?.infected);
     return (sick || injury >= vc.injuryNeedThreshold) ? vc.medicalNeedMult : 1.0;
   }
   return 1.0;
@@ -167,23 +167,26 @@ export function pickLowestValueDrop(body, candidateItemId, config = null, ctx = 
   const bestWpn = bestWeaponInfo(body, config);
   const inv = typeof body.getInventory === 'function' ? body.getInventory() : (body.inventory || []);
 
-  let lowestItem = null;
-  let lowestVal = Infinity;
-  for (const slot of inv) {
-    if (!slot || !slot.item || slot.qty <= 0 || slot.item === candidateItemId) continue;
-    if (slot.item === bestWpn.id && body.countItem(slot.item) <= 1) {
-      if (!(WEAPON_SET.has(candidateItemId) && upgradeGap(body, candidateItemId, config, ctx) > 0)) continue;
+  const pickFrom = (onlySingle) => {
+    let lowestItem = null, lowestVal = Infinity;
+    for (const slot of inv) {
+      if (!slot || !slot.item || slot.qty <= 0 || slot.item === candidateItemId) continue;
+      if (onlySingle && slot.qty > 1) continue;
+      if (slot.item === 'backpack') continue;
+      if (AMMO_SET.has(slot.item) && body.hasItem(AMMO_TO_GUN[slot.item], 1)) continue;
+      if (slot.item === 'antibiotics' && (body.infected || body.countItem('antibiotics') <= 1)) continue;
+      if (slot.item === bestWpn.id && body.countItem(slot.item) <= 1) {
+        if (!(WEAPON_SET.has(candidateItemId) && upgradeGap(body, candidateItemId, config, ctx) > 0)) continue;
+      }
+      if (slot.item === 'water_bottle' && body.countItem('water_bottle') <= vc.waterKeepMin) continue;
+      if (slot.item === 'food' && body.countItem('food') <= 1 && candidateItemId !== 'food') continue;
+      if (slot.item === 'empty_bottle' && body.countItem('empty_bottle') <= 1 && !body.hasItem('water_bottle', 1) && candidateItemId !== 'water_bottle') continue;
+      const v = valueNow(body, slot.item, { ...ctx, config, evaluatingCarried: true });
+      if (v < lowestVal) { lowestVal = v; lowestItem = slot.item; }
     }
-    if (slot.item === 'water_bottle' && body.countItem('water_bottle') <= vc.waterKeepMin) continue;
-    if (slot.item === 'food' && body.countItem('food') <= 1 && candidateItemId !== 'food') continue;
-    if (slot.item === 'empty_bottle' && body.countItem('empty_bottle') <= 1 && !body.hasItem('water_bottle', 1) && candidateItemId !== 'water_bottle') {
-      continue;
-    }
-    const v = valueNow(body, slot.item, { ...ctx, config, evaluatingCarried: true });
-    if (v < lowestVal) { lowestVal = v; lowestItem = slot.item; }
-  }
-  if (!lowestItem || candVal <= lowestVal) return null;
-  return { dropItem: lowestItem, dropVal: lowestVal, candVal };
+    return lowestItem && candVal > lowestVal ? { dropItem: lowestItem, dropVal: lowestVal, candVal } : null;
+  };
+  return pickFrom(true) || pickFrom(false);
 }
 
 export function mostValuableCarried(body, config = null, ctx = {}) {

@@ -80,13 +80,13 @@ function buildWhereThingsAre(body, world, homeSec, config) {
   }
   if (homeSec?.woodNeeded > 0) {
     const trees = body.memory.recall('tree', body).filter((t) => t.state === 'intact');
-    if (woodDists.length) {
+    if (trees.length) {
+      const td = Math.round(Math.hypot((Number(trees[0].x) || 0) - body.x, (Number(trees[0].z) || 0) - body.z));
+      parts.push(`wood: trees ${td}m (need ${homeSec.woodNeeded})`);
+    } else if (woodDists.length) {
       woodDists.sort((a, b) => a - b);
       const lo = woodDists[0]; const hi = woodDists[Math.min(3, woodDists.length - 1)];
       parts.push(`wood: houses ${lo === hi ? `${lo}m` : `${lo}-${hi}m`} (need ${homeSec.woodNeeded})`);
-    } else if (trees.length) {
-      const td = Math.round(Math.hypot((Number(trees[0].x) || 0) - body.x, (Number(trees[0].z) || 0) - body.z));
-      parts.push(`wood: trees ${td}m (need ${homeSec.woodNeeded})`);
     }
   }
   return parts.length ? `WHERE THINGS ARE: ${parts.join('; ')}` : '';
@@ -150,7 +150,7 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
   const bigParts = [
     `${armed ? `armed (${held}${ammoStr ? `, ammo ${ammoStr}` : ''})` : 'NOT armed'}${teamArmedPart}`,
     ...(hasZStats ? [`zombies alive ${zAlive}, killed ${zKilled}`] : []),
-    `house door ${doorPct}% windows ${winPct}% fence ${fencePct}%`,
+    `${hs.doorTotal <= 1 ? 'house door main' : `house door ${doorPct}%`} windows ${winPct}% fence ${fencePct}%`,
     wavePart,
   ];
   const scheduleFacts = [];
@@ -212,7 +212,7 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
   const lines = [
     'RULES:',
     `Reply JSON only: {"plan":["id1","id2"],"drop":[],"note":"<max 15 words>"}. IDs only from PICK, 1-3 ids. Optional drop=bag items to toss. 1 dawn + ${evCap} events/day.`,
-    'Menu: localWeapon=nearby houses, weapon=town weapon shops, gearUpgrade=better weapon.',
+    'Menu: localWeapon=nearby, weapon=town shops, gearUpgrade=guns, collectWood=chop, raid_police/raid_army=guns+armour, go_helipad=D30.',
     'Waves 20:00 from night 3 (alive <= 2). Hordes nights 7, 14, 21. Siege nights 26-29. Helicopter Day 30 06:00-08:00.',
     '',
     `SITUATION (bot=${botId}${body?.name && !/^bot\s*\d+$/i.test(body.name) ? `, name=${body.name}` : ''}, Day ${day}, ${hh}:${mm} - ${phase}, ${daysToHeli} days to helicopter)`,

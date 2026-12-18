@@ -25,8 +25,11 @@ const pad2 = (n) => String(Math.floor(Math.max(0, Number(n) || 0))).padStart(2, 
 
 export function stripJsonFence(text) {
   const t = String(text || '').trim();
-  const m = t.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-  return m ? m[1].trim() : t;
+  const m = t.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  const inner = m ? m[1].trim() : t;
+  if (inner.startsWith('{') && inner.endsWith('}')) return inner;
+  const a = inner.indexOf('{'), b = inner.lastIndexOf('}');
+  return (a >= 0 && b > a) ? inner.slice(a, b + 1).trim() : inner;
 }
 
 export function normalizePerBotSettings(raw, config = null) {
@@ -248,61 +251,62 @@ export function validateMeetingVote(raw, { maxWords = 8, apiKeys = '' } = {}) {
 
 // === AI-OFF / FALLBACK TEMPLATES (uses keepOrGive with trust as small likeBonus) ===
 export function templateChatTurn1(speaker, listener, { config = null, rng = null } = {}) {
-  const critAt = Number(config?.needs?.criticalAt ?? 10);
+  const critAt = Number(config?.needs?.criticalAt ?? 10), lNm = listener?.name || listener?.id || 'partner';
   if ((speaker.infected || speaker.hp < 55) && listener.hasItem('antibiotics', 1) && !speaker.hasItem('antibiotics', 1)) {
-    const say = speaker.infected ? `${listener.name || listener.id}, I'm infected—please spare antibiotics!` : `Hey ${listener.id}, I am hurt—could you spare antibiotics?`;
+    const say = speaker.infected ? `${lNm}, I'm infected—please spare antibiotics!` : `Hey ${lNm}, I am hurt—could you spare antibiotics?`;
     return { say, ask: { type: 'give', item: 'antibiotics' }, feel: 'worried' };
   }
   if (speaker.thirst <= critAt && !speaker.hasItem('water_bottle', 1) && listener.hasItem('water_bottle', 1)) {
-    return { say: `${listener.id}, I am running dry. Can I get a water bottle?`, ask: { type: 'give', item: 'water_bottle' }, feel: 'worried' };
+    return { say: `${lNm}, I am running dry. Can I get a water bottle?`, ask: { type: 'give', item: 'water_bottle' }, feel: 'worried' };
   }
   if (speaker.hunger <= critAt && !speaker.hasItem('food', 1) && listener.hasItem('food', 1)) {
-    return { say: `${listener.id}, could you share some food?`, ask: { type: 'give', item: 'food' }, feel: 'worried' };
+    return { say: `${lNm}, could you share some food?`, ask: { type: 'give', item: 'food' }, feel: 'worried' };
   }
   if (speaker.hp < 70 && !speaker.hasItem('bandage', 1) && listener.hasItem('bandage', 1)) {
-    return { say: `${listener.id}, got a spare bandage?`, ask: { type: 'give', item: 'bandage' }, feel: 'worried' };
+    return { say: `${lNm}, got a spare bandage?`, ask: { type: 'give', item: 'bandage' }, feel: 'worried' };
   }
   if (speaker.countItem('water_bottle') >= 3 && !listener.hasItem('water_bottle', 1)) {
-    return { say: `I have extra water, ${listener.id}. Want a bottle?`, ask: { type: 'offer', item: 'water_bottle' }, feel: 'friendly' };
+    return { say: `I have extra water, ${lNm}. Want a bottle?`, ask: { type: 'offer', item: 'water_bottle' }, feel: 'friendly' };
   }
   const lines = [
-    `Stay alert out here, ${listener.id}.`,
-    `Quiet stretch right now, ${listener.id}. Keep moving.`,
-    `Checking in, ${listener.id}—holding up alright?`,
+    `Stay alert out here, ${lNm}.`,
+    `Quiet stretch right now, ${lNm}. Keep moving.`,
+    `Checking in, ${lNm}—holding up alright?`,
   ];
   const idx = rng && typeof rng.int === 'function' ? rng.int(0, lines.length - 1) : 0;
   return { say: lines[idx], ask: null, feel: 'calm' };
 }
 
 export function templateChatTurn2(responder, starter, ask, { trust = 0, config = null, responderPlan = [] } = {}) {
-  if (!ask) return { say: `Doing alright, ${starter.id}. Watch the corners.`, answer: 'none' };
+  const sNm = starter?.name || starter?.id || 'partner';
+  if (!ask) return { say: `Doing alright, ${sNm}. Watch the corners.`, answer: 'none' };
   if (ask.type === 'give') {
-    if (!responder.hasItem(ask.item, 1)) return { say: `Sorry ${starter.id}, I don't have ${ask.item}.`, answer: 'refuse' };
+    if (!responder.hasItem(ask.item, 1)) return { say: `Sorry ${sNm}, I don't have ${ask.item}.`, answer: 'refuse' };
     const askerNeed = valueNow(starter, ask.item, { config, evaluatingCarried: false });
     const likeBonus = Number(trust || 0) * 0.04;
     const ok = keepOrGive(responder, ask.item, askerNeed, likeBonus, { config });
     return ok
-      ? { say: `Here, take this ${ask.item}, ${starter.id}.`, answer: 'accept' }
-      : { say: `I need my ${ask.item} right now, ${starter.id}.`, answer: 'refuse' };
+      ? { say: `Here, take this ${ask.item}, ${sNm}.`, answer: 'accept' }
+      : { say: `I need my ${ask.item} right now, ${sNm}.`, answer: 'refuse' };
   }
   if (ask.type === 'offer') {
     const fits = responder.canAddItem(ask.item, 1);
     return fits
-      ? { say: `Thanks ${starter.id}, I'll take the ${ask.item}.`, answer: 'accept' }
-      : { say: `My pack is full, ${starter.id}, keep it.`, answer: 'refuse' };
+      ? { say: `Thanks ${sNm}, I'll take the ${ask.item}.`, answer: 'accept' }
+      : { say: `My pack is full, ${sNm}, keep it.`, answer: 'refuse' };
   }
   if (ask.type === 'plan') {
     const matches = !responderPlan.length || responderPlan.includes(ask.project);
     return matches && Number(trust || 0) > -25
-      ? { say: `Deal, ${starter.id}. I'm on ${ask.project}.`, answer: 'accept' }
-      : { say: `Can't do ${ask.project} right now, ${starter.id}.`, answer: 'refuse' };
+      ? { say: `Deal, ${sNm}. I'm on ${ask.project}.`, answer: 'accept' }
+      : { say: `Can't do ${ask.project} right now, ${sNm}.`, answer: 'refuse' };
   }
   return { say: 'Got it.', answer: 'none' };
 }
 
-export function templateMeetingProposal(proposer, { eventKind = 'repair_base', target = 'maple_house' } = {}) {
+export function templateMeetingProposal(proposer, { eventKind = 'repair_base', target = 'maple_house', targetName = null } = {}) {
   if (eventKind === 'hurt_antibiotics' || eventKind === 'give_antibiotics') {
-    return { say: `${target} is hurt bad—we should give them antibiotics.`, proposal: { kind: 'give_antibiotics', target } };
+    return { say: `${targetName || target} is hurt bad—we should give them antibiotics.`, proposal: { kind: 'give_antibiotics', target } };
   }
   if (eventKind === 'raid') {
     return { say: `Let's raid ${target} for better weapons.`, proposal: { kind: 'raid', target } };

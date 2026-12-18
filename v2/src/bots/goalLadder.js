@@ -5,7 +5,7 @@
 // Fear is never used in any ladder score (L12). Zero Three.js, zero DOM, zero window.
 
 import { TAGS, isClosedDoor } from '../world/worldIndex.js';
-import { hasGunWithAmmo, getBestWeaponId, getWeaponsTable } from './equip.js';
+import { hasGunWithAmmo, getBestWeaponId, getWeaponsTable, getArmourReduction } from './equip.js';
 import { findSeenWindowToBarricade } from './buildFence.js';
 import { findEscapeOtherExit } from './escapeExit.js';
 import { resolveValuesConfig } from './itemValue.js';
@@ -102,14 +102,16 @@ export function pickTier1Danger(ctx) {
   const nearbyZombies = danger.nearbyZombies || [];
   const dVal = threat ? Math.round(threat.dist) : 0;
   // 1. B18: Fight when armed and in range (never unarmed)
-  const meleeCountOk = nearbyZombies.length <= (beingBitten ? cfg.maxZombiesToFight : cfg.meleeFightMaxZombies);
-  const gunCountOk = nearbyZombies.length <= cfg.gunFightMaxZombies || beingBitten || (threat && threat.dist <= lc.gunCloseKeepFightM);
-  const hpOkForFight = body.hp > cfg.fleeHp || (gunArmed && (beingBitten || (threat && threat.dist <= lc.gunCloseKeepFightM)));
+  const meleeCap = (beingBitten ? cfg.maxZombiesToFight : cfg.meleeFightMaxZombies) + (getArmourReduction(body, config) > 0 ? 1 : 0);
+  const meleeCountOk = nearbyZombies.length <= meleeCap;
+  const gunCountOk = (threat && threat.dist > 5.0) || nearbyZombies.length <= cfg.gunFightMaxZombies || beingBitten || (threat && threat.dist <= lc.gunCloseKeepFightM);
+  const hpOkForFight = body.hp > cfg.fleeHp || (gunArmed && (beingBitten || (threat && (threat.dist <= lc.gunCloseKeepFightM || threat.dist > 6.0))));
   const inFightRange = Boolean(
     threat && (threat.dist <= cfg.fightDistM || (gunArmed && threat.dist <= gunRangeM &&
       (threat.dist <= cfg.fleeDistM || world.hasLineOfSight({ x: body.x, z: body.z }, { x: threat.x, z: threat.z }))))
   );
-  if (usefulWeapon && inFightRange && hpOkForFight && (gunArmed ? gunCountOk : meleeCountOk) &&
+  const lockedDoorHold = Boolean(ctx.indoorsClosed && !gunArmed && !beingBitten && threat && threat.dist > lc.gunCloseKeepFightM);
+  if (!lockedDoorHold && usefulWeapon && inFightRange && hpOkForFight && (gunArmed ? gunCountOk : meleeCountOk) &&
       canEngageTarget(body, world, curTile, threat, gunArmed)) {
     return { tier: 1, name: 'fight', score: 100 - threat.dist, need: beingBitten ? 'bitten' : 'zombie', needVal: dVal, targetId: threat.id, ip: null, plan: 'fight' };
   }
@@ -183,7 +185,7 @@ export function pickTier2Critical(ctx) {
     if (body.hasItem('antibiotics', 1)) return { tier: 2, name: 'cureInfection', score: 105, need: 'infection', needVal: Math.round(body.infectionProgress || 0), targetId: null, ip: null, plan: 'use_antibiotics' };
     if (!critT && !critH) { const abx = findAntibioticsTarget(body, world, curTile, isBlacklisted, state, config, indoorsBldgId); if (abx) return { tier: 2, name: 'cureInfection', score: 98, need: 'infection', needVal: Math.round(body.infectionProgress || 0), targetId: abx.id, ip: abx.ip, plan: abx.plan }; }
   }
-  const hasHealItem = body.countItem('bandage') > 0 || body.countItem('medkit') > 0;
+  const hasHealItem = body.countItem('bandage') > 0;
   if (body.hp <= lc.hpCriticalAt && (hasHealItem || (!critT && !critH))) { const heal = buildHealGoal(ctx, 2, 100 - body.hp); if (heal) return heal; }
   if (!critT && !critH) return null;
   const okOut = (g, need) => (g && !(indoorsClosed && !state?.shelterStayCapped && isNeedCommitBlocked(state, need, state.gameTimeSec, config) && isOutdoorPlanStep(g, ctx)) ? g : null);
@@ -196,7 +198,7 @@ export function pickTier3Safety(ctx) {
   if (danger?.inDanger) return null;
   if (isRunningNeedErrand(state, body)) return null; // N5 / P1: running T2/T4 errand finishes before T3 (400-tick cap)
 
-  const heliWin = isHelipadWindowActive(world, state, config);
+  const heliWin = isHelipadWindowActive(world, state, config) || Boolean(indoors && (state.goal?.projectId === 'raid_army' || state.goal?.projectId === 'raid_police'));
   if (!indoors && !heliWin && state.goal?.tier === 3 && state.step === 'moving' &&
       (state.goal.plan === 'enter_shelter' || state.goal.plan === 'enter_rest') &&
       state.goal.ip && isReachable(world, curTile, state.goal.ip)) {
@@ -265,13 +267,14 @@ export function pickTier4Needs(ctx) {
 // === TIER 5: PLAN STEP (N3: steps hold until done/failed/impossible/timeout/planChange; A15 deleted) ===
 export function pickTier5Progress(ctx) {
   const { state, indoors, inShelterWin, lc, world, config } = ctx;
-  if (inShelterWin && indoors && state.goal?.plan !== 'home_barricade_window' && !isHelipadWindowActive(world, state, config)) {
-    return { tier: 5, name: 'shelter', score: 1, need: 'night', needVal: Math.round(Number(world.getTime?.()?.hourFloat ?? lc.shelterHour)), targetId: indoors.id, ip: null, plan: 'shelter_wait', planVersion: Number(state?.projects?.planVersion ?? 0) };
-  }
   const curPlanVer = Number(state?.projects?.planVersion ?? 0);
-  if (state.goal?.tier === 5 && state.step !== 'idle' && state.goal.plan !== 'shelter_wait' && state.goal.planVersion === curPlanVer) {
-    return state.goal;
+  if (inShelterWin && indoors && !isHelipadWindowActive(world, state, config)) {
+    if (state.goal?.tier === 5 && state.step !== 'idle' && state.goal.plan !== 'shelter_wait' && state.goal.planVersion === curPlanVer && !isOutdoorPlanStep(state.goal, ctx)) return state.goal;
+    const nextIn = pickProjectGoal(ctx);
+    if (nextIn && nextIn.plan !== 'shelter_wait' && !isOutdoorPlanStep(nextIn, ctx)) return nextIn;
+    return { tier: 5, name: 'shelter', score: 1, need: 'night', needVal: Math.round(Number(world.getTime?.()?.hourFloat ?? lc.shelterHour)), targetId: indoors.id, ip: null, plan: 'shelter_wait', planVersion: curPlanVer };
   }
+  if (state.goal?.tier === 5 && state.step !== 'idle' && state.goal.plan !== 'shelter_wait' && state.goal.planVersion === curPlanVer) return state.goal;
   return pickProjectGoal(ctx);
 }
 
@@ -291,7 +294,8 @@ function buildLadderCtx(body, world, rng, cfg, state, isBlacklisted, config, vis
   const armed = bestWpnId !== null;
   const gunArmed = hasGunWithAmmo(body, config);
   const wpnSpec = bestWpnId ? getWeaponsTable(config)[bestWpnId] : null;
-  const usefulWeapon = armed && Number(vc.base[bestWpnId] ?? 0) >= cfg.fightMinWeaponValue;
+  const hasGrenade = typeof body.hasItem === 'function' && body.hasItem('grenade', 1);
+  const usefulWeapon = (armed && Number(vc.base[bestWpnId] ?? 0) >= cfg.fightMinWeaponValue) || hasGrenade;
   const gunRangeM = gunArmed ? Number(wpnSpec?.rangeM ?? cfg.fightDistM) : 0;
   const effFightDistM = gunArmed ? Math.max(cfg.fightDistM, gunRangeM) : cfg.fightDistM;
   const nowSec = Number.isFinite(extra.nowSec) ? extra.nowSec : Number(state?.gameTimeSec ?? 0);

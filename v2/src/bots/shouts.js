@@ -93,7 +93,7 @@ export function createShoutSystem(config = null) {
     const critAt = Number(config?.needs?.criticalAt ?? 10);
     const out = [];
     for (const b of bots) {
-      if (!b || b.dead) continue;
+      if (!b || b.dead || b.escaped) continue;
       const st = prevState.get(b.id) || { critH: false, critT: false, armed: Boolean(hasUsableWeaponFn?.(b)) };
       const nowCritH = b.hunger <= critAt;
       const nowCritT = b.thirst <= critAt;

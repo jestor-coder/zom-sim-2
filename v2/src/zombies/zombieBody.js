@@ -103,7 +103,7 @@ export function createZombieBody(opts = {}) {
     const stepLen = Math.min(dist, speed * safeDt);
     const nextPos = { x: body.x + (dx / dist) * stepLen, z: body.z + (dz / dist) * stepLen };
 
-    const res = world.sweepMove({ x: body.x, z: body.z }, nextPos, body.radiusM);
+    const res = world.sweepMove({ x: body.x, z: body.z }, nextPos, body.radiusM, { mode: 'zombie' });
     const moved = (Number.isFinite(res.x) && Number.isFinite(res.z)) ? Math.hypot(res.x - body.x, res.z - body.z) : 0;
     if (Number.isFinite(res.x) && Number.isFinite(res.z)) { body.x = res.x; body.z = res.z; }
 
@@ -146,6 +146,7 @@ export function createZombieBody(opts = {}) {
       killedAtSec: body.killedAtSec, killedStamp: body.killedStamp, killedBy: body.killedBy,
       state: body.state, subMode: body.subMode, targetId: body.targetId, targetLabel: body.targetLabel,
       headsToBase: Boolean(body.headsToBase), baseTarget: body.baseTarget ? { ...body.baseTarget } : null, baseReachedLogged: Boolean(body.baseReachedLogged),
+      turnedFromBotId: body.turnedFromBotId || null, turnedFromName: body.turnedFromName || null,
       currentAction: body.currentAction ? JSON.parse(JSON.stringify(body.currentAction)) : null,
       path: body.path.map((p) => ({ tx: p.tx, tz: p.tz })),
       pathIndex: body.pathIndex, stuckTimeSec: body.stuckTimeSec, repathedOnce: body.repathedOnce,
@@ -173,6 +174,7 @@ export function createZombieBody(opts = {}) {
     body.headsToBase = Boolean(data.headsToBase);
     body.baseTarget = data.baseTarget ? { ...data.baseTarget } : null;
     body.baseReachedLogged = Boolean(data.baseReachedLogged);
+    body.turnedFromBotId = data.turnedFromBotId || null; body.turnedFromName = data.turnedFromName || null;
     body.subMode = data.subMode || null;
     body.targetId = data.targetId || null;
     body.targetLabel = data.targetLabel || null;

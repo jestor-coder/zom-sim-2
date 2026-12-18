@@ -142,6 +142,7 @@ function cloneEntry(e) {
   if (e.lootable !== undefined) o.lootable = Boolean(e.lootable);
   if (e.localKnowledge) o.localKnowledge = true;
   if (Number.isFinite(e.readyAtGameSec)) o.readyAtGameSec = Number(e.readyAtGameSec);
+  if (e.targetId) o.targetId = String(e.targetId);
   return o;
 }
 
@@ -225,14 +226,12 @@ export function createMemory(initial = null) {
     const aliveZombieIds = new Set();
     const fleeTrackM = Math.min(maxRange, Number(config?.brain?.fleeDistM ?? 20));
     for (const z of liveZombies) {
-      if (!z || z.dead || z.hp <= 0) continue;
+      if (!z) continue;
+      if (z.dead || z.hp <= 0) { if (objects.has(z.id)) objects.delete(z.id); continue; }
       aliveZombieIds.add(z.id);
-      if (perc.inViewCone(origin, facingVec, { x: z.x, z: z.z }, coneOpts)) {
-        objects.set(z.id, { id: z.id, kind: 'zombie', x: Number(z.x), z: Number(z.z), state: String(z.state || 'WANDER'), seenAt: now });
-        zombiesSeen += 1;
-      } else if (body.running && objects.has(z.id) && Math.hypot(z.x - origin.x, z.z - origin.z) <= fleeTrackM && perc.hasLineOfSight(origin, { x: z.x, z: z.z })) {
-        objects.set(z.id, { id: z.id, kind: 'zombie', x: Number(z.x), z: Number(z.z), state: String(z.state || 'WANDER'), seenAt: now });
-      }
+      const zRec = { id: z.id, kind: 'zombie', x: Number(z.x), z: Number(z.z), state: String(z.state || 'WANDER'), ...(z.targetId ? { targetId: String(z.targetId) } : {}), seenAt: now };
+      if (perc.inViewCone(origin, facingVec, { x: z.x, z: z.z }, coneOpts)) { objects.set(z.id, zRec); zombiesSeen += 1; }
+      else if (body.running && objects.has(z.id) && Math.hypot(z.x - origin.x, z.z - origin.z) <= fleeTrackM && perc.hasLineOfSight(origin, { x: z.x, z: z.z })) { objects.set(z.id, zRec); }
     }
 
     if (!force && worldVersion !== undefined && worldVersion === lastWorldVersion &&
@@ -350,6 +349,7 @@ export function createMemory(initial = null) {
     if (patch.buildingId !== undefined) existing.buildingId = patch.buildingId ? String(patch.buildingId) : undefined;
     if (patch.lootable !== undefined) existing.lootable = Boolean(patch.lootable);
     if (patch.readyAtGameSec !== undefined) existing.readyAtGameSec = Number.isFinite(patch.readyAtGameSec) ? Number(patch.readyAtGameSec) : undefined;
+    if (patch.targetId !== undefined) existing.targetId = patch.targetId ? String(patch.targetId) : undefined;
     if (Number.isFinite(patch.x)) existing.x = Number(patch.x);
     if (Number.isFinite(patch.z)) existing.z = Number(patch.z);
     if (Number.isFinite(gameTimeSec)) existing.seenAt = Number(gameTimeSec);

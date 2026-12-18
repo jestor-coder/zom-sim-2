@@ -28,7 +28,7 @@ export function isRaidDone(body, world, state, kind) {
   const bldgs = getRaidBuildings(world, kind);
   if (!bldgs.length) return true;
   const unlocked = bldgs.filter((b) => b.props?.locked !== true);
-  const pool = unlocked.length ? unlocked : bldgs;
+  const pool = kind === 'army' ? bldgs : (unlocked.length ? unlocked : bldgs);
   return pool.every((b) => isBuildingSwept(body, state, b.id));
 }
 
@@ -53,7 +53,8 @@ export function buildRaidStep(body, world, curTile, state, config, isBlk, indoor
   const breachCands = [];
   for (const b of bldgs) {
     if (isBuildingSwept(body, state, b.id) || skipped(b.id)) continue;
-    if (b.props?.locked === true) {
+    const hasUnlockedDoor = (b.props?.doors || []).some((d) => { const dO = d.id ? world.getObject(d.id) : null; return (!d.locked && !dO?.props?.locked) || dO?.props?.state === 'broken'; });
+    if (b.props?.locked === true && !hasUnlockedDoor) {
       if (kind === 'army') {
         for (const d of (b.props?.doors || [])) {
           const dObj = d.id ? world.getObject(d.id) : null;

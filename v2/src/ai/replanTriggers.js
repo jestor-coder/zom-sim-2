@@ -55,9 +55,9 @@ function checkNeedLow(body, brainState, forecast, config) {
     }
   }
   const maxHp = Math.max(1, Number(body.maxHp ?? 100));
-  if (Number(body.hp ?? maxHp) < maxHp && body.countItem('bandage') === 0 && body.countItem('antibiotics') === 0 &&
-      !plan.includes('gearUpgrade') && !plan.includes('explore')) {
-    return { id: 'need_low', reason: 'medicine_zero', fact: `hp ${Math.round(body.hp)}/${maxHp}, bandage=0 antibiotics=0, plan has no loot item` };
+  const needMed = Boolean(!body.infected && Number(body.hp ?? maxHp) <= maxHp * 0.65 && body.countItem('bandage') === 0 && body.countItem('antibiotics') === 0);
+  if (needMed && !plan.includes('gearUpgrade') && !plan.includes('explore')) {
+    return { id: 'need_low', reason: 'medicine_zero', fact: `hp ${Math.round(body.hp)}/${maxHp}${body.infected ? ' INFECTED' : ''}, bandage=${body.countItem('bandage')} antibiotics=${body.countItem('antibiotics')}` };
   }
   return null;
 }
@@ -148,7 +148,7 @@ function checkForecastWrong(body, world, brainState, tracker, clock) {
     const t = clock?.getTime?.() || world?.getTime?.() || { day: 1, hour: 8, minute: 0 };
     const day = Math.max(1, Math.floor(Number(t.day ?? 1)));
     const hr = Number(t.hour ?? 8);
-    if (day < 3 || hr < 20) {
+    if (day < 3 || (hr >= 6 && hr < 20)) {
       return { id: 'forecast_wrong', reason: 'early_wave', fact: `wave arrived Day ${day} ${pad2(hr)}:${pad2(t.minute ?? 0)}, schedule waves start night 3 20:00` };
     }
   }
@@ -248,7 +248,7 @@ export function pollReplanTriggers({
   const bLog = botManager?.botLog || null;
 
   for (const body of list) {
-    if (!body || body.dead) continue;
+    if (!body || body.dead || body.escaped) continue;
     const bs = getBotState(body.id);
     if (bs.eventCallsDay !== curDay) { bs.eventCallsDay = curDay; bs.eventCallsToday = 0; }
     if (bs.replanTracker.lastCheckMin === curMin) continue;
