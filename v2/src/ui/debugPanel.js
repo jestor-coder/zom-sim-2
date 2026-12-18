@@ -159,7 +159,7 @@ export function createDebugPanel(rootElement, options) {
     a.href = url;
     a.download = `world-check-${version}.txt`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* ignore */ } }, 15000);
     noteEl.textContent = 'Downloaded';
   });
 

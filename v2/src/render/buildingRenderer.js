@@ -255,9 +255,13 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
       addWallBoxes(sideGroups[sKey], fbWallsBySide[sKey], style.wallColor, disposables, wOpts);
     }
 
-    // Hospital ground-floor red stripe band
+    // Hospital ground-floor red stripe band (per-side so dollhouse wall-fade hides it cleanly)
     if (style.stripeColor) {
-      addPerimeterBand(group, b.pose.x, b.pose.z, widthM, depthM, wallHeightM - 0.32, 0.26, style.stripeColor, disposables);
+      const bandY = wallHeightM - 0.32, bH = 0.26, bT = 0.06;
+      addBoxes(sideGroups.N, [{ x: b.pose.x, y: bandY, z: b.pose.z - depthM * 0.5 - bT * 0.3, sx: widthM + 0.08, sy: bH, sz: bT }], style.stripeColor, disposables);
+      addBoxes(sideGroups.S, [{ x: b.pose.x, y: bandY, z: b.pose.z + depthM * 0.5 + bT * 0.3, sx: widthM + 0.08, sy: bH, sz: bT }], style.stripeColor, disposables);
+      addBoxes(sideGroups.W, [{ x: b.pose.x - widthM * 0.5 - bT * 0.3, y: bandY, z: b.pose.z, sx: bT, sy: bH, sz: depthM + 0.08 }], style.stripeColor, disposables);
+      addBoxes(sideGroups.E, [{ x: b.pose.x + widthM * 0.5 + bT * 0.3, y: bandY, z: b.pose.z, sx: bT, sy: bH, sz: depthM + 0.08 }], style.stripeColor, disposables);
     }
 
     // 3. Multi-storey upper floors (visual only — hidden when inside or Roofs toggle active)

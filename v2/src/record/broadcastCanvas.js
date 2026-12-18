@@ -95,7 +95,8 @@ export function drawBroadcastFrame(ctx, sourceCanvas, {
   if (followedBot) {
     const sd = buildSingleBotMonitorData({ bot: followedBot, bots, botManager, socialSystem, aiSettings, currentDay: day, config });
     if (sd) {
-      const mw = Math.round(228 * sc), mh = Math.round((sd.thought ? 174 : 156) * sc);
+      const extraBars = Math.max(0, (sd.bars?.length || 5) - 5);
+      const mw = Math.round(228 * sc), mh = Math.round(((sd.thought ? 174 : 156) + extraBars * 14) * sc);
       const mx = pad, my = h - pad - mh;
       monRightX = mx + mw + Math.round(12 * sc);
       ctx.fillStyle = 'rgba(10,15,24,0.88)'; roundRectFill(ctx, mx, my, mw, mh, Math.round(10 * sc));
@@ -204,14 +205,17 @@ function pickMime(hasAudio = false) {
 
 // === MANUAL 🔴 BROADCAST REC RECORDER (uses shared broadcast compositor, untouched recorder.js) ===
 export function createManualBroadcastRecorder(sourceCanvas, { config = null, getAudioTrack = null, onClipSaved = null, onFinalizingChange = null, onStateChange = null, onToast = null } = {}) {
-  const fps = Math.max(15, Math.min(30, Math.floor(Number(config?.autoClip?.fps ?? 24))));
-  const bps = Math.max(2000000, Number(config?.autoClip?.videoBitsPerSecond ?? 4500000));
-  let compCanvas = null, compCtx = null, stream = null, rec = null, chunks = [], startMs = 0, metaTime = null, overlayMode = 'broadcast';
+  const fps = Math.max(24, Math.min(60, Math.floor(Number(config?.autoClip?.fps ?? 30))));
+  const frameGapMs = Math.max(14, Math.floor(1000 / fps) - 2);
+  const bps = Math.max(2500000, Number(config?.autoClip?.videoBitsPerSecond ?? 4200000));
+  let compCanvas = null, compCtx = null, stream = null, rec = null, chunks = [], startMs = 0, lastDrawMs = 0, metaTime = null, overlayMode = 'broadcast';
 
   function ensureStream() {
     if (!sourceCanvas || typeof document === 'undefined') return null;
     if (!compCanvas) { compCanvas = document.createElement('canvas'); compCtx = compCanvas.getContext('2d'); }
-    const w = Math.max(320, sourceCanvas.width || 640), h = Math.max(180, sourceCanvas.height || 360);
+    const rawW = Math.max(320, sourceCanvas.width || 640), rawH = Math.max(180, sourceCanvas.height || 360);
+    const sc = Math.min(1, 1280 / rawW, 720 / rawH);
+    const w = Math.max(320, Math.round((rawW * sc) / 2) * 2), h = Math.max(180, Math.round((rawH * sc) / 2) * 2);
     if (compCanvas.width !== w || compCanvas.height !== h) { compCanvas.width = w; compCanvas.height = h; }
     if (!stream && typeof compCanvas.captureStream === 'function') stream = compCanvas.captureStream(fps);
     if (stream && typeof getAudioTrack === 'function') {
@@ -232,6 +236,7 @@ export function createManualBroadcastRecorder(sourceCanvas, { config = null, get
       const mr = mime ? new MediaRecorder(strm, { mimeType: mime, videoBitsPerSecond: bps }) : new MediaRecorder(strm);
       rec = mr;
       mr.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+      mr.onerror = () => { chunks = []; rec = null; if (onFinalizingChange) onFinalizingChange(-1); if (onStateChange) onStateChange(false); };
       mr.onstop = async () => {
         const copy = chunks.slice(), tInfo = metaTime, elapsedMs = Math.max(500, performance.now() - startMs), durSec = Math.max(1, Math.round(elapsedMs / 1000));
         chunks = []; rec = null;
@@ -245,7 +250,7 @@ export function createManualBroadcastRecorder(sourceCanvas, { config = null, get
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a'); a.href = url; a.download = fname; a.style.display = 'none';
           document.body.appendChild(a); a.click(); a.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 2500);
+          setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* ignore */ } }, 15000);
           if (onToast) onToast(`🔴 Saved ${fname} (${durSec}s${fixed.fixed ? ', seekable' : ''})`);
         }
         if (onFinalizingChange) onFinalizingChange(-1);
@@ -273,7 +278,7 @@ export function createManualBroadcastRecorder(sourceCanvas, { config = null, get
       const s = Math.max(0, Math.floor((performance.now() - startMs) / 1000));
       return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
     },
-    drawFrame: (opts = {}) => { if (rec && rec.state === 'recording' && ensureStream() && compCtx) drawBroadcastFrame(compCtx, sourceCanvas, { ...opts, overlayMode }); },
+    drawFrame: (opts = {}) => { if (!rec || rec.state !== 'recording') return; const t = performance.now(); if ((t - lastDrawMs) < frameGapMs) return; lastDrawMs = t; if (ensureStream() && compCtx) drawBroadcastFrame(compCtx, sourceCanvas, { config, ...opts, overlayMode }); },
     dispose: () => stop(),
   };
 }

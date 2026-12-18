@@ -106,7 +106,7 @@ export function createRivalryModal(rootElement, { getBots = null, socialSystem =
         const n2 = document.createElement('span'); n2.className = 'riv-name'; n2.style.background = e.toColor; n2.textContent = e.toName;
         const sc = document.createElement('span'); sc.className = 'riv-score'; sc.textContent = `${e.trust >= 0 ? `+${e.trust}` : e.trust} (${e.label})`;
         row.append(n1, arr, n2, sc); card.appendChild(row);
-        if (e.latestFact) { const ft = document.createElement('div'); ft.className = 'riv-fact'; ft.textContent = `Latest: ${e.latestFact}`; card.appendChild(ft); }
+        if (e.latestFact) { let fTxt = e.latestFact; for (const b of bots) if (b?.id && b?.name && b.name !== b.id) fTxt = fTxt.replace(new RegExp(`\\b${b.id}\\b`, 'gi'), b.name); const ft = document.createElement('div'); ft.className = 'riv-fact'; ft.textContent = `Latest: ${fTxt}`; card.appendChild(ft); }
         body.appendChild(card);
       }
     }

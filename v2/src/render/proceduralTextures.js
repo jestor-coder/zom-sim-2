@@ -40,7 +40,7 @@ export function buildRichTerrainTexture(world, colors) {
       const n = hash2d(tx, tz);
       const px = tx * TILE_PX, pz = tz * TILE_PX;
 
-      if (kind === 'lawn' || kind === 'park' || kind === 'forest') {
+      if (kind === 'lawn' || kind === 'yard' || kind === 'park' || kind === 'forest' || kind === 'forest_edge') {
         ctx.fillStyle = shadeHex(baseHex, (n - 0.5) * 0.065);
         ctx.fillRect(px, pz, TILE_PX, TILE_PX);
         for (let k = 0; k < 4; k += 1) {
@@ -56,7 +56,7 @@ export function buildRichTerrainTexture(world, colors) {
           ctx.fillStyle = k % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.09)';
           ctx.fillRect(px + Math.floor(rx * TILE_PX), pz + Math.floor(rz * TILE_PX), 2, 2);
         }
-      } else if (kind === 'sidewalk' || kind === 'plaza' || kind === 'parking') {
+      } else if (kind === 'sidewalk' || kind === 'plaza' || kind === 'parking' || kind === 'park_lot') {
         ctx.fillStyle = shadeHex(baseHex, (n - 0.5) * 0.04);
         ctx.fillRect(px, pz, TILE_PX, TILE_PX);
         ctx.strokeStyle = 'rgba(0,0,0,0.12)'; ctx.lineWidth = 1;

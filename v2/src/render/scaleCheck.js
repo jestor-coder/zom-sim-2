@@ -267,10 +267,11 @@ export function createScaleCheck(scene, config, autoScale, initial = {}) {
 
   function dispose() {
     debugGroup.traverse((obj) => {
+      if (obj.isSkinnedMesh) { if (obj.skeleton?.dispose) obj.skeleton.dispose(); return; }
       if (obj.geometry && !obj.userData.sharedGeo) obj.geometry.dispose();
-      if (obj.material) {
+      if (obj.material && !obj.userData.sharedMat) {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-        mats.forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); });
+        mats.forEach((m) => { if (m.map && obj.isSprite) m.map.dispose(); m.dispose(); });
       }
     });
     scene.remove(debugGroup);

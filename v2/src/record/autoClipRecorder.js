@@ -9,7 +9,7 @@ import { redact } from '../ai/aiStats.js';
 import { drawBroadcastFrame } from './broadcastCanvas.js';
 import { fixRecordedVideoBlob } from './videoFixer.js';
 
-const PRIORITY = Object.freeze({ loot: 1, chase: 2, chat: 3, meeting: 3, wave: 4, breach: 4, fight: 5, helicopter: 6, escape: 6, death: 7 });
+const PRIORITY = Object.freeze({ loot: 1, chase: 2, chat: 3, meeting: 3, wave: 4, breach: 4, kill: 5, fight: 5, helicopter: 6, escape: 6, death: 7 });
 
 export function tierForClipKind(kind) {
   const k = String(kind || '').toLowerCase();
@@ -32,7 +32,7 @@ export function resolveAutoClipConfig(config = null) {
     enabledByDefault: Boolean(a.enabledByDefault ?? false),
     includeLoot: a.includeLoot !== false,
     overlayMode: a.overlayMode === 'raw' ? 'raw' : 'broadcast',
-    fps: Math.max(15, Math.min(30, Math.floor(Number(a.fps ?? 24)))),
+    fps: Math.max(24, Math.min(60, Math.floor(Number(a.fps ?? 30)))),
     videoBitsPerSecond: Math.max(1500000, Number(a.videoBitsPerSecond ?? 3500000)),
     tailSec: Math.max(1.0, Number(a.tailSec ?? 2.0)),
     deathTailSec: Math.max(1.5, Number(a.deathTailSec ?? 3.0)),
@@ -80,8 +80,9 @@ export function createAutoClipStateMachine(config = null) {
   const tailFor = (kind) => (kind === 'death' || kind === 'helicopter' || kind === 'escape' ? cfg.deathTailSec : cfg.tailSec);
 
   function startScene(kind, { nowMs = 0, timeInfo = null, tag = '', label = '', verified = false } = {}) {
+    const normKind = kind === 'kill' ? 'fight' : kind;
     active = {
-      kind, priority: PRIORITY[kind] || 2, startedMs: nowMs, tailUntilMs: 0,
+      kind: normKind, priority: PRIORITY[normKind] || 2, startedMs: nowMs, tailUntilMs: 0, effectiveMaxSec: maxDurFor(normKind),
       minEndMs: kind === 'loot' ? nowMs + cfg.lootClipSec * 1000 : (kind === 'wave' || kind === 'breach' ? nowMs + cfg.waveHoldSec * 1000 : 0),
       day: Number(timeInfo?.day ?? 1), hour: Number(timeInfo?.hour ?? 8), minute: Number(timeInfo?.minute ?? 0),
       tag: String(tag || ''), label: redact(String(label || kind)), verified: Boolean(verified || kind !== 'chase'),
@@ -102,7 +103,10 @@ export function createAutoClipStateMachine(config = null) {
       if (label) active.label = redact(String(label));
     }
     if (kind === 'wave' || kind === 'breach') active.minEndMs = Math.max(active.minEndMs, nowMs + cfg.waveHoldSec * 1000);
-    if (kind === 'death') active.tailUntilMs = Math.max(active.tailUntilMs, nowMs + cfg.deathTailSec * 1000);
+    if (kind === 'death' || kind === 'escape') {
+      active.tailUntilMs = Math.max(active.tailUntilMs, nowMs + cfg.deathTailSec * 1000);
+      active.effectiveMaxSec = Math.max(Number(active.effectiveMaxSec || 0), ((nowMs - active.startedMs) / 1000) + cfg.deathTailSec + 1.0);
+    }
     state = 'recording';
     return { action: 'extend', clip: { ...active } };
   }
@@ -137,7 +141,8 @@ export function createAutoClipStateMachine(config = null) {
     } else if (fightActive) active.verified = true;
 
     const elapsedSec = (nowMs - active.startedMs) / 1000;
-    if (elapsedSec >= maxDurFor(active.kind)) {
+    const capSec = Math.max(maxDurFor(active.kind), Number(active.effectiveMaxSec || 0));
+    if (elapsedSec >= capSec) {
       const fin = { ...active, durationSec: elapsedSec, reason: 'max_cap' };
       state = 'idle'; active = null; totalSaved += 1;
       return { action: 'save', clip: fin };
@@ -201,7 +206,8 @@ export function createAutoClipRecorder(sourceCanvas, { config = null, isManualRe
   const cfg = resolveAutoClipConfig(config);
   const sm = createAutoClipStateMachine(config);
   let enabled = cfg.enabledByDefault, overlayMode = cfg.overlayMode;
-  let compCanvas = null, compCtx = null, stream = null, activeRec = null, chunks = [], pendingSave = false, pendingMeta = null;
+  const frameGapMs = Math.max(14, Math.floor(1000 / cfg.fps) - 2);
+  let compCanvas = null, compCtx = null, stream = null, activeRec = null, chunks = [], pendingSave = false, pendingMeta = null, lastDrawMs = 0;
   let wakeLock = null, capTitle = '', capSub = '', capTimer = 0;
 
   function setCaption(title, sub = '', durSec = 3.8) {
@@ -226,7 +232,9 @@ export function createAutoClipRecorder(sourceCanvas, { config = null, isManualRe
   function ensureComposite() {
     if (!sourceCanvas || typeof document === 'undefined') return null;
     if (!compCanvas) { compCanvas = document.createElement('canvas'); compCtx = compCanvas.getContext('2d'); }
-    const w = Math.max(320, sourceCanvas.width || 640), h = Math.max(180, sourceCanvas.height || 360);
+    const rawW = Math.max(320, sourceCanvas.width || 640), rawH = Math.max(180, sourceCanvas.height || 360);
+    const sc = Math.min(1, 1280 / rawW, 720 / rawH);
+    const w = Math.max(320, Math.round((rawW * sc) / 2) * 2), h = Math.max(180, Math.round((rawH * sc) / 2) * 2);
     if (compCanvas.width !== w || compCanvas.height !== h) { compCanvas.width = w; compCanvas.height = h; }
     if (!stream && typeof compCanvas.captureStream === 'function') stream = compCanvas.captureStream(cfg.fps);
     if (stream && typeof getAudioTrack === 'function') {
@@ -239,6 +247,7 @@ export function createAutoClipRecorder(sourceCanvas, { config = null, isManualRe
   function drawComposite(rawDt, opts = {}) {
     if (capTimer > 0) capTimer = Math.max(0, capTimer - rawDt);
     if (!activeRec || activeRec.state !== 'recording') return;
+    const tNow = performance.now(); if ((tNow - lastDrawMs) < frameGapMs) return; lastDrawMs = tNow;
     if (!ensureComposite() || !compCtx) return;
     const toast = opts.eventToast || (capTimer > 0 ? (capSub ? `${capTitle} · ${capSub}` : capTitle) : '');
     drawBroadcastFrame(compCtx, sourceCanvas, { ...opts, eventToast: toast, config, overlayMode });
@@ -253,7 +262,7 @@ export function createAutoClipRecorder(sourceCanvas, { config = null, isManualRe
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = fname; a.style.display = 'none';
     document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 2500);
+    setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* ignore */ } }, 15000);
     if (onToast) onToast(`📹 Saved ${fname} (${Math.round(meta?.durationSec || 1)}s)`);
   }
 
@@ -264,13 +273,14 @@ export function createAutoClipRecorder(sourceCanvas, { config = null, isManualRe
     const mime = pickMime(hasAudio);
     if (mime === null || !strm) return;
     try {
-      chunks = []; pendingSave = false; pendingMeta = clip; const recStartMs = performance.now();
+      const recChunks = [], recStartMs = performance.now();
       const rec = mime ? new MediaRecorder(strm, { mimeType: mime, videoBitsPerSecond: cfg.videoBitsPerSecond }) : new MediaRecorder(strm);
-      activeRec = rec;
-      rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+      rec._save = false; rec._meta = clip; activeRec = rec;
+      rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) recChunks.push(e.data); };
+      rec.onerror = () => { if (activeRec === rec) activeRec = null; if (onFinalizingChange) onFinalizingChange(-1); if (onStatusChange) onStatusChange(getStatus()); };
       rec.onstop = async () => {
-        const copy = chunks.slice(), meta = pendingMeta, save = pendingSave, elapsedMs = Math.max(500, performance.now() - recStartMs);
-        chunks = []; activeRec = null; pendingMeta = null; pendingSave = false;
+        const copy = recChunks.slice(), meta = rec._meta, save = rec._save, elapsedMs = Math.max(500, performance.now() - recStartMs);
+        if (activeRec === rec) activeRec = null;
         if (save && copy.length) {
           const rawBlob = new Blob(copy, { type: mime || 'video/webm' });
           const fixed = await fixRecordedVideoBlob(rawBlob, elapsedMs, mime || rawBlob.type);
@@ -286,15 +296,15 @@ export function createAutoClipRecorder(sourceCanvas, { config = null, isManualRe
   }
 
   function stopMedia(save, clip) {
-    pendingSave = Boolean(save);
-    if (clip) pendingMeta = clip;
-    if (activeRec && activeRec.state === 'recording') { if (onFinalizingChange) onFinalizingChange(1); try { activeRec.stop(); } catch { activeRec = null; if (onFinalizingChange) onFinalizingChange(-1); } }
+    const rec = activeRec;
+    activeRec = null;
+    if (rec && rec.state === 'recording') { rec._save = Boolean(save); if (clip) rec._meta = clip; if (onFinalizingChange) onFinalizingChange(1); try { rec.stop(); } catch { if (onFinalizingChange) onFinalizingChange(-1); } }
     if (onStatusChange) onStatusChange(getStatus());
   }
 
   function applyResult(res) {
     if (res.action === 'start') startMedia(res.clip);
-    else if (res.action === 'extend' && res.clip) { pendingMeta = res.clip; if (res.clip.label) setCaption(res.clip.label, '', 3.5); }
+    else if (res.action === 'extend' && res.clip) { if (activeRec) activeRec._meta = res.clip; if (res.clip.label) setCaption(res.clip.label, '', 3.5); }
     else if (res.action === 'save') stopMedia(true, res.clip);
     else if (res.action === 'discard') stopMedia(false, res.clip);
   }

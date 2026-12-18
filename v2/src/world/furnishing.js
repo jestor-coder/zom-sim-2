@@ -24,7 +24,7 @@ function pickWeighted(entries, rng) {
   if (!Array.isArray(entries) || !entries.length) return null;
   let total = 0;
   for (const e of entries) total += Math.max(0, Number(e.weight) || 0);
-  if (total <= 0) return entries[0].item;
+  if (total <= 0) return entries[0];
   let roll = (rng ? rng.next() : 0.5) * total;
   for (const e of entries) {
     roll -= Math.max(0, Number(e.weight) || 0);

@@ -9,7 +9,7 @@ export function resolveIndoorDollhouseCfg(config = null) {
     backM: Math.max(3.5, Number(dh.backM ?? 5.8)),
     heightM: Math.max(4.0, Number(dh.heightM ?? 5.4)),
     pitchDeg: Math.max(20, Math.min(75, Number(dh.pitchDeg ?? 45))),
-    fadeOpacity: Math.max(0.05, Math.min(0.6, Number(dh.fadeOpacity ?? 0.18))),
+    fadeOpacity: Math.max(0.05, Math.min(0.6, Number(dh.fadeOpacity ?? 0.13))),
     scanIntervalRealSec: Math.max(0.1, Number(dh.scanIntervalRealSec ?? 0.2)),
   };
 }
@@ -56,7 +56,7 @@ export function findObstructingWallSides(camPos, botPos, buildingId, volumes = [
 
   for (let i = 0; i < volumes.length; i += 1) {
     const v = volumes[i];
-    if (!v || v.objectId !== buildingId || v.kind !== 'building_wall') continue;
+    if (!v || v.objectId !== buildingId || (v.kind !== 'building_wall' && v.kind !== 'building_upper_wall')) continue;
     if (segmentHitsBox2D(camPos.x, camPos.z, botPos.x, botPos.z, v, 0.15)) {
       if (v.side) sides.add(String(v.side));
     }
@@ -72,49 +72,54 @@ export function findObstructingWallSides(camPos, botPos, buildingId, volumes = [
   return [...sides].sort();
 }
 
-// === CREATE_INDOOR_VIEW_CONTROLLER (throttled at <= 5 Hz for phone FPS) ===
+// Finds ALL obstructing exterior building walls between camera and followed survivor (indoor & outdoor).
+export function findAllObstructingWalls(camPos, botPos, volumes = [], excludeBldgId = null) {
+  const map = {};
+  if (!camPos || !botPos || !Array.isArray(volumes)) return map;
+  for (let i = 0; i < volumes.length; i += 1) {
+    const v = volumes[i];
+    if (!v || (v.kind !== 'building_wall' && v.kind !== 'building_upper_wall') || !v.objectId || !v.side) continue;
+    if (excludeBldgId && v.objectId === excludeBldgId) continue;
+    if (segmentHitsBox2D(camPos.x, camPos.z, botPos.x, botPos.z, v, 0.25)) {
+      (map[v.objectId] ||= new Set()).add(String(v.side));
+    }
+  }
+  const out = {};
+  for (const [bid, set] of Object.entries(map)) out[bid] = [...set].sort();
+  return out;
+}
+
+// === CREATE_INDOOR_VIEW_CONTROLLER (instant wall phasing for BOTH indoor & outdoor cameras) ===
 export function createIndoorViewController(config = null) {
   const dh = resolveIndoorDollhouseCfg(config);
-  let accumSec = dh.scanIntervalRealSec;
-  let state = { buildingId: null, fadedSides: [], fadeOpacity: dh.fadeOpacity };
+  let state = { buildingId: null, fadedSides: [], extraFaded: {}, fadeOpacity: dh.fadeOpacity };
 
-  function update(rawDt, { followCam = null, volumes = [], buildings = [], tileSizeM = 2 } = {}) {
-    const dt = Math.max(0, Math.min(Number(rawDt) || 0, 0.1));
+  function update(_rawDt, { followCam = null, volumes = [], buildings = [], tileSizeM = 2 } = {}) {
     const followed = followCam?.getFollowed?.() || null;
     const indoorInfo = followCam?.getIndoorState?.() || null;
-
-    if (!followed || !followed.body || !indoorInfo?.indoors || !indoorInfo.buildingId) {
-      if (state.buildingId !== null) {
-        state = { buildingId: null, fadedSides: [], fadeOpacity: dh.fadeOpacity };
+    if (!followed || !followed.body) {
+      if (state.buildingId !== null || Object.keys(state.extraFaded).length > 0) {
+        state = { buildingId: null, fadedSides: [], extraFaded: {}, fadeOpacity: dh.fadeOpacity };
       }
-      accumSec = dh.scanIntervalRealSec;
       return state;
     }
-
-    accumSec += dt;
-    if (accumSec < dh.scanIntervalRealSec && state.buildingId === indoorInfo.buildingId) {
-      return state;
+    const camPos = indoorInfo?.camPos || followCam?.camera?.position || followed.body;
+    const inBldgId = (indoorInfo?.indoors && indoorInfo?.buildingId) ? indoorInfo.buildingId : null;
+    let fadedSides = [];
+    if (inBldgId) {
+      const bldg = Array.isArray(buildings) ? buildings.find((b) => b && b.id === inBldgId) : null;
+      const fp = bldg?.footprint;
+      const bldgBounds = fp ? { minX: fp.tx * tileSizeM, maxX: (fp.tx + fp.w) * tileSizeM, minZ: fp.tz * tileSizeM, maxZ: (fp.tz + fp.d) * tileSizeM } : null;
+      fadedSides = findObstructingWallSides(camPos, followed.body, inBldgId, volumes, bldgBounds);
     }
-    accumSec = 0;
-
-    const bldg = Array.isArray(buildings) ? buildings.find((b) => b && b.id === indoorInfo.buildingId) : null;
-    const fp = bldg?.footprint;
-    const bldgBounds = fp ? {
-      minX: fp.tx * tileSizeM,
-      maxX: (fp.tx + fp.w) * tileSizeM,
-      minZ: fp.tz * tileSizeM,
-      maxZ: (fp.tz + fp.d) * tileSizeM,
-    } : null;
-
-    const camPos = indoorInfo.camPos || followCam?.camera?.position || followed.body;
-    const fadedSides = findObstructingWallSides(camPos, followed.body, indoorInfo.buildingId, volumes, bldgBounds);
-    state = { buildingId: indoorInfo.buildingId, fadedSides, fadeOpacity: dh.fadeOpacity };
+    const extraFaded = findAllObstructingWalls(camPos, followed.body, volumes, inBldgId);
+    state = { buildingId: inBldgId, fadedSides, extraFaded, fadeOpacity: dh.fadeOpacity };
     return state;
   }
 
   return {
     update,
-    getState: () => ({ ...state, fadedSides: [...state.fadedSides] }),
-    reset: () => { state = { buildingId: null, fadedSides: [], fadeOpacity: dh.fadeOpacity }; accumSec = dh.scanIntervalRealSec; },
+    getState: () => ({ ...state, fadedSides: [...state.fadedSides], extraFaded: { ...state.extraFaded } }),
+    reset: () => { state = { buildingId: null, fadedSides: [], extraFaded: {}, fadeOpacity: dh.fadeOpacity }; },
   };
 }

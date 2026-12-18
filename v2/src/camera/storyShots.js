@@ -69,7 +69,7 @@ function rayClearAll(mid, subjects, cand, obsVols, margin) {
 }
 
 function pickBestIndoorDiagonal(mid, subjects, radius, height, allVolumes, otherObsVols, margin) {
-  const walls = allVolumes.filter((v) => v && (v.kind === 'building_wall' || v.kind === 'army_wall'));
+  const walls = allVolumes.filter((v) => v && (v.kind === 'building_wall' || v.kind === 'building_upper_wall' || v.kind === 'army_wall'));
   let bestYaw = DIAGONAL_YAWS[0], bestScore = Infinity;
   for (const yaw of DIAGONAL_YAWS) {
     const cx = mid.x + Math.sin(yaw) * radius, cy = height, cz = mid.z + Math.cos(yaw) * radius;
@@ -195,7 +195,7 @@ export function createStoryShots(config = null) {
       const dist = clamp((grp ? grp.span * 0.9 : 0) + cfg.heliDistM, 13.0, 24.0);
       const desiredPos = { x: lx + Math.sin(ang) * dist, y: lookY + cfg.heliHeightOffsetM, z: lz + Math.cos(ang) * dist };
       const desiredLook = { x: lx, y: lookY, z: lz };
-      applySmoothed(desiredPos, desiredLook, [], 2.0, safeDt, true);
+      applySmoothed(desiredPos, desiredLook, volumes, 2.0, safeDt, false);
       return {
         pos: { x: st.x, y: st.y, z: st.z }, lookAt: { x: st.lookX, y: st.lookY, z: st.lookZ },
         indoors: false, buildingId: null, height: st.y, subjectCount: subjects.length + 1, pulled: false, mode: 'helicopter',

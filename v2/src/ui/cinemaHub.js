@@ -19,7 +19,7 @@ function ensureCinemaStyles() {
     '.ai-thought-body{font-size:12.5px;font-style:italic;line-height:1.35;color:#edf2f7;}',
     '.horde-banner{position:fixed;left:50%;top:96px;transform:translateX(-50%);z-index:26;pointer-events:none;padding:8px 18px;border-radius:10px;background:linear-gradient(90deg,rgba(155,44,44,0.92),rgba(197,48,48,0.92));border:1.5px solid #feb2b2;color:#fff5f5;font-size:13.5px;font-weight:900;letter-spacing:0.08em;text-transform:uppercase;box-shadow:0 0 24px rgba(245,101,101,0.55);text-align:center;}',
     '.horde-banner[hidden]{display:none;}',
-    '.ev-toast-pill{position:fixed;right:12px;bottom:12px;z-index:17;pointer-events:none;max-width:min(320px,calc(48vw));padding:7px 12px;border-radius:10px;background:rgba(10,15,24,0.88);border:1px solid rgba(255,255,255,0.16);box-shadow:0 6px 20px rgba(0,0,0,0.55);color:#fefcbf;font-size:12px;font-weight:700;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);}',
+    '.ev-toast-pill{position:fixed;right:12px;bottom:84px;z-index:17;pointer-events:none;max-width:min(320px,calc(48vw));padding:7px 12px;border-radius:10px;background:rgba(10,15,24,0.88);border:1px solid rgba(255,255,255,0.16);box-shadow:0 6px 20px rgba(0,0,0,0.55);color:#fefcbf;font-size:12px;font-weight:700;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);}',
     '.ev-toast-pill[hidden]{display:none;}',
   ].join('\n');
   document.head.appendChild(s);
@@ -27,7 +27,7 @@ function ensureCinemaStyles() {
 
 export function createCinemaHub(rootElement, {
   config = null, botManager = null, socialSys = null, sfx = null, fxPopups = null,
-  autoClip = null, storyCam = null, helicopter = null, events = null,
+  autoClip = null, storyCam = null, helicopter = null, events = null, isHomeOrOccupied = null,
 } = {}) {
   ensureCinemaStyles();
   const slowMo = createSlowMoController(config);
@@ -88,7 +88,7 @@ export function createCinemaHub(rootElement, {
         if (b && line.meta && fxPopups) {
           const low = String(line.meta).toLowerCase();
           if (low.includes('refus')) { fxPopups.spawnPopup({ x: b.x, z: b.z, text: '❌ REFUSED', color: '#fc8181' }); if (sfx) sfx.play('betrayal', { cooldownMs: 600 }); }
-          else if (low.includes('gave') || low.includes('accept')) { fxPopups.spawnPopup({ x: b.x, z: b.z, text: '🤝 SHARED', color: '#68d391' }); if (sfx) sfx.play('trust_up', { cooldownMs: 600 }); }
+          else if (!low.includes('failed') && (low.includes('gave') || low.includes('accept'))) { fxPopups.spawnPopup({ x: b.x, z: b.z, text: '🤝 SHARED', color: '#68d391' }); if (sfx) sfx.play('trust_up', { cooldownMs: 600 }); }
         }
       }));
     }
@@ -102,7 +102,7 @@ export function createCinemaHub(rootElement, {
     }));
     unsubs.push(events.on('world:changed', (ev) => {
       const isBar = ev?.kind === 'door' || ev?.kind === 'window' || ev?.kind === 'fence_segment';
-      if ((ev?.type === 'breakObject' && isBar) || (ev?.type === 'setBoarded' && ev?.boarded === false)) {
+      if (((ev?.type === 'breakObject' && isBar) || (ev?.type === 'setBoarded' && ev?.boarded === false)) && (typeof isHomeOrOccupied !== 'function' || isHomeOrOccupied(ev))) {
         if (sfx) sfx.play('breach');
       }
     }));
@@ -126,7 +126,10 @@ export function createCinemaHub(rootElement, {
 
     const logObj = botManager?.botLog;
     if (logObj && typeof logObj.getEntries === 'function') {
-      for (const e of logObj.getEntries()) {
+      const rows = logObj.getEntries();
+      const maxSeq = rows.length ? Number(rows[rows.length - 1]?.seq || 0) : 0;
+      if (maxSeq < lastLogSeq) lastLogSeq = 0;
+      for (const e of rows) {
         if (!e || e.seq <= lastLogSeq) continue;
         lastLogSeq = e.seq;
         if (!e.ok) continue;
@@ -140,11 +143,12 @@ export function createCinemaHub(rootElement, {
           if (sfx) sfx.play('bite');
         } else if (e.action === 'attack') {
           const wpn = String(e.target || '').split(/\s+/)[1] || b?.heldItem || 'fists';
-          const isGun = wpn === 'pistol' || wpn === 'shotgun' || wpn === 'rifle';
-          if (sfx) sfx.play(isGun ? 'gunshot' : 'melee', { weapon: wpn });
+          const isGren = wpn === 'grenade', isGun = wpn === 'pistol' || wpn === 'shotgun' || wpn === 'rifle';
+          if (sfx) sfx.play(isGren ? 'breach' : (isGun ? 'gunshot' : 'melee'), { weapon: wpn });
           if (b && fxPopups) {
             const fx = b.x + Math.sin(b.facing || 0) * 0.65, fz = b.z + Math.cos(b.facing || 0) * 0.65;
-            fxPopups.spawnCombatFlash({ x: fx, y: 1.3, z: fz, color: isGun ? '#fef08a' : '#e2e8f0', scale: isGun ? 1.2 : 0.85 });
+            if (isGren) { const tid = String(e.target || '').split(/\s+/)[0], tz = (Array.isArray(zombies) ? zombies : []).find((z) => z && z.id === tid); const bx = tz ? tz.x : fx, bz = tz ? tz.z : fz; fxPopups.spawnCombatFlash({ x: bx, y: 1.2, z: bz, color: '#f6ad55', scale: 3.4 }); fxPopups.spawnPopup({ x: bx, z: bz, text: '💥 BOOM!', color: '#f6ad55', life: 1.9 }); }
+            else fxPopups.spawnCombatFlash({ x: fx, y: 1.3, z: fz, color: isGun ? '#fef08a' : '#e2e8f0', scale: isGun ? 1.2 : 0.85 });
             if (isGun && typeof fxPopups.spawnTracer === 'function') {
               const tid = String(e.target || '').split(/\s+/)[0];
               const tz = (Array.isArray(zombies) ? zombies : []).find((z) => z && z.id === tid) || null;

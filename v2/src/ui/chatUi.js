@@ -99,9 +99,9 @@ function makeBubbleSprite(text, { isShout = false, speakerName = '', colorHex = 
 
 function classifyMetaPill(meta) {
   const m = String(meta || '').trim();
-  if (!m) return null;
+  if (!m || m.toLowerCase() === 'none') return null;
   const low = m.toLowerCase();
-  if (low.includes('refus') || low.includes('no') || low.includes('reject')) return { text: `❌ ${m}`, tone: 'bad' };
+  if (low.includes('refus') || /\bno\b/.test(low) || low.includes('reject') || low.includes('failed')) return { text: `❌ ${m}`, tone: 'bad' };
   if (low.includes('gave') || low.includes('accept') || low.includes('yes') || low.includes('promis') || low.includes('saved')) return { text: `🤝 ${m}`, tone: 'good' };
   return { text: `⚡ ${m}`, tone: 'neutral' };
 }
@@ -243,7 +243,7 @@ export function createChatUi(rootElement, { scene = null, socialSystem = null, i
     recentRows.push({ ...entry, text: redact(entry.text || ''), meta: entry.meta ? redact(entry.meta) : '' });
     while (recentRows.length > 200) recentRows.shift();
     if (!panel.hidden) renderFeedList();
-    if (entry.kind !== 'shout' || entry.speaker === 'radio' || entry.meta) {
+    if (entry.speaker !== 'radio' && (entry.kind !== 'shout' || (entry.meta && String(entry.meta).toLowerCase() !== 'none'))) {
       const spk = resolveBotInfo(entry.speaker);
       const lst = entry.listener && entry.listener !== 'all' ? resolveBotInfo(entry.listener) : null;
       activeSubtitle = {
@@ -356,7 +356,7 @@ export function createChatUi(rootElement, { scene = null, socialSystem = null, i
   return {
     pushBubble, pushDiaryCard, update,
     getActiveSubtitle: () => (activeSubtitle ? { ...activeSubtitle, pill: activeSubtitle.pill ? { ...activeSubtitle.pill } : null } : null),
-    hasActiveBubble: () => activeBubbleByBot.size > 0 || [...queuesByBot.values()].some((q) => q.length > 0) || Boolean(activeSubtitle),
+    hasActiveBubble: () => [...activeBubbleByBot.values()].some((b) => b.rec?.kind !== 'shout') || [...queuesByBot.values()].some((q) => q.some((x) => x.kind !== 'shout')) || Boolean(activeSubtitle && activeSubtitle.speakerId !== 'radio'),
     togglePanel: () => { panel.hidden = !panel.hidden; if (!panel.hidden) renderFeedList(); return !panel.hidden; },
     refreshFeed: () => { if (!panel.hidden) renderFeedList(); },
     isPanelOpen: () => !panel.hidden,

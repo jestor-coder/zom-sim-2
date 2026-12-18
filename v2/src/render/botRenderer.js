@@ -179,6 +179,7 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
 
   function disposeBotNode(rec) {
     if (rec.animator) rec.animator.dispose();
+    rec.group.traverse((c) => { if (c.isSkinnedMesh && c.skeleton && typeof c.skeleton.dispose === 'function') c.skeleton.dispose(); });
     for (const d of rec.ownedDisposables) if (d && typeof d.dispose === 'function') d.dispose();
     root.remove(rec.group);
   }
@@ -190,6 +191,7 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
       const child = outdoorDropGroup.children[0];
       if (child.geometry) child.geometry.dispose();
       if (child.material) child.material.dispose();
+      if (child.isInstancedMesh && typeof child.dispose === 'function') child.dispose();
       outdoorDropGroup.remove(child);
     }
     const drops = world.objectsWith(TAGS.FLOOR_DROP).filter((o) => !o.props?.buildingId);
@@ -209,7 +211,7 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
   }
 
   let unsub = null;
-  if (events) unsub = events.on('world:changed', () => rebuildOutdoorDrops());
+  if (events) unsub = events.on('world:changed', (ev) => { if (ev?.rebuildAll || ev?.kind === 'floor_drop' || ev?.type === 'addFloorDrop' || ev?.type === 'takeFromContainer' || ev?.type === 'breakObject') rebuildOutdoorDrops(); });
   rebuildOutdoorDrops();
 
   function syncHeldItem(rec, bot) {
@@ -344,6 +346,7 @@ export function createBotRenderer(scene, world, gltfCache, events = null, option
       const child = outdoorDropGroup.children[0];
       if (child.geometry) child.geometry.dispose();
       if (child.material) child.material.dispose();
+      if (child.isInstancedMesh && typeof child.dispose === 'function') child.dispose();
       outdoorDropGroup.remove(child);
     }
     scene.remove(root);

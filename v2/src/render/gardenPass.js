@@ -31,7 +31,7 @@ export function createGardenPass(scene, world, config = null, events = null) {
   const disposables = [soilGeo, soilMat, borderGeo, borderMat, plantGeo, sproutMat, ripeLeafMat, fruitGeo, fruitRedMat, fruitOrangeMat];
   let instMeshes = [];
 
-  function clearMeshes() { for (const m of instMeshes) root.remove(m); instMeshes = []; }
+  function clearMeshes() { for (const m of instMeshes) { root.remove(m); if (typeof m.dispose === 'function') m.dispose(); } instMeshes = []; }
 
   function pushInstanced(geo, mat, mats) {
     if (!mats.length) return;

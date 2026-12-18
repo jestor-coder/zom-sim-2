@@ -11,62 +11,6 @@ import { createFenceRenderer } from './fenceRenderer.js';
 import { lampRotYTowardRoad } from '../world/lampMoodLogic.js';
 import { buildRichTerrainTexture } from './proceduralTextures.js';
 
-const TILE_PX = 16;
-
-function buildTerrainCanvas(world, colors) {
-  const { size } = world.getMapInfo();
-  const grid = world.getTerrainGrid();
-  const canvas = document.createElement('canvas');
-  canvas.width = size * TILE_PX;
-  canvas.height = size * TILE_PX;
-  const ctx = canvas.getContext('2d');
-
-  for (let tz = 0; tz < size; tz += 1) {
-    for (let tx = 0; tx < size; tx += 1) {
-      ctx.fillStyle = colors.terrain[grid[tz][tx]] || colors.terrain.lawn || '#6a9955';
-      ctx.fillRect(tx * TILE_PX, tz * TILE_PX, TILE_PX, TILE_PX);
-    }
-  }
-
-  ctx.fillStyle = colors.terrain.roadDash || '#e2c856';
-  for (let tz = 0; tz < size; tz += 1) {
-    for (let tx = 0; tx < size; tx += 1) {
-      if (grid[tz][tx] !== 'road') continue;
-      const e = tx + 1 < size && grid[tz][tx + 1] === 'road';
-      const w = tx > 0 && grid[tz][tx - 1] === 'road';
-      const s = tz + 1 < size && grid[tz + 1][tx] === 'road';
-      const n = tz > 0 && grid[tz - 1][tx] === 'road';
-      if ((e || w) && s && !n && tx % 2 === 0) ctx.fillRect(tx * TILE_PX + 2, (tz + 1) * TILE_PX - 1, TILE_PX - 4, 2);
-      if ((n || s) && e && !w && tz % 2 === 0) ctx.fillRect((tx + 1) * TILE_PX - 1, tz * TILE_PX + 2, 2, TILE_PX - 4);
-    }
-  }
-
-  for (const pad of world.objectsWith(TAGS.LANDING_ZONE)) {
-    const { tx, tz, w, d } = pad.footprint;
-    const cx = (tx + w * 0.5) * TILE_PX;
-    const cz = (tz + d * 0.5) * TILE_PX;
-    const r = Math.min(w, d) * TILE_PX * 0.42;
-    ctx.fillStyle = colors.terrain.padRing || '#d2d2d7';
-    ctx.beginPath();
-    ctx.arc(cx, cz, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = colors.terrain.padMark || '#20242c';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.fillStyle = colors.terrain.padMark || '#20242c';
-    ctx.font = `bold ${Math.round(r * 1.15)}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(pad.props?.label || 'H', cx, cz + 1);
-  }
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.magFilter = THREE.NearestFilter;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  return texture;
-}
-
 function addInstanced(parent, geo, items, colorHex, disposables) {
   if (!items.length) { geo.dispose(); return null; }
   const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(colorHex) });
@@ -296,17 +240,21 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
   let unsubChanged = null;
   if (events) {
     unsubChanged = events.on('world:changed', (evt) => {
+      const redrawBldg = (bid) => {
+        rebuildBuildingDynamic(bid, false);
+        const rec = buildingRecords.find((r) => r.id === bid);
+        if (rec && rec.fadedSides?.size) for (const sKey of rec.fadedSides) applySideFade(rec, sKey, true, dollhouse.fadeOpacity ?? 0.13);
+      };
       if (evt?.rebuildAll) {
-        for (const rec of buildingRecords) rebuildBuildingDynamic(rec.id, false);
+        for (const rec of buildingRecords) redrawBldg(rec.id);
         rebuildTrees();
       } else if (evt?.type === 'setTreeAlive') {
         rebuildTrees();
       } else if (evt?.buildingId) {
-        rebuildBuildingDynamic(evt.buildingId, false);
+        redrawBldg(evt.buildingId);
       } else if (evt?.type === 'setTag' && evt?.id) {
-        // Door opened/closed: redraw that building's doorway
         const changed = world.getObject(evt.id);
-        if (changed?.kind === 'door' && changed.props?.buildingId) rebuildBuildingDynamic(changed.props.buildingId, false);
+        if (changed?.kind === 'door' && changed.props?.buildingId) redrawBldg(changed.props.buildingId);
       }
     });
   }
@@ -319,7 +267,7 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
     if (Array.isArray(origMat)) return origMat.map((m) => getFadedMat(m, opacity));
     const key = `${origMat.uuid}|${opacity}`;
     if (fadedMatCache.has(key)) return fadedMatCache.get(key);
-    const cloned = origMat.clone(); cloned.transparent = true; cloned.opacity = opacity; cloned.depthWrite = false; cloned.needsUpdate = true;
+    const cloned = origMat.clone(); cloned.transparent = true; cloned.opacity = opacity; cloned.depthWrite = false; cloned.userData = { ...(cloned.userData || {}), cachedFaded: true }; cloned.needsUpdate = true;
     fadedMatCache.set(key, cloned);
     disposables.push(cloned);
     return cloned;
@@ -338,19 +286,18 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
   function setDollhouseState(next) {
     const bId = next?.buildingId || null;
     const sides = Array.isArray(next?.fadedSides) ? [...next.fadedSides].sort() : [];
-    const op = Number(next?.fadeOpacity ?? 0.18);
-    if (dollhouse.buildingId === bId && dollhouse.fadedSides.join(',') === sides.join(',')) return;
-    dollhouse = { buildingId: bId, fadedSides: sides };
-    const nextSet = new Set(sides);
+    const extra = next?.extraFaded && typeof next.extraFaded === 'object' ? next.extraFaded : {};
+    const op = Number(next?.fadeOpacity ?? 0.13);
+    const sig = `${bId || ''}|${sides.join(',')}|${Object.keys(extra).sort().map((k) => `${k}:${(extra[k] || []).join('')}`).join(';')}`;
+    if (dollhouse.sig === sig) return;
+    dollhouse = { buildingId: bId, fadedSides: sides, extraFaded: extra, fadeOpacity: op, sig };
+    const primarySet = new Set(sides);
     for (const rec of buildingRecords) {
-      const activeRec = rec.id === bId;
+      const extraSides = Array.isArray(extra[rec.id]) ? extra[rec.id] : null;
       for (const sKey of ['N', 'S', 'E', 'W']) {
-        const wantFade = activeRec && nextSet.has(sKey);
+        const wantFade = (rec.id === bId && primarySet.has(sKey)) || Boolean(extraSides && extraSides.includes(sKey));
         const hasFade = rec.fadedSides.has(sKey);
-        if (wantFade !== hasFade) {
-          applySideFade(rec, sKey, wantFade, op);
-          if (wantFade) rec.fadedSides.add(sKey); else rec.fadedSides.delete(sKey);
-        }
+        if (wantFade !== hasFade) { applySideFade(rec, sKey, wantFade, op); if (wantFade) rec.fadedSides.add(sKey); else rec.fadedSides.delete(sKey); }
       }
     }
   }
@@ -361,7 +308,7 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
     const cz = cameraTarget.z;
     const cullDistSq = cullDistM * cullDistM;
     for (const rec of buildingRecords) {
-      const inside = (cx >= rec.minX && cx <= rec.maxX && cz >= rec.minZ && cz <= rec.maxZ) || rec.id === dollhouse.buildingId;
+      const inside = (cx >= rec.minX && cx <= rec.maxX && cz >= rec.minZ && cz <= rec.maxZ) || rec.id === dollhouse.buildingId || Boolean(dollhouse.extraFaded?.[rec.id]?.length);
       const hideTop = forceCutaway || inside;
       rec.roofGroup.visible = !hideTop;
       if (rec.upperGroup) rec.upperGroup.visible = !hideTop;

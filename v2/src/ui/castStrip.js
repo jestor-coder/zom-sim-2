@@ -12,13 +12,13 @@ export function computeCriticalBadgeIcons(bot, config = null) {
   if (!bot || bot.dead || bot.escaped) return '';
   const crit = Number(config?.needs?.criticalAt ?? 10);
   const lowHp = Number(config?.brain?.fleeHp ?? 35);
-  let icons = '';
-  if (bot.infected) icons += '☣️';
-  if (Number(bot.thirst ?? 100) <= crit) icons += '💧';
-  if (Number(bot.hunger ?? 100) <= crit) icons += '🍖';
-  if (Number(bot.hp ?? 100) <= lowHp) icons += '🩸';
-  if (Number(bot.fear ?? 0) >= 70 || bot.running) icons += '😱';
-  return icons.slice(0, 4);
+  const icons = [];
+  if (bot.infected) icons.push('☣️');
+  if (Number(bot.thirst ?? 100) <= crit) icons.push('💧');
+  if (Number(bot.hunger ?? 100) <= crit) icons.push('🍖');
+  if (Number(bot.hp ?? 100) <= lowHp) icons.push('🩸');
+  if (Number(bot.fear ?? 0) >= 70 || bot.running) icons.push('😱');
+  return icons.slice(0, 3).join('');
 }
 
 export function createSlowMoController(config = null) {
@@ -113,11 +113,11 @@ export function buildCastStripRows({ bots = [], botLog = null, config = null, ap
 const GOAL_LABELS = Object.freeze({
   fight: 'Fighting Zombie', flee: 'Fleeing Danger', flee_shelter: 'Running to Shelter',
   hide: 'Hiding Indoors', hide_close: 'Securing Shelter', eat: 'Eating', drink: 'Drinking',
-  rest: 'Resting', heal: 'Bandaging Wounds', cureInfection: 'Seeking Antibiotics', gearUp: 'Searching for Weapon',
+  rest: 'Resting', heal: 'Bandaging Wounds', cureInfection: 'Seeking Antibiotics', upgradeFence: 'Upgrading Walls', buildFence: 'Building Fence', gearUp: 'Searching for Weapon',
   upgradeGear: 'Upgrading Gear', localWeapon: 'Scavenging Weapons', secureHome: 'Fortifying Base',
   foodStock: 'Gathering Food', waterStock: 'Refilling Water', gardenUpkeep: 'Tending Garden',
   raid_police: 'Raiding Police Station', raid_army: 'Raiding Army Base', go_helipad: 'Heading to Helipad',
-  explore: 'Scouting Town', chat_hold: 'Talking',
+  explore: 'Scouting Town', chat_hold: 'Talking', eatFood: 'Finding Food', drinkWater: 'Finding Water', shelter: 'Taking Shelter', lookAround: 'Searching Building', barricadeHome: 'Barricading Base', gatherWood: 'Chopping Wood', collectWood: 'Gathering Wood', tendGarden: 'Tending Garden', goHelipad: 'Heading to Helipad', breakOut: 'Breaking Out', breachDoor: 'Breaching Door', getWeapon: 'Finding Weapon', get_weapon: 'Finding Weapon', weapon: 'Scavenging Weapons', scouting: 'Scouting Town',
 });
 
 export function buildSingleBotMonitorData({

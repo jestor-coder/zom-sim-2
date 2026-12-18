@@ -47,7 +47,10 @@ export function buildSuperlatives({ rows = [], botLog = null, socialSystem = nul
     if (topSave && topSave[1] > 0) { const w = rows.find((r) => r.id === topSave[0]); if (w) awards.push({ icon: '🛡️', title: 'Lifesaver', winner: w.name, detail: `+${topSave[1]} trust earned` }); }
   }
   const fleeCounts = new Map();
-  if (botLog && typeof botLog.getEntries === 'function') {
+  const cumFlees = botLog?.getCombatStats?.()?.fleesByBot;
+  if (cumFlees && Object.keys(cumFlees).length) {
+    for (const [bid, cnt] of Object.entries(cumFlees)) if (cnt > 0) fleeCounts.set(bid, Number(cnt));
+  } else if (botLog && typeof botLog.getEntries === 'function') {
     for (const e of botLog.getEntries()) {
       if (e && (e.action === 'flee' || (e.action === 'goal' && String(e.target || '').includes('flee')))) fleeCounts.set(e.botId, (fleeCounts.get(e.botId) || 0) + 1);
     }

@@ -151,7 +151,7 @@ export function buildEpisodeScriptMarkdown({
   } else {
     for (const day of sortedDays) {
       lines.push('', `### Day ${day}`);
-      const dayClips = clips.filter((c) => c.day === day);
+      const dayClips = clips.filter((c) => c.day === day).reverse();
       const dayHls = hlList.filter((h) => h.day === day).reverse();
       for (const h of dayHls) {
         const lbl = replaceBotIdsWithNames(h.label || '', nameMap);
@@ -171,7 +171,7 @@ export function buildEpisodeScriptMarkdown({
 
   if (clips.length) {
     lines.push('', '## All Session Recordings');
-    for (const c of clips) lines.push(`- \`${c.filename}\` — ${c.stamp || `D${c.day}`} (${c.durationSec}s, ${c.sizeKb} KB)`);
+    for (const c of [...clips].reverse()) lines.push(`- \`${c.filename}\` — ${c.stamp || `D${c.day}`} (${c.durationSec}s, ${c.sizeKb} KB)`);
   }
 
   return redact(lines.join('\n'), apiKeys);
@@ -184,12 +184,14 @@ export function triggerTextDownload(filename, textContent, mimeType = 'text/mark
   const a = document.createElement('a');
   a.href = url; a.download = filename; a.style.display = 'none';
   document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2500);
+  setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* ignore */ } }, 15000);
   return true;
 }
 
-export function createSessionClipVault({ maxKeepBlobs = 6, onChange = null } = {}) {
+export function createSessionClipVault({ maxKeepBlobs = 6, maxKeepManualBlobs = 2, maxTotalBytes = 120 * 1024 * 1024, onChange = null } = {}) {
   const cap = Math.max(1, Math.floor(Number(maxKeepBlobs) || 6));
+  const manualCap = Math.max(1, Math.floor(Number(maxKeepManualBlobs) || 2));
+  const byteCapKb = Math.max(4096, Math.round(Number(maxTotalBytes || 120 * 1024 * 1024) / 1024));
   const items = [];
   let seq = 1, finalizingCount = 0;
 
@@ -208,15 +210,16 @@ export function createSessionClipVault({ maxKeepBlobs = 6, onChange = null } = {
       durationSec: Math.max(1, Math.round(Number(durationSec) || 1)), sizeKb, hasBlob, blobUrl,
     };
     items.unshift(rec);
-    let kept = 0;
+    let keptAuto = 0, keptManual = 0, keptKb = 0;
     for (const it of items) {
-      if (it.hasBlob) {
-        kept += 1;
-        if (kept > cap) {
-          if (it.blobUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(it.blobUrl);
-          it.blobUrl = null; it.hasBlob = false;
-        }
-      }
+      if (!it.hasBlob) continue;
+      const isMan = it.source === 'manual';
+      const over = isMan ? (++keptManual > manualCap) : (++keptAuto > cap);
+      const overMem = keptKb > 0 && (keptKb + it.sizeKb) > byteCapKb;
+      if (over || overMem || (keptAuto + keptManual) > (cap + manualCap)) {
+        if (it.blobUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(it.blobUrl);
+        it.blobUrl = null; it.hasBlob = false;
+      } else keptKb += it.sizeKb;
     }
     if (items.length > 200) items.pop();
     emit();

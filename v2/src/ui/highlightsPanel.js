@@ -66,7 +66,7 @@ export function createFightCamDebugBadge(rootElement) {
   };
 }
 
-export function createHighlightsPanel(rootElement, { highlights = null, autoClip = null, slowMo = null, onJump = null, onOpen = null, onToggleChange = null } = {}) {
+export function createHighlightsPanel(rootElement, { highlights = null, autoClip = null, clipVault = null, slowMo = null, onToggleOverlayMode = null, onOpen = null, onToggleChange = null } = {}) {
   ensureHighlightsStyles();
 
   const backdrop = document.createElement('div');
@@ -90,12 +90,13 @@ export function createHighlightsPanel(rootElement, { highlights = null, autoClip
   countEl.textContent = '0';
   headLeft.append(titleEl, countEl);
 
+  const dlAllBtn = document.createElement('button');
+  dlAllBtn.type = 'button'; dlAllBtn.className = 'hl-chip'; dlAllBtn.textContent = '⬇ All Clips'; dlAllBtn.hidden = true;
+  dlAllBtn.addEventListener('click', () => { const n = clipVault ? clipVault.downloadAllAvailable() : 0; showToast(n ? `Downloading ${n} clip${n === 1 ? '' : 's'}...` : 'No recorded clips yet.'); });
   const closeBtn = document.createElement('button');
-  closeBtn.type = 'button';
-  closeBtn.className = 'break-popup-close';
-  closeBtn.textContent = '×';
-  closeBtn.title = 'Close highlights';
-  head.append(headLeft, closeBtn);
+  closeBtn.type = 'button'; closeBtn.className = 'break-popup-close'; closeBtn.textContent = '×'; closeBtn.title = 'Close highlights';
+  const headRight = document.createElement('div'); headRight.style.cssText = 'display:flex;align-items:center;gap:6px;'; headRight.append(dlAllBtn, closeBtn);
+  head.append(headLeft, headRight);
 
   const autoBar = document.createElement('div');
   autoBar.className = 'hl-autobar'; autoBar.hidden = !autoClip;
@@ -113,7 +114,7 @@ export function createHighlightsPanel(rootElement, { highlights = null, autoClip
   autoBar.append(autoBtn, ovBtn, sloBtn, autoStat, catRow);
   if (autoClip) {
     autoBtn.addEventListener('click', () => { autoClip.toggle(); render(); });
-    ovBtn.addEventListener('click', () => { autoClip.toggleOverlayMode(); render(); });
+    ovBtn.addEventListener('click', () => { if (typeof onToggleOverlayMode === 'function') onToggleOverlayMode(); else autoClip.toggleOverlayMode(); render(); });
   }
   if (slowMo) sloBtn.addEventListener('click', () => { slowMo.toggle(); render(); });
 
@@ -165,55 +166,62 @@ export function createHighlightsPanel(rootElement, { highlights = null, autoClip
       autoStat.textContent = st.recording ? `REC ${st.kind || ''} · ${st.saved} saved` : `${st.saved} saved`;
     }
     renderFilters();
+    const clips = clipVault && typeof clipVault.getClips === 'function' ? clipVault.getClips().filter((c) => c.hasBlob && c.blobUrl) : [];
+    dlAllBtn.hidden = clips.length === 0;
+    dlAllBtn.textContent = `⬇ All (${clips.length})`;
     const items = highlights ? highlights.getEntries({ filter: activeFilter, order: 'newest' }) : [];
     const total = highlights ? highlights.getCount() : 0;
-    countEl.textContent = activeFilter === 'all' ? String(total) : `${items.length}/${total}`;
+    countEl.textContent = activeFilter === 'all' ? `${clips.length} clips · ${total}` : `${items.length}/${total}`;
     listEl.innerHTML = '';
 
-    if (!items.length) {
-      const empty = document.createElement('div');
-      empty.className = 'hl-empty';
-      empty.textContent = total
-        ? `No highlights in "${FILTER_CHIPS.find((c) => c.id === activeFilter)?.label || activeFilter}".`
-        : 'No highlights yet. Kills, nice weapon finds, deaths, drama, and endgame moments appear here.';
+    if (clips.length) {
+      const hdr = document.createElement('div'); hdr.className = 'hl-day'; hdr.textContent = `📹 Recorded Clips — Tap to Download (${clips.length})`;
+      listEl.appendChild(hdr);
+      for (const c of clips) {
+        const row = document.createElement('button'); row.type = 'button'; row.className = 'hl-row';
+        const tm = document.createElement('span'); tm.className = 'hl-time'; tm.textContent = `${c.tier || 'CLIP'} ${c.durationSec}s`;
+        const lb = document.createElement('span'); lb.className = 'hl-label'; lb.textContent = redact(c.filename);
+        const dl = document.createElement('span'); dl.className = 'hl-place'; dl.textContent = `⬇ ${c.sizeKb} KB`;
+        row.append(tm, lb, dl);
+        row.addEventListener('click', () => { clipVault.downloadClip(c.id); showToast(`⬇ Downloading ${c.filename}`); });
+        listEl.appendChild(row);
+      }
+    }
+
+    if (!items.length && !clips.length) {
+      const empty = document.createElement('div'); empty.className = 'hl-empty';
+      empty.textContent = 'No clips or highlights yet. Turn Auto-Clip ON to record downloadable highlight videos.';
       listEl.appendChild(empty);
       return;
     }
 
+    const findClipForHighlight = (entry) => {
+      if (!clips.length) return null;
+      const m = String(entry.gameTime || '').match(/D(\d+)\s+(\d+):(\d+)/);
+      const eMin = m ? (Number(m[1]) * 1440 + Number(m[2]) * 60 + Number(m[3])) : (Number(entry.day || 1) * 1440);
+      let best = null, bestDiff = Infinity;
+      for (const c of clips) {
+        const cm = String(c.filename || '').match(/D(\d+)-(\d{2})(\d{2})/);
+        const cMin = cm ? (Number(cm[1]) * 1440 + Number(cm[2]) * 60 + Number(cm[3])) : (Number(c.day || 1) * 1440);
+        const diff = Math.abs(eMin - cMin);
+        if (c.day === entry.day && diff <= 15 && diff < bestDiff) { bestDiff = diff; best = c; }
+      }
+      return best;
+    };
+
     let currentDay = null;
     for (const entry of items) {
-      if (entry.day !== currentDay) {
-        currentDay = entry.day;
-        const dayEl = document.createElement('div');
-        dayEl.className = 'hl-day';
-        dayEl.textContent = `Day ${currentDay}`;
-        listEl.appendChild(dayEl);
-      }
-      const row = document.createElement('button');
-      row.type = 'button';
-      row.className = 'hl-row';
-
-      const timeSpan = document.createElement('span');
-      timeSpan.className = 'hl-time';
-      timeSpan.textContent = entry.gameTime;
-
-      const labelSpan = document.createElement('span');
-      labelSpan.className = 'hl-label';
-      labelSpan.textContent = redact(entry.label || '');
-
-      row.append(timeSpan, labelSpan);
-      if (entry.place) {
-        const placeSpan = document.createElement('span');
-        placeSpan.className = 'hl-place';
-        placeSpan.textContent = entry.place;
-        placeSpan.title = entry.place;
-        row.appendChild(placeSpan);
-      }
-
+      if (entry.day !== currentDay) { currentDay = entry.day; const dayEl = document.createElement('div'); dayEl.className = 'hl-day'; dayEl.textContent = `Day ${currentDay} Highlights`; listEl.appendChild(dayEl); }
+      const matchClip = findClipForHighlight(entry);
+      const row = document.createElement('button'); row.type = 'button'; row.className = 'hl-row';
+      const timeSpan = document.createElement('span'); timeSpan.className = 'hl-time'; timeSpan.textContent = entry.gameTime;
+      const labelSpan = document.createElement('span'); labelSpan.className = 'hl-label'; labelSpan.textContent = redact(entry.label || '');
+      const extLbl = matchClip && String(matchClip.filename || '').toLowerCase().endsWith('.mp4') ? 'MP4' : 'WEBM';
+      const dlBadge = document.createElement('span'); dlBadge.className = 'hl-place'; dlBadge.textContent = matchClip ? `⬇ ${extLbl}` : (entry.place || 'No clip');
+      row.append(timeSpan, labelSpan, dlBadge);
       row.addEventListener('click', () => {
-        if (typeof onJump === 'function') onJump(entry);
-        showToast(entry.label);
-        setOpen(false);
+        if (matchClip && clipVault) { clipVault.downloadClip(matchClip.id); showToast(`⬇ Downloading ${matchClip.filename}`); }
+        else showToast('No video clip saved for this moment (turn Auto-Clip ON).');
       });
       listEl.appendChild(row);
     }

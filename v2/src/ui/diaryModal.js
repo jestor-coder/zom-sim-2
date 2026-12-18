@@ -35,7 +35,7 @@ function ensureDiaryStyles() {
   document.head.appendChild(s);
 }
 
-export function createDiaryModal(rootElement, { socialSystem = null, onToggleChange = null } = {}) {
+export function createDiaryModal(rootElement, { socialSystem = null, getBots = null, onToggleChange = null } = {}) {
   ensureDiaryStyles();
 
   const backdrop = document.createElement('div');
@@ -93,6 +93,8 @@ export function createDiaryModal(rootElement, { socialSystem = null, onToggleCha
     return Array.isArray(raw) ? raw : [];
   }
 
+  const resolveName = (id) => { const list = typeof getBots === 'function' ? (getBots() || []) : []; return list.find((b) => b && b.id === id)?.name || id; };
+  const subNames = (txt) => { let out = String(txt || ''); const list = typeof getBots === 'function' ? (getBots() || []) : []; for (const b of list) if (b?.id && b?.name && b.name !== b.id) out = out.replace(new RegExp(`\\b${b.id}\\b`, 'gi'), b.name); return out; };
   function renderFilters(entries) {
     const botIds = ['all', 'bot1', 'bot2', 'bot3', 'bot4'];
     for (const e of entries) {
@@ -103,7 +105,7 @@ export function createDiaryModal(rootElement, { socialSystem = null, onToggleCha
       const chip = document.createElement('button');
       chip.type = 'button';
       chip.className = `diary-chip${activeBot === id ? ' is-active' : ''}`;
-      chip.textContent = id === 'all' ? 'All' : id;
+      chip.textContent = id === 'all' ? 'All' : resolveName(id);
       chip.addEventListener('click', () => {
         activeBot = id;
         render();
@@ -143,7 +145,7 @@ export function createDiaryModal(rootElement, { socialSystem = null, onToggleCha
       const itemHead = document.createElement('div');
       itemHead.className = 'diary-item-head';
       const who = document.createElement('span');
-      who.textContent = `Day ${e.day ?? 1} · ${e.botId || 'bot'}`;
+      who.textContent = `Day ${e.day ?? 1} · ${resolveName(e.botId || 'bot')}`;
       const src = document.createElement('span');
       const isAi = e.source === 'ai';
       src.className = `diary-src${isAi ? '' : ' is-tpl'}`;
@@ -152,7 +154,7 @@ export function createDiaryModal(rootElement, { socialSystem = null, onToggleCha
 
       const body = document.createElement('div');
       body.className = 'diary-body';
-      body.textContent = `"${redact(String(e.diary || ''))}"`;
+      body.textContent = `"${redact(subNames(e.diary || ''))}"`;
       card.append(itemHead, body);
 
       if (e.tomorrow && e.tomorrow !== 'none') {

@@ -235,6 +235,15 @@ export function createCollisionWorld(state, navGrid) {
         const roofTopY = heightM * Math.max(1, Math.floor(storeys));
         if (obj.props?.hollow) {
           next.push(...buildHollowWallSegments(obj, slotTilesByBldg.get(obj.id) || new Set(), tileSizeM, heightM, wallThicknessM));
+          if (roofTopY > heightM + 0.1) {
+            const wt = wallThicknessM;
+            next.push(
+              { id: `${obj.id}__upN`, objectId: obj.id, kind: 'building_upper_wall', side: 'N', tags: [...obj.tags], minX, minY: heightM, minZ, maxX, maxY: roofTopY, maxZ: minZ + wt, blocksMove: false, blocksSight: false, blocksCamera: true },
+              { id: `${obj.id}__upS`, objectId: obj.id, kind: 'building_upper_wall', side: 'S', tags: [...obj.tags], minX, minY: heightM, minZ: maxZ - wt, maxX, maxY: roofTopY, maxZ, blocksMove: false, blocksSight: false, blocksCamera: true },
+              { id: `${obj.id}__upW`, objectId: obj.id, kind: 'building_upper_wall', side: 'W', tags: [...obj.tags], minX, minY: heightM, minZ, maxX: minX + wt, maxY: roofTopY, maxZ, blocksMove: false, blocksSight: false, blocksCamera: true },
+              { id: `${obj.id}__upE`, objectId: obj.id, kind: 'building_upper_wall', side: 'E', tags: [...obj.tags], minX: maxX - wt, minY: heightM, minZ, maxX, maxY: roofTopY, maxZ, blocksMove: false, blocksSight: false, blocksCamera: true }
+            );
+          }
         } else {
           next.push({
             id: `${obj.id}__footprint`, objectId: obj.id, kind: 'building_footprint', tags: [...obj.tags],
@@ -372,5 +381,6 @@ export function createCollisionWorld(state, navGrid) {
   }
 
   rebuildVolumes();
-  return { rebuildVolumes, getRuleVolumes, isCircleClear, sweepMove, isSegmentClear };
+  const getRuleVolumesRaw = () => ruleVolumes;
+  return { rebuildVolumes, getRuleVolumes, getRuleVolumesRaw, isCircleClear, sweepMove, isSegmentClear };
 }

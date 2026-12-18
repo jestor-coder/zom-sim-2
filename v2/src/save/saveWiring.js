@@ -10,7 +10,7 @@ function downloadJsonFile(filename, obj) {
   a.href = url;
   a.download = filename;
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* ignore */ } }, 15000);
 }
 
 export function showNoticeToast(rootElement, text, durationMs = 4000) {
@@ -25,13 +25,13 @@ export function showNoticeToast(rootElement, text, durationMs = 4000) {
 // === CREATE_SAVE_CONTROLLER ===
 export function createSaveController({
   version, seed, config, world, botManager, zombieManager, clock,
-  decisionLog, runSaveStore, aiController, onStateRestored,
+  decisionLog, runSaveStore, aiController, helicopter = null, onStateRestored,
 }) {
   const everyRealSec = Math.max(5, Number(config?.save?.everyRealSec ?? 30));
   let saveAccumSec = 0;
 
   function snapshotNow() {
-    return buildRunSave({ world, botManager, zombieManager, clock, seed, decisionLog, version });
+    return buildRunSave({ world, botManager, zombieManager, clock, seed, decisionLog, helicopter, version });
   }
 
   function triggerAutoSave() {
@@ -63,7 +63,7 @@ export function createSaveController({
   }
 
   function loadSaveObject(parsed) {
-    const res = applyRunSave(parsed, { world, botManager, zombieManager, clock, decisionLog });
+    const res = applyRunSave(parsed, { world, botManager, zombieManager, clock, decisionLog, helicopter });
     if (res.ok) {
       aiController.resetAfterLoad({ bots: botManager.getBots(), botManager, clock });
       if (typeof onStateRestored === 'function') onStateRestored();

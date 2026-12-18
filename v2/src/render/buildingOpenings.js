@@ -88,11 +88,13 @@ function clearGroup(group) {
   const toDispose = [];
   group.traverse((c) => {
     if (c.isMesh || c.isInstancedMesh) {
+      if (c.userData?.origMat) { c.material = c.userData.origMat; delete c.userData.origMat; }
       if (c.geometry && !c.userData.sharedGeo) toDispose.push(c.geometry);
-      if (c.material) {
+      if (c.material && !c.userData.sharedMat) {
         const mats = Array.isArray(c.material) ? c.material : [c.material];
-        mats.forEach((m) => toDispose.push(m));
+        mats.forEach((m) => { if (m && !m.userData?.cachedFaded) toDispose.push(m); });
       }
+      if (c.isInstancedMesh && typeof c.dispose === 'function') toDispose.push(c);
     }
   });
   while (group.children.length) group.remove(group.children[0]);

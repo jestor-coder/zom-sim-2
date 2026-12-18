@@ -9,7 +9,7 @@ function ensureStyles() {
   const style = document.createElement('style');
   style.id = 'v2-strategy-hud-style';
   style.textContent = [
-    '.strat-hud{pointer-events:none;display:flex;flex-direction:column;gap:2px;padding:5px 8px;border-radius:8px;background:rgba(12,18,26,0.74);border:1px solid rgba(255,255,255,0.12);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.35;color:#e2e8f0;max-width:min(520px,calc(100vw - 20px));}',
+    '.strat-hud{position:fixed;left:10px;top:54px;z-index:16;pointer-events:none;display:flex;flex-direction:column;gap:2px;padding:5px 8px;border-radius:8px;background:rgba(12,18,26,0.74);border:1px solid rgba(255,255,255,0.12);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.35;color:#e2e8f0;max-width:min(520px,calc(100vw - 20px));}',
     '.strat-hud[hidden]{display:none;}',
     '.strat-line{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:15px;}',
   ].join('\n');
@@ -35,7 +35,8 @@ export function createStrategyHud(rootElement, { botManager, isRecording = null 
 
   function formatBotLine(bot) {
     if (!bot) return '';
-    if (bot.dead) return `${bot.id} · dead`;
+    const nm = bot.name || bot.id;
+    if (bot.dead) return `${nm} · dead`;
     const brain = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(bot.id) : null;
     const ps = typeof brain?.getProjectsState === 'function' ? brain.getProjectsState() : null;
     const projId = ps?.activeId || ps?.dailyPlan?.[0] || 'localWeapon';
@@ -44,9 +45,9 @@ export function createStrategyHud(rootElement, { botManager, isRecording = null 
     const idx = Math.max(1, Math.min(total, Number(ps?.stepIndex || 1)));
     if (hasAi) {
       const note = redact(String(ps?.aiNote || '').trim()).slice(0, 110);
-      return `${bot.id} · ${projId} (step ${idx}/${total}) · "${note}"`;
+      return `${nm} · ${projId} (step ${idx}/${total}) · "${note}"`;
     }
-    return `${bot.id} · ${projId} (step ${idx}/${total}) (fallback)`;
+    return `${nm} · ${projId} (step ${idx}/${total}) (fallback)`;
   }
 
   function update(timeInfo, force = false) {

@@ -5,6 +5,7 @@
 
 import { validateReplayLog } from './decisionLog.js';
 import { executeAgreedGive } from '../bots/talk.js';
+import { applySafeAiDrops } from '../ai/aiDrop.js';
 
 // === CREATE_REPLAY_DRIVER ===
 export function createReplayDriver(rawLog) {
@@ -30,7 +31,7 @@ export function createReplayDriver(rawLog) {
     };
   }
 
-  function step({ bots = [], botManager = null, gameTimeSec = 0 } = {}) {
+  function step({ bots = [], botManager = null, world = null, config = null, gameTimeSec = 0 } = {}) {
     if (cursor >= queue.length || !botManager) return 0;
     const nowSec = Number(gameTimeSec) || 0;
     let appliedNow = 0;
@@ -42,11 +43,12 @@ export function createReplayDriver(rawLog) {
       const body = list.find((b) => b && b.id === entry.botId) || list[0];
       if (!body || body.dead) continue;
       const brain = typeof botManager.getBotBrain === 'function' ? botManager.getBotBrain(body.id) : null;
-      const dayNum = Math.floor(Number(entry.gameTimeSec || 0) / 86400) + 1;
+      const dm = String(entry.gameTime || '').match(/^D(\d+)/);
+      const dayNum = dm ? Math.max(1, Number(dm[1])) : (Math.floor(Number(entry.gameTimeSec || 0) / 86400) + 1);
+      const useWorld = world || botManager?.getWorld?.() || null;
       if (entry.kind === 'social_give' && entry.data) {
-        const g = list.find((b) => b && b.id === entry.data.giverId);
-        const t = list.find((b) => b && b.id === entry.data.takerId);
-        if (g && t && executeAgreedGive(g, t, entry.data.item).ok) { appliedCount += 1; appliedNow += 1; }
+        const g = list.find((b) => b && b.id === entry.data.giverId), t = list.find((b) => b && b.id === entry.data.takerId);
+        if (g && t && executeAgreedGive(g, t, entry.data.item, config, { botLog: botManager?.botLog, world: useWorld }).ok) { appliedCount += 1; appliedNow += 1; }
       } else if (entry.kind === 'social_meeting' && entry.data?.projectId && Array.isArray(entry.data.yesIds)) {
         for (const yid of entry.data.yesIds) {
           const yb = typeof botManager.getBotBrain === 'function' ? botManager.getBotBrain(yid) : null;
@@ -56,13 +58,15 @@ export function createReplayDriver(rawLog) {
           }
         }
         appliedCount += 1; appliedNow += 1;
+      } else if (entry.kind === 'social_plan' && entry.targetId && brain && typeof brain.setAiProjectPlan === 'function') {
+        const cur = brain.getProjectsState?.()?.dailyPlan || [];
+        brain.setAiProjectPlan([entry.targetId, ...cur.filter((x) => x !== entry.targetId)].slice(0, 4), dayNum, entry.note || null);
+        appliedCount += 1; appliedNow += 1;
       } else if (entry.goal === 'projectPlan' && entry.targetId && brain && typeof brain.setAiProjectPlan === 'function') {
         const ids = String(entry.targetId).split('>').map((s) => s.trim()).filter(Boolean);
-        if (ids.length) {
-          brain.setAiProjectPlan(ids, dayNum, entry.note || null);
-          appliedCount += 1;
-          appliedNow += 1;
-        }
+        if (entry.data?.weaponChoice && typeof brain.recordWeaponChoice === 'function') brain.recordWeaponChoice(entry.data.weaponChoice === 'flee' ? 'flee' : 'get_weapon', entry.data.weaponChoice === 'flee' ? null : entry.data.weaponChoice, nowSec);
+        if (Array.isArray(entry.data?.drop) && entry.data.drop.length && useWorld) applySafeAiDrops(body, useWorld, entry.data.drop, botManager?.botLog || null, config);
+        if (ids.length) { brain.setAiProjectPlan(ids, dayNum, entry.note || null); appliedCount += 1; appliedNow += 1; }
       }
     }
     return appliedNow;

@@ -46,7 +46,7 @@ export function createGrassPass(scene, world, config = null, rng = null) {
   for (let tz = 1; tz < size - 1; tz += 1) {
     for (let tx = 1; tx < size - 1; tx += 1) {
       const k = grid[tz][tx];
-      if (k !== 'lawn' && k !== 'park' && k !== 'forest') continue;
+      if (k !== 'lawn' && k !== 'yard' && k !== 'park' && k !== 'forest' && k !== 'forest_edge') continue;
       if (occupied.has(`${tx},${tz}`)) continue;
       const r = rnd();
       if (tuftList.length < maxTufts && r < (k === 'park' ? 0.36 : 0.22)) {

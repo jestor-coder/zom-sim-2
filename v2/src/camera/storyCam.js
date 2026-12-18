@@ -42,9 +42,9 @@ export function resolveStoryConfig(config = null) {
 
 function isBotResting(bot, botManager) {
   if (!bot) return false;
-  if (bot.currentAction?.type === 'rest') return true;
+  if (bot.currentAction?.type === 'rest' || bot.currentAction?.resting || bot.currentAction?.sheltering || bot.currentAction?.hiding) return true;
   const g = typeof botManager?.getBotGoal === 'function' ? botManager.getBotGoal(bot.id) : null;
-  return Boolean(g && (g.name === 'rest' || g.plan === 'rest_safe'));
+  return Boolean(g && (g.name === 'rest' || g.plan === 'rest_safe' || g.plan === 'shelter_wait' || g.plan === 'hide_here'));
 }
 
 export function createStoryCam({ config = null, followCam = null, clock = null, fightCam = null, storyShots = null } = {}) {
@@ -66,7 +66,7 @@ export function createStoryCam({ config = null, followCam = null, clock = null, 
     queuedEvents.push({
       id, priority: Number(priority) || 4, kind: String(kind), subjectId: subjectId ? String(subjectId) : null,
       shotType: String(shotType || 'wide'), reason: String(reason || kind),
-      expiresRealMs: nowMs + Math.max(2000, holdMs), isDeath: Boolean(isDeath),
+      holdMs: Math.max(2000, Number(holdMs) || 8000), expiresRealMs: nowMs + Math.max(2000, holdMs), isDeath: Boolean(isDeath),
       captionTitle: String(captionTitle || ''), captionSub: String(captionSub || ''),
     });
     if (queuedEvents.length > 24) queuedEvents.shift();
@@ -99,7 +99,8 @@ export function createStoryCam({ config = null, followCam = null, clock = null, 
     for (const b of aliveBots) {
       const prev = prevBotSnap.get(b.id);
       const attacked = prev && (b.lastAttackSeq || 0) !== prev.lastAttackSeq;
-      const hurt = prev && b.hp < prev.hp - 0.1;
+      const nearZ = zombies.some((z) => z && !z.dead && z.hp > 0 && Math.hypot(z.x - b.x, z.z - b.z) <= 3.5);
+      const hurt = Boolean(prev && b.hp < prev.hp - 0.5 && (nearZ || b.hp < prev.hp - 3.0));
       prevBotSnap.set(b.id, { hp: b.hp, dead: b.dead, lastAttackSeq: b.lastAttackSeq || 0 });
       const goal = typeof botManager?.getBotGoal === 'function' ? botManager.getBotGoal(b.id) : null;
       if (attacked || hurt || goal?.name === 'fight') {
@@ -119,24 +120,24 @@ export function createStoryCam({ config = null, followCam = null, clock = null, 
 
   function evaluateBestCandidate({ bots = [], zombies = [], botManager = null, socialSystem = null, nowMs = 0, buildings = [], tileSizeM = 2, timeInfo = null }) {
     const alive = bots.filter((b) => b && !b.dead && !b.escaped && b.hp > 0);
-    if (!alive.length) return null;
-
     for (const b of bots) {
       if (!b) continue;
       const prev = prevBotSnap.get(b.id);
       if (b.dead && prev && !prev.dead) {
         prevBotSnap.set(b.id, { hp: 0, dead: true, lastAttackSeq: b.lastAttackSeq || 0 });
         const sub = b.deathCause === 'turned' ? 'Turned into a zombie' : (b.deathCause ? `Cause: ${b.deathCause}` : (b.deathTag || 'Lost to the horde'));
-        notifyBigEvent({ kind: 'death', subjectId: alive[0].id, reason: `death:${b.id}`, isDeath: true, captionTitle: `${b.turned ? '🧟' : '💀'} ${b.name || b.id} ${b.turned ? 'TURNED' : 'DIED'}`, captionSub: sub }, nowMs);
-      }
+        notifyBigEvent({ kind: 'death', subjectId: b.id, reason: `death:${b.id}`, isDeath: true, holdMs: 8000, captionTitle: `${b.turned ? '🧟' : '💀'} ${b.name || b.id} ${b.turned ? 'TURNED' : 'DIED'}`, captionSub: sub }, nowMs);
+      } else if (!prev) prevBotSnap.set(b.id, { hp: b.hp, dead: b.dead, lastAttackSeq: b.lastAttackSeq || 0 });
     }
 
     for (let i = queuedEvents.length - 1; i >= 0; i -= 1) if (nowMs >= queuedEvents[i].expiresRealMs) queuedEvents.splice(i, 1);
     if (queuedEvents.length) {
       queuedEvents.sort((a, b) => (b.priority - a.priority) || (b.id - a.id));
-      const top = queuedEvents[0], subj = pickSubject(top.subjectId, alive);
-      if (subj) return { priority: top.priority, kind: top.kind, subjectId: subj.id, shotType: top.shotType, reason: top.reason, eventId: top.id, isDeath: top.isDeath, captionTitle: top.captionTitle, captionSub: top.captionSub };
+      const top = queuedEvents[0];
+      const subj = (top.isDeath && top.subjectId && bots.find((b) => b && b.id === top.subjectId)) || pickSubject(top.subjectId, alive) || bots.find(Boolean) || null;
+      if (subj) return { priority: top.priority, kind: top.kind, subjectId: subj.id, shotType: top.shotType, reason: top.reason, eventId: top.id, holdMs: top.holdMs, isDeath: top.isDeath, captionTitle: top.captionTitle, captionSub: top.captionSub };
     }
+    if (!alive.length) return null;
 
     const fc = detectFightOrChase(alive, zombies, botManager);
     if (fc) return fc;
@@ -179,7 +180,7 @@ export function createStoryCam({ config = null, followCam = null, clock = null, 
       const names = (shot.participants || []).map((id) => aliveBots.find((o) => o.id === id)?.name || id).join(' & ');
       captionState = { title: shot.reason === 'meeting' ? `🗣️ GROUP MEETING · ${names}` : `💬 ${names || (b?.name || 'Survivors')}`, sub: shot.reason === 'meeting' ? 'Coordinating plan' : 'Talking', thought: note, speakerId: b?.id || null, kind: 'chat' };
     } else if (shot.kind === 'fight' || shot.kind === 'chase') {
-      captionState = { title: `⚔️ ${b?.name || b?.id || 'Survivor'} · ${shot.kind === 'chase' ? 'PURSUIT' : 'COMBAT'}`, sub: b ? `HP ${Math.round(b.hp)} · ${b.equippedWeapon || 'unarmed'}` : 'Engaging threat', thought: note, speakerId: b?.id || null, kind: shot.kind };
+      captionState = { title: `⚔️ ${b?.name || b?.id || 'Survivor'} · ${shot.kind === 'chase' ? 'PURSUIT' : 'COMBAT'}`, sub: b ? `HP ${Math.round(b.hp)} · ${b.heldItem || 'unarmed'}` : 'Engaging threat', thought: note, speakerId: b?.id || null, kind: shot.kind };
     } else if (shot.captionTitle) {
       captionState = { title: cleanCap(shot.captionTitle), sub: cleanCap(shot.captionSub || ''), thought: note, speakerId: b?.id || null, kind: shot.kind };
     } else if (b) {
@@ -188,11 +189,12 @@ export function createStoryCam({ config = null, followCam = null, clock = null, 
   }
 
   function applyShot(cand, nowMs, aliveBots, timeInfo = null) {
-    const nextBody = aliveBots.find((b) => b.id === cand.subjectId) || aliveBots[0];
+    const nextBody = aliveBots.find((b) => b.id === cand.subjectId) || (cand.isDeath ? latestFrame.bots.find((b) => b && b.id === cand.subjectId) : null) || aliveBots[0] || latestFrame.bots.find(Boolean);
     if (!nextBody) return;
     const prevFollowed = followCam?.getFollowed?.()?.body || null;
     const hardCut = !prevFollowed || !currentShot || Math.hypot(nextBody.x - prevFollowed.x, nextBody.z - prevFollowed.z) > cfg.hardCutDistM;
-    currentShot = { ...cand, subjectId: nextBody.id, startedRealMs: nowMs };
+    const extHold = (cand.isDeath || cand.kind === 'helicopter') && Number.isFinite(cand.holdMs) ? cand.holdMs : (cfg.minHoldRealSec * 1000);
+    currentShot = { ...cand, subjectId: nextBody.id, startedRealMs: nowMs, holdUntilMs: nowMs + Math.max(cfg.minHoldRealSec * 1000, extHold) };
     if (cand.kind === 'idle') lastIdleRotateMs = nowMs;
     if (cand.eventId) { const idx = queuedEvents.findIndex((e) => e.id === cand.eventId); if (idx >= 0) queuedEvents.splice(idx, 1); }
 
@@ -249,7 +251,7 @@ export function createStoryCam({ config = null, followCam = null, clock = null, 
     Object.assign(latestFrame, { nowMs, bots, zombies, botManager, socialSystem, volumes, buildings, tileSizeM, world, helicopter, timeInfo });
     if (!enabled) return currentShot;
     const alive = (Array.isArray(bots) ? bots : []).filter((b) => b && !b.dead && !b.escaped && b.hp > 0);
-    if (!alive.length) return currentShot;
+    if (!alive.length && !(Array.isArray(bots) && bots.length)) return currentShot;
 
     const lastTouch = typeof followCam?.getLastUserInputMs === 'function' ? followCam.getLastUserInputMs() : -Infinity;
     if ((nowMs - lastTouch) < cfg.manualPauseRealSec * 1000) return currentShot;
@@ -258,7 +260,8 @@ export function createStoryCam({ config = null, followCam = null, clock = null, 
 
     const cand = evaluateBestCandidate({ bots, zombies, botManager, socialSystem, nowMs, buildings, tileSizeM, timeInfo });
     if (!cand) return currentShot;
-    if (!currentShot || !alive.some((b) => b.id === currentShot.subjectId)) { applyShot(cand, nowMs, alive, timeInfo); return currentShot; }
+    const curAlive = alive.some((b) => b.id === currentShot?.subjectId) || Boolean(currentShot?.isDeath && nowMs < (currentShot.holdUntilMs || 0));
+    if (!currentShot || !curAlive) { applyShot(cand, nowMs, alive, timeInfo); return currentShot; }
 
     const convActive = Boolean(socialSystem?.getSubsystems?.()?.talk?.getActiveConversation?.());
     if (currentShot.kind === 'chat' && (isDialogueSpeaking || convActive)) {
@@ -266,13 +269,15 @@ export function createStoryCam({ config = null, followCam = null, clock = null, 
       if (!cand.isDeath && cand.priority < 5 && !chatBrokenByZombie) { updateCaptionFor(currentShot, alive); return currentShot; }
     }
     if (fightCam && currentShot.usesFightCam && fightCam.isHolding(nowMs) && !cand.isDeath && cand.priority < 5) { updateCaptionFor(currentShot, alive); return currentShot; }
-    if ((nowMs - currentShot.startedRealMs) / 1000 < cfg.minHoldRealSec && !cand.isDeath) { updateCaptionFor(currentShot, alive); return currentShot; }
+    const holdEnd = Math.max(currentShot.startedRealMs + cfg.minHoldRealSec * 1000, Number(currentShot.holdUntilMs || 0));
+    if (nowMs < holdEnd && !cand.isDeath) { updateCaptionFor(currentShot, alive); return currentShot; }
 
     if (cand.priority > currentShot.priority) applyShot(cand, nowMs, alive, timeInfo);
     else if (cand.priority === currentShot.priority) {
       if (cand.kind === 'idle' && cand.subjectId !== currentShot.subjectId) applyShot(cand, nowMs, alive, timeInfo);
       else if (cand.kind === 'spotlight' && cand.eventId && cand.eventId !== currentShot.eventId) applyShot(cand, nowMs, alive, timeInfo);
       else if (currentShot.kind === 'chase' && cand.kind === 'fight' && cand.subjectId === currentShot.subjectId) { currentShot.kind = 'fight'; currentShot.reason = cand.reason; }
+      else if (cand.kind === 'fight' && currentShot.kind === 'fight' && cand.subjectId !== currentShot.subjectId) applyShot(cand, nowMs, alive, timeInfo);
       else if (cand.kind === 'nightBaseWide' && currentShot.kind !== 'nightBaseWide') applyShot(cand, nowMs, alive, timeInfo);
       else if (currentShot.kind === 'nightBaseWide' && cand.kind !== 'nightBaseWide') applyShot(cand, nowMs, alive, timeInfo);
     } else if (currentShot.priority >= 4 && cand.eventId !== currentShot.eventId) applyShot(cand, nowMs, alive, timeInfo);

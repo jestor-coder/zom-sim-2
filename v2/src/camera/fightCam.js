@@ -28,7 +28,7 @@ export function resolveFightCamConfig(config = null) {
     orbitAmpRad: Math.max(0, Math.min(0.28, Number(f.orbitAmpRad ?? 0.14))),
     orbitSpeedRad: Math.max(0.05, Number(f.orbitSpeedRad ?? 0.26)),
     minDistM: 4.8, maxDistM: 13.5, gapMult: 1.75, gapAdd: 2.4, lookY: 0.95,
-    smoothTime: Math.max(0.02, Number(fol.smoothTime ?? 0.12)),
+    smoothTime: Math.max(0.18, Number(fol.smoothTime ?? 0.22)),
     margin: Math.min(Math.max(0.15, Number(config?.camera?.clampMarginM ?? 0.3)), 0.25),
     fov: Math.max(30, Math.min(90, Number(fol.fov ?? 60))),
   };
@@ -124,7 +124,7 @@ function evaluateOutdoorCandidate(mid, subjects, perpX, perpZ, dist, height, obs
 }
 
 function pickIndoorDiagonalYaw(mid, subjects, radius, height, allVolumes, otherObsVols, margin) {
-  const wallVols = allVolumes.filter((v) => v && (v.kind === 'building_wall' || v.kind === 'army_wall'));
+  const wallVols = allVolumes.filter((v) => v && (v.kind === 'building_wall' || v.kind === 'building_upper_wall' || v.kind === 'army_wall'));
   let bestYaw = DIAGONAL_YAWS[0], bestScore = Infinity;
   for (const yaw of DIAGONAL_YAWS) {
     const cx = mid.x + Math.sin(yaw) * radius, cy = height, cz = mid.z + Math.cos(yaw) * radius;
@@ -180,7 +180,7 @@ export function createFightCam(config = null, { rng = null } = {}) {
     active: false, holding: false, botId: null, zombieId: null, phase: 'fight',
     side: 1, heightRotateIdx: 0, lockedHeight: cfg.heightsM[0],
     lockedIndoor: false, lockedBuildingId: null, lockedIndoorYaw: null,
-    fightStartMs: 0, lastFightActiveMs: -Infinity, lastLineUx: 1, lastLineUz: 0,
+    fightStartMs: 0, lastFightActiveMs: -Infinity, lastSideFlipMs: -Infinity, lastLineUx: 1, lastLineUz: 0,
     lastZombieX: 0, lastZombieZ: 0, lastSpan: 3.0, subjectCount: 2, initialized: false,
     x: 0, xVel: 0, y: cfg.heightsM[0], yVel: 0, z: 0, zVel: 0,
     lookX: 0, lookXVel: 0, lookY: cfg.lookY, lookYVel: 0, lookZ: 0, lookZVel: 0,
@@ -224,11 +224,14 @@ export function createFightCam(config = null, { rng = null } = {}) {
       st.subjectCount = cluster.subjects.length; st.phase = pair.phase;
       st.lastFightActiveMs = nowMs; st.holding = false; st.botId = activeBot.id; st.zombieId = zmb.id;
 
-      if (isNewFight) {
-        st.active = true; st.initialized = false; st.fightStartMs = nowMs;
-        const indoorBldg = findContainingBuilding(mid, buildings, tileSizeM);
-        st.lockedIndoor = Boolean(indoorBldg);
-        st.lockedBuildingId = indoorBldg ? indoorBldg.id : null;
+      const liveIndoorBldg = findContainingBuilding(mid, buildings, tileSizeM);
+      const liveIsIndoor = Boolean(liveIndoorBldg);
+      const indoorChanged = !isNewFight && liveIsIndoor !== st.lockedIndoor && (nowMs - (st.indoorSwitchMs || 0)) >= 600;
+      if (isNewFight || indoorChanged) {
+        if (isNewFight) { st.active = true; st.initialized = false; st.fightStartMs = nowMs; }
+        st.indoorSwitchMs = nowMs;
+        st.lockedIndoor = liveIsIndoor;
+        st.lockedBuildingId = liveIndoorBldg ? liveIndoorBldg.id : null;
         const obsVols = volumes.filter((v) => !(st.lockedIndoor && st.lockedBuildingId && v.objectId === st.lockedBuildingId) && isObstacleVolume(v, true));
         if (st.lockedIndoor) {
           st.lockedHeight = cfg.indoorHeightM;
@@ -288,12 +291,14 @@ export function createFightCam(config = null, { rng = null } = {}) {
       const px = basePx * cosA - basePz * sinA, pz = basePx * sinA + basePz * cosA;
       const checkSubj = cluster ? cluster.subjects : [activeBot];
       const curEval = evaluateOutdoorCandidate(mid, checkSubj, px, pz, dist, st.lockedHeight, obsVols, cfg.margin);
+      const canFlip = !st.initialized || (nowMs - st.lastSideFlipMs) >= 2500;
       if (!curEval.clear) {
-        const oppEval = evaluateOutdoorCandidate(mid, checkSubj, -basePx, -basePz, dist, st.lockedHeight, obsVols, cfg.margin);
-        if (oppEval.clear) { st.side = -st.side; desiredPos = oppEval.cand; }
+        const oppEval = canFlip ? evaluateOutdoorCandidate(mid, checkSubj, -basePx, -basePz, dist, st.lockedHeight, obsVols, cfg.margin) : null;
+        if (oppEval && oppEval.clear) { st.side = -st.side; st.lastSideFlipMs = nowMs; desiredPos = oppEval.cand; }
         else {
-          const bestCand = oppEval.midHitT > curEval.midHitT + 0.15 ? (st.side = -st.side, oppEval.cand) : curEval.cand;
-          const safe = enforceWallSafePose(bestCand, mid, obsVols, cfg.margin, effMinY);
+          const flipOpp = Boolean(oppEval && oppEval.midHitT > curEval.midHitT + 0.2);
+          if (flipOpp) { st.side = -st.side; st.lastSideFlipMs = nowMs; }
+          const safe = enforceWallSafePose(flipOpp ? oppEval.cand : curEval.cand, mid, obsVols, cfg.margin, effMinY);
           desiredPos = safe.pos; pulled = safe.pulled;
         }
       } else desiredPos = curEval.cand;

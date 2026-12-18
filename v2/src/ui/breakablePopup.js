@@ -22,7 +22,7 @@ function getPickBox(obj) {
   );
 }
 
-export function createBreakablePopup(rootElement, domElement, { world, camera, isEnabled }) {
+export function createBreakablePopup(rootElement, domElement, { world, camera = null, getCamera = null, isEnabled }) {
   const popup = document.createElement('div');
   popup.className = 'break-popup';
   popup.hidden = true;
@@ -95,7 +95,7 @@ export function createBreakablePopup(rootElement, domElement, { world, camera, i
       : '';
     infoEl.textContent = `State: ${st} · HP: ${hp}/${maxHp}${dropNote}`;
 
-    barricadeBtn.hidden = obj.kind === 'furniture';
+    barricadeBtn.hidden = obj.kind === 'furniture' || obj.kind === 'fence_segment';
     popup.hidden = false;
   }
 
@@ -113,7 +113,9 @@ export function createBreakablePopup(rootElement, domElement, { world, camera, i
     const rect = domElement.getBoundingClientRect();
     ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-    raycaster.setFromCamera(ndc, camera);
+    const activeCamera = typeof getCamera === 'function' ? getCamera() : camera;
+    if (!activeCamera) return null;
+    raycaster.setFromCamera(ndc, activeCamera);
 
     let bestObj = null;
     let bestDist = Infinity;

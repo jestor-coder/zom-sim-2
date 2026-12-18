@@ -63,7 +63,7 @@ export function createLineOfSight(state, collision) {
     const epsT = Math.min(0.05, 0.05 / dist);
 
     // 1. Check all sight-blocking rule volumes (walls, army walls, alive trees, boarded openings)
-    const volumes = collision.getRuleVolumes();
+    const volumes = typeof collision.getRuleVolumesRaw === 'function' ? collision.getRuleVolumesRaw() : collision.getRuleVolumes();
     for (const v of volumes) {
       if (!v.blocksSight || v.kind === 'roof') continue;
       if (v.maxX < minSegX || v.minX > maxSegX || v.maxZ < minSegZ || v.minZ > maxSegZ) continue;

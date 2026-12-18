@@ -12,6 +12,7 @@ function disposeGroupChildren(group) {
   group.traverse((obj) => {
     if (obj.geometry) obj.geometry.dispose();
     if (obj.material) obj.material.dispose();
+    if (obj.isInstancedMesh && typeof obj.dispose === 'function') obj.dispose();
   });
   while (group.children.length) group.remove(group.children[0]);
 }
@@ -122,7 +123,7 @@ function populateVolumesGroup(group, world, ovCfg) {
 
   for (const v of world.getRuleVolumes()) {
     if (v.kind === 'roof') pushBox(vertsByKind.roof, v);
-    else if (v.kind === 'building_wall' || v.kind === 'building_footprint' || v.kind === 'army_wall') pushBox(vertsByKind.wall, v);
+    else if (v.kind === 'building_wall' || v.kind === 'building_upper_wall' || v.kind === 'building_footprint' || v.kind === 'army_wall') pushBox(vertsByKind.wall, v);
     else pushBox(vertsByKind.prop, v);
   }
 
@@ -204,20 +205,20 @@ export function createOverlays(scene, config, initial = {}) {
   const navGroup = new THREE.Group();
   navGroup.name = 'overlay_nav_grid';
   navGroup.visible = Boolean(initial.navVisible);
-  populateNavGroup(navGroup, world, ovCfg);
+  if (navGroup.visible) populateNavGroup(navGroup, world, ovCfg);
   root.add(navGroup);
 
   const volumesGroup = new THREE.Group();
   volumesGroup.name = 'overlay_rule_volumes';
   volumesGroup.visible = Boolean(initial.volumesVisible);
-  populateVolumesGroup(volumesGroup, world, ovCfg);
+  if (volumesGroup.visible) populateVolumesGroup(volumesGroup, world, ovCfg);
   root.add(volumesGroup);
 
   const ipRecords = [];
   const ipGroup = new THREE.Group();
   ipGroup.name = 'overlay_interaction_points';
   ipGroup.visible = Boolean(initial.ipVisible);
-  populateIpGroup(ipGroup, world, ovCfg, ipRecords);
+  if (ipGroup.visible) populateIpGroup(ipGroup, world, ovCfg, ipRecords);
   root.add(ipGroup);
 
   // Brief highlight ring when tap-to-send targets an IP
@@ -270,9 +271,9 @@ export function createOverlays(scene, config, initial = {}) {
     pingTimer = setTimeout(() => { pingMesh.visible = false; }, 1200);
   }
 
-  let navDirty = false;
-  let volDirty = false;
-  let ipDirty = false;
+  let navDirty = !navGroup.visible;
+  let volDirty = !volumesGroup.visible;
+  let ipDirty = !ipGroup.visible;
 
   function refreshVisible() {
     if (navDirty && navGroup.visible) { populateNavGroup(navGroup, world, ovCfg); navDirty = false; }
@@ -311,7 +312,8 @@ export function createOverlays(scene, config, initial = {}) {
   }
 
   let detachTap = null;
-  function attachTapHandler(domElement, camera, handlers = {}) {
+  function attachTapHandler(domElement, cameraOrFn, handlers = {}) {
+    const getCam = () => (typeof cameraOrFn === 'function' ? cameraOrFn() : cameraOrFn);
     if (detachTap) detachTap();
     const longPressMs = Number(handlers.longPressMs ?? config.bots?.longPressMs ?? 450);
     let down = null;
@@ -329,7 +331,7 @@ export function createOverlays(scene, config, initial = {}) {
         lpTimer = setTimeout(() => {
           lpTimer = null;
           if (!down) return;
-          const bot = handlers.pickBotAt(down.x, down.y, domElement, camera);
+          const bot = handlers.pickBotAt(down.x, down.y, domElement, getCam());
           if (bot) {
             lpTriggered = true;
             handlers.onLongPressBot(bot, down.x, down.y);
@@ -347,11 +349,11 @@ export function createOverlays(scene, config, initial = {}) {
       down = null;
       if (lpTriggered || moved > 10) return;
       if (ipGroup.visible && typeof handlers.onTapIp === 'function') {
-        const ip = pickIpAt(e.clientX, e.clientY, domElement, camera);
+        const ip = pickIpAt(e.clientX, e.clientY, domElement, getCam());
         if (ip) { highlightIp(ip); handlers.onTapIp(ip); return; }
       }
       if (typeof handlers.pickZombieAt === 'function' && typeof handlers.onTapZombie === 'function') {
-        const z = handlers.pickZombieAt(e.clientX, e.clientY, domElement, camera);
+        const z = handlers.pickZombieAt(e.clientX, e.clientY, domElement, getCam());
         if (z) handlers.onTapZombie(z, e.clientX, e.clientY);
       }
     };

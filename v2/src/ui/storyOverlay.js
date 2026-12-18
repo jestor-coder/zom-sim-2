@@ -24,7 +24,7 @@ function ensureStoryStyles() {
     '.autoclip-pill{position:fixed;left:12px;top:54px;z-index:19;pointer-events:none;display:flex;align-items:center;gap:6px;padding:4px 9px;border-radius:999px;background:rgba(12,18,26,0.84);border:1px solid rgba(252,129,129,0.6);color:#fed7d7;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;font-weight:700;}',
     '.autoclip-pill[hidden]{display:none;}',
     '.autoclip-dot{width:7px;height:7px;border-radius:50%;background:#fc8181;box-shadow:0 0 8px #fc8181;}',
-    '#hud-root.is-clean-view > :not(.clean-restore-btn):not(.rec-modal):not(.end-screen-backdrop):not(.chat-bubble-layer):not(.chat-subtitle):not(.corner-mon):not(.hud-tl-wrap):not(.ai-thought-card):not(.horde-banner):not(.story-lt):not(.radio-banner){display:none !important;}',
+    '#hud-root.is-clean-view > :not(.clean-restore-btn):not(.rec-modal):not(.end-backdrop):not(.story-day-card):not(.ev-toast-pill):not(.rec-toast):not(.chat-bubble-layer):not(.chat-subtitle):not(.corner-mon):not(.hud-tl-wrap):not(.ai-thought-card):not(.horde-banner):not(.story-lt):not(.radio-banner){display:none !important;}',
     '.clean-restore-btn{position:fixed;top:10px;right:10px;z-index:52;pointer-events:auto;touch-action:manipulation;padding:5px 10px;border-radius:999px;border:1px solid rgba(255,255,255,0.28);background:rgba(12,18,26,0.52);color:#edf2f7;font-size:11.5px;font-weight:700;cursor:pointer;opacity:0.55;transition:opacity 0.15s ease;}',
     '.clean-restore-btn:hover,.clean-restore-btn:active{opacity:1;background:rgba(12,18,26,0.9);}',
     '.clean-restore-btn[hidden]{display:none;}',
@@ -116,7 +116,8 @@ export function createStoryOverlay(rootElement, { onCleanChange = null } = {}) {
     if (dayCardTimer > 0) { dayCardTimer -= sDt; if (dayCardTimer <= 0) cardEl.classList.remove('is-show'); }
     if (radioTimer > 0) { radioTimer -= sDt; if (radioTimer <= 0) radioEl.hidden = true; }
 
-    const showLt = Boolean(storyOn && !cleanView && caption && (caption.kind === 'helicopter' || caption.kind === 'nightBaseWide') && (caption.title || caption.sub));
+    const ltKinds = caption?.kind === 'helicopter' || caption?.kind === 'nightBaseWide' || caption?.kind === 'death' || caption?.kind === 'base_break' || caption?.kind === 'wave' || caption?.kind === 'spotlight';
+    const showLt = Boolean(storyOn && !cleanView && caption && ltKinds && (caption.title || caption.sub));
     ltEl.hidden = !showLt;
     if (showLt) {
       const t = redact(String(caption.title || ''));

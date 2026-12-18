@@ -154,8 +154,8 @@ export function createClutterPass(scene, world, config, gltfCache, { seed = null
         return isDecal ? baseTr : adjustRestingY(entry, baseTr);
       });
       const added = gltfCache.addInstancedAsset(root, aKey, trs, disposables, isDecal
-        ? { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false, doubleSide: true }
-        : {});
+        ? { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false, doubleSide: true, castShadow: false }
+        : { castShadow: false });
       if (added) { drawCalls += Number(added); drawGroups += 1; continue; }
     }
     const spec = FALLBACK_BY_KEY[aKey] || { dims: [0.6, 0.6, 0.6], hex: '#666666', decal: isDecal };

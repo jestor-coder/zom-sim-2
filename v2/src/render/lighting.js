@@ -62,7 +62,8 @@ export function createLighting(scene, config, options = {}) {
   const fog = new THREE.FogExp2(horizonColor.getHex(), gfxCfg.defaultQuality === 'low' ? 0 : baseFogDensity);
   scene.fog = fog;
 
-  const skyDome = createSkyDome(Math.max(320, worldSizeM * 2.1));
+  const domeRadius = Math.max(320, worldSizeM * 2.1);
+  const skyDome = createSkyDome(domeRadius);
   skyDome.mesh.position.set(center, 0, center);
   scene.add(skyDome.mesh);
 
@@ -99,19 +100,20 @@ export function createLighting(scene, config, options = {}) {
   let quality = gfxCfg.defaultQuality === 'low' ? 'low' : 'high';
   let lastSkyHash = '';
 
-  function updateSkyDomeGradient() {
-    const hash = `${skyColor.getHexString()}|${horizonColor.getHexString()}`;
+  const scratchHoriz = new THREE.Color(), scratchWhite = new THREE.Color('#ffffff'), scratchTmp = new THREE.Color();
+  const cWarm = new THREE.Color('#f7c598'), cDay = new THREE.Color('#d6eafb'), cNight = new THREE.Color('#1c2c4d');
+  function updateSkyDomeGradient(bucket) {
+    const hash = `${bucket}|${skyColor.getHex() >> 4}|${horizonColor.getHex() >> 4}`;
     if (hash === lastSkyHash) return;
     lastSkyHash = hash;
     const { pos, colors } = skyDome;
-    const tmp = new THREE.Color();
     for (let i = 0; i < pos.count; i += 1) {
-      const ny = Math.max(0, Math.min(1, pos.getY(i) / 340));
+      const ny = Math.max(0, Math.min(1, pos.getY(i) / domeRadius));
       const t = Math.pow(ny, 0.55);
-      tmp.lerpColors(horizonColor, skyColor, t);
-      colors[i * 3] = tmp.r;
-      colors[i * 3 + 1] = tmp.g;
-      colors[i * 3 + 2] = tmp.b;
+      scratchTmp.lerpColors(horizonColor, skyColor, t);
+      colors[i * 3] = scratchTmp.r;
+      colors[i * 3 + 1] = scratchTmp.g;
+      colors[i * 3 + 2] = scratchTmp.b;
     }
     skyDome.geo.attributes.color.needsUpdate = true;
   }
@@ -158,13 +160,18 @@ export function createLighting(scene, config, options = {}) {
     skyColor.lerpColors(lo.sky, hi.sky, t);
     // Warm sunlit horizon during day/dusk, deep navy at night
     const isDay = h >= 6 && h <= 20;
-    const horizTarget = isDay ? ((h < 8.5 || h > 17.5) ? '#f7c598' : '#d6eafb') : '#1c2c4d';
-    horizonColor.lerpColors(skyColor, new THREE.Color(horizTarget), 0.55);
+    if (h < 5.5 || h > 20.5) scratchHoriz.copy(cNight);
+    else if (h < 7.0) scratchHoriz.lerpColors(cNight, cWarm, smoothstep((h - 5.5) / 1.5));
+    else if (h < 9.0) scratchHoriz.lerpColors(cWarm, cDay, smoothstep((h - 7.0) / 2.0));
+    else if (h < 17.0) scratchHoriz.copy(cDay);
+    else if (h < 19.0) scratchHoriz.lerpColors(cDay, cWarm, smoothstep((h - 17.0) / 2.0));
+    else scratchHoriz.lerpColors(cWarm, cNight, smoothstep((h - 19.0) / 1.5));
+    horizonColor.lerpColors(skyColor, scratchHoriz, 0.55);
     fog.color.copy(horizonColor);
-    updateSkyDomeGradient();
+    updateSkyDomeGradient(Math.floor(h * 12));
 
     const baseAmb = Math.max(nightMinAmbient, lo.ambientIntensity + (hi.ambientIntensity - lo.ambientIntensity) * t);
-    hemi.color.copy(skyColor).lerp(new THREE.Color('#ffffff'), 0.45);
+    hemi.color.copy(skyColor).lerp(scratchWhite, 0.45);
     hemi.groundColor.copy(groundBounce).lerp(lo.ambient, 0.25);
     hemi.intensity = Math.max(0.42, baseAmb * 0.92);
     ambient.color.lerpColors(lo.ambient, hi.ambient, t);

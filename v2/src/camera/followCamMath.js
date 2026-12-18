@@ -169,6 +169,7 @@ export function stepFollowCamState(st, body, dt, { config = null, volumes = [], 
   if (isIndoorsNow !== st.wasIndoors) {
     st.wasIndoors = isIndoorsNow;
     st.indoorBlendSec = 0.65;
+    st.indoorYaw = isIndoorsNow ? Math.round((st.yaw - Math.PI * 0.25) / (Math.PI * 0.5)) * (Math.PI * 0.5) + Math.PI * 0.25 : null;
   }
   if (st.indoorBlendSec > 0) st.indoorBlendSec = Math.max(0, st.indoorBlendSec - safeDt);
 
@@ -179,7 +180,7 @@ export function stepFollowCamState(st, body, dt, { config = null, volumes = [], 
   const nb = stepCriticallyDamped(st.backM, st.backVel, clamp(targetBack, cfg.minBackM, cfg.maxBackM), moveSmooth, safeDt);
   st.backM = nb.value; st.backVel = nb.velocity;
 
-  const effYaw = st.yaw + st.orbitYaw;
+  const effYaw = (indoors && Number.isFinite(st.indoorYaw) ? st.indoorYaw : st.yaw) + st.orbitYaw;
   const basePitch = preset && Number.isFinite(preset.pitch) ? Number(preset.pitch) : 0.14;
   const effPitch = clamp(st.orbitPitch + (basePitch - 0.14), cfg.minPitch, cfg.maxPitch);
   const fwdX = Math.sin(effYaw);

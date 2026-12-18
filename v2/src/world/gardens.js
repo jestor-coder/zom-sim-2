@@ -16,7 +16,7 @@ export function resolveGardenConfig(config = null) {
   return {
     plotCount: Math.max(0, Math.min(8, Math.floor(Number(g.plotCount ?? 4)))),
     regrowDays: Math.max(0.25, Number(g.regrowDays ?? 3)),
-    yield: Math.max(1, Math.floor(Number(g.yield ?? 3))),
+    yield: Math.max(1, Math.floor(Number(g.yield ?? 4))),
     firstRipeDays: Math.max(0.1, Number(g.firstRipeDays ?? 2)),
     tendBoostPct: Math.max(1, Math.min(80, Number(g.tendBoostPct ?? 20))),
     tendCooldownSec: Math.max(60, Number(g.tendCooldownSec ?? 3600)),
@@ -30,7 +30,7 @@ export function isPlotRipe(plot, nowGameSec) {
   return Number.isFinite(nowGameSec) ? nowGameSec >= readyAt : plot.props?.state === 'ripe';
 }
 
-export function makeGardenPlotObject({ id, tx, tz, buildingId, searchIp, readyAtGameSec, ripe = false, yieldQty = 3 }, tileSizeM = 2) {
+export function makeGardenPlotObject({ id, tx, tz, buildingId, searchIp, readyAtGameSec, ripe = false, yieldQty = 4 }, tileSizeM = 2) {
   return {
     id: String(id), kind: 'garden_plot', name: 'Vegetable Garden', tags: [TAGS.GARDEN],
     anchorTx: tx, anchorTz: tz, tx, tz, w: 1, d: 1, facing: 'S',
@@ -44,7 +44,7 @@ export function makeGardenPlotObject({ id, tx, tz, buildingId, searchIp, readyAt
       readyAtGameSec: Number(readyAtGameSec) || 0,
       lastTendedAtGameSec: null,
       harvests: 0,
-      contents: ripe ? [{ item: 'food', qty: Math.max(1, Math.floor(Number(yieldQty) || 3)) }] : [],
+      contents: ripe ? [{ item: 'food', qty: Math.max(1, Math.floor(Number(yieldQty) || 4)) }] : [],
     },
   };
 }
@@ -96,6 +96,8 @@ export function harvestGardenPlot(body, world, plotId, config = null, opts = nul
     if (body.addItem('food', 1).ok) taken += 1;
   }
   if (taken <= 0) return { ok: false, reason: 'inventory_full' };
+  const overflow = Math.max(0, gCfg.yield - taken);
+  if (overflow > 0 && typeof world.addFloorDrop === 'function') world.addFloorDrop(obj.tx, obj.tz, [{ item: 'food', qty: overflow }]);
   const nextReady = nowSec + gCfg.regrowDays * SECONDS_PER_DAY;
   world.updateGardenPlot(plotId, { state: 'growing', readyAtGameSec: nextReady, harvests: Number(obj.props?.harvests || 0) + 1, contents: [] });
   return { ok: true, reason: 'harvested', qty: taken, readyAtGameSec: nextReady };

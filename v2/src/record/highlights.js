@@ -8,13 +8,13 @@ import { formatClockStamp } from '../bots/botLog.js';
 import { resolveValuesConfig } from '../bots/itemValue.js';
 import { redact } from '../ai/aiStats.js';
 
-const NICE_LOOT_EXPLICIT = new Set(['fire_axe', 'bat', 'pistol', 'shotgun', 'rifle', 'grenade']);
+const NICE_LOOT_EXPLICIT = new Set(['fire_axe', 'bat', 'pistol', 'shotgun', 'rifle', 'grenade', 'antibiotics', 'military_armour', 'police_vest', 'backpack']);
 const EXCLUDED_LOOT_ITEMS = new Set([
   'food', 'water_bottle', 'empty_bottle', 'pistol_ammo', 'shotgun_ammo', 'rifle_ammo',
   'wood', 'concrete', 'steel', 'bandage', 'flare',
 ]);
-const ITEM_LABELS = Object.freeze({ fire_axe: 'Fire Axe', bat: 'Bat', pistol: 'Pistol', shotgun: 'Shotgun', rifle: 'Rifle', grenade: 'Grenade' });
-const ITEM_ICONS = Object.freeze({ fire_axe: '🪓', bat: '🏏', pistol: '🔫', shotgun: '🔫', rifle: '🔫', grenade: '💣' });
+const ITEM_LABELS = Object.freeze({ fire_axe: 'Fire Axe', bat: 'Bat', pistol: 'Pistol', shotgun: 'Shotgun', rifle: 'Rifle', grenade: 'Grenade', antibiotics: 'Antibiotics', military_armour: 'Military Armour', police_vest: 'Police Vest', backpack: 'Backpack' });
+const ITEM_ICONS = Object.freeze({ fire_axe: '🪓', bat: '🏏', pistol: '🔫', shotgun: '🔫', rifle: '🔫', grenade: '💣', antibiotics: '💊', military_armour: '🛡️', police_vest: '🦺', backpack: '🎒' });
 const DRAMA_ICONS = Object.freeze({ bigFight: '🔥', savedLife: '🛡️', betrayal: '🗡️', refusedAntibiotics: '💊', infected: '☣️', goSolo: '🧭', bigPromiseKept: '🤝' });
 
 let modulePickupHook = null;
@@ -262,7 +262,10 @@ export function createHighlights({ config = null, world = null, botManager = nul
     const beforeLen = entries.length;
     const srcLog = botLog || botManager?.botLog || null;
     if (srcLog && typeof srcLog.getEntries === 'function') {
-      for (const e of srcLog.getEntries()) {
+      const logRows = srcLog.getEntries();
+      const maxSeq = logRows.length ? Number(logRows[logRows.length - 1]?.seq || 0) : 0;
+      if (maxSeq < lastBotLogSeq) lastBotLogSeq = 0;
+      for (const e of logRows) {
         if (!e || e.seq <= lastBotLogSeq) continue;
         lastBotLogSeq = e.seq;
         handleBotLogEntry(e, botsList, w);

@@ -21,10 +21,11 @@ function clearGroup(group) {
   group.traverse((c) => {
     if (c.isMesh || c.isInstancedMesh) {
       if (c.geometry && !c.userData.sharedGeo) disposables.push(c.geometry);
-      if (c.material) {
+      if (c.material && !c.userData.sharedMat) {
         const mats = Array.isArray(c.material) ? c.material : [c.material];
         mats.forEach((m) => disposables.push(m));
       }
+      if (c.isInstancedMesh && typeof c.dispose === 'function') disposables.push(c);
     }
   });
   while (group.children.length) group.remove(group.children[0]);
@@ -140,7 +141,7 @@ export function createFenceRenderer(parent, world, config, gltfCache = null, eve
   if (events && typeof events.on === 'function') {
     unsub = events.on('world:changed', (evt) => {
       if (evt?.rebuildAll || evt?.kind === 'fence_segment' || evt?.type === 'addFenceSegment' ||
-          evt?.type === 'upgradeFenceSegment' || evt?.type === 'breakObject' || evt?.type === 'damageBreakable') {
+          evt?.type === 'upgradeFenceSegment' || (evt?.type === 'damageBreakable' && evt?.kind === 'fence_segment')) {
         rebuild();
       }
     });

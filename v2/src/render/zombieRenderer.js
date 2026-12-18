@@ -142,6 +142,7 @@ export function createZombieRenderer(scene, gltfCache, options = {}) {
 
   function disposeNode(rec) {
     if (rec.animator) rec.animator.dispose();
+    rec.group.traverse((c) => { if (c.isSkinnedMesh && c.skeleton && typeof c.skeleton.dispose === 'function') c.skeleton.dispose(); });
     for (const d of rec.ownedDisposables) if (d && typeof d.dispose === 'function') d.dispose();
     root.remove(rec.group);
   }
@@ -192,21 +193,17 @@ export function createZombieRenderer(scene, gltfCache, options = {}) {
   }
 
   function sync(zombies, simDt = 0) {
-    if (!Array.isArray(zombies) || zombies.length === 0) {
-      if (nodes.size > 0) clearNodes();
-      return;
-    }
-    const activeIds = new Set(zombies.map((z) => z.id));
-    for (const [id, rec] of nodes.entries()) {
-      if (!activeIds.has(id)) { disposeNode(rec); nodes.delete(id); }
-    }
-    for (let i = 0; i < zombies.length; i += 1) {
-      const z = zombies[i];
+    if (!Array.isArray(zombies) || zombies.length === 0) { if (nodes.size > 0) clearNodes(); return; }
+    const deadList = zombies.filter((z) => z && (z.dead || z.hp <= 0)).sort((a, b) => Number(b.killedAtSec ?? 0) - Number(a.killedAtSec ?? 0));
+    const keepDead = new Set(deadList.slice(0, 12).map((z) => z.id));
+    const visibleZ = zombies.filter((z) => z && ((!z.dead && z.hp > 0) || keepDead.has(z.id)));
+    const activeIds = new Set(visibleZ.map((z) => z.id));
+    for (const [id, rec] of nodes.entries()) { if (!activeIds.has(id)) { disposeNode(rec); nodes.delete(id); } }
+    for (let i = 0; i < visibleZ.length; i += 1) {
+      const z = visibleZ[i];
       let rec = nodes.get(z.id);
       if (!rec) { rec = buildNode(z, i); nodes.set(z.id, rec); }
-      rec.zombie = z;
-      rec.group.position.set(z.x, 0, z.z);
-      rec.group.rotation.y = z.facing;
+      rec.zombie = z; rec.group.position.set(z.x, 0, z.z); rec.group.rotation.y = z.facing;
       updateAnim(rec, z, simDt);
     }
   }

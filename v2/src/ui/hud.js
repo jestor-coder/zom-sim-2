@@ -43,7 +43,7 @@ function ensureRetractHudStyles() {
     '.hud-d-btn.is-green{background:#276749;border-color:#68d391;color:#ffffff;}',
     '.hud-d-btn.is-red{background:#9b2c2c;border-color:#fc8181;color:#ffffff;}',
     '.hud-d-foot{font-size:10px;color:#718096;text-align:center;padding-top:4px;border-top:1px solid rgba(255,255,255,0.08);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;}',
-    '#hud-root.is-hud-hidden > :not(.hud-tr-tabs):not(.rec-modal):not(.end-screen-backdrop){display:none !important;}',
+    '#hud-root.is-hud-hidden > :not(.hud-tr-tabs):not(.rec-modal):not(.end-backdrop){display:none !important;}',
   ].join('\n');
   document.head.appendChild(s);
 }
@@ -300,7 +300,7 @@ export function createHud(rootElement, options) {
     isHudHidden: () => rootElement.classList.contains('is-hud-hidden'),
     dispose: () => {
       if (fadeTimer) clearTimeout(fadeTimer);
-      if (typeof document !== 'undefined') document.removeEventListener('pointerdown', onDocPointerDown);
+      if (typeof document !== 'undefined') { document.removeEventListener('pointerdown', onDocPointerDown); document.removeEventListener('fullscreenchange', syncFs); document.removeEventListener('webkitfullscreenchange', syncFs); }
       tlWrap.remove(); tabsWrap.remove(); dSim.remove(); dRec.remove(); dStory.remove();
     },
   };

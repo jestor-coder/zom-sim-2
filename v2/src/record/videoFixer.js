@@ -162,7 +162,7 @@ export function remuxFragmentedMp4(bytes, elapsedMs = 0) {
           const sFlags = (rFlags & 0x000400) ? (rp += 4, u32(bytes, rp - 4)) : (s === 0 && firstFlags !== null ? firstFlags : defFlags);
           if (rFlags & 0x000800) rp += 4;
           if (sSize > 0 && curOff >= 0 && curOff + sSize <= bytes.length) {
-            trk.samples.push({ dur: sDur || 1, size: sSize, sync: !(sFlags & 0x00010000), srcStart: curOff });
+            trk.samples.push({ dur: sDur || 1, size: sSize, sync: !(sFlags & 0x00010000), srcStart: curOff, fragIdx: i });
             trk.totalDur += (sDur || 1);
           }
           curOff += sSize;
@@ -188,11 +188,20 @@ export function remuxFragmentedMp4(bytes, elapsedMs = 0) {
   let maxMovieDur = 0;
   const mdatPayloadParts = [];
   let relPayloadOff = 0;
+  const fragSet = new Set();
   for (const trk of validTracks) {
     const inMvhd = Math.round((trk.totalDur / trk.timescale) * mvhdTimescale);
     if (inMvhd > maxMovieDur) maxMovieDur = inMvhd;
-    trk.chunkRelOffset = relPayloadOff;
-    for (const s of trk.samples) { mdatPayloadParts.push(bytes.subarray(s.srcStart, s.srcStart + s.size)); relPayloadOff += s.size; }
+    trk.chunks = []; trk.byFrag = new Map();
+    for (const s of trk.samples) { fragSet.add(s.fragIdx); let arr = trk.byFrag.get(s.fragIdx); if (!arr) { arr = []; trk.byFrag.set(s.fragIdx, arr); } arr.push(s); }
+  }
+  for (const fId of [...fragSet].sort((a, b) => a - b)) {
+    for (const trk of validTracks) {
+      const fSamples = trk.byFrag.get(fId);
+      if (!fSamples || !fSamples.length) continue;
+      trk.chunks.push({ relOff: relPayloadOff, count: fSamples.length });
+      for (const s of fSamples) { mdatPayloadParts.push(bytes.subarray(s.srcStart, s.srcStart + s.size)); relPayloadOff += s.size; }
+    }
   }
 
   const ftypOrig = findBox(top, 'ftyp');
@@ -212,10 +221,14 @@ export function remuxFragmentedMp4(bytes, elapsedMs = 0) {
       }
       const sttsPay = new Uint8Array(4 + sttsRuns.length * 8); w32(sttsPay, 0, sttsRuns.length);
       sttsRuns.forEach((r, idx) => { w32(sttsPay, 4 + idx * 8, r.count); w32(sttsPay, 8 + idx * 8, r.dur); });
-      const stscPay = new Uint8Array(16); w32(stscPay, 0, 1); w32(stscPay, 4, 1); w32(stscPay, 8, trk.samples.length); w32(stscPay, 12, 1);
+      const stscRuns = [];
+      trk.chunks.forEach((ch, idx) => { const prev = stscRuns[stscRuns.length - 1]; if (!prev || prev.count !== ch.count) stscRuns.push({ firstChunk: idx + 1, count: ch.count }); });
+      const stscPay = new Uint8Array(4 + stscRuns.length * 12); w32(stscPay, 0, stscRuns.length);
+      stscRuns.forEach((r, idx) => { w32(stscPay, 4 + idx * 12, r.firstChunk); w32(stscPay, 8 + idx * 12, r.count); w32(stscPay, 12 + idx * 12, 1); });
       const stszPay = new Uint8Array(8 + trk.samples.length * 4); w32(stszPay, 4, trk.samples.length);
       trk.samples.forEach((s, idx) => w32(stszPay, 8 + idx * 4, s.size));
-      const stcoPay = new Uint8Array(8); w32(stcoPay, 0, 1); w32(stcoPay, 4, mdatDataStartOffset + trk.chunkRelOffset);
+      const stcoPay = new Uint8Array(4 + trk.chunks.length * 4); w32(stcoPay, 0, trk.chunks.length);
+      trk.chunks.forEach((ch, idx) => w32(stcoPay, 4 + idx * 4, mdatDataStartOffset + ch.relOff));
       const stblKids = [trk.stsdBytes, makeFullBox('stts', 0, 0, sttsPay), makeFullBox('stsc', 0, 0, stscPay), makeFullBox('stsz', 0, 0, stszPay), makeFullBox('stco', 0, 0, stcoPay)];
       if (trk.isVideo) {
         const syncNums = []; trk.samples.forEach((s, idx) => { if (s.sync) syncNums.push(idx + 1); });
@@ -308,7 +321,7 @@ export function fixWebmSeekable(bytes, elapsedMs = 0) {
   }
   if (!infoEl) return null;
 
-  const realMs = Math.max(Number(elapsedMs) || 0, Math.round((maxClusterTc * timecodeScale) / 1e6) + 500);
+  const realMs = Math.max(Number(elapsedMs) || 0, Math.round((maxClusterTc * timecodeScale) / 1e6));
   const keptInfoParts = [];
   let ip = infoEl.dStart;
   while (ip + 2 < infoEl.end) {
@@ -335,7 +348,7 @@ export function fixWebmSeekable(bytes, elapsedMs = 0) {
 }
 
 export async function fixRecordedVideoBlob(blob, elapsedMs = 0, mimeType = '') {
-  if (!blob || !blob.size) return { blob, mimeType: mimeType || blob?.type || '', fixed: false };
+  if (!blob || !blob.size || blob.size > 120 * 1024 * 1024) return { blob, mimeType: mimeType || blob?.type || '', fixed: false };
   const mt = String(mimeType || blob.type || '').toLowerCase();
   try {
     const bytes = new Uint8Array(await blob.arrayBuffer());

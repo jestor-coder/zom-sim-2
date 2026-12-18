@@ -231,7 +231,7 @@ export function createFollowCam(domElement, config, options = {}) {
     }
 
     const safeDt = Math.max(0, Math.min(Number(dt) || 0, 0.1));
-    if (body.dead || body.hp <= 0) {
+    if (!externalPoseProvider && (body.dead || body.hp <= 0)) {
       deathTimer += safeDt;
       if (deathTimer >= cfg.deathHoldSec) {
         const nextSurv = findNextLivingSurvivor(targetKind === 'bot' ? targetId : null);

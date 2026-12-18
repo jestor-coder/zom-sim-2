@@ -144,7 +144,7 @@ export function createBotPanel(rootElement, { botManager, zombieManager = null, 
     a.href = url;
     a.download = `bot-log-${version}-seed${seed}.txt`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* ignore */ } }, 15000);
   }
   dlBtn.addEventListener('click', downloadLog);
 
@@ -339,8 +339,10 @@ export function createBotPanel(rootElement, { botManager, zombieManager = null, 
     panel.hidden = !isSpawned || !devVisible;
     if (!isSpawned) {
       hideInspector();
+      hideZombieInspector();
       return;
     }
+    if (!devVisible && !inspectedBotId && !inspectedZombieId) return;
 
     const latestEntries = botManager.botLog.getEntries(3);
     const curSeq = latestEntries.length ? latestEntries[latestEntries.length - 1].seq : 0;

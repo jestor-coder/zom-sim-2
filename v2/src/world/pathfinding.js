@@ -89,6 +89,8 @@ function createMinHeap() {
 
 export function createPathfinder(navGrid, size) {
   const total = size * size;
+  const gScorePool = new Float64Array(total), cameFromPool = new Int32Array(total), seenStampPool = new Uint32Array(total), closedStampPool = new Uint32Array(total);
+  let astarStamp = 0;
 
   function toIndex(tx, tz) {
     return tz * size + tx;
@@ -157,13 +159,11 @@ export function createPathfinder(navGrid, size) {
       return [{ tx: from.tx, tz: from.tz }];
     }
 
-    const gScore = new Float64Array(total);
-    gScore.fill(Infinity);
-    const cameFrom = new Int32Array(total);
-    cameFrom.fill(-1);
-    const closed = new Uint8Array(total);
-
-    gScore[startIdx] = 0;
+    astarStamp += 1;
+    if (astarStamp >= 0xFFFFFFFE) { seenStampPool.fill(0); closedStampPool.fill(0); astarStamp = 1; }
+    const st = astarStamp;
+    const gScore = gScorePool, cameFrom = cameFromPool;
+    seenStampPool[startIdx] = st; gScore[startIdx] = 0; cameFrom[startIdx] = -1;
     const open = createMinHeap();
     open.push(startIdx, octileHeuristic(from.tx, from.tz, to.tx, to.tz));
 
@@ -171,8 +171,8 @@ export function createPathfinder(navGrid, size) {
     while (open.size > 0 && expanded < maxExpanded) {
       const current = open.pop();
       const curIdx = current.key;
-      if (closed[curIdx]) continue;
-      closed[curIdx] = 1;
+      if (closedStampPool[curIdx] === st) continue;
+      closedStampPool[curIdx] = st;
       expanded += 1;
 
       if (goalIndices.has(curIdx)) {
@@ -188,11 +188,13 @@ export function createPathfinder(navGrid, size) {
         const nx = cx + dx;
         const nz = cz + dz;
         const nIdx = toIndex(nx, nz);
-        if (closed[nIdx]) continue;
+        if (closedStampPool[nIdx] === st) continue;
 
         const extraCost = typeof navGrid.getStepExtraCost === 'function' ? navGrid.getStepExtraCost(nx, nz, opts) : 0;
         const tentativeG = baseG + stepCost + extraCost;
-        if (tentativeG < gScore[nIdx]) {
+        const prevG = seenStampPool[nIdx] === st ? gScore[nIdx] : Infinity;
+        if (tentativeG < prevG) {
+          seenStampPool[nIdx] = st;
           gScore[nIdx] = tentativeG;
           cameFrom[nIdx] = curIdx;
           const h = octileHeuristic(nx, nz, to.tx, to.tz);

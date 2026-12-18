@@ -291,6 +291,7 @@ export function createGltfCache(autoScale, config, logger = null) {
       }
     }
 
+    rawByPath.clear();
     if (logger) {
       logger.info('ASSETS', `Loaded ${loadedByKey.size}/${entries.length} manifest assets (${failedKeys.length} ASSET_FAIL)`);
     }
@@ -311,7 +312,7 @@ export function createGltfCache(autoScale, config, logger = null) {
     return { minX: box.min.x, maxX: box.max.x, minY: box.min.y, maxY: box.max.y, minZ: box.min.z, maxZ: box.max.z };
   }
 
-  function addInstancedAsset(parent, key, instances, disposables, { noGlass = false, tintHex = null, map = null, bumpMap = null, bumpScale = 0.04, polygonOffset = false, polygonOffsetFactor = 1, polygonOffsetUnits = 1, depthWrite = true, doubleSide = false } = {}) {
+  function addInstancedAsset(parent, key, instances, disposables, { noGlass = false, tintHex = null, map = null, bumpMap = null, bumpScale = 0.04, polygonOffset = false, polygonOffsetFactor = 1, polygonOffsetUnits = 1, depthWrite = true, doubleSide = false, castShadow = true } = {}) {
     const entry = loadedByKey.get(key);
     const parts = noGlass && entry?.partsNoGlass ? entry.partsNoGlass : entry?.parts;
     if (!parts || !parts.length || !instances.length) return false;
@@ -333,7 +334,8 @@ export function createGltfCache(autoScale, config, logger = null) {
       }
       const inst = new THREE.InstancedMesh(part.geometry, mat, instances.length);
       inst.userData.sharedGeo = true;
-      inst.castShadow = !part.isGlass;
+      inst.userData.sharedMat = !needCloneMat;
+      inst.castShadow = castShadow && !part.isGlass;
       inst.receiveShadow = true;
       for (let i = 0; i < instances.length; i += 1) {
         const it = instances[i];
