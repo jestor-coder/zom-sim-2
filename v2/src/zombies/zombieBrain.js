@@ -109,16 +109,23 @@ export function createZombieBrain() {
     }
     return false;
   }
-  function findVisibleSurvivor(body, survivors, perc, isNight) {
-    let best = null;
-    let bestD = Infinity;
-    const origin = { x: body.x, z: body.z };
-    const facingVec = { x: Math.sin(body.facing), z: Math.cos(body.facing) };
+  const PACK_STATES = new Set(['NOTICE', 'CHASE', 'ATTACK', 'BREAK_BARRICADE', 'ENTER_OPENING']);
+  function countOtherChasers(zombies, selfId, targetId) {
+    if (!Array.isArray(zombies) || !targetId) return 0;
+    let n = 0;
+    for (const z of zombies) if (z && z.id !== selfId && !z.dead && z.hp > 0 && z.targetId === targetId && PACK_STATES.has(z.state)) n += 1;
+    return n;
+  }
+  function findVisibleSurvivor(body, survivors, perc, isNight, zombies = null) {
+    let best = null; let bestD = Infinity;
+    const origin = { x: body.x, z: body.z }, facingVec = { x: Math.sin(body.facing), z: Math.cos(body.facing) };
+    const pickingNew = body.state === 'WANDER';
     for (const s of survivors) {
       if (!s || s.dead || s.escaped || s.hp <= 0) continue;
       if (st.ignoreTargetTimer > 0 && s.id === st.ignoredTargetId) continue;
       if (!perc.inViewCone(origin, facingVec, { x: s.x, z: s.z }, { kind: 'zombie', night: isNight })) continue;
       const d = Math.hypot(s.x - body.x, s.z - body.z);
+      if (pickingNew && d > 3.5 && countOtherChasers(zombies, body.id, s.id) >= 2) continue;
       if (d < bestD) { bestD = d; best = s; }
     }
     return best;
@@ -135,7 +142,7 @@ export function createZombieBrain() {
     if (!mv.ok) { failOpening(body, world, botLog, cfg); return; }
     setState(body, 'ENTER_OPENING', world, botLog, openingId || 'opening', null);
   }
-  function tick(body, world, dt, { survivors = [], perc = null, rng = null, botLog = null, config = null } = {}) {
+  function tick(body, world, dt, { survivors = [], zombies = null, perc = null, rng = null, botLog = null, config = null } = {}) {
     if (!body || body.dead) return;
     const cfg = resolveZombieCfg(config);
     const safeDt = Math.max(0, Math.min(Number(dt) || 0, 0.1));
@@ -148,7 +155,7 @@ export function createZombieBrain() {
     const tileKey = `${curTile.tx},${curTile.tz}`;
     if (tileKey !== st.lastTileKey) { st.lastTileKey = tileKey; st.sameTileSec = 0; }
     else st.sameTileSec += safeDt;
-    const seen = findVisibleSurvivor(body, survivors, perception, isNight);
+    const seen = findVisibleSurvivor(body, survivors, perception, isNight, zombies);
     const rawNoise = st.heardNoise;
     st.heardNoise = null;
     const noise = (rawNoise && !(st.ignoreTargetTimer > 0 && rawNoise.source === st.ignoredTargetId)) ? rawNoise : null;
@@ -168,7 +175,7 @@ export function createZombieBrain() {
         setState(body, 'NOTICE', world, botLog, seen.id, null);
         return;
       }
-      if (noise) {
+      if (noise && !(noise.kind === 'shout' && countOtherChasers(zombies, body.id, noise.source) >= 2)) {
         const nTile = world.worldToTile(noise.x, noise.z);
         const mv = moveZombieTo(body, world, nTile, { adjacent: true });
         st.lastSeen = { x: noise.x, z: noise.z };
@@ -342,7 +349,8 @@ export function createZombieBrain() {
       }
     } else if (!noise) {
       st.loseTimer += safeDt;
-      if (st.loseTimer >= cfg.loseAfterSec) { setState(body, 'LOSE_TARGET', world, botLog, null, null); return; }
+      const lastD = st.lastSeen ? Math.hypot(st.lastSeen.x - body.x, st.lastSeen.z - body.z) : 0;
+      if (st.loseTimer >= cfg.loseAfterSec || lastD > 32 || (lastD > 14 && countOtherChasers(zombies, body.id, body.targetId) >= 2)) { setState(body, 'LOSE_TARGET', world, botLog, null, null); return; }
     }
     if (st.sameTileSec >= 4.0) {
       st.sameTileSec = 0;

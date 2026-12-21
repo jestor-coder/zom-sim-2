@@ -98,9 +98,44 @@ export function clear(state, targetId) {
   if (state.avoidList.failCounts) delete state.avoidList.failCounts[id];
 }
 
-// === IS_GUARDED_BY_ZOMBIE (shared guarded check: fresh zombie within 12 m inside dangerClockSec) ===
+// === IS_PACK_BLOCKING_ROUTE (2+ clustered zombies near target or along the route) ===
+export function isPackBlockingRoute(body, world, ip, nowSec, config = null) {
+  if (!body?.memory || !ip) return { blocked: false, packCount: 0 };
+  const cfg = resolveAvoidConfig(config);
+  const pt = (Number.isFinite(ip.x) && Number.isFinite(ip.z))
+    ? { x: ip.x, z: ip.z }
+    : (world ? world.tileToWorldCenter(ip.tx, ip.tz) : { x: ip.tx * 2 + 1, z: ip.tz * 2 + 1 });
+  const fresh = [];
+  for (const z of body.memory.recall('zombie', body)) {
+    if (z.state === 'DEAD') continue;
+    const age = Number.isFinite(nowSec) && Number.isFinite(z.seenAt) ? Math.max(0, nowSec - z.seenAt) : 0;
+    if (age <= cfg.dangerClockSec) fresh.push(z);
+  }
+  if (fresh.length < 2) return { blocked: false, packCount: 0 };
+  const nearTarget = fresh.filter((z) => Math.hypot(z.x - pt.x, z.z - pt.z) <= Math.max(cfg.guardedTargetM + 4, 16));
+  if (nearTarget.length >= 2) return { blocked: true, packCount: nearTarget.length };
+  const vx = pt.x - body.x; const vz = pt.z - body.z; const segLenSq = vx * vx + vz * vz;
+  if (segLenSq < 16) return { blocked: false, packCount: 0 };
+  const onRoute = fresh.filter((z) => {
+    const t = ((z.x - body.x) * vx + (z.z - body.z) * vz) / segLenSq;
+    if (t < 0.1 || t > 1.0) return false;
+    return Math.hypot(body.x + vx * t - z.x, body.z + vz * t - z.z) <= 7.0;
+  });
+  if (onRoute.length >= 2) {
+    for (let i = 0; i < onRoute.length; i += 1) {
+      let cl = 1;
+      for (let j = 0; j < onRoute.length; j += 1) {
+        if (i !== j && Math.hypot(onRoute[i].x - onRoute[j].x, onRoute[i].z - onRoute[j].z) <= 8.0) cl += 1;
+      }
+      if (cl >= 2) return { blocked: true, packCount: cl };
+    }
+  }
+  return { blocked: false, packCount: 0 };
+}
+
+// === IS_GUARDED_BY_ZOMBIE (shared guarded check: fresh zombie <=12m or 2+ zombie pack near target/route) ===
 export function isGuardedByZombie(body, world, ip, nowSec, config = null) {
-  if (!body?.memory || !ip) return { guarded: false, minDist: Infinity, newestSeenAge: Infinity };
+  if (!body?.memory || !ip) return { guarded: false, minDist: Infinity, newestSeenAge: Infinity, packCount: 0 };
   const cfg = resolveAvoidConfig(config);
   const pt = (Number.isFinite(ip.x) && Number.isFinite(ip.z))
     ? { x: ip.x, z: ip.z }
@@ -119,7 +154,9 @@ export function isGuardedByZombie(body, world, ip, nowSec, config = null) {
       if (age < newestAge) newestAge = age;
     }
   }
-  return { guarded, minDist, newestSeenAge: newestAge };
+  const pack = isPackBlockingRoute(body, world, ip, nowSec, config);
+  if (pack.blocked) guarded = true;
+  return { guarded, minDist, newestSeenAge: newestAge, packCount: pack.packCount };
 }
 
 // === IS_TARGET_BLOCKED (avoid + guarded; T2 critical may use avoided target if not guarded) ===
@@ -153,3 +190,4 @@ export function restoreAvoidState(data) {
   }
   return out;
 }
+

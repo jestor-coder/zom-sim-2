@@ -18,8 +18,8 @@ import { evaluateDanger, checkFleeProgress, isDangerClockRunning, isIndoorChaseW
 import { createAvoidState, pruneAvoid, avoid, recordFail, isAvoided, clear as clearAvoid, serializeAvoidState, restoreAvoidState } from './avoidList.js';
 import { createNeedCommitState, restoreNeedCommitState, updateNeedCommit, startNeedCommit, finishNeedCommitIfSatisfied, tryShelterIndoorConsume, getCriticalNeedKind } from './needCommit.js';
 import { createWeaponChoiceState, restoreWeaponChoiceState, resetWeaponChoiceCounters, recordFleeStart, trackFleeShelterTime, recordWeaponChoiceDecision } from './weaponChoice.js';
-import { useAntibiotics } from './infection.js';
-const SECONDS_PER_GAME_DAY = 24 * 60 * 60, INSTANT_PLANS = new Set(['drink', 'eat', 'use_bandage', 'use_antibiotics', 'look_around_scan']);
+import { useAntibiotics, clearDoorwayTile } from './infection.js';
+const SECONDS_PER_GAME_DAY = 24 * 60 * 60, INSTANT_PLANS = new Set(['drink', 'eat', 'use_bandage', 'use_medkit', 'use_antibiotics', 'look_around_scan']);
 function resolveBrainConfig(config) {
   const b = config?.brain || {}; const n = config?.needs || {};
   const dayReal = Number(config?.time?.dayRealSeconds) || 240;
@@ -113,7 +113,7 @@ export function createNeedsBrain(botIndex = 0) {
       if (state.sweep) cancelBuildingSweep(body, state);
       else if (state.goal.plan !== 'shelter_wait') state.resumableStep = { ...state.goal };
     }
-    if (tier === 1 && prevTier !== null && prevTier >= 2 && state.goal?.targetId) avoid(state, state.goal.targetId, 'fled', state.gameTimeSec, { config, botLog, botId: body.id, world });
+    if (tier === 1 && prevTier !== null && prevTier >= 2) { if (state.goal?.targetId) avoid(state, state.goal.targetId, 'fled', state.gameTimeSec, { config, botLog, botId: body.id, world }); if (state.goal?.name === 'cureInfection' && state.goal?.buildingId) avoid(state, state.goal.buildingId, 'fled', state.gameTimeSec, { config, botLog, botId: body.id, world }); }
     const prevActiveTier = state.lastActiveTier;
     const inPlace = INSTANT_PLANS.has(picked.plan) || picked.plan === 'fight' || picked.plan === 'rest_here' || picked.plan === 'hide_here' || picked.plan === 'shelter_wait' || picked.plan === 'helipad_wait';
     const destIp = inPlace ? null : (picked.plan === 'explore' ? (picked.ip || pickExploreTile(body, world, rng, cfg, visitedSet, isBlacklisted, Boolean(picked.preferBuildings), state, config)) : picked.ip);
@@ -125,9 +125,10 @@ export function createNeedsBrain(botIndex = 0) {
     if (picked.name === 'flee') { state.lastFleeGameSec = state.gameTimeSec; recordFleeStart(state, state.gameTimeSec, config); state.fleeMoveRealSec = 0; state.fleeSameTileRealSec = 0; state.fleeBestDist = null; state.fleeBestGoalDist = null; }
     if (picked.isWoodGuess) { const d = Math.max(1, Math.floor(Number(world.getTime?.()?.day ?? 1))); if (state.woodGuessDay !== d) { state.woodGuessDay = d; state.woodGuessCount = 0; } state.woodGuessCount += 1; }
     state.rethinkTimer = cfg.rethinkEveryGameSec;
-    if (picked.plan === 'drink' || picked.plan === 'eat' || picked.plan === 'use_bandage' || picked.plan === 'use_antibiotics') {
-      const v = picked.plan === 'use_bandage' ? 'useBandage' : (picked.plan === 'use_antibiotics' ? 'useAntibiotics' : picked.plan);
-      const res = v === 'drink' ? drink(body, world, config) : (v === 'eat' ? eat(body, world, config) : (v === 'useAntibiotics' ? useAntibiotics(body, world, config, { botLog }) : useBandage(body, world, config)));
+    if (picked.plan === 'drink' || picked.plan === 'eat' || picked.plan === 'use_bandage' || picked.plan === 'use_medkit' || picked.plan === 'use_antibiotics') {
+      const v = picked.plan === 'use_bandage' ? 'useBandage' : (picked.plan === 'use_medkit' ? 'useMedkit' : (picked.plan === 'use_antibiotics' ? 'useAntibiotics' : picked.plan));
+      const useMk = () => (body.removeItem('medkit', 1).ok ? { ok: true, reason: 'medkit', hp: (body.hp = Math.min(body.maxHp, body.hp + 60)) } : { ok: false, reason: 'no_medkit' });
+      const res = v === 'drink' ? drink(body, world, config) : (v === 'eat' ? eat(body, world, config) : (v === 'useAntibiotics' ? useAntibiotics(body, world, config, { botLog }) : (v === 'useMedkit' ? useMk() : useBandage(body, world, config))));
       if (res.ok && (v === 'drink' || v === 'eat')) { state.lastEatDrinkHarvestSec = state.gameTimeSec; finishNeedCommitIfSatisfied(state, body, world, botLog, config); }
       if (botLog && v !== 'useAntibiotics') botLog.record(world.getTime(), body.id, v, 'self', res);
       clearGoal(body); state.goal = { ...picked, tier, ip: null }; return;
@@ -256,7 +257,7 @@ export function createNeedsBrain(botIndex = 0) {
     }
     const curTier = inferGoalTier(state.goal);
     if ((danger.inDanger && !nc.suppressDanger && (curTier === null || curTier > 1 || (state.goal?.name === 'flee' && hasUsableWeapon(body, config)))) || nc.broke || nc.unblocked) state.rethinkTimer = 0;
-    else if ((curTier === 5 || state.step === 'hiding') && (body.hunger <= cfg.criticalAt || body.thirst <= cfg.criticalAt || (body.hp <= lc.hpCriticalAt && body.hasItem('bandage', 1)))) state.rethinkTimer = 0;
+    else if ((curTier === 5 || state.step === 'hiding') && (body.hunger <= cfg.criticalAt || body.thirst <= cfg.criticalAt || (body.infected && state.goal?.name !== 'cureInfection') || (body.hp <= lc.hpCriticalAt && (body.hasItem('bandage', 1) || body.hasItem('medkit', 1))))) state.rethinkTimer = 0;
     else if ((curTier === 2 || curTier === 4) && (((state.goal?.name === 'drinkWater' || state.goal?.need === 'thirst') && body.thirst > cfg.lowAt) || ((state.goal?.name === 'eatFood' || state.goal?.need === 'hunger') && body.hunger > cfg.lowAt) || ((state.goal?.name === 'heal' || state.goal?.need === 'hp') && body.hp >= lc.hpLowAt))) clearGoal(body);
     if (state.step === 'chat_resume_walk' && state.goal?.plan === 'chat_resume_walk') {
       if (danger.inDanger || body.hunger <= cfg.criticalAt || body.thirst <= cfg.criticalAt || (body.hp <= lc.hpCriticalAt && (body.hasItem('bandage', 1) || body.hasItem('medkit', 1)))) { clearGoal(body); }
@@ -303,13 +304,14 @@ export function createNeedsBrain(botIndex = 0) {
     else if (state.step === 'chopping') executeChoppingStep(state, body, world, stepGameSec, ctx, cfg, helpers);
     else if (state.step === 'building') executeBuildingStep(state, body, world, stepGameSec, ctx, cfg, helpers);
     else if (state.step === 'hiding') executeHidingStep(state, body, world, cur, botLog, config, cfg);
-    else if (state.step === 'sheltering') { body.running = false; body.currentAction = { type: 'idle', sheltering: true, targetId: state.goal?.targetId || null }; }
+    else if (state.step === 'sheltering') { clearDoorwayTile(body, world, { botIndex: state.botIndex, includeDoorPad: true }); body.running = false; body.currentAction = { type: 'idle', sheltering: true, targetId: state.goal?.targetId || null }; }
     else if (state.step === 'resting') {
-      body.running = false; body.currentAction = { type: 'idle', resting: true, targetId: state.goal?.targetId || null };
+      clearDoorwayTile(body, world, { botIndex: state.botIndex, includeDoorPad: true }); body.running = false; body.currentAction = { type: 'idle', resting: true, targetId: state.goal?.targetId || null };
       if (indoorsBldgId) tryDepositHomeStash(body, world, indoorsBldgId, botLog);
-      const res = rest(body, stepGameSec, config, { indoors: Boolean(indoorsBldgId) });
+      const res = rest(body, stepGameSec, config, { indoors: Boolean(indoorsBldgId), recoverHp: state.goal?.need === 'injury' });
       if (res.done || !res.ok) { if (botLog) botLog.record(world.getTime(), body.id, 'rest', state.goal?.targetId || 'shelter', res); clearGoal(body); }
     } else if (state.step === 'moving') { executeMovingStep(state, body, world, dt, stepGameSec, botLog, config, cfg, helpers); finishNeedCommitIfSatisfied(state, body, world, botLog, config); }
+    if (state.step === 'idle') clearDoorwayTile(body, world, { botIndex: state.botIndex, includeDoorPad: true });
     ensureT1Active(body, world, rng, botLog, config, cfg, danger, nc);
   }
   function getGoal() { return state.goal ? { tier: inferGoalTier(state.goal), name: state.goal.name, plan: state.goal.plan || null, score: Math.round(state.goal.score), targetId: state.goal.targetId || null, need: state.goal.need, needVal: state.goal.needVal } : null; }

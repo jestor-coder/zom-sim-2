@@ -1,5 +1,5 @@
 import { classifyDeathCause } from '../debug/deathTag.js';
-import { tickInfection, dropCorpseLoot } from './infection.js';
+import { tickInfection, dropCorpseLoot, clearDoorwayTile } from './infection.js';
 
 // === SURVIVOR_NEEDS ===
 // Pure survivor needs simulation scaled by game seconds (0..100 scale).
@@ -120,7 +120,7 @@ export function tickNeeds(body, gameSec, config = null, botLog = null, stamp = n
       const causeTag = classifyDeathCause(dc, config);
       const dLine = `[death] ${body.id} ${stTxt} by ${body.deathCause} at (${Math.round(body.x ?? 0)},${Math.round(body.z ?? 0)}) goal=${dc?.goal || 'idle'} tier=${dc?.tier ?? '-'} project=${dc?.project || '-'} lastSeenZombieSecAgo=${dc?.lastSeenZombieSecAgo ?? 'none'} cause=${causeTag}`;
       body.deathDiagLine = dLine;
-      if (opts?.world) dropCorpseLoot(body, opts.world, botLog);
+      if (opts?.world) { clearDoorwayTile(body, opts.world, { isCorpse: true }); dropCorpseLoot(body, opts.world, botLog); }
       if (botLog) botLog.record(stamp, body.id, 'death', body.deathCause, { ok: true, reason: body.deathCause, deathDiag: dLine });
     }
   }

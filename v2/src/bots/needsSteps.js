@@ -9,7 +9,7 @@ import { getTargetIp, canCloseDoor, isHideSafeToBreak } from './targetFinders.js
 import { resolveDangerConfig } from './dangerModel.js';
 import { avoid } from './avoidList.js';
 import { attack, shouldThrowGrenade, throwGrenade } from './combat.js';
-import { notifyHighlightPickup } from '../record/highlights.js'; import { executeSearchAntibioticsArrival } from './infection.js';
+import { notifyHighlightPickup } from '../record/highlights.js'; import { executeSearchAntibioticsArrival, clearDoorwayTile } from './infection.js';
 export function tryCloseDoorSafe(body, world, doorId, botLog) {
   if (!doorId) return false;
   { const t = world.getTime(); if ((body.doorCloseWaitUntil?.[doorId] ?? 0) > t.day * 24 + t.hourFloat) return false; } // still waiting after a blocked close
@@ -135,8 +135,8 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
   }
   if (g.plan === 'flee_shelter' || g.plan === 'hide_close') { if (g.doorId && !ensureInsideDoorCentre(state, body, world, g.doorId) && body.path.length) return;
     if (g.doorId && tryCloseDoorSafe(body, world, g.doorId, botLog) && recordSuccess) recordSuccess(g.doorId);
-    state.step = 'hiding'; state.goal.name = 'hide'; state.goal.plan = 'hide_here'; state.goal.tier = 1; state.rethinkTimer = 0;
-    body.clearPath(); body.currentAction = { type: 'idle', hiding: true, targetId: g.targetId }; return;
+    clearDoorwayTile(body, world, { botIndex: state.botIndex, includeDoorPad: true, stepDeeperDoorId: g.doorId });
+    state.step = 'hiding'; state.goal.name = 'hide'; state.goal.plan = 'hide_here'; state.goal.tier = 1; state.rethinkTimer = 0; body.clearPath(); body.currentAction = { type: 'idle', hiding: true, targetId: g.targetId }; return;
   }
   if (g.plan === 'hide_barricade') { if (g.doorId && body.countItem('wood') >= cfg.barricadeWood) {
       const bRes = barricadeDoor(body, world, g.doorId); if (botLog) botLog.record(world.getTime(), body.id, 'barricadeDoor', g.doorId, bRes);
@@ -167,7 +167,7 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
   if (g.plan === 'fill_stock') { ensureWaterSlot(body, world, botLog, config); const fs = fillAllBottles(body, world, g.targetId, Math.max(1, resolveValuesConfig(config).waterCarryMax), botLog); dropExcessEmptyBottles(body, world, config, botLog); if (fs.ok && recordSuccess) recordSuccess(g.targetId); clearGoal(body); return; }
   if (g.plan === 'build_fence' || g.plan === 'upgrade_fence') { const fCfg = resolveFenceConfig(config); state.step = 'building'; state.buildTimerSec = fCfg.buildSec[g.material || 'wood'] || fCfg.buildSec.wood; body.clearPath(); if (g.fenceTile) { const c = world.tileToWorldCenter(g.fenceTile.tx, g.fenceTile.tz); body.facePoint(c.x, c.z); } body.currentAction = { type: 'barricade', targetId: g.fenceKey || null }; return; }
   if (g.plan === 'enter_rest') { if (g.doorId && !ensureInsideDoorCentre(state, body, world, g.doorId)) return;
-    tryCloseDoorSafe(body, world, g.doorId, botLog);
+    tryCloseDoorSafe(body, world, g.doorId, botLog); clearDoorwayTile(body, world, { botIndex: state.botIndex, includeDoorPad: true, stepDeeperDoorId: g.doorId });
     state.step = 'resting'; body.clearPath(); body.currentAction = { type: 'idle', resting: true, targetId: g.targetId }; return;
   }
   if (g.plan === 'enter_shelter' || g.plan === 'close_shelter_door') {
@@ -179,6 +179,7 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     if (g.doorId) {
       if (tryCloseDoorSafe(body, world, g.doorId, botLog)) { if (recordSuccess) { recordSuccess(g.doorId); recordSuccess(`close:${g.doorId}`); } }
       else if (g.plan === 'close_shelter_door' && !isClosedDoor(world.getObject(g.doorId))) avoid(state, `close:${g.doorId}`, 'failed', state.gameTimeSec, avoidOpts);
+      clearDoorwayTile(body, world, { botIndex: state.botIndex, includeDoorPad: true, stepDeeperDoorId: g.doorId });
     }
     clearGoal(body); return;
   }
@@ -363,7 +364,7 @@ export function executeBuildingStep(state, body, world, stepGameSec, ctx, cfg, h
   clearGoal(body);
 }
 export function executeHidingStep(state, body, world, cur, botLog, config, cfg) {
-  body.running = false; body.currentAction = { type: 'idle', hiding: true, targetId: state.goal?.targetId || null };
+  clearDoorwayTile(body, world, { botIndex: state.botIndex, includeDoorPad: true }); body.running = false; body.currentAction = { type: 'idle', hiding: true, targetId: state.goal?.targetId || null };
   if ((body.thirst <= cfg.hideBreakNeedAt || body.hunger <= cfg.hideBreakNeedAt) && isHideSafeToBreak(body, world, cfg, state.gameTimeSec, config)) state.rethinkTimer = 0;
 }
 export function executeMovingStep(state, body, world, dt, stepGameSec, botLog, config, cfg, helpers) {

@@ -21,7 +21,8 @@ export function rest(body, gameSec, config = null, opts = null) {
     const maxHp = Math.max(1, Number(body.maxHp ?? 100));
     body.hp = Math.min(maxHp, Math.max(0, Number(body.hp ?? maxHp)) + (healRate * sec) / 3600);
   }
-  const done = body.energy >= restUntil || body.energy >= 100;
+  const recTarget = Math.min(Number(body.maxHp ?? 100), Number(opts?.recoverHpUntil ?? 45));
+  const done = opts?.recoverHp ? (body.hp >= recTarget || Boolean(body.infected) || Number(body.hunger ?? 0) <= 40 || Number(body.thirst ?? 0) <= 40) : (body.energy >= restUntil || body.energy >= 100);
   return {
     ok: true,
     reason: done ? 'rested' : 'resting',
@@ -30,3 +31,4 @@ export function rest(body, gameSec, config = null, opts = null) {
     done,
   };
 }
+

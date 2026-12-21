@@ -51,6 +51,69 @@ export function getInfectionHoursLeft(body, config = null) {
   return Math.max(0.1, Math.round((remPct / 100) * cfg.turnHours * 10) / 10);
 }
 
+export function isTileADoor(world, tx, tz) {
+  if (!world || typeof world.objectsWith !== 'function') return false;
+  for (const d of world.objectsWith(TAGS.DOOR)) {
+    if (d && d.kind === 'door' && d.tx === tx && d.tz === tz) return true;
+  }
+  return false;
+}
+
+// Moves a corpse or stationary survivor off any doorway tile (and door-close margin pad) onto a clear free tile.
+export function clearDoorwayTile(body, world, { isCorpse = false, botIndex = 0, includeDoorPad = false, stepDeeperDoorId = null } = {}) {
+  if (!body || !world || typeof world.objectsWith !== 'function') return false;
+  const bt = typeof body.getTile === 'function' ? body.getTile(world) : world.worldToTile(body.x, body.z);
+  const ts = world.getMapInfo?.()?.tileSizeM || 2;
+  const pad = Math.max(0.15, Number(body.radiusM ?? 0.35)) + 0.2;
+  const doors = world.objectsWith(TAGS.DOOR).filter((o) => o && o.kind === 'door');
+  const hitDoor = doors.find((d) => {
+    if (d.tx === bt.tx && d.tz === bt.tz) return true;
+    if (stepDeeperDoorId && d.id === stepDeeperDoorId && d.props?.insideTile && d.props.insideTile.tx === bt.tx && d.props.insideTile.tz === bt.tz) return true;
+    if (!includeDoorPad && !isCorpse) return false;
+    if (!isCorpse && d.props?.state !== 'intact') return false;
+    const minX = d.tx * ts, maxX = (d.tx + 1) * ts, minZ = d.tz * ts, maxZ = (d.tz + 1) * ts;
+    return body.x >= minX - pad && body.x <= maxX + pad && body.z >= minZ - pad && body.z <= maxZ + pad;
+  });
+  if (!hitDoor) return false;
+
+  const doorKeys = new Set(doors.map((d) => `${d.tx},${d.tz}`));
+  const bObj = hitDoor.props?.buildingId ? world.getObject(hitDoor.props.buildingId) : null;
+  const fp = bObj?.footprint || null;
+  const clearOfDoors = (tx, tz) => {
+    if (doorKeys.has(`${tx},${tz}`) || !world.inBounds(tx, tz) || !world.isWalkable(tx, tz)) return false;
+    const c = world.tileToWorldCenter(tx, tz);
+    if (typeof world.isCircleClear === 'function' && !world.isCircleClear(c.x, c.z, Number(body.radiusM ?? 0.35))) return false;
+    for (const d of doors) {
+      const minX = d.tx * ts, maxX = (d.tx + 1) * ts, minZ = d.tz * ts, maxZ = (d.tz + 1) * ts;
+      if (c.x >= minX - pad && c.x <= maxX + pad && c.z >= minZ - pad && c.z <= maxZ + pad) return false;
+    }
+    return true;
+  };
+  const deepCands = []; const fallbackCands = [];
+  if (fp) {
+    for (let tz = fp.tz + 1; tz < fp.tz + fp.d - 1; tz += 1) {
+      for (let tx = fp.tx + 1; tx < fp.tx + fp.w - 1; tx += 1) {
+        if (!clearOfDoors(tx, tz)) continue;
+        const dDoor = Math.abs(tx - hitDoor.tx) + Math.abs(tz - hitDoor.tz);
+        (dDoor >= 2 ? deepCands : fallbackCands).push({ tx, tz, d: dDoor });
+      }
+    }
+  }
+  for (let r = 1; r <= 2 && !deepCands.length && !fallbackCands.length; r += 1) {
+    for (let dz = -r; dz <= r; dz += 1) for (let dx = -r; dx <= r; dx += 1) {
+      const tx = hitDoor.tx + dx, tz = hitDoor.tz + dz;
+      if (clearOfDoors(tx, tz)) fallbackCands.push({ tx, tz, d: Math.abs(dx) + Math.abs(dz) });
+    }
+  }
+  const pool = deepCands.length ? deepCands : fallbackCands;
+  if (!pool.length) return false;
+  pool.sort((a, b) => a.d - b.d || (a.tx - b.tx) || (a.tz - b.tz));
+  const pick = pool[Math.abs(Math.floor(Number(botIndex) || 0)) % Math.min(4, pool.length)];
+  const dest = world.tileToWorldCenter(pick.tx, pick.tz);
+  body.x = dest.x; body.z = dest.z;
+  return true;
+}
+
 // Drops a fallen survivor's inventory as a recoverable floor_drop so teammates can claim guns/meds.
 export function dropCorpseLoot(body, world, botLog = null) {
   if (!body || !world || typeof body.getInventory !== 'function') return 0;
@@ -95,7 +158,7 @@ export function turnSurvivorIntoZombie(body, { world = null, config = null, botL
   body.deathCause = 'turned';
   body.running = false;
   if (typeof body.clearPath === 'function') body.clearPath();
-  if (world) dropCorpseLoot(body, world, botLog);
+  if (world) { clearDoorwayTile(body, world, { isCorpse: true }); dropCorpseLoot(body, world, botLog); }
   body.currentAction = { type: 'death' };
   const stTxt = formatClockStamp(tNow);
   const dLine = `[death] ${body.id} ${stTxt} by turned (${reason}) at (${Math.round(body.x ?? 0)},${Math.round(body.z ?? 0)})`;
@@ -185,7 +248,18 @@ export function findAntibioticsTarget(body, world, curTile, isBlk = null, state 
   const nowSec = Number(state?.gameTimeSec ?? 0);
   const skipped = (id) => Boolean(!id || isAvoided(state, id, nowSec) || (typeof isBlk === 'function' && isBlk(id)));
 
-  // 1. Known lootable container in memory that holds antibiotics
+  // 1. Maple House team_stash first (if home known, reachable, unguarded, holds antibiotics)
+  const home = world.objectsWith(TAGS.HOME_BASE)[0];
+  if (home && (!body.memory || body.memory.knows(home.id))) {
+    const stash = world.objectsWith(TAGS.LOOTABLE).find((o) => o.props?.buildingId === home.id && (o.tags?.includes('team_stash') || o.props?.furnitureType === 'team_stash') && !o.props?.locked && !skipped(o.id) && Array.isArray(o.props?.contents) && o.props.contents.some((c) => c.item === 'antibiotics' && c.qty > 0));
+    const sip = stash ? getTargetIp(world, stash.id, ['search']) : null;
+    if (stash && sip && (indoorsBldgId === home.id || !isGuardedByZombie(body, world, sip, nowSec, config).guarded) && isReachable(world, curTile, sip)) {
+      if (body.memory && !body.memory.knows(stash.id)) body.memory.seed({ id: stash.id, kind: 'team_stash', x: Number(stash.pose?.x) || 0, z: Number(stash.pose?.z) || 0, buildingId: home.id, state: 'has_loot', lootable: true, seenAt: nowSec });
+      return { id: stash.id, buildingId: home.id, ip: sip, plan: 'search_antibiotics' };
+    }
+  }
+
+  // 2. Known lootable container in memory holding antibiotics (skip avoided & guarded/pack-blocked)
   const knownConts = [];
   if (body.memory) {
     for (const e of body.memory.recall(null, body)) {
@@ -194,32 +268,19 @@ export function findAntibioticsTarget(body, world, curTile, isBlk = null, state 
       const obj = world.getObject(e.id);
       if (!obj || !obj.tags?.includes(TAGS.LOOTABLE) || obj.props?.locked === true) continue;
       const ip = getTargetIp(world, e.id, ['search']);
-      if (ip && isReachable(world, curTile, ip)) {
-        knownConts.push({ id: e.id, ip, plan: 'search_antibiotics', dist: Math.hypot((Number(e.x) || 0) - body.x, (Number(e.z) || 0) - body.z) });
+      if (ip && !isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) {
+        knownConts.push({ id: e.id, buildingId: obj.props?.buildingId || null, ip, plan: 'search_antibiotics', dist: Math.hypot((Number(e.x) || 0) - body.x, (Number(e.z) || 0) - body.z) });
       }
     }
   }
-  const home = world.objectsWith(TAGS.HOME_BASE)[0];
-  if (home && (!body.memory || body.memory.knows(home.id))) {
-    const stash = world.objectsWith(TAGS.LOOTABLE).find((o) => o.props?.buildingId === home.id && (o.tags?.includes('team_stash') || o.props?.furnitureType === 'team_stash') && !o.props?.locked && !skipped(o.id) && Array.isArray(o.props?.contents) && o.props.contents.some((c) => c.item === 'antibiotics' && c.qty > 0));
-    const sip = stash ? getTargetIp(world, stash.id, ['search']) : null;
-    if (stash && sip && isReachable(world, curTile, sip)) {
-      if (body.memory && !body.memory.knows(stash.id)) body.memory.seed({ id: stash.id, kind: 'team_stash', x: Number(stash.pose?.x) || 0, z: Number(stash.pose?.z) || 0, buildingId: home.id, state: 'has_loot', lootable: true, seenAt: nowSec });
-      knownConts.push({ id: stash.id, ip: sip, plan: 'search_antibiotics', dist: Math.hypot((Number(stash.pose?.x) || 0) - body.x, (Number(stash.pose?.z) || 0) - body.z) });
-    }
-  }
-  if (knownConts.length) {
-    knownConts.sort((a, b) => a.dist - b.dist);
-    return knownConts[0];
-  }
+  if (knownConts.length) { knownConts.sort((a, b) => a.dist - b.dist); return knownConts[0]; }
 
-  // 2. Nearest reachable unswept medical building (pharmacy & hospital ONLY — never houses)
-  const bldgs = [];
+  // 3. Nearest reachable unswept medical building (pharmacy & hospital); fallback to unguarded avoided if chased off both
+  const bldgs = []; const retryBldgs = [];
   for (const b of world.objectsWith(TAGS.BUILDING)) {
-    if (!b || !b.id || b.props?.locked === true || !MED_BLDG_RE.test(b.id)) continue;
-    if (skipped(b.id) || isBuildingSwept(body, state, b.id)) continue;
-    if (indoorsBldgId === b.id) {
-      // Search next unsearched container inside this medical building
+    if (!b || !b.id || b.props?.locked === true || !MED_BLDG_RE.test(b.id) || isBuildingSwept(body, state, b.id)) continue;
+    const isSkip = skipped(b.id);
+    if (!isSkip && indoorsBldgId === b.id) {
       for (const o of world.objectsWith(TAGS.LOOTABLE)) {
         if (o.props?.buildingId !== b.id || o.props?.locked === true || skipped(o.id)) continue;
         const mem = body.memory?.get?.(o.id);
@@ -227,29 +288,34 @@ export function findAntibioticsTarget(body, world, curTile, isBlk = null, state 
         const ip = getTargetIp(world, o.id, ['search']);
         if (ip && isReachable(world, curTile, ip)) {
           if (body.memory && !body.memory.knows(o.id)) body.memory.seed({ id: o.id, kind: o.kind || 'cupboard', x: Number(o.pose?.x) || 0, z: Number(o.pose?.z) || 0, buildingId: b.id, state: 'has_loot', lootable: true, seenAt: nowSec });
-          return { id: o.id, ip, plan: 'search_antibiotics' };
+          return { id: o.id, buildingId: b.id, ip, plan: 'search_antibiotics' };
         }
       }
       markBuildingSwept(body, state, b.id, nowSec);
       continue;
     }
+    let bestDoor = null;
     for (const d of (b.props?.doors || [])) {
       if (d.locked || !d.insideTile) continue;
       const dObj = d.id ? world.getObject(d.id) : null;
       if (dObj && (dObj.props?.locked || dObj.props?.state === 'barricaded' || dObj.props?.boarded)) continue;
       const ip = { tx: d.insideTile.tx, tz: d.insideTile.tz };
       if (!isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) {
-        if (body.memory && !body.memory.knows(b.id)) {
-          body.memory.seed({ id: b.id, kind: 'building', x: Number(b.pose?.x) || 0, z: Number(b.pose?.z) || 0, state: 'unvisited', swept: false, seenAt: 0, localKnowledge: true });
-        }
-        bldgs.push({ id: b.id, ip, plan: 'antibiotics_enter', dist: Math.hypot((Number(b.pose?.x) || 0) - body.x, (Number(b.pose?.z) || 0) - body.z) });
-        break;
+        const dp = world.tileToWorldCenter(ip.tx, ip.tz);
+        const dist = Math.hypot(dp.x - body.x, dp.z - body.z);
+        if (!bestDoor || dist < bestDoor.dist) bestDoor = { ip, dist };
       }
     }
+    if (!bestDoor) continue;
+    if (body.memory && !body.memory.knows(b.id)) {
+      body.memory.seed({ id: b.id, kind: 'building', x: Number(b.pose?.x) || 0, z: Number(b.pose?.z) || 0, state: 'unvisited', swept: false, seenAt: 0, localKnowledge: true });
+    }
+    const rec = { id: b.id, buildingId: b.id, ip: bestDoor.ip, plan: 'antibiotics_enter', dist: bestDoor.dist, until: Number(state?.avoidList?.entries?.[b.id]?.until ?? 0) };
+    (isSkip ? retryBldgs : bldgs).push(rec);
   }
-  if (!bldgs.length) return null;
-  bldgs.sort((a, b) => a.dist - b.dist);
-  return bldgs[0];
+  if (bldgs.length) { bldgs.sort((a, b) => a.dist - b.dist); return bldgs[0]; }
+  if (retryBldgs.length) { retryBldgs.sort((a, b) => a.until - b.until || a.dist - b.dist); return retryBldgs[0]; }
+  return null;
 }
 
 export function executeSearchAntibioticsArrival(state, body, world, botLog, config, cfg, helpers, makeRoomFn) {

@@ -10,7 +10,7 @@ import { ZOMBIE_MODEL_KEYS } from '../assets/manifest.js';
 import { createCachedPerception } from '../bots/perceptionCache.js';
 import { registerZombieLookup } from '../bots/combat.js';
 import { formatClockStamp } from '../bots/botLog.js';
-import { registerInfectionHooks } from '../bots/infection.js';
+import { registerInfectionHooks, isTileADoor } from '../bots/infection.js';
 import { createZombieBody, ZOMBIE_STATES } from './zombieBody.js';
 import { createZombieBrain } from './zombieBrain.js';
 import { resolveWavesConfig, planWave } from './waves.js';
@@ -234,16 +234,16 @@ export function createZombieManager(
     const modelKey = ZOMBIE_MODEL_KEYS[(num - 1) % ZOMBIE_MODEL_KEYS.length];
     let sx = Number(bot.x) || 0, sz = Number(bot.z) || 0;
     const bt = world.worldToTile ? world.worldToTile(sx, sz) : null;
-    if (bt && (!world.isWalkable(bt.tx, bt.tz, { mode: 'zombie' }) || (typeof world.isCircleClear === 'function' && !world.isCircleClear(sx, sz, 0.35)))) {
-      outer: for (let r = 1; r <= 2; r += 1) for (let dz = -r; dz <= r; dz += 1) for (let dx = -r; dx <= r; dx += 1) {
+    if (bt && (isTileADoor(world, bt.tx, bt.tz) || !world.isWalkable(bt.tx, bt.tz, { mode: 'zombie' }) || (typeof world.isCircleClear === 'function' && !world.isCircleClear(sx, sz, 0.35)))) {
+      outer: for (let r = 1; r <= 3; r += 1) for (let dz = -r; dz <= r; dz += 1) for (let dx = -r; dx <= r; dx += 1) {
         const nx = bt.tx + dx, nz = bt.tz + dz;
-        if (!world.inBounds(nx, nz) || !world.isWalkable(nx, nz, { mode: 'zombie' })) continue;
+        if (!world.inBounds(nx, nz) || isTileADoor(world, nx, nz) || !world.isWalkable(nx, nz, { mode: 'zombie' })) continue;
         const c = world.tileToWorldCenter(nx, nz);
         if (typeof world.isCircleClear !== 'function' || world.isCircleClear(c.x, c.z, 0.35)) { sx = c.x; sz = c.z; break outer; }
       }
     }
     const body = createZombieBody({
-      id: `zombie${num}`, modelKey, x: sx, z: sz,
+      id: `zombie${num}`, modelKey, x: sx, z: sz, headsToBase: false, baseTarget: null,
       facing: Number(bot.facing) || 0, config, wave: waveCount, spawnedAtSec: nowSec, spawnedStamp: stamp,
     });
     body.turnedFromBotId = bot.id; body.turnedFromName = bot.name || bot.id;
@@ -267,9 +267,10 @@ export function createZombieManager(
     checkNightWave(survivors);
     if (!zombies.length) return;
     const perc = cachedPerc || world;
+    const liveBodies = getZombies();
     for (let s = 0; s < steps; s += 1) {
       for (const entry of zombies) {
-        entry.brain.tick(entry.body, world, clampedDt, { survivors, perc, rng: zRng, botLog, config });
+        entry.brain.tick(entry.body, world, clampedDt, { survivors, zombies: liveBodies, perc, rng: zRng, botLog, config });
       }
     }
   }
@@ -346,4 +347,5 @@ export function createZombieManager(
     getSnapshot, loadSnapshot, serialize: getSnapshot, restore: loadSnapshot, dispose,
   };
 }
+
 

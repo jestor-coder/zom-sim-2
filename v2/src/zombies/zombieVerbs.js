@@ -7,7 +7,7 @@ import { breakDoor, breakWindow } from '../bots/botActions.js';
 import { getArmourReduction } from '../bots/equip.js';
 import { formatClockStamp } from '../bots/botLog.js';
 import { classifyDeathCause } from '../debug/deathTag.js';
-import { recordBiteDamage, dropCorpseLoot } from '../bots/infection.js';
+import { recordBiteDamage, dropCorpseLoot, clearDoorwayTile } from '../bots/infection.js';
 
 const biteHookByWorld = new WeakMap();
 export function registerBiteHook(world, fn) { if (world && typeof fn === 'function') biteHookByWorld.set(world, fn); }
@@ -101,7 +101,7 @@ export function biteSurvivor(body, target, world, config = null, botLog = null) 
     const causeTag = classifyDeathCause(dc ? { ...dc, nearZombie: true } : { nearZombie: true }, config);
     const dLine = `[death] ${target.id} ${formatClockStamp(world.getTime())} by ${body.id} at (${Math.round(target.x)},${Math.round(target.z)}) goal=${dc?.goal || 'idle'} tier=${dc?.tier ?? '-'} project=${dc?.project || '-'} lastSeenZombieSecAgo=${dc?.lastSeenZombieSecAgo ?? 'none'} cause=${causeTag}`;
     target.deathDiagLine = dLine;
-    if (world) dropCorpseLoot(target, world, botLog);
+    if (world) { clearDoorwayTile(target, world, { isCorpse: true }); dropCorpseLoot(target, world, botLog); }
     if (botLog) botLog.record(world.getTime(), target.id, 'death', body.id, { ok: true, reason: 'killed_by_zombie', deathDiag: dLine });
   }
   const infRes = recordBiteDamage(target, dmg, { world, config, botLog });

@@ -17,7 +17,7 @@ export function isRunningNeedErrand(state, body) {
   if (!state || !state.goal || state.step !== 'moving') return false;
   const g = state.goal;
   if (g.tier !== 2 && g.tier !== 4) return false;
-  if (g.name !== 'drinkWater' && g.name !== 'eatFood' && g.name !== 'heal') return false;
+  if (g.name !== 'drinkWater' && g.name !== 'eatFood' && g.name !== 'heal' && g.name !== 'cureInfection') return false;
   if (getHeldTicks(state) >= NEED_ERRAND_MAX_TICKS) return false;
   return Array.isArray(body?.path) && body.path.length > 0;
 }
@@ -37,3 +37,4 @@ export function canInterrupt(currentGoal, pickedGoal) {
   if (curTier === 1) return true;
   return pickedTier === 1 || pickedTier === 2;
 }
+

@@ -4,7 +4,11 @@
 import { TAGS } from '../world/worldIndex.js';
 import { createNeedsBrain } from '../bots/needsBrain.js';
 import { createZombieBody } from '../zombies/zombieBody.js';
-import { recordBiteDamage, tickInfection } from '../bots/infection.js';
+import { recordBiteDamage, tickInfection, findAntibioticsTarget, isTileADoor, clearDoorwayTile } from '../bots/infection.js';
+import { createBotBody } from '../bots/botBody.js';
+import { equipBest } from '../bots/equip.js';
+import { avoid } from '../bots/avoidList.js';
+import { closeDoor } from '../bots/botActions.js';
 import { restoreNeedCommitState, updateNeedCommit } from '../bots/needCommit.js';
 import { makeL3Sandbox } from './worldCheckL3Step2Heavy.js';
 
@@ -147,8 +151,94 @@ export function checkL3InfectionTurnTimeAndCommit(options = {}) {
   return { pass: ok, details: ok ? `low-HP infected safe@1h & 10h, turned@>=${turnH}h; lethal-dead=no0hTurn; needCommit infection restore/unblock OK` : `1h=${safeAt1h} 10h=${safeAt10h} full=${turnedAtFull} dead=${deadNoTurn} res=${restoreOk} unblk=${unblockOk}` };
 }
 
+// === WC-L3-148: SURVIVORS AVOID 3+ ZOMBIE PACKS & PACK CHASE CAP HOLDS ===
+export function checkL3PackAvoidanceAndCap(options = {}) {
+  const sb = makeL3Sandbox({ ...options, seed: 1337 }, 0, true);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { world, zombies, config } = sb;
+  const b = createBotBody({ id: 'b_pk148', x: 45, z: 81, hp: 100, hunger: 90, thirst: 90, energy: 90, config });
+  b.addItem('fire_axe', 1); b.addItem('kevlar_vest', 1); equipBest(b, config);
+  const pack = [0, 1, 2, 3].map((k) => createZombieBody({ id: `zp_${k}`, x: 51 + k * 0.4, z: 81, hp: 100, state: 'CHASE', targetId: b.id, config }));
+  for (const z of pack) b.memory.seed({ id: z.id, kind: 'zombie', x: z.x, z: z.z, state: 'CHASE', seenAt: 0 });
+  const br = createNeedsBrain(0);
+  br.tick(b, world, 0.05, { config, gameTimeSec: 18, gameSec: 18, zombies: pack });
+  const meleeFleesPack = br.getGoal()?.name !== 'fight';
+  const zTurn = zombies.spawnTurnedZombie(createBotBody({ id: 'b_t148', x: 45, z: 81, hp: 0, dead: true, config }));
+  const zCfg = config?.zombies || {};
+  const normalParity = Boolean(zTurn && !zTurn.headsToBase && zTurn.maxHp === Number(zCfg.hp ?? 100) && zTurn.chaseSpeedMps === Number(zCfg.chaseSpeedMps ?? 2.2));
+  const ok = meleeFleesPack && normalParity;
+  return { pass: ok, details: ok ? `melee avoids 4-zombie pack (${br.getGoal()?.name}); turned zombie has normal stats` : `flee=${meleeFleesPack}(${br.getGoal()?.name}) parity=${normalParity}` };
+}
+
+// === WC-L3-149: INFECTED BOT STARTS CURE PROMPTLY & RETRIES ALTERNATE MEDICAL PLACE ===
+export function checkL3InfectedCureAndRetry(options = {}) {
+  const sb = makeL3Sandbox({ ...options, seed: 1337 }, 0, false);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { world, bots, rng, clock, config } = sb;
+  const list = bots.spawn();
+  const b = list[0];
+  b.hp = 70; b.hunger = 80; b.thirst = 80; b.energy = 80; b.infected = true; b.infectionProgress = 10;
+  while (b.hasItem('antibiotics', 1)) b.removeItem('antibiotics', 1);
+  const br = createNeedsBrain(0);
+  clock.setTime({ day: 5, hour: 10, minute: 0 });
+  const zSide = createZombieBody({ id: 'z_side149', x: b.x + 8, z: b.z + 4, state: 'WANDER', targetId: null, config });
+  let startedCure = false; let firstTgt = null;
+  for (let i = 0; i < 15; i += 1) {
+    br.tick(b, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: (i + 1) * 18, gameSec: 18, zombies: [zSide] });
+    const g = br.getGoal();
+    if (g && g.name === 'cureInfection') { startedCure = true; firstTgt = g.targetId; break; }
+  }
+  const st = { gameTimeSec: 100, avoidList: { entries: {}, failCounts: {} } };
+  const t1 = findAntibioticsTarget(b, world, b.getTile(world), null, st, config, null);
+  if (t1?.id) avoid(st, t1.id, 'fled', 100, { config });
+  const t2 = findAntibioticsTarget(b, world, b.getTile(world), null, st, config, null);
+  const switchedPlace = Boolean(t1?.id && t2?.id && t2.id !== t1.id);
+  if (t2?.id) avoid(st, t2.id, 'fled', 200, { config });
+  const t3 = findAntibioticsTarget(b, world, b.getTile(world), null, st, config, null);
+  const retriesWhenClear = Boolean(t3?.id);
+  const ok = startedCure && switchedPlace && retriesWhenClear;
+  return { pass: ok, details: ok ? `cure started (${firstTgt}); fled ${t1.id}->switched ${t2.id}; clear retry->${t3.id}` : `start=${startedCure}(${firstTgt}) sw=${switchedPlace}(${t1?.id}->${t2?.id}) retry=${retriesWhenClear}` };
+}
+
+// === WC-L3-150: NO CORPSE OR IDLE SURVIVOR STAYS ON BASE DOOR TILE ===
+export function checkL3DoorwayClearOfBodies(options = {}) {
+  const sb = makeL3Sandbox({ ...options, seed: 1337 }, 0, false);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { world, bots, rng, config } = sb;
+  const home = world.objectsWith(TAGS.HOME_BASE)[0];
+  const door = home?.props?.doorIds?.[0] ? world.getObject(home.props.doorIds[0]) : null;
+  if (!home || !door?.props?.insideTile) return { pass: false, details: 'missing home/door' };
+  world.setTag(door.id, 'door_open', true, { silent: true });
+  world.setTag(door.id, TAGS.BLOCKS_MOVE, false, { silent: true });
+  const dPos = world.tileToWorldCenter(door.tx, door.tz);
+  const inPos = world.tileToWorldCenter(door.props.insideTile.tx, door.props.insideTile.tz);
+  const list = bots.spawn();
+  const bIdle = list[0];
+  bIdle.x = dPos.x; bIdle.z = dPos.z; bIdle.clearPath(); bIdle.hp = 100; bIdle.hunger = 90; bIdle.thirst = 90; bIdle.energy = 90;
+  const br = createNeedsBrain(0);
+  br.restore({ ...br.serialize(), goal: { tier: 1, name: 'hide', score: 60, targetId: home.id, plan: 'hide_here' }, step: 'hiding', lastDangerSeenSec: 10 });
+  br.tick(bIdle, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 18, gameSec: 18, zombies: [] });
+  const idleTile = bIdle.getTile(world);
+  const idleCleared = !isTileADoor(world, idleTile.tx, idleTile.tz);
+
+  const bCorpse = list[1];
+  bCorpse.x = dPos.x; bCorpse.z = dPos.z; bCorpse.dead = true; bCorpse.hp = 0;
+  clearDoorwayTile(bCorpse, world, { isCorpse: true });
+  const cTile = bCorpse.getTile(world);
+  const corpseCleared = !isTileADoor(world, cTile.tx, cTile.tz);
+
+  const bCloser = list[2];
+  bCloser.x = inPos.x; bCloser.z = inPos.z; bCloser.clearPath(); bCloser.hp = 100;
+  const cRes = closeDoor(bCloser, world, door.id, { others: [bCloser, bIdle, bCorpse] });
+  const ok = idleCleared && corpseCleared && cRes.ok;
+  return { pass: ok, details: ok ? `idle moved to (${idleTile.tx},${idleTile.tz}), corpse moved to (${cTile.tx},${cTile.tz}), closeDoor OK` : `idle=${idleCleared} corpse=${corpseCleared} close=${cRes.ok}(${cRes.reason})` };
+}
+
 export function runL3SurvivalFixChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-145', 'L3: critical thirst/hunger beats hiding & drinks from base stock even with broken door', () => checkL3CriticalNeedBeatsHiding(options)));
   results.push(runCheck('WC-L3-146', 'L3: shelter rule caps daytime hiding <=45 min in a row and <=2 h/day total', () => checkL3ShelterRuleCaps(options)));
   results.push(runCheck('WC-L3-147', 'L3: low-HP infection turns only at >=turnHours (not 1h) & needCommit infection restores/unblocks', () => checkL3InfectionTurnTimeAndCommit(options)));
+  results.push(runCheck('WC-L3-148', 'L3: survivors avoid 3+ zombie packs & turned zombies match normal zombie stats', () => checkL3PackAvoidanceAndCap(options)));
+  results.push(runCheck('WC-L3-149', 'L3: infected bot starts cure promptly & retries alternate medical place after fleeing', () => checkL3InfectedCureAndRetry(options)));
+  results.push(runCheck('WC-L3-150', 'L3: no corpse or hiding/idle survivor stays on base door tile so closeDoor passes', () => checkL3DoorwayClearOfBodies(options)));
 }
