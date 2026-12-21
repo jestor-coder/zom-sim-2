@@ -59,7 +59,7 @@ function isSweepCancelled(body, state, config, cfg) {
   if (hasZombieWithinSafeM(body, Math.max(vc.lookAroundSafeM, dCfg.enterM), state.gameTimeSec, dCfg.clockSec)) return true;
   const critAt = Number(cfg?.criticalAt ?? config?.needs?.criticalAt ?? 10);
   const hpCrit = Number(cfg?.ladder?.hpCriticalAt ?? config?.brain?.ladder?.hpCriticalAt ?? 25);
-  const hasHeal = body.countItem('bandage') > 0;
+  const hasHeal = body.countItem('bandage') > 0 || body.countItem('medkit') > 0;
   return body.hunger <= critAt || body.thirst <= critAt || (body.hp <= hpCrit && hasHeal);
 }
 

@@ -304,20 +304,10 @@ export function findFortifyMaterialTarget(body, world, curTile, isBlk, state = n
   if (conts.length) { conts.sort((a, b) => a.dist - b.dist); return pickForBot(conts, body); }
   for (const bId of ['warehouse', 'hardware_store']) {
     if (skipped(bId) || state?.sweptBuildings?.[bId]) continue;
-    const bObj = world.getObject(bId); if (!bObj) continue;
+    const bObj = world.getObject(bId); if (!bObj || bObj.props?.locked === true) continue;
     const mem = body.memory.get(bId); if (mem && (mem.swept || mem.state === 'swept')) continue;
     for (const d of (bObj.props?.doors || [])) {
-      const dObj = d.id ? world.getObject(d.id) : null;
-      const isLocked = Boolean(bObj.props?.locked || d.locked || dObj?.props?.locked);
-      if (isLocked && dObj && dObj.props?.state !== 'broken' && d.outsideTile) {
-        const oIp = { tx: d.outsideTile.tx, tz: d.outsideTile.tz };
-        if (!isGuardedByZombie(body, world, oIp, nowSec, config).guarded && isReachable(world, curTile, oIp)) {
-          if (!body.memory.knows(bId)) body.memory.seed({ id: bId, kind: 'building', x: Number(bObj.pose?.x) || 0, z: Number(bObj.pose?.z) || 0, state: 'locked', swept: false, seenAt: 0, localKnowledge: true });
-          return { id: bId, doorId: dObj.id, ip: oIp, plan: 'break_out' };
-        }
-        continue;
-      }
-      if (!d.insideTile || (dObj && (dObj.props?.state === 'barricaded' || dObj.props?.boarded))) continue;
+      if (d.locked || !d.insideTile) continue;
       const ip = { tx: d.insideTile.tx, tz: d.insideTile.tz };
       if (!isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) {
         if (!body.memory.knows(bId)) body.memory.seed({ id: bId, kind: 'building', x: Number(bObj.pose?.x) || 0, z: Number(bObj.pose?.z) || 0, state: 'unvisited', swept: false, seenAt: 0, localKnowledge: true });

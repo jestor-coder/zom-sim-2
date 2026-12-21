@@ -80,10 +80,10 @@ export function createSocialSystem({
     for (const s of saved) {
       recordDramaAndEmit(drama.recordMoment({
         day, gameTimeSec, timeInfo, kind: 'savedLife',
-        botIds: [s.victimId, s.killerId], fact: `${killerBody?.name || s.killerId} saved ${bots.find((x) => x && x.id === s.victimId)?.name || s.victimId}'s life`,
+        botIds: [s.victimId, s.killerId], fact: `${s.killerId} saved ${s.victimId}'s life`,
       }));
     }
-    recordDramaAndEmit(drama.noteFightEvent(killerBody.id, { day, gameTimeSec, timeInfo, desc: 'a heavy fight', botName: killerBody.name }));
+    recordDramaAndEmit(drama.noteFightEvent(killerBody.id, { day, gameTimeSec, timeInfo, desc: 'a heavy fight' }));
   }
 
   registerInfectionHooks(world, {
@@ -144,12 +144,9 @@ export function createSocialSystem({
 
     // Always abort active talk immediately if any break rule fires!
     const liveSocialCtx = { bots, zombies, world, clock, botManager: linkedBotManager, aiController: linkedAi, decisionLog: linkedDecisionLog, rng, gameTimeSec, onBubble: emitBubble };
-    const prevConv = talk.getActiveConversation();
+    const wasConvActive = talk.isConversationActive();
     talk.tickActive(gameTimeSec, bots, liveSocialCtx);
-    if (prevConv && !talk.isConversationActive()) {
-      lastConvEndedSec = gameTimeSec;
-      if (prevConv.pendingRaidProposal) { const rp = prevConv.pendingRaidProposal; meeting.startMeeting({ eventKind: 'raid', proposerId: rp.proposerId, target: rp.placeId, fact: `Raid proposal for ${rp.placeId}` }, liveSocialCtx); }
-    }
+    if (wasConvActive && !talk.isConversationActive()) lastConvEndedSec = gameTimeSec;
     if (chatResume.isWalking()) chatResume.tickWalking(gameTimeSec, bots, liveSocialCtx);
 
     // Detect bot deaths for Drama score 10
@@ -158,7 +155,7 @@ export function createSocialSystem({
         reportedDead.add(b.id);
         recordDramaAndEmit(drama.recordMoment({
           day, gameTimeSec, timeInfo, kind: 'death', botIds: [b.id],
-          fact: `${b.name || b.id} died (${b.deathCause || 'unknown'})`,
+          fact: `${b.id} died (${b.deathCause || 'unknown'})`,
         }));
       }
     }
@@ -180,7 +177,7 @@ export function createSocialSystem({
     // 3. Nightly diary (21:00 or sleep)
     const diaryCtx = { world, clock, botManager: linkedBotManager, aiController: linkedAi, gameTimeSec };
     for (const b of bots) {
-      if (!b || b.dead || b.escaped) continue;
+      if (!b || b.dead) continue;
       diary.pollNightlyDiaries([b], {
         ...diaryCtx,
         killsToday: killsTodayByBot.get(b.id) || 0,
@@ -204,7 +201,7 @@ export function createSocialSystem({
 
     // 5. Run-in chats (wait 3 game min after spawn so bots fan out cleanly first)
     if (!talk.isConversationActive() && !chatResume.isWalking() && (gameTimeSec - spawnGameSec) >= 180 && (gameTimeSec - lastConvEndedSec) >= 60) {
-      const alive = bots.filter((b) => b && !b.dead && !b.escaped);
+      const alive = bots.filter((b) => b && !b.dead);
       for (let i = 0; i < alive.length && !talk.isConversationActive(); i += 1) {
         for (let j = i + 1; j < alive.length && !talk.isConversationActive(); j += 1) {
           const chk = talk.canStartRunIn(alive[i], alive[j], { world, bots: alive, botManager: linkedBotManager, zombies, gameTimeSec, day });

@@ -40,7 +40,7 @@ export function restoreNeedCommitState(data) {
   if (data.active && typeof data.active === 'object' && data.active.need) {
     const started = Number(data.active.startedAtSec ?? 0);
     out.active = {
-      need: data.active.need === 'hunger' ? 'hunger' : (data.active.need === 'infection' ? 'infection' : 'thirst'),
+      need: data.active.need === 'hunger' ? 'hunger' : 'thirst',
       startedAtSec: started,
       lastProgressSec: Number.isFinite(data.active.lastProgressSec) ? Number(data.active.lastProgressSec) : started,
       bestTargetDist: Number.isFinite(data.active.bestTargetDist) ? Number(data.active.bestTargetDist) : null,
@@ -50,7 +50,7 @@ export function restoreNeedCommitState(data) {
   }
   if (data.blocked && typeof data.blocked === 'object') {
     for (const [k, rec] of Object.entries(data.blocked)) {
-      if ((k === 'thirst' || k === 'hunger' || k === 'infection') && rec && Number.isFinite(rec.lastRealThreatSec)) {
+      if ((k === 'thirst' || k === 'hunger') && rec && Number.isFinite(rec.lastRealThreatSec)) {
         out.blocked[k] = {
           brokenAtSec: Number(rec.brokenAtSec ?? rec.lastRealThreatSec),
           lastRealThreatSec: Number(rec.lastRealThreatSec),
@@ -204,12 +204,11 @@ export function updateNeedCommit(state, body, world, curTile, ctx = {}, config =
   const botLog = ctx.botLog || null;
 
   let unblocked = false;
-  for (const key of ['thirst', 'hunger', 'infection']) {
+  for (const key of ['thirst', 'hunger']) {
     const rec = nc.blocked[key];
     if (!rec) continue;
-    if (key === 'infection') { if (!body.infected) { delete nc.blocked[key]; continue; } }
-    else { const val = key === 'thirst' ? body.thirst : body.hunger; if (val > ncCfg.satisfiedAbove) { delete nc.blocked[key]; continue; } }
     const val = key === 'thirst' ? body.thirst : body.hunger;
+    if (val > ncCfg.satisfiedAbove) { delete nc.blocked[key]; continue; }
     if (key === 'thirst' && val <= 10 && Number(body.hp ?? 100) <= 65 && !realThreat.hit) { delete nc.blocked[key]; unblocked = true; continue; }
     if (realThreat.hit) rec.lastRealThreatSec = nowSec;
     else if ((nowSec - rec.lastRealThreatSec) >= ncCfg.recommitQuietGameSec) {

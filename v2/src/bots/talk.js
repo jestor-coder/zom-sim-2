@@ -70,7 +70,7 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
   }
 
   function isBotCalmForTalk(body, { zombies = [], gameTimeSec = 0, partnerIds = [], world = null, botManager = null, bots = [] } = {}) {
-    if (!body || body.dead || body.escaped || body.vault) return false;
+    if (!body || body.dead || body.vault) return false;
     const chk = chatLock
       ? chatLock.shouldBreak(body, { world, zombies, gameTimeSec, partnerIds, botManager, bots })
       : shouldBreakChatLock(body, { world, zombies, gameTimeSec, config, partnerIds, botManager, bots });
@@ -88,7 +88,7 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
 
   function canStartRunIn(a, b, { world = null, bots = [], botManager = null, zombies = [], gameTimeSec = 0, day = 1 } = {}) {
     if (activeConv) return { ok: false, reason: 'conv_active' };
-    if (!a || !b || a.id === b.id || a.dead || b.dead || a.escaped || b.escaped) return { ok: false, reason: 'invalid_pair' };
+    if (!a || !b || a.id === b.id || a.dead || b.dead) return { ok: false, reason: 'invalid_pair' };
     if (chatsDay !== day) { chatsDay = day; chatsToday = 0; }
     if (chatsToday >= cfg.chatMaxPerDay) return { ok: false, reason: 'daily_chat_cap' };
     if (Math.hypot(a.x - b.x, a.z - b.z) > cfg.chatDistM) return { ok: false, reason: 'too_far' };
@@ -176,7 +176,7 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
         const gRes = executeAgreedGive(giver, taker, ask.item, config, { botLog: botManager?.botLog, world });
         if (gRes.ok) {
           if (memoryBook) memoryBook.recordEvent(taker.id, giver.id, { kind: 'gave', day, gameTimeSec, big: false, fact: `gave you ${ask.item} D${day}` });
-          if (decisionLog) decisionLog.record({ gameTime: formatClockStamp(timeInfo), gameTimeSec, botId: giver.id, kind: 'social_give', goal: 'social_give', targetId: `${taker.id}:${ask.item}`, source: ctx.usedAi ? 'ai' : 'fallback', reason: 'given', data: { giverId: giver.id, takerId: taker.id, item: ask.item } });
+          if (decisionLog) decisionLog.record({ gameTime: formatClockStamp(timeInfo), gameTimeSec, botId: giver.id, kind: 'social_give', goal: 'social_give', targetId: `${taker.id}:${ask.item}`, source: 'ai', reason: 'given', data: { giverId: giver.id, takerId: taker.id, item: ask.item } });
           return { outcome: 'given', detail: `asks: ${ask.item} -> ACCEPT (given)` };
         }
         return { outcome: 'failed', reason: gRes.reason, detail: `asks: ${ask.item} -> ACCEPT (failed:${gRes.reason})` };
@@ -184,7 +184,7 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
       if (answer === 'refuse' && ask.type === 'give') {
         if (memoryBook) memoryBook.recordEvent(starter.id, responder.id, { kind: 'refused', day, gameTimeSec, big: false, fact: `refused you ${ask.item} D${day}` });
         if (drama && ask.item === 'antibiotics' && (starter.infected || starter.hp < 75)) {
-          drama.recordMoment({ day, gameTimeSec, timeInfo, kind: 'refusedAntibiotics', botIds: [starter.id, responder.id], fact: `${responder.name || responder.id} refused ${starter.name || starter.id} antibiotics` });
+          drama.recordMoment({ day, gameTimeSec, timeInfo, kind: 'refusedAntibiotics', botIds: [starter.id, responder.id], fact: `${responder.id} refused ${starter.id} antibiotics` });
         }
         return { outcome: 'refused', detail: `asks: ${ask.item} -> REFUSE` };
       }
@@ -198,15 +198,14 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
         const pBrain = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(promiser.id) : null;
         if (pBrain && typeof pBrain.setAiProjectPlan === 'function') {
           const curPs = pBrain.getProjectsState?.();
-          if (curPs?.planSource === 'ai' && !curPs.dailyPlan?.includes(ask.project)) {
-            const nextPlan = [ask.project, ...(curPs.dailyPlan || []).filter((id) => id !== ask.project)].slice(0, 4);
-            pBrain.setAiProjectPlan(nextPlan, day, curPs.aiNote || `agreed with ${other.name || other.id}`);
+          if (!curPs || curPs.planSource !== 'ai' || !curPs.dailyPlan?.includes(ask.project)) {
+            const nextPlan = [ask.project, ...(curPs?.dailyPlan || []).filter((id) => id !== ask.project)].slice(0, 4);
+            pBrain.setAiProjectPlan(nextPlan, day, curPs?.aiNote || `agreed with ${other.id}`);
           }
         }
-        if (decisionLog) decisionLog.record({ gameTime: formatClockStamp(timeInfo), gameTimeSec, botId: promiser.id, kind: 'social_plan', goal: 'projectPlan', targetId: ask.project, source: ctx.usedAi ? 'ai' : 'fallback', reason: 'agreed_plan', data: { botId: promiser.id, projectId: ask.project, placeId: ask.place } });
+        if (decisionLog) decisionLog.record({ gameTime: formatClockStamp(timeInfo), gameTimeSec, botId: promiser.id, kind: 'social_plan', goal: 'projectPlan', targetId: ask.project, source: 'ai', reason: 'agreed_plan', data: { botId: promiser.id, projectId: ask.project, placeId: ask.place } });
         if (typeof onRaidProposal === 'function' && ask.place && /(?:police|army)/i.test(ask.place)) {
-          if (activeConv) activeConv.pendingRaidProposal = { proposerId: starter.id, placeId: ask.place, gameTimeSec, day };
-          else onRaidProposal({ proposerId: starter.id, placeId: ask.place, gameTimeSec, day });
+          onRaidProposal({ proposerId: starter.id, placeId: ask.place, gameTimeSec, day });
         }
         return { outcome: 'agreed_plan', detail: `plan: ${ask.project} -> ACCEPT` };
       }
@@ -231,7 +230,7 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
       const liveSec = Math.max(nowSec, Number(ctx.botManager?.getElapsedGameSec?.() ?? nowSec));
       const liveTime = clock?.getTime?.() || world?.getTime?.() || timeInfo;
       conv.prompts.push({ botId: listener.id, prompt: t2.prompt });
-      const out = applyTurn2Outcome(starter, listener, conv.pendingAsk || null, t2.answer, { ...ctx, usedAi: Boolean(t2.usedAi), gameTimeSec: liveSec, day: Math.max(1, Math.floor(Number(liveTime?.day ?? day))) });
+      const out = applyTurn2Outcome(starter, listener, conv.pendingAsk || null, t2.answer, { ...ctx, gameTimeSec: liveSec, day: Math.max(1, Math.floor(Number(liveTime?.day ?? day))) });
       addChatLine({ timeInfo: liveTime, gameTimeSec: liveSec, speaker: listener.id, listener: starter.id, kind: 'chat', text: t2.say, meta: out.detail || t2.answer });
       if (typeof onBubble === 'function') onBubble({ botId: listener.id, text: t2.say, kind: 'chat', durationSec: cfg.bubbleRealSec });
       conv.turnsDone = 2; conv.turnsLeft = 0;

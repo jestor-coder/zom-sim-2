@@ -18,7 +18,7 @@ export function resolveEndgameConfig(config = null) {
     departHour: Number.isFinite(e.departHour) ? Number(e.departHour) : 8,
     escapeRadiusM: Math.max(2, Number(e.escapeRadiusM ?? 6)),
     aiAllowHour: Number.isFinite(e.aiAllowHour) ? Number(e.aiAllowHour) : 4,
-    backupAllowHour: Number.isFinite(e.backupAllowHour) ? Number(e.backupAllowHour) : 4.5,
+    backupAllowHour: Number.isFinite(e.backupAllowHour) ? Number(e.backupAllowHour) : 5,
     lengthM: Number(hSpec.length ?? 12.0),
     widthM: Number(hSpec.width ?? 3.2),
     heightM: Number(hSpec.height ?? 3.6),
@@ -76,8 +76,7 @@ export function isHelipadWindowActive(world, state, config = null) {
   const t = world?.getTime?.();
   if (!t) return false;
   const ps = state?.projects;
-  const cfg = resolveEndgameConfig(config);
-  if (ps?.planSource === 'ai' && ps.aiSetDay === cfg.day) {
+  if (ps?.planSource === 'ai') {
     const plan = Array.isArray(ps.dailyPlan) ? ps.dailyPlan : [];
     return plan.includes('go_helipad') && isAiHelipadAllowed(t, config);
   }
@@ -224,7 +223,7 @@ export function createHelicopterController({ world, config = null, botLog = null
     const hr = Number.isFinite(timeInfo?.hourFloat) ? timeInfo.hourFloat : Number(timeInfo?.hour ?? 0);
     if (day < cfg.day || (day === cfg.day && hr < cfg.departHour)) {
       runEnded = false; endReason = null;
-      if (day < cfg.day || hr < cfg.arriveHour) { status = 'waiting'; applyCollider(false); escapedBots.length = 0; radioSent = false; radioState.sentIds = {}; }
+      if (day < cfg.day || hr < cfg.arriveHour) { status = 'waiting'; applyCollider(false); }
     }
   }
 

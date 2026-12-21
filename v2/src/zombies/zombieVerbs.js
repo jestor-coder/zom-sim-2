@@ -180,9 +180,8 @@ export function findOpeningOrBlocker(body, world, curTile, targetTile, failedOpe
     )
   );
 
-  const bldg = findBuildingContaining(world, targetTile);
-  const allFences = world.objectsWith(TAGS.FENCE).filter((o) => o.kind === 'fence_segment');
-  const fences = bldg ? allFences.filter((o) => !o.props?.buildingId || o.props.buildingId === bldg.id) : allFences.filter((o) => Math.hypot(o.tx - targetTile.tx, o.tz - targetTile.tz) <= 10);
+  // 0. Check built fence segments first: broken gap wins over intact segment
+  const fences = world.objectsWith(TAGS.FENCE).filter((o) => o.kind === 'fence_segment');
   if (fences.length) {
     const openFences = [];
     const intactFences = [];
@@ -208,6 +207,7 @@ export function findOpeningOrBlocker(body, world, curTile, targetTile, failedOpe
     }
   }
 
+  const bldg = findBuildingContaining(world, targetTile);
   if (bldg) {
     const ids = [...(bldg.props?.doorIds || []), ...(bldg.props?.windowIds || [])];
     const openCandidates = [];

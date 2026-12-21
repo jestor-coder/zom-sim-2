@@ -157,8 +157,7 @@ export function findGearContainerTarget(body, world, curTile, isBlacklisted, vis
     const bObj = world.getObject(bE.id);
     if (!bObj || bObj.props?.locked === true || !isPriorityGearRef(bE.id, bObj) || (localOnly && isPoliceOrArmyRef(bE.id, bObj))) continue;
     for (const d of (bObj.props?.doors || [])) {
-      const dObj = d.id ? world.getObject(d.id) : null;
-      if (d.locked || !d.insideTile || (visitedSet && visitedSet.has(`${d.insideTile.tx},${d.insideTile.tz}`)) || (dObj && (dObj.props?.locked || dObj.props?.state === 'barricaded' || dObj.props?.boarded))) continue;
+      if (d.locked || !d.insideTile || (visitedSet && visitedSet.has(`${d.insideTile.tx},${d.insideTile.tz}`))) continue;
       const ip = { tx: d.insideTile.tx, tz: d.insideTile.tz };
       if (!isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) {
         bldgCands.push({ id: bE.id, ip, plan: 'gear_enter', prio: 0, dist: Math.hypot(bE.x - body.x, bE.z - body.z) });
@@ -186,7 +185,7 @@ export function findIndoorsBuilding(body, world, curTile) {
   }
   for (const dE of body.memory.recall('door', body)) {
     const bId = world.getObject(dE.id)?.props?.buildingId; const bObj = bId ? world.getObject(bId) : null; const fp = bObj?.footprint;
-    if (fp && curTile.tx > fp.tx && curTile.tx < fp.tx + fp.w - 1 && curTile.tz > fp.tz && curTile.tz < fp.tz + fp.d - 1) return { id: bObj.id, obj: bObj, doorId: dE.id };
+    if (fp && curTile.tx > fp.tx && curTile.tx < fp.tx + fp.w - 1 && curTile.tz > fp.tz && curTile.tz < fp.tz + fp.d - 1) return { id: dE.id, obj: bObj, doorId: dE.id };
   }
   return null;
 }

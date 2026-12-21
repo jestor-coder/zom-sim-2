@@ -50,7 +50,8 @@ export function runHeadlessDays(options = {}) {
   clock.setSpeed(speed);
   for (let i = 0; i < totalCalls; i += 1) {
     clock.advance(stepDt);
-    for (let sub = 0; sub < speed; sub += 1) { bots.update(stepDt, zombies.getZombies(), { steps: 1 }); zombies.update(stepDt, bots.getBots(), { steps: 1 }); }
+    bots.update(stepDt, zombies.getZombies());
+    zombies.update(stepDt, bots.getBots());
     trace.sampleIfDue((i + 1) * gameSecPerCall, { world, clock, bots: bots.getBots(), zombies: zombies.getZombies(), getBotGoal: (id) => bots.getBotGoal(id) });
 
     if (i % 10 === 0 || i === totalCalls - 1) {

@@ -49,8 +49,7 @@ export function getBestWeaponId(body, config = null) {
     const isGun = Boolean(spec.ammo);
     const dmg = Number(spec.damage ?? 0);
     const hit = Number(spec.hitChance ?? 1);
-    const rngBonus = isGun ? Math.min(45, Number(spec.rangeM ?? 0)) * 0.4 : 0;
-    const score = (isGun ? 1000 : 0) + dmg * hit + rngBonus;
+    const score = (isGun ? 1000 : 0) + dmg * hit;
     if (score > bestScore) {
       bestScore = score;
       bestId = id;
@@ -60,7 +59,7 @@ export function getBestWeaponId(body, config = null) {
 }
 
 export function hasUsableWeapon(body, config = null) {
-  return getBestWeaponId(body, config) !== null || Boolean(body && typeof body.hasItem === 'function' && body.hasItem('grenade', 1));
+  return getBestWeaponId(body, config) !== null;
 }
 
 export function hasGunWithAmmo(body, config = null) {

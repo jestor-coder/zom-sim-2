@@ -96,8 +96,6 @@ export function harvestGardenPlot(body, world, plotId, config = null, opts = nul
     if (body.addItem('food', 1).ok) taken += 1;
   }
   if (taken <= 0) return { ok: false, reason: 'inventory_full' };
-  const overflow = Math.max(0, gCfg.yield - taken);
-  if (overflow > 0 && typeof world.addFloorDrop === 'function') world.addFloorDrop(obj.tx, obj.tz, [{ item: 'food', qty: overflow }]);
   const nextReady = nowSec + gCfg.regrowDays * SECONDS_PER_DAY;
   world.updateGardenPlot(plotId, { state: 'growing', readyAtGameSec: nextReady, harvests: Number(obj.props?.harvests || 0) + 1, contents: [] });
   return { ok: true, reason: 'harvested', qty: taken, readyAtGameSec: nextReady };

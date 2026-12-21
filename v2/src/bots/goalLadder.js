@@ -105,7 +105,7 @@ export function pickTier1Danger(ctx) {
   const meleeCap = (beingBitten ? cfg.maxZombiesToFight : cfg.meleeFightMaxZombies) + (getArmourReduction(body, config) > 0 ? 1 : 0);
   const meleeCountOk = nearbyZombies.length <= meleeCap;
   const gunCountOk = (threat && threat.dist > 5.0) || nearbyZombies.length <= cfg.gunFightMaxZombies || beingBitten || (threat && threat.dist <= lc.gunCloseKeepFightM);
-  const hpOkForFight = body.hp > cfg.fleeHp || (gunArmed && (beingBitten || (threat && (threat.dist <= lc.gunCloseKeepFightM || threat.dist > 6.0))));
+  const hpOkForFight = body.hp > cfg.fleeHp || (gunArmed && (beingBitten || (threat && threat.dist <= lc.gunCloseKeepFightM)));
   const inFightRange = Boolean(threat && (threat.dist <= cfg.fightDistM || (gunArmed && threat.dist <= gunRangeM && (threat.dist <= cfg.fleeDistM || world.hasLineOfSight({ x: body.x, z: body.z }, { x: threat.x, z: threat.z })))));
   const fpIn = indoors?.obj?.footprint, tTile = threat ? world.worldToTile(threat.x, threat.z) : null;
   const sameBldgThreat = Boolean(fpIn && tTile && tTile.tx > fpIn.tx && tTile.tx < fpIn.tx + fpIn.w - 1 && tTile.tz > fpIn.tz && tTile.tz < fpIn.tz + fpIn.d - 1);
@@ -184,7 +184,7 @@ export function pickTier2Critical(ctx) {
     if (body.hasItem('antibiotics', 1)) return { tier: 2, name: 'cureInfection', score: 105, need: 'infection', needVal: Math.round(body.infectionProgress || 0), targetId: null, ip: null, plan: 'use_antibiotics' };
     if (!critT && !critH) { const abx = findAntibioticsTarget(body, world, curTile, isBlacklisted, state, config, indoorsBldgId); if (abx) return { tier: 2, name: 'cureInfection', score: 98, need: 'infection', needVal: Math.round(body.infectionProgress || 0), targetId: abx.id, ip: abx.ip, plan: abx.plan }; }
   }
-  const hasHealItem = body.countItem('bandage') > 0;
+  const hasHealItem = body.countItem('bandage') > 0 || body.countItem('medkit') > 0;
   if (body.hp <= lc.hpCriticalAt && (hasHealItem || (!critT && !critH))) { const heal = buildHealGoal(ctx, 2, 100 - body.hp); if (heal) return heal; }
   if (!critT && !critH) return null;
   const okOut = (g, need) => (g && !(indoorsClosed && !state?.shelterStayCapped && isNeedCommitBlocked(state, need, state.gameTimeSec, config) && isOutdoorPlanStep(g, ctx)) ? g : null);
@@ -255,9 +255,9 @@ export function pickTier4Needs(ctx) {
   const { body, cfg, lc, state, config, indoorsClosed, isDaytime } = ctx;
   const indoorWait = Boolean(indoorsClosed && !state.shelterStayCapped && (isDangerClockRunning(state, state.gameTimeSec, config) || isIndoorChaseWaitActive(state, state.gameTimeSec, indoorsClosed, config, isDaytime)));
   const cands = [];
-  const pushOk = (g, need = null) => { if (g && !(indoorWait && isOutdoorPlanStep(g, ctx)) && !(indoorsClosed && !state?.shelterStayCapped && need && isNeedCommitBlocked(state, need, state.gameTimeSec, config) && isOutdoorPlanStep(g, ctx))) cands.push(g); };
-  if (body.thirst < cfg.lowAt) pushOk(buildDrinkGoal(ctx, 4, 100 - body.thirst + 0.01), 'thirst');
-  if (body.hunger < cfg.lowAt) pushOk(buildEatGoal(ctx, 4, 100 - body.hunger), 'hunger');
+  const pushOk = (g) => { if (g && !(indoorWait && isOutdoorPlanStep(g, ctx))) cands.push(g); };
+  if (body.thirst < cfg.lowAt) pushOk(buildDrinkGoal(ctx, 4, 100 - body.thirst + 0.01));
+  if (body.hunger < cfg.lowAt) pushOk(buildEatGoal(ctx, 4, 100 - body.hunger));
   if (body.hp < lc.hpLowAt) pushOk(buildHealGoal(ctx, 4, 100 - body.hp));
   if (!cands.length) return null;
   cands.sort((a, b) => b.score - a.score);
@@ -266,11 +266,13 @@ export function pickTier4Needs(ctx) {
 // === TIER 5: PLAN STEP (N3: steps hold until done/failed/impossible/timeout/planChange; A15 deleted) ===
 export function pickTier5Progress(ctx) {
   const { state, indoors, inShelterWin, lc, world, config } = ctx;
-  const curPlanVer = Number(state?.projects?.planVersion ?? 0);
-  if (inShelterWin && indoors && state.goal?.plan !== 'home_barricade_window' && state.goal?.plan !== 'home_barricade_door' && !isHelipadWindowActive(world, state, config)) {
-    return { tier: 5, name: 'shelter', score: 1, need: 'night', needVal: Math.round(Number(world.getTime?.()?.hourFloat ?? lc.shelterHour)), targetId: indoors.id, ip: null, plan: 'shelter_wait', planVersion: curPlanVer };
+  if (inShelterWin && indoors && state.goal?.plan !== 'home_barricade_window' && !isHelipadWindowActive(world, state, config)) {
+    return { tier: 5, name: 'shelter', score: 1, need: 'night', needVal: Math.round(Number(world.getTime?.()?.hourFloat ?? lc.shelterHour)), targetId: indoors.id, ip: null, plan: 'shelter_wait', planVersion: Number(state?.projects?.planVersion ?? 0) };
   }
-  if (state.goal?.tier === 5 && state.step !== 'idle' && state.goal.plan !== 'shelter_wait' && state.goal.planVersion === curPlanVer) return state.goal;
+  const curPlanVer = Number(state?.projects?.planVersion ?? 0);
+  if (state.goal?.tier === 5 && state.step !== 'idle' && state.goal.plan !== 'shelter_wait' && state.goal.planVersion === curPlanVer) {
+    return state.goal;
+  }
   return pickProjectGoal(ctx);
 }
 
@@ -290,8 +292,7 @@ function buildLadderCtx(body, world, rng, cfg, state, isBlacklisted, config, vis
   const armed = bestWpnId !== null;
   const gunArmed = hasGunWithAmmo(body, config);
   const wpnSpec = bestWpnId ? getWeaponsTable(config)[bestWpnId] : null;
-  const hasGrenade = typeof body.hasItem === 'function' && body.hasItem('grenade', 1);
-  const usefulWeapon = (armed && Number(vc.base[bestWpnId] ?? 0) >= cfg.fightMinWeaponValue) || hasGrenade;
+  const usefulWeapon = armed && Number(vc.base[bestWpnId] ?? 0) >= cfg.fightMinWeaponValue;
   const gunRangeM = gunArmed ? Number(wpnSpec?.rangeM ?? cfg.fightDistM) : 0;
   const effFightDistM = gunArmed ? Math.max(cfg.fightDistM, gunRangeM) : cfg.fightDistM;
   const nowSec = Number.isFinite(extra.nowSec) ? extra.nowSec : Number(state?.gameTimeSec ?? 0);

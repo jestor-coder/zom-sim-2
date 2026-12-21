@@ -55,7 +55,7 @@ function checkNeedLow(body, brainState, forecast, config) {
     }
   }
   const maxHp = Math.max(1, Number(body.maxHp ?? 100));
-  const needMed = Boolean(!body.infected && Number(body.hp ?? maxHp) <= maxHp * 0.65 && body.countItem('bandage') === 0 && body.countItem('antibiotics') === 0);
+  const needMed = Boolean((body.infected && body.countItem('antibiotics') === 0) || (Number(body.hp ?? maxHp) <= maxHp * 0.65 && body.countItem('bandage') === 0 && body.countItem('antibiotics') === 0));
   if (needMed && !plan.includes('gearUpgrade') && !plan.includes('explore')) {
     return { id: 'need_low', reason: 'medicine_zero', fact: `hp ${Math.round(body.hp)}/${maxHp}${body.infected ? ' INFECTED' : ''}, bandage=${body.countItem('bandage')} antibiotics=${body.countItem('antibiotics')}` };
   }
@@ -248,7 +248,7 @@ export function pollReplanTriggers({
   const bLog = botManager?.botLog || null;
 
   for (const body of list) {
-    if (!body || body.dead || body.escaped) continue;
+    if (!body || body.dead) continue;
     const bs = getBotState(body.id);
     if (bs.eventCallsDay !== curDay) { bs.eventCallsDay = curDay; bs.eventCallsToday = 0; }
     if (bs.replanTracker.lastCheckMin === curMin) continue;

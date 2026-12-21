@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.19.15',
+  version: 'v2.L3.19.15.2',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -57,7 +57,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
     floorTrimHeightM: 0.14,
     chimneyChance: 0.55,
   },
-  storeys: { hospital: 3, town_hall: 2, police: 2, motel: 2, office: 2, apartment: 3, apartments: 3, default: 1 },
+  storeys: {
+    hospital: 3, town_hall: 2, police: 2, motel: 2,
+    office: 2, apartment: 3, apartments: 3, default: 1,
+  },
   buildingColors: {
     houses: [{ name: 'cream', wall: '#f4ebd6', roof: '#b87a63', trim: '#7a5e50' }],
     shops: [{ name: 'terracotta', wall: '#e3b386', roof: '#a6826b', trim: '#6e5140' }],
@@ -99,7 +102,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     zombie: { dayM: 15, nightM: 8 },
     noise: { footstep: 5, chop: 25, shout: 25, gunshot: 60, hammer: 20, door: 8 },
   },
-  build: { path: ['wood', 'concrete', 'steel'], hp: [150, 300, 500] },
+  build: { path: ['wood', 'concrete', 'steel'], hp: [60, 120, 200] },
   inventory: { slots: 8, backpackSlots: 12, ammoMaxStack: 30 },
   infection: { enabled: true, triggerBiteDamage: 40, turnHours: 18, hpDrainPerGameHour: 2.5, cureHealHp: 25, biteDecayPerGameHour: 0.5 },
   items: {},
@@ -296,7 +299,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     hordes: { nights: [7, 14, 21], sizes: [6, 8, 10], maxAlive: 18 },
     siege: { firstNight: 26, lastNight: 29, size: 4, maxAlive: 14 },
   },
-  endgame: { helipadId: 'helipad_hospital', fallbackHelipadId: 'helipad_army', day: 30, arriveHour: 6, departHour: 8, escapeRadiusM: 6, aiAllowHour: 4, backupAllowHour: 4.5 },
+  endgame: { helipadId: 'helipad_hospital', fallbackHelipadId: 'helipad_army', day: 30, arriveHour: 6, departHour: 8, escapeRadiusM: 6, aiAllowHour: 4, backupAllowHour: 5 },
   social: {
     aiCallsPerDayCap: 40, chatDistM: 5, chatAlertM: 12, chatPairCooldownGameSec: 7200, chatMaxPerDay: 6, chatTurnGameSec: 60, chatLockMaxGameSec: 300, chatResumeMaxDistM: 15, chatResumeMaxGameSec: 1800, chatResumeMax: 1, chatMaxWords: 12, chatCloseMaxWords: 6, meetingVoteMaxWords: 8,
     meetingDistM: 15, meetingMaxPerDay: 3, meetingPostponeGameSec: 7200, shoutCooldownGameSec: 1800, diaryHour: 21, diaryMaxWords: 60,

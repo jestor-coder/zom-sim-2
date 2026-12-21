@@ -1,6 +1,10 @@
 # Changelog — Zombie Sim v2 (`v2.L3.19.15`)
 
-## v2.L3.19.15 — Full 190-File Deep Audit Fix Release (Waves 1–4)
+## v2.L3.19.15 — Stable Recording Release (Camera, Broadcast UI, Recording, Mobile FPS & Verified Core)
+- **Core stability:** Restored proven `v2.L3.19.14` multi-day survival/AI brain core, adding targeted fence-entombment prevention (`botManager.js`, `needsSteps.js`, `buildFence.js`), `chat_hold` memory hygiene (`chatLock.js`), same-room melee defense (`goalLadder.js`), `WC-L3-140..142` fixes (`aiDrop.js`, `worldCheckL3Finale.js`), async mobile heavy checks (`check.html`), and synced `v2.L3.19.15` version across all files.
+- **Kept 100% of `v2.L3.19.15` Camera, Recording, UI & Mobile FPS upgrades:** Clean View `.end-backdrop`, Story Cam / Fight Cam / Follow Cam polish, seekable O(N) MP4 + WebM fixer, 120 MB clipVault cap, nice-loot highlights, GPU/RAM leak fixes, zero-alloc A* pathfinding, zero-clone LOS, and sky/clutter shadow optimizations.
+
+### Earlier v2.L3.19.15 Notes
 - **Version bumped** to `v2.L3.19.15` (`src/version.js`, `data/settings.json`, `src/core/config.js`, `src/debug/worldCheck.js`).
 - **Wave 1 — Core Survival, Combat, Infection, Brain, AI & Endgame:**
   - Horde/Siege waves target Maple House's `insideTile` and breach doors/windows instead of idling on the porch (`zombieManager.js`, `zombieBrain.js`).

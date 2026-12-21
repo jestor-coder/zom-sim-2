@@ -233,8 +233,6 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
         state.step = 'post_action'; state.nextVerb = 'useBandage'; return;
       }
     }
-    const left = (world.getObject(g.targetId)?.props?.contents || []).map((c) => ({ item: c.item, qty: c.qty }));
-    if (body.memory) body.memory.update(g.targetId, { searched: true, contents: left, state: left.length ? (left.some((c) => c.item === 'food') ? 'has_loot' : 'nofood') : 'empty' }, state.gameTimeSec);
     avoid(state, g.targetId, 'failed', state.gameTimeSec, avoidOpts); clearGoal(body); return;
   }
   if (g.plan === 'search_drink') { const sRes = searchContainer(body, world, g.targetId); if (botLog) botLog.record(world.getTime(), body.id, 'searchContainer', g.targetId, sRes);
@@ -269,8 +267,7 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     const hasFood = Array.isArray(sRes.items) && sRes.items.some((it) => it.item === 'food' && it.qty > 0);
     if (!hasFood) {
       stockUpContainer(body, world, g.targetId, [...COMBAT_LOOT_ITEMS, 'water_bottle', 'empty_bottle'], botLog, config, state.gameTimeSec);
-      const remC = world.getObject(g.targetId)?.props?.contents || [];
-      if (body.memory) body.memory.update(g.targetId, { state: remC.length === 0 ? 'empty' : 'nofood' }, state.gameTimeSec);
+      if (body.memory) body.memory.update(g.targetId, { state: (!sRes.items || sRes.items.length === 0) ? 'empty' : 'nofood' }, state.gameTimeSec);
       avoid(state, g.targetId, 'failed', state.gameTimeSec, avoidOpts); clearGoal(body); return;
     }
     makeRoomFor(body, world, 'food', config, { containerContents: sRes.items }, botLog);
@@ -315,9 +312,8 @@ export function executeFightStep(state, body, world, dt, ctx, cfg, helpers) {
   if (res.reason === 'no_ammo' || res.reason === 'no_weapon') { equipBest(body, config, { botLog, world }); state.rethinkTimer = 0; return; }
   if (res.reason === 'cooldown') return;
   const meleeCloseM = Math.max(0.8, Number(config?.combat?.meleeRangeM ?? 1.4) - 0.15);
-  const zTile = world.worldToTile(liveZ.x, liveZ.z); const pathEnd = body.path.length ? body.path[body.path.length - 1] : null;
-  if (!body.path.length || (pathEnd && Math.hypot(pathEnd.tx - zTile.tx, pathEnd.tz - zTile.tz) >= 2)) {
-    const cur = body.getTile(world);
+  if (!body.path.length) {
+    const cur = body.getTile(world); const zTile = world.worldToTile(liveZ.x, liveZ.z);
     let mv = moveTo(body, world, zTile, { targetId });
     if (!mv.ok) mv = moveTo(body, world, zTile, { adjacent: true, targetId });
     if (!mv.ok && distToZ > 2.6) {
@@ -355,12 +351,12 @@ export function executeChoppingStep(state, body, world, stepGameSec, ctx, cfg, h
   clearGoal(body);
 }
 export function executeBuildingStep(state, body, world, stepGameSec, ctx, cfg, helpers) {
-  const { zombies = [], botLog = null, config = null } = ctx, { clearGoal, recordSuccess } = helpers;
+  const { zombies = [], survivors = null, botLog = null, config = null } = ctx, { clearGoal, recordSuccess } = helpers;
   const g = state.goal; if (!g || (!g.fenceTile && !g.segmentId)) { clearGoal(body); return; }
   body.running = false; body.currentAction = { type: 'barricade', targetId: g.fenceKey || null };
   state.buildTimerSec = Math.max(0, Number(state.buildTimerSec || 0) - stepGameSec); if (state.buildTimerSec > 0) return;
   const isUpg = g.plan === 'upgrade_fence' && g.segmentId;
-  const res = isUpg ? upgradeFenceSegment(body, world, g.segmentId, g.material, config) : buildFenceSegment(body, world, g.fenceTile, config, { zombies });
+  const res = isUpg ? upgradeFenceSegment(body, world, g.segmentId, g.material, config) : buildFenceSegment(body, world, g.fenceTile, config, { zombies, survivors });
   if (botLog) botLog.record(world.getTime(), body.id, isUpg ? 'upgradeFence' : 'buildFence', isUpg ? `${g.segmentId} ${g.material || ''}`.trim() : `${g.fenceTile.tx},${g.fenceTile.tz}`, res);
   if (res.ok && recordSuccess) { recordSuccess(g.fenceKey); recordSuccess(g.targetId); }
   else if (!res.ok && g.fenceKey) avoid(state, g.fenceKey, 'failed', state.gameTimeSec, { config, botLog, botId: body.id, world });

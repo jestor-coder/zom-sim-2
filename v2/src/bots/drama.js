@@ -37,14 +37,14 @@ export function createDramaTracker(config = null) {
   }
 
   // Track rapid combat kills/bites -> bigFight (score 5) when >= 2 events in 10 game min
-  function noteFightEvent(botId, { day = 1, gameTimeSec = 0, timeInfo = null, desc = 'heavy fight', botName = null } = {}) {
+  function noteFightEvent(botId, { day = 1, gameTimeSec = 0, timeInfo = null, desc = 'heavy fight' } = {}) {
     if (!botId) return null;
     const arr = fightTracker.get(botId) || [];
     arr.push(gameTimeSec);
     while (arr.length && (gameTimeSec - arr[0]) > 600) arr.shift();
     fightTracker.set(botId, arr);
     if (arr.length === 2) {
-      return recordMoment({ day, gameTimeSec, timeInfo, kind: 'bigFight', botIds: [botId], fact: `${botName || botId} in ${desc}` });
+      return recordMoment({ day, gameTimeSec, timeInfo, kind: 'bigFight', botIds: [botId], fact: `${botId} in ${desc}` });
     }
     return null;
   }

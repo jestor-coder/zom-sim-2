@@ -112,7 +112,7 @@ export function createPromiseStore(config = null) {
         if (drama) {
           drama.recordMoment({
             day: curDay, gameTimeSec: nowSec, kind: 'bigPromiseKept',
-            botIds: [p.fromId, p.toId], fact: `${fromBody?.name || p.fromId} kept promise to ${toBody?.name || p.toId}: ${p.text}`,
+            botIds: [p.fromId, p.toId], fact: `${p.fromId} kept promise to ${p.toId}: ${p.text}`,
           });
         }
         resolved.push({ ...p });
@@ -135,7 +135,7 @@ export function createPromiseStore(config = null) {
         if (drama && inDanger) {
           drama.recordMoment({
             day: curDay, gameTimeSec: nowSec, kind: 'betrayal',
-            botIds: [p.fromId, p.toId], fact: `${fromBody?.name || p.fromId} broke promise to ${toBody?.name || p.toId} in danger (${p.text})`,
+            botIds: [p.fromId, p.toId], fact: `${p.fromId} broke promise to ${p.toId} in danger (${p.text})`,
           });
         }
         resolved.push({ ...p });

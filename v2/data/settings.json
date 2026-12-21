@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.19.15.1",
+  "version": "v2.L3.19.15.2",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -817,9 +817,9 @@
       "steel"
     ],
     "hp": [
-      150,
-      300,
-      500
+      60,
+      120,
+      200
     ]
   },
   "inventory": {
@@ -3174,7 +3174,7 @@
     "departHour": 8,
     "escapeRadiusM": 6,
     "aiAllowHour": 4,
-    "backupAllowHour": 4.5
+    "backupAllowHour": 5
   },
   "highlights": {
     "maxEntries": 300,

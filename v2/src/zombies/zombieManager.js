@@ -59,7 +59,7 @@ function findBaseTargetForWave(world) {
   const home = world.objectsWith(TAGS.HOME_BASE)[0] || world.objectsWith(TAGS.BUILDING)[0];
   if (!home) return null;
   const door = home.props?.doorIds?.[0] ? world.getObject(home.props.doorIds[0]) : null;
-  const ent = door?.props?.insideTile || door?.props?.outsideTile || world.getEntranceTile(home) || { tx: home.tx, tz: home.tz };
+  const ent = door?.props?.outsideTile || world.getEntranceTile(home) || { tx: home.tx, tz: home.tz };
   const c = world.tileToWorldCenter(ent.tx, ent.tz);
   return { tx: ent.tx, tz: ent.tz, x: c.x, z: c.z, buildingId: home.id };
 }
@@ -102,7 +102,7 @@ export function createZombieManager(
   let unsubWorld = null;
   if (events && typeof events.on === 'function') {
     unsubNoise = events.on('noise', handleNoise);
-    unsubWorld = events.on('world:changed', (ev) => { if (cachedPerc && ev?.type !== 'takeFromContainer' && ev?.type !== 'putInContainer' && ev?.type !== 'damageBreakable' && ev?.type !== 'updateGardenPlot') cachedPerc.refresh(); });
+    unsubWorld = events.on('world:changed', () => { if (cachedPerc) cachedPerc.refresh(); });
   }
 
   function recordFirstThreat(botId, zombieId, timeInfo = null, distM = null) {

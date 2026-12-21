@@ -9,7 +9,7 @@ import { formatClockStamp } from './botLog.js';
 import { searchContainer, pickUp, drop } from './botActions.js';
 import { isAvoided, isGuardedByZombie } from './avoidList.js';
 import { getTargetIp, isReachable } from './targetFinders.js';
-import { isBuildingSwept, markBuildingSwept } from './lookAround.js';
+import { isBuildingSwept } from './lookAround.js';
 import { notifyHighlightPickup } from '../record/highlights.js';
 
 const MED_BLDG_RE = /(?:pharmacy|hospital)/i;
@@ -84,7 +84,6 @@ export function applyAntibioticsDose(body, world = null, config = null, { botLog
 
 export function turnSurvivorIntoZombie(body, { world = null, config = null, botLog = null, stamp = null, events = null, reason = 'infection' } = {}) {
   if (!body || body.turned) return false;
-  const alreadyDead = Boolean(body.dead);
   const tNow = stamp || world?.getTime?.() || { day: 1, hour: 8, minute: 0 };
   body.dead = true;
   body.turned = true;
@@ -101,7 +100,7 @@ export function turnSurvivorIntoZombie(body, { world = null, config = null, botL
   const dLine = `[death] ${body.id} ${stTxt} by turned (${reason}) at (${Math.round(body.x ?? 0)},${Math.round(body.z ?? 0)})`;
   body.deathDiagLine = dLine;
   if (botLog) {
-    if (!alreadyDead) botLog.record(tNow, body.id, 'death', 'turned', { ok: true, reason: 'turned', deathDiag: dLine });
+    botLog.record(tNow, body.id, 'death', 'turned', { ok: true, reason: 'turned', deathDiag: dLine });
     botLog.record(tNow, body.id, 'turned', `${body.name || body.id} rose as zombie`, { ok: true, reason });
   }
   const ev = { bot: body, botId: body.id, x: body.x, z: body.z, facing: body.facing || 0, time: tNow, reason };
@@ -116,7 +115,7 @@ export function recordBiteDamage(body, dmg, { world = null, config = null, botLo
   body.biteDamageAccum = Math.max(0, Number(body.biteDamageAccum || 0)) + add;
 
   let infectedNow = false;
-  if (!body.dead && !body.infected && body.biteDamageAccum >= cfg.triggerBiteDamage) {
+  if (!body.infected && body.biteDamageAccum >= cfg.triggerBiteDamage) {
     const tNow = world?.getTime?.() || { day: 1, hour: 8, minute: 0 };
     body.infected = true;
     body.infectionProgress = 0;
@@ -204,15 +203,6 @@ export function findAntibioticsTarget(body, world, curTile, isBlk = null, state 
       }
     }
   }
-  const home = world.objectsWith(TAGS.HOME_BASE)[0];
-  if (home && (!body.memory || body.memory.knows(home.id))) {
-    const stash = world.objectsWith(TAGS.LOOTABLE).find((o) => o.props?.buildingId === home.id && (o.tags?.includes('team_stash') || o.props?.furnitureType === 'team_stash') && !o.props?.locked && !skipped(o.id) && Array.isArray(o.props?.contents) && o.props.contents.some((c) => c.item === 'antibiotics' && c.qty > 0));
-    const sip = stash ? getTargetIp(world, stash.id, ['search']) : null;
-    if (stash && sip && isReachable(world, curTile, sip)) {
-      if (body.memory && !body.memory.knows(stash.id)) body.memory.seed({ id: stash.id, kind: 'team_stash', x: Number(stash.pose?.x) || 0, z: Number(stash.pose?.z) || 0, buildingId: home.id, state: 'has_loot', lootable: true, seenAt: nowSec });
-      knownConts.push({ id: stash.id, ip: sip, plan: 'search_antibiotics', dist: Math.hypot((Number(stash.pose?.x) || 0) - body.x, (Number(stash.pose?.z) || 0) - body.z) });
-    }
-  }
   if (knownConts.length) {
     knownConts.sort((a, b) => a.dist - b.dist);
     return knownConts[0];
@@ -235,7 +225,6 @@ export function findAntibioticsTarget(body, world, curTile, isBlk = null, state 
           return { id: o.id, ip, plan: 'search_antibiotics' };
         }
       }
-      markBuildingSwept(body, state, b.id, nowSec);
       continue;
     }
     for (const d of (b.props?.doors || [])) {

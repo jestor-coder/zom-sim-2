@@ -103,7 +103,7 @@ export function createZombieBody(opts = {}) {
     const stepLen = Math.min(dist, speed * safeDt);
     const nextPos = { x: body.x + (dx / dist) * stepLen, z: body.z + (dz / dist) * stepLen };
 
-    const res = world.sweepMove({ x: body.x, z: body.z }, nextPos, body.radiusM, { mode: 'zombie' });
+    const res = world.sweepMove({ x: body.x, z: body.z }, nextPos, body.radiusM);
     const moved = (Number.isFinite(res.x) && Number.isFinite(res.z)) ? Math.hypot(res.x - body.x, res.z - body.z) : 0;
     if (Number.isFinite(res.x) && Number.isFinite(res.z)) { body.x = res.x; body.z = res.z; }
 

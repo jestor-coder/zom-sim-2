@@ -22,7 +22,7 @@ function toPoint(pt, tileSizeM) {
 
 function facingToVector(facing) {
   if (typeof facing === 'number' && Number.isFinite(facing)) {
-    return { x: Math.sin(facing), z: Math.cos(facing) };
+    return { x: Math.cos(facing), z: Math.sin(facing) };
   }
   if (typeof facing === 'string') {
     const rad = CARDINAL_RAD[facing.toUpperCase()];
@@ -120,7 +120,7 @@ export function createPerception(state, los) {
       radius,
       kind,
       sourceId: event.sourceId || null,
-      heardBy: Array.isArray(event.listeners) ? whoHears({ x: origin.x, z: origin.z, radius, listeners: event.listeners }) : [],
+      heardBy: whoHears({ x: origin.x, z: origin.z, radius, listeners: event.listeners }),
     };
     if (state.log) {
       state.log.info('NOISE', `${kind} r=${radius}m at (${origin.x.toFixed(1)},${origin.z.toFixed(1)})`, payload);

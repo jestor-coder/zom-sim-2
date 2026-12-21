@@ -13,7 +13,7 @@ function resolveBaseTile(body, world) {
   const home = world.objectsWith(TAGS.HOME_BASE)[0] || world.objectsWith(TAGS.BUILDING)[0];
   if (!home) return null;
   const door = home.props?.doorIds?.[0] ? world.getObject(home.props.doorIds[0]) : null;
-  const ent = door?.props?.insideTile || door?.props?.outsideTile || world.getEntranceTile(home) || { tx: home.tx, tz: home.tz };
+  const ent = door?.props?.outsideTile || world.getEntranceTile(home) || { tx: home.tx, tz: home.tz };
   const c = world.tileToWorldCenter(ent.tx, ent.tz);
   body.baseTarget = { tx: ent.tx, tz: ent.tz, x: c.x, z: c.z, buildingId: home.id };
   return body.baseTarget;
@@ -181,7 +181,7 @@ export function createZombieBrain() {
         if (!body.path.length) {
           const bt = resolveBaseTile(body, world);
           if (bt) {
-            const mv = moveZombieTo(body, world, bt, { adjacent: false });
+            const mv = moveZombieTo(body, world, bt, { adjacent: true });
             if (!mv.ok) {
               const hit = findOpeningOrBlocker(body, world, curTile, bt, st.failedOpenings);
               if (hit && hit.kind === 'opening') { enterOpening(body, world, botLog, hit.obj.id, { tx: hit.obj.tx, tz: hit.obj.tz }, hit.through, cfg); return; }

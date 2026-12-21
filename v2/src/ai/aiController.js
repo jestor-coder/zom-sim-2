@@ -115,8 +115,7 @@ export function createAiController({
     stats.setStatus('idle');
   }
   function updateYesterdayTracker(bs, body, brain, world, botManager, curDay) {
-    const recentBite = botManager?.botLog?.getEntries?.(15)?.some((e) => e && e.action === 'bite' && String(e.target || '').startsWith(body.id));
-    if (bs.prevHp !== null && body.hp < bs.prevHp - 0.5 && (recentBite || (body.hunger > 0 && body.thirst > 0 && !body.infected))) bs.bittenToday = true;
+    if (bs.prevHp !== null && body.hp < bs.prevHp - 0.5) bs.bittenToday = true;
     bs.prevHp = body.hp;
     const killsNow = Number(botManager?.botLog?.getCombatStats?.()?.killsByBot?.[body.id] || 0);
     if (bs.trackDay === 0) {
@@ -131,7 +130,7 @@ export function createAiController({
       const hpDelta = Math.round(body.hp) - bs.dayStartHp;
       const killsDelta = Math.max(0, killsNow - bs.dayStartKills);
       bs.yesterdaySummary = `plan=${prevPlan.join('>') || 'none'} finished=${finished.join(',') || 'none'} hp_delta=${hpDelta >= 0 ? `+${hpDelta}` : hpDelta} kills=${killsDelta} bitten=${bs.bittenToday ? 'yes' : 'no'}`;
-      bs.bittenYesterday = Boolean(bs.bittenToday); bs.trackDay = curDay; bs.dayStartHp = Math.round(body.hp); bs.dayStartKills = killsNow; bs.bittenToday = false;
+      bs.trackDay = curDay; bs.dayStartHp = Math.round(body.hp); bs.dayStartKills = killsNow; bs.bittenToday = false;
     }
   }
   function notifyBigEvent(kind, targetBotId = null, fact = '', meta = null) {
@@ -263,7 +262,7 @@ export function createAiController({
         const replyGameSec = Number.isFinite(gameTimeSec) ? curGameSec : (typeof botManager?.getElapsedGameSec === 'function' ? botManager.getElapsedGameSec() : Number(clock?.getState?.()?.totalGameSeconds ?? curGameSec));
 
         if (!res || !res.ok) {
-          if (trigger === 'helipad_window') bs.lastHeliWakeDay = 0; const reason = redact(res?.reason || 'network_error', req.apiKey);
+          const reason = redact(res?.reason || 'network_error', req.apiKey);
           stats.recordPromptReply(promptRec, `ERROR: ${reason}`, req.apiKey);
           stats.recordFallback(replyStamp, body.id, reason, res, req.apiKey, needsCtx, trigger);
           pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: 'projectPlan', targetId: null, source: 'fallback', reason }, req.apiKey);
@@ -297,7 +296,7 @@ export function createAiController({
         }
         if (Array.isArray(pChk.drop) && pChk.drop.length && !body.dead) applySafeAiDrops(body, world, pChk.drop, botManager?.botLog || null, config);
         if (targetBrain && typeof targetBrain.setAiProjectPlan === 'function') targetBrain.setAiProjectPlan(pChk.plan, curDay, safeNote);
-        pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: 'projectPlan', targetId: planStr, note: safeNote, source: 'ai', reason: 'ok', data: { drop: Array.isArray(pChk.drop) ? pChk.drop : null, weaponChoice: isWcCall ? (pChk.plan.includes('get_weapon') ? (pChk.weaponPlaceId || wcPlace) : 'flee') : null } }, req.apiKey);
+        pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: 'projectPlan', targetId: planStr, note: safeNote, source: 'ai', reason: 'ok' }, req.apiKey);
         refreshAggregateStatus(normalizePerBotSettings(readSettings(), config));
         emitChange();
       });
@@ -335,10 +334,9 @@ export function createAiController({
     refreshAggregateStatus(botMap);
     emitChange();
   }
-  function resetAfterLoad({ bots = null, botManager = null, clock = null } = {}) {
-    const now = clockNow(), curDay = Math.max(1, Math.floor(Number(clock?.getTime?.()?.day ?? 0)));
-    const ids = new Set([...botStates.keys(), ...(Array.isArray(bots) ? bots.filter(Boolean).map((b) => b.id) : [])]);
-    for (const bid of ids) { const bs = getBotState(bid), ps = botManager?.getBotBrain?.(bid)?.getProjectsState?.() || null; bs.inFlight = false; bs.lastRequestRealMs = now; bs.prevHp = null; if (Number.isFinite(ps?.aiSetDay)) bs.lastDawnPlanDay = ps.aiSetDay; bs.lastHeliWakeDay = (ps?.aiSetDay === curDay && ps?.dailyPlan?.includes('go_helipad')) ? curDay : 0; }
+  function resetAfterLoad() {
+    const now = clockNow();
+    for (const bs of botStates.values()) { bs.inFlight = false; bs.lastRequestRealMs = now; }
   }
   // === REQUEST_SOCIAL_CALL (Step B: per-bot chat/meeting/vote/diary under 40/day team cap) ===
   function requestSocialCall({ botId, kind = 'chat', prompt = '', systemPrompt = '', maxTokens = 110, clock = null, world = null } = {}) {
@@ -387,7 +385,9 @@ export function createAiController({
   return {
     update, notifyBigEvent, requestSocialCall, runTestConnection, notifySettingsChanged, resetAfterLoad,
     getTeamCallsToday: () => ({ day: teamCallsDay, count: teamCallsToday, cap: teamCallsPerDayCap }),
-    getStats: () => stats.getSnapshot(), getChangeSeq: () => stats.getChangeSeq(), getDecisionLog: () => decisions.map((d) => ({ ...d })),
+    getStats: () => stats.getSnapshot(),
+    getChangeSeq: () => stats.getChangeSeq(),
+    getDecisionLog: () => decisions.map((d) => ({ ...d })),
     formatDebugText: () => stats.formatAiDebug(readSettings(), config),
     isInFlight: () => [...botStates.values()].some((bs) => bs.inFlight),
     onChange(fn) { if (typeof fn !== 'function') return () => {}; listeners.add(fn); return () => listeners.delete(fn); },

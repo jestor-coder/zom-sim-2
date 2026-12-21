@@ -165,10 +165,12 @@ export function createChatLockManager(config = null) {
     const active = {};
     for (const [id, rec] of locks.entries()) {
       active[id] = {
-        botId: rec.botId, partnerIds: [...rec.partnerIds], kind: rec.kind,
-        startedSec: rec.startedSec, endAtSec: rec.endAtSec, durationSec: rec.durationSec,
-        heldGameSec: Number(rec.heldGameSec || 0), startHp: rec.startHp,
-        savedState: rec.savedState ? JSON.parse(JSON.stringify(rec.savedState)) : null,
+        botId: rec.botId,
+        partnerIds: [...rec.partnerIds],
+        kind: rec.kind,
+        startedSec: rec.startedSec,
+        endAtSec: rec.endAtSec,
+        startHp: rec.startHp,
       };
     }
     return { active, counts: { ...counts, breaksByReason: { ...counts.breaksByReason } } };
@@ -187,14 +189,7 @@ export function createChatLockManager(config = null) {
     }
     if (data.active && typeof data.active === 'object') {
       for (const [id, rec] of Object.entries(data.active)) {
-        if (!rec || !rec.botId) continue;
-        locks.set(id, {
-          botId: String(rec.botId), partnerIds: Array.isArray(rec.partnerIds) ? [...rec.partnerIds] : [],
-          kind: String(rec.kind || 'chat'), startedSec: Number(rec.startedSec || 0), endAtSec: Number(rec.endAtSec || 0),
-          durationSec: Number.isFinite(rec.durationSec) ? Number(rec.durationSec) : Math.max(1, Number(rec.endAtSec || 0) - Number(rec.startedSec || 0)),
-          heldGameSec: Number(rec.heldGameSec || 0), startHp: Number(rec.startHp ?? 100),
-          baseBarrierSnap: null, savedState: rec.savedState ? JSON.parse(JSON.stringify(rec.savedState)) : null,
-        });
+        if (rec && rec.botId) locks.set(id, { ...rec, baseBarrierSnap: null, savedState: null });
       }
     }
   }

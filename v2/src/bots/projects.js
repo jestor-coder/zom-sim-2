@@ -36,7 +36,12 @@ export function resolveProjectsConfig(config = null) {
   };
 }
 export function createProjectState() {
-  return { activeId: null, dailyPlan: [...FALLBACK_PLAN], planSource: 'fallback', planVersion: 0, stepCursor: 0, aiSetDay: null, aiNote: '', stepIndex: 1, stepTotal: FALLBACK_PLAN.length, skippedToday: {}, planDay: null, reviewDay: null, startProgress: {}, lastForecastHour: null, forecast: null, snapshot: {}, recentWaveAtSec: null, buildingFenceBatch: false };
+  return {
+    activeId: null, dailyPlan: [...FALLBACK_PLAN], planSource: 'fallback', planVersion: 0,
+    stepCursor: 0, aiSetDay: null, aiNote: '', stepIndex: 1, stepTotal: FALLBACK_PLAN.length,
+    skippedToday: {}, planDay: null, reviewDay: null, startProgress: {}, lastForecastHour: null,
+    forecast: null, snapshot: {}, recentWaveAtSec: null, buildingFenceBatch: false,
+  };
 }
 export function normalizeProjectState(raw) {
   const ps = { ...createProjectState(), ...(raw && typeof raw === 'object' ? JSON.parse(JSON.stringify(raw)) : {}) };
@@ -166,7 +171,7 @@ function nextStepSecureHome(ctx, homeSec, pc, isBlk, isGuarded) {
     const fTarget = findFenceBuildTarget(body, world, curTile, isBlk);
     if (fTarget && !isGuarded(fTarget.ip)) return { tier: 5, name: 'buildFence', score: 50, need: 'wood', needVal: woodQty, targetId: fTarget.baseId, fenceTile: fTarget.tile, fenceKey: fTarget.key, ip: fTarget.ip, plan: 'build_fence', projectId: 'secureHome' };
   }
-  if (canOut && homeSec.fenceTargetMet && homeSec.fenceBuilt > 0) { const matSrc = findFortifyMaterialTarget(body, world, curTile, isBlk, state, config); if (matSrc) return { tier: 5, name: matSrc.plan === 'break_out' ? 'breachDoor' : 'collectWood', score: 49, need: 'fortify', needVal: 0, targetId: matSrc.id, ...(matSrc.doorId ? { doorId: matSrc.doorId } : {}), ip: matSrc.ip, plan: matSrc.plan, projectId: 'secureHome' }; }
+  if (canOut && homeSec.fenceTargetMet && homeSec.fenceBuilt > 0) { const matSrc = findFortifyMaterialTarget(body, world, curTile, isBlk, state, config); if (matSrc) return { tier: 5, name: 'collectWood', score: 49, need: 'fortify', needVal: 0, targetId: matSrc.id, ip: matSrc.ip, plan: matSrc.plan, projectId: 'secureHome' }; }
   if (canOut && homeSec.woodNeeded > 0 && woodQty < fCfg.woodPerSegment) {
     return breakOutGoal(world, curTile, ctx.indoors, 'wood', woodQty, 45, 5) ||
       (hasUsableWeapon(body, config) ? { tier: 5, name: 'explore', score: 45, need: 'wood', needVal: woodQty, targetId: null, ip: null, plan: 'explore', preferBuildings: false, projectId: 'secureHome' } : null);
@@ -195,10 +200,8 @@ export function evaluateProjects(body, world, state, config = null, opts = {}) {
   const totalBatches = Math.max(1, Math.ceil(Math.max(woodNeed, totalHomeWood) / pc.woodBatchTarget));
   const curBatch = Math.min(totalBatches, Math.floor(Math.max(0, totalHomeWood - woodNeed) / pc.woodBatchTarget) + 1);
   const hasUpgMat = homeSec.fenceBuilt > 0 && (body.hasItem('concrete', fCfg.upgradeCost) || body.hasItem('steel', fCfg.upgradeCost));
-  const curDayNum = Math.max(1, Math.floor(Number(world?.getTime?.()?.day ?? 1)));
-  const canFortifyScav = curDayNum >= 7 && homeSec.fenceTargetMet && homeSec.fenceBuilt > 0 && !hasUpgMat && Boolean(findFortifyMaterialTarget(body, world, curTile, isBlk, state, config));
-  const cwDone = woodNeed <= 0 || woodCarried >= batchTarget; const secDone = homeSec.homeChosen && homeSec.safeRoomBarricaded && homeSec.fenceTargetMet && !hasUpgMat && !canFortifyScav;
-  const secWoodShort = !secDone && homeSec.homeChosen && !hasUpgMat && !canFortifyScav && woodNeed > 0 && woodCarried < Math.min(woodNeed, fCfg.woodPerSegment);
+  const cwDone = woodNeed <= 0 || woodCarried >= batchTarget; const secDone = homeSec.homeChosen && homeSec.safeRoomBarricaded && homeSec.fenceTargetMet && !hasUpgMat;
+  const secWoodShort = !secDone && homeSec.homeChosen && woodNeed > 0 && woodCarried < Math.min(woodNeed, fCfg.woodPerSegment);
   const list = [
     {
       id: 'localWeapon', progress: () => weaponProg, done: armed, impossible: !armed && Boolean(opts.checkFeasibility && isLocalWeaponExhausted(body, world, state, config)),
@@ -349,7 +352,7 @@ export function pickProjectGoal(ctx) {
     if (botLog) botLog.record(world?.getTime?.(), body.id, 'plan_skip', `${id} ${reason}`, { ok: true, reason });
   };
   const isFallback = ps.planSource !== 'ai';
-  if ((isFallback || ps.aiSetDay !== day) && isBackupHelipadAllowed(world?.getTime?.(), config)) {
+  if (isFallback && isBackupHelipadAllowed(world?.getTime?.(), config)) {
     const hStep = buildHelipadStep(body, world, curTile, state, config, { isBackup: true });
     if (hStep && !isStepBlockedByDangerClock(hStep, dangerClock, stepCtx)) { ps.activeId = 'go_helipad'; return { ...hStep, tier: 5, planVersion: planVer }; }
   }

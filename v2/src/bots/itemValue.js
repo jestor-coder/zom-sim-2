@@ -167,18 +167,18 @@ export function pickLowestValueDrop(body, candidateItemId, config = null, ctx = 
   const bestWpn = bestWeaponInfo(body, config);
   const inv = typeof body.getInventory === 'function' ? body.getInventory() : (body.inventory || []);
 
-  let lowestItem = null, lowestVal = Infinity;
+  let lowestItem = null;
+  let lowestVal = Infinity;
   for (const slot of inv) {
     if (!slot || !slot.item || slot.qty <= 0 || slot.item === candidateItemId) continue;
-    if (slot.item === 'backpack') continue;
-    if (AMMO_SET.has(slot.item) && body.hasItem(AMMO_TO_GUN[slot.item], 1)) continue;
-    if (slot.item === 'antibiotics' && (body.infected || body.countItem('antibiotics') <= 1)) continue;
     if (slot.item === bestWpn.id && body.countItem(slot.item) <= 1) {
       if (!(WEAPON_SET.has(candidateItemId) && upgradeGap(body, candidateItemId, config, ctx) > 0)) continue;
     }
     if (slot.item === 'water_bottle' && body.countItem('water_bottle') <= vc.waterKeepMin) continue;
     if (slot.item === 'food' && body.countItem('food') <= 1 && candidateItemId !== 'food') continue;
-    if (slot.item === 'empty_bottle' && body.countItem('empty_bottle') <= 1 && !body.hasItem('water_bottle', 1) && candidateItemId !== 'water_bottle') continue;
+    if (slot.item === 'empty_bottle' && body.countItem('empty_bottle') <= 1 && !body.hasItem('water_bottle', 1) && candidateItemId !== 'water_bottle') {
+      continue;
+    }
     const v = valueNow(body, slot.item, { ...ctx, config, evaluatingCarried: true });
     if (v < lowestVal) { lowestVal = v; lowestItem = slot.item; }
   }

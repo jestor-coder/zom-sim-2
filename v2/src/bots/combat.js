@@ -124,7 +124,6 @@ export function attack(body, world, zombieId, config = null, options = {}) {
       zombie.killedStamp = formatClockStamp(kStamp);
       zombie.killedBy = `${body.id} (${spec.id})`;
       if (typeof zombie.clearPath === 'function') zombie.clearPath();
-      if (body.memory) body.memory.update(zombie.id, null);
       killed = true;
       const kh = world ? killHookByWorld.get(world) : null; if (kh) kh(body, zombie);
     }
@@ -229,7 +228,6 @@ export function throwGrenade(body, world, zombieOrId, config = null, options = {
       z.killedAtSec = typeof world?.getGameTimeSec === 'function' ? world.getGameTimeSec() : null;
       z.killedStamp = formatClockStamp(stamp); z.killedBy = `${body.id} (grenade)`;
       if (typeof z.clearPath === 'function') z.clearPath();
-      if (body.memory) body.memory.update(z.id, null);
       kills += 1;
       if (kh) kh(body, z);
       if (botLog) botLog.record(stamp, body.id, 'kill', `${z.id} grenade`, { ok: true, reason: 'killed', weapon: 'grenade' });
