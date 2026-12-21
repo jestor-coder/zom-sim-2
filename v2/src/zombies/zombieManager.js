@@ -11,7 +11,8 @@ import { createCachedPerception } from '../bots/perceptionCache.js';
 import { registerZombieLookup } from '../bots/combat.js';
 import { formatClockStamp } from '../bots/botLog.js';
 import { registerInfectionHooks, isTileADoor } from '../bots/infection.js';
-import { createZombieBody, ZOMBIE_STATES } from './zombieBody.js';
+import { scaled, onChange as onDifficultyChange } from '../core/difficulty.js';
+import { createZombieBody, rescaleZombieForDifficulty, ZOMBIE_STATES } from './zombieBody.js';
 import { createZombieBrain } from './zombieBrain.js';
 import { resolveWavesConfig, planWave } from './waves.js';
 
@@ -104,6 +105,11 @@ export function createZombieManager(
     unsubNoise = events.on('noise', handleNoise);
     unsubWorld = events.on('world:changed', () => { if (cachedPerc) cachedPerc.refresh(); });
   }
+  const unsubDifficulty = onDifficultyChange(() => {
+    const nextMaxHp = Math.max(1, Number(scaled('zombies.hp', config) ?? zCfg.hp ?? 100));
+    const nextChase = Math.max(0.5, Number(scaled('zombies.chaseSpeedMps', config) ?? zCfg.chaseSpeedMps ?? 2.2));
+    for (const entry of zombies) rescaleZombieForDifficulty(entry.body, nextMaxHp, nextChase);
+  });
 
   function recordFirstThreat(botId, zombieId, timeInfo = null, distM = null) {
     if (firstThreat || !botId || !zombieId) return false;
@@ -165,7 +171,8 @@ export function createZombieManager(
     waveCount = 0;
     hordesSpawned = 0;
     firstThreat = null;
-    spawnBatch(defaultCount, survivors, { wave: 0, preferEdge: false });
+    const startCount = Math.max(1, Math.round(Number(scaled('zombies.count', config) ?? defaultCount)));
+    spawnBatch(startCount, survivors, { wave: 0, preferEdge: false });
     spawned = true;
     if (log) log.info('ZOMBIES', `Spawned ${zombies.length} zombies (minDist=${minSpawnDistM}m)`);
     return getZombies();
@@ -176,7 +183,8 @@ export function createZombieManager(
     if (!isEnabled || !spawned || !descriptor || !(descriptor.size > 0)) return [];
     const kind = String(descriptor.kind || 'night');
     const aliveBefore = zombies.filter((e) => !e.body.dead && e.body.hp > 0).length;
-    const cap = Number.isFinite(descriptor.maxAlive) ? descriptor.maxAlive : (kind === 'horde' ? waveCfg.hordes.maxAlive : (kind === 'siege' ? waveCfg.siege.maxAlive : waveCfg.maxAlive));
+    const capPath = kind === 'horde' ? 'waves.hordes.maxAlive' : (kind === 'siege' ? 'waves.siege.maxAlive' : 'waves.maxAlive');
+    const cap = Number.isFinite(descriptor.maxAlive) ? descriptor.maxAlive : Math.max(1, Math.round(Number(scaled(capPath, config) ?? waveCfg.maxAlive)));
     const room = Math.max(0, cap - aliveBefore);
     const toSpawn = Math.min(Math.floor(descriptor.size), room);
     if (toSpawn <= 0) return [];
@@ -220,7 +228,7 @@ export function createZombieManager(
     const hour = Number.isFinite(t.hourFloat) ? t.hourFloat : Number(t.hour ?? 0);
     if (hour < waveCfg.spawnHour) return;
     const alive = zombies.filter((e) => !e.body.dead && e.body.hp > 0).length;
-    const desc = planWave(day, hour, alive, waveCfg);
+    const desc = planWave(day, hour, alive, config || waveCfg);
     lastWaveNight = day; // mark night checked so we never double-spawn in one night
     if (desc) spawnWave(desc, survivors);
   }
@@ -338,6 +346,7 @@ export function createZombieManager(
   function dispose() {
     if (unsubNoise) unsubNoise();
     if (unsubWorld) unsubWorld();
+    if (unsubDifficulty) unsubDifficulty();
     despawn();
   }
 
@@ -347,5 +356,3 @@ export function createZombieManager(
     getSnapshot, loadSnapshot, serialize: getSnapshot, restore: loadSnapshot, dispose,
   };
 }
-
-

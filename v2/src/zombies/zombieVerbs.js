@@ -3,6 +3,7 @@
 // Zero Three.js, zero DOM, zero window.
 
 import { TAGS } from '../world/worldIndex.js';
+import { scaled } from '../core/difficulty.js';
 import { breakDoor, breakWindow } from '../bots/botActions.js';
 import { getArmourReduction } from '../bots/equip.js';
 import { formatClockStamp } from '../bots/botLog.js';
@@ -16,15 +17,15 @@ export function resolveZombieCfg(config) {
   const z = config?.zombies || {};
   return {
     walkSpeedMps: Math.max(0.2, Number(z.walkSpeedMps ?? 1.0)),
-    chaseSpeedMps: Math.max(0.5, Number(z.chaseSpeedMps ?? 2.2)),
+    chaseSpeedMps: Math.max(0.5, Number(scaled('zombies.chaseSpeedMps', config) ?? z.chaseSpeedMps ?? 2.2)),
     wanderRadiusM: Math.max(6, Number(z.wanderRadiusM ?? 30)),
     noticeSec: Math.max(0.05, Number(z.noticeSec ?? 1.5)),
     replanSec: Math.max(0.2, Number(z.replanSec ?? 2)),
     attackRangeM: Math.max(0.5, Number(z.attackRangeM ?? 1.1)),
-    damage: Math.max(1, Number(z.damage ?? 8)),
-    attackEverySec: Math.max(0.2, Number(z.attackEverySec ?? 1.5)),
+    damage: Math.max(1, Number(scaled('zombies.damage', config) ?? z.damage ?? 8)),
+    attackEverySec: Math.max(0.2, Number(scaled('zombies.attackEverySec', config) ?? z.attackEverySec ?? 1.5)),
     loseAfterSec: Math.max(1, Number(z.loseAfterSec ?? 20)),
-    barricadeDamage: Math.max(1, Number(z.barricadeDamage ?? 15)),
+    barricadeDamage: Math.max(1, Number(scaled('zombies.barricadeDamage', config) ?? z.barricadeDamage ?? 10)),
     fearOnBite: Math.max(0, Number(z.fearOnBite ?? 20)),
     failedOpeningSec: Math.max(1, Number(z.failedOpeningSec ?? 12)),
     flipLimit: Math.max(1, Math.floor(Number(z.flipLimit ?? 4))),
@@ -271,6 +272,3 @@ export function pickWanderTile(body, world, rng, wanderRadiusM) {
   }
   return null;
 }
-
-
-

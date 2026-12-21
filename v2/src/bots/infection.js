@@ -5,6 +5,7 @@
 // Zero Three.js, zero DOM, zero window.
 
 import { TAGS } from '../world/worldIndex.js';
+import { scaled } from '../core/difficulty.js';
 import { formatClockStamp } from './botLog.js';
 import { searchContainer, pickUp, drop } from './botActions.js';
 import { isAvoided, isGuardedByZombie } from './avoidList.js';
@@ -36,7 +37,7 @@ export function resolveInfectionConfig(config = null) {
   const inf = config?.infection || {};
   return {
     enabled: inf.enabled !== undefined ? Boolean(inf.enabled) : true,
-    triggerBiteDamage: Math.max(8, Number(inf.triggerBiteDamage ?? 40)),
+    triggerBiteDamage: Math.max(1, Number(scaled('infection.triggerBiteDamage', config) ?? inf.triggerBiteDamage ?? 40)),
     turnHours: Math.max(1, Number(inf.turnHours ?? 18)),
     hpDrainPerGameHour: Math.max(0, Number(inf.hpDrainPerGameHour ?? 2.5)),
     cureHealHp: Math.max(0, Number(inf.cureHealHp ?? 25)),
@@ -343,4 +344,3 @@ export function executeSearchAntibioticsArrival(state, body, world, botLog, conf
   if (body.memory) body.memory.update(g.targetId, { searched: true, contents: left, state: left.length ? 'has_loot' : 'empty' }, state.gameTimeSec);
   clearGoal(body);
 }
-

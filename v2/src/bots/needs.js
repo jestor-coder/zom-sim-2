@@ -1,4 +1,5 @@
 import { classifyDeathCause } from '../debug/deathTag.js';
+import { scaled } from '../core/difficulty.js';
 import { tickInfection, dropCorpseLoot, clearDoorwayTile } from './infection.js';
 
 // === SURVIVOR_NEEDS ===
@@ -26,8 +27,8 @@ function clamp(v, lo, hi) {
 function resolveNeedsConfig(config) {
   const n = config?.needs || {};
   return {
-    hungerPerGameHour: Number(n.hungerPerGameHour ?? DEFAULT_NEEDS.hungerPerGameHour),
-    thirstPerGameHour: Number(n.thirstPerGameHour ?? DEFAULT_NEEDS.thirstPerGameHour),
+    hungerPerGameHour: Number(scaled('needs.hungerPerGameHour', config) ?? n.hungerPerGameHour ?? DEFAULT_NEEDS.hungerPerGameHour),
+    thirstPerGameHour: Number(scaled('needs.thirstPerGameHour', config) ?? n.thirstPerGameHour ?? DEFAULT_NEEDS.thirstPerGameHour),
     energyPerGameHour: Number(n.energyPerGameHour ?? DEFAULT_NEEDS.energyPerGameHour),
     fearDecayPerGameHour: Number(n.fearDecayPerGameHour ?? DEFAULT_NEEDS.fearDecayPerGameHour),
     fearPerZombieSeen: Number(n.fearPerZombieSeen ?? DEFAULT_NEEDS.fearPerZombieSeen),
@@ -133,5 +134,3 @@ export function tickNeeds(body, gameSec, config = null, botLog = null, stamp = n
 
   return getNeeds(body);
 }
-
-

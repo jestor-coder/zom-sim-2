@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.19.17',
+  version: 'v2.L3.19.18',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -333,25 +333,19 @@ export const DEFAULT_SETTINGS = Object.freeze({
     armour: { police_vest: 0.3, military_armour: 0.5 },
   },
   zombies: {
-    count: 6,
-    walkSpeedMps: 1.0,
-    chaseSpeedMps: 2.2,
-    wanderRadiusM: 30,
-    noticeSec: 1.5,
-    replanSec: 2,
-    attackRangeM: 1.1,
-    damage: 8,
-    attackEverySec: 1.5,
-    loseAfterSec: 20,
-    minSpawnDistM: 40,
-    hp: 100,
-    radiusM: 0.35,
-    barricadeDamage: 10,
-    fearOnBite: 20,
-    failedOpeningSec: 12,
-    flipLimit: 4,
-    flipWindowSec: 10,
-    ignoreTargetSec: 8,
+    count: 6, walkSpeedMps: 1.0, chaseSpeedMps: 2.2, wanderRadiusM: 30, noticeSec: 1.5, replanSec: 2,
+    attackRangeM: 1.1, damage: 8, attackEverySec: 1.5, loseAfterSec: 20, minSpawnDistM: 40, hp: 100,
+    radiusM: 0.35, barricadeDamage: 10, fearOnBite: 20, failedOpeningSec: 12, flipLimit: 4, flipWindowSec: 10, ignoreTargetSec: 8,
+  },
+  difficulty: {
+    default: 3, storageKey: 'zombieSim_difficulty_v1',
+    levels: {
+      1: { name: 'Very Easy', multipliers: { 'zombies.damage': 0.5, 'zombies.attackEverySec': 1.5, 'zombies.hp': 0.7, 'zombies.chaseSpeedMps': 0.85, 'zombies.barricadeDamage': 0.5, 'zombies.count': 0.5, 'waves.sizeByWeek': 0.5, 'waves.hordes.sizes': 0.5, 'waves.siege.size': 0.5, 'waves.maxAlive': 0.6, 'waves.hordes.maxAlive': 0.6, 'waves.siege.maxAlive': 0.6, 'infection.triggerBiteDamage': 1.5, 'needs.hungerPerGameHour': 0.75, 'needs.thirstPerGameHour': 0.75 } },
+      2: { name: 'Easy', multipliers: { 'zombies.damage': 0.75, 'zombies.attackEverySec': 1.25, 'zombies.hp': 0.85, 'zombies.chaseSpeedMps': 0.92, 'zombies.barricadeDamage': 0.75, 'zombies.count': 0.7, 'waves.sizeByWeek': 0.7, 'waves.hordes.sizes': 0.7, 'waves.siege.size': 0.7, 'waves.maxAlive': 0.8, 'waves.hordes.maxAlive': 0.8, 'waves.siege.maxAlive': 0.8, 'infection.triggerBiteDamage': 1.2, 'needs.hungerPerGameHour': 0.9, 'needs.thirstPerGameHour': 0.9 } },
+      3: { name: 'Normal', multipliers: { 'zombies.damage': 1, 'zombies.attackEverySec': 1, 'zombies.hp': 1, 'zombies.chaseSpeedMps': 1, 'zombies.barricadeDamage': 1, 'zombies.count': 1, 'waves.sizeByWeek': 1, 'waves.hordes.sizes': 1, 'waves.siege.size': 1, 'waves.maxAlive': 1, 'waves.hordes.maxAlive': 1, 'waves.siege.maxAlive': 1, 'infection.triggerBiteDamage': 1, 'needs.hungerPerGameHour': 1, 'needs.thirstPerGameHour': 1 } },
+      4: { name: 'Hard', multipliers: { 'zombies.damage': 1.25, 'zombies.attackEverySec': 0.9, 'zombies.hp': 1.2, 'zombies.chaseSpeedMps': 1.05, 'zombies.barricadeDamage': 1.25, 'zombies.count': 1.3, 'waves.sizeByWeek': 1.25, 'waves.hordes.sizes': 1.25, 'waves.siege.size': 1.25, 'waves.maxAlive': 1.2, 'waves.hordes.maxAlive': 1.2, 'waves.siege.maxAlive': 1.2, 'infection.triggerBiteDamage': 0.85, 'needs.hungerPerGameHour': 1.1, 'needs.thirstPerGameHour': 1.1 } },
+      5: { name: 'Brutal', multipliers: { 'zombies.damage': 1.5, 'zombies.attackEverySec': 0.8, 'zombies.hp': 1.4, 'zombies.chaseSpeedMps': 1.1, 'zombies.barricadeDamage': 1.5, 'zombies.count': 1.6, 'waves.sizeByWeek': 1.5, 'waves.hordes.sizes': 1.5, 'waves.siege.size': 1.5, 'waves.maxAlive': 1.4, 'waves.hordes.maxAlive': 1.4, 'waves.siege.maxAlive': 1.4, 'infection.triggerBiteDamage': 0.7, 'needs.hungerPerGameHour': 1.25, 'needs.thirstPerGameHour': 1.25 } },
+    },
   },
   lampMood: {
     litCount: 5, minSpacingM: 30, seedSalt: 4099,
@@ -395,4 +389,3 @@ function deepMerge(base, override) {
 export function createConfig(rawSettings = {}) {
   return deepMerge(DEFAULT_SETTINGS, rawSettings);
 }
-

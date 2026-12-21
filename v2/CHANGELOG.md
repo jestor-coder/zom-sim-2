@@ -1,4 +1,10 @@
-# Changelog — Zombie Sim v2 (`v2.L3.19.15`)
+# Changelog — Zombie Sim v2 (`v2.L3.19.18`)
+
+## v2.L3.19.18 — Live Difficulty System (Very Easy ↔ Brutal)
+- **Pure live difficulty engine (`src/core/difficulty.js`, `data/settings.json`, `src/core/config.js`):** Added 5 tunable world-only difficulty levels (`1 Very Easy` .. `5 Brutal`, default `3 Normal` = ×1 everywhere) in `settings.json -> difficulty.levels`, persisted under `zombieSim_difficulty_v1` with `?diff=1..5` URL override (invalid falls back to `3`). Exposes `getLevel()`, `setLevel(n)`, `scaled(path, config)`, `onChange(fn)`, per-level game-hour tracking, and save/restore serialization.
+- **Live world scaling (`src/zombies/zombieVerbs.js`, `src/zombies/zombieBody.js`, `src/zombies/zombieManager.js`, `src/zombies/waves.js`, `src/bots/infection.js`, `src/bots/needs.js`):** Scaled zombie damage, attack interval, max HP (live HP-% rescale on living zombies without adding/removing zombies), chase speed, barricade damage, starting count, night/horde/siege wave sizes & `maxAlive` caps (rounded, minimum 1), infection `triggerBiteDamage`, and hunger/thirst drain live at moment of use. Bot brain, ladder, thresholds, AI prompts, loot, weapons, healing, horde/siege nights, and Day 30 helicopter remain completely untouched.
+- **HUD control, recording safety, logging & save/restore (`src/ui/difficultyUi.js`, `src/ui/hud.js`, `src/main.js`, `src/bots/botLog.js`, `src/ui/endScreen.js`, `src/save/runSave.js`):** Added top-right `⚔ Normal` HUD button + mobile-friendly 5-level popup + 2 s `.diff-toast` (hidden during recording / Clean View); logs `difficulty: <Name> (<N>)` at game start and `<stamp> difficulty <From> → <To>` on each change, displays difficulty & hours-per-level summary in Download Log and End Screen, and saves/restores difficulty state in `runSave.js`.
+- **World Checks & version (`src/debug/worldCheckL3Difficulty.js`, `src/debug/worldCheck.js`, `src/version.js`, `src/core/config.js`, `data/settings.json`):** Added `WC-L3-151..156` and synced version to `v2.L3.19.18`.
 
 ## v2.L3.19.17 — Turned-Zombie Pack Cap, Prompt Antibiotics Cure, Post-Horde Healing & Doorway Clearance
 - **Pack chase cap & avoidance (`src/zombies/zombieManager.js`, `src/zombies/zombieBrain.js`, `src/bots/avoidList.js`, `src/bots/goalLadder.js`):** Turned zombies spawn with standard normal-zombie stats (`headsToBase: false`) off doorway tiles; zombie targeting caps concurrent chasers at <=2 per survivor (unless point-blank <=3.5m), ignores bite shouts when >=2 already chase, and drops distant unseen pack chases (>14m with >=2 chasers or >32m); `isPackBlockingRoute` flags 2+ clustered zombies near targets or blocking routes inside `isGuardedByZombie`; melee & close-range (<=5m) combat never engages 3+ zombie packs and flees away from pack centroid (preserving long-range rifle horde defense).
@@ -724,4 +730,3 @@
 | `v2/src/world/worldIndex.js` | `52c4a3149bcebf46` |
 
 - v2.L2.10 fixes: an unarmed survivor near zombies indoors now hides instead of fist-fighting; flee also tries sideways angles near walls; WC-L2-33 now runs headless.
-

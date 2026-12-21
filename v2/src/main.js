@@ -4,10 +4,10 @@
 
 import * as THREE from 'three';
 import { V2_VERSION } from './version.js';
-import { createConfig } from './core/config.js';
-import { createRng } from './core/rng.js';
-import { createEventBus } from './core/events.js';
-import { createLogger } from './core/log.js';
+import { createConfig } from './core/config.js'; import { createRng } from './core/rng.js';
+import { createEventBus } from './core/events.js'; import { createLogger } from './core/log.js';
+import { initDifficulty, setLevel, tickDifficultyHours, formatStartLine, formatChangeLine } from './core/difficulty.js';
+import { formatClockStamp } from './bots/botLog.js';
 import { createGameClock } from './clock/gameClock.js';
 import { parseMap, createWorld, TAGS } from './world/worldIndex.js';
 import { runWorldCheck } from './debug/worldCheck.js';
@@ -63,15 +63,13 @@ import { applyDebugTimeJump } from './endgame/raidProjects.js';
 import { createAiController } from './ai/aiController.js';
 import { buildProjectPlanPrompt } from './ai/prompt.js';
 import { PROJECT_IDS } from './bots/projects.js';
-import { createDecisionLog } from './save/decisionLog.js';
-import { createRunSaveStore } from './save/runSave.js';
-import { createReplayDriver, loadReplaySource } from './save/replay.js';
-import { createSaveController, showNoticeToast } from './save/saveWiring.js';
+import { createDecisionLog } from './save/decisionLog.js'; import { createRunSaveStore } from './save/runSave.js';
+import { createReplayDriver, loadReplaySource } from './save/replay.js'; import { createSaveController, showNoticeToast } from './save/saveWiring.js';
 
 function readUrlParams() {
   const params = new URLSearchParams(window.location.search);
   const parseNum = (key) => (params.has(key) && Number.isFinite(Number(params.get(key))) ? Number(params.get(key)) : undefined);
-  return { day: parseNum('day'), hour: parseNum('hour'), seed: parseNum('seed'), map: params.get('map') || null, debug: params.get('debug') === '1', scale: params.get('scale') === '1', bots: params.get('bots') === '1', brain: params.get('brain') || null, zombies: params.get('zombies') !== '0', clutter: parseNum('clutter'), replay: params.get('replay') || null, highlights: params.get('highlights') !== '0', fightcam: params.get('fightcam') || '1' };
+  return { day: parseNum('day'), hour: parseNum('hour'), seed: parseNum('seed'), map: params.get('map') || null, debug: params.get('debug') === '1', scale: params.get('scale') === '1', bots: params.get('bots') === '1', brain: params.get('brain') || null, zombies: params.get('zombies') !== '0', clutter: parseNum('clutter'), replay: params.get('replay') || null, highlights: params.get('highlights') !== '0', fightcam: params.get('fightcam') || '1', diff: params.has('diff') ? params.get('diff') : null };
 }
 
 async function fetchJsonSafe(url, fallback = {}) {
@@ -99,7 +97,7 @@ async function boot() {
   setProgress(5, 'Loading settings & map…');
   const urlParams = readUrlParams();
   const [rawSettings, lootTables] = await Promise.all([fetchJsonSafe('./data/settings.json', {}), fetchJsonSafe('./data/lootTables.json', {})]);
-  const config = createConfig(rawSettings);
+  const config = createConfig(rawSettings); initDifficulty(config, { urlParam: urlParams.diff });
   const runSaveStore = createRunSaveStore(config);
   let replayDriver = null; let replayNotice = null;
   if (urlParams.replay) {
@@ -163,7 +161,7 @@ async function boot() {
 
   // === LAYER 2 STEP 1 ANIMATED SURVIVOR TEST BOTS ===
   const botManager = createBotManager(world, { config, clock, rng, events, log, brain: urlParams.brain }); const botRenderer = createBotRenderer(worldRenderer.scene, world, gltfCache, events, { config, botLog: botManager.botLog, log }); const zombieManager = createZombieManager(world, { config, clock, rng, events, botLog: botManager.botLog, log, enabled: urlParams.zombies });
-  botManager.setFirstThreatHandler((bId, zId, st, d) => zombieManager.recordFirstThreat(bId, zId, st, d));
+  botManager.setFirstThreatHandler((bId, zId, st, d) => zombieManager.recordFirstThreat(bId, zId, st, d)); botManager.botLog.record(clock.getTime(), 'sys', 'difficulty', formatStartLine(), { ok: true, reason: 'start' });
   const zombieRenderer = createZombieRenderer(worldRenderer.scene, gltfCache, { config, log }); let followCam = null, storyCam = null; const indoorView = createIndoorViewController(config);
   const decisionLog = createDecisionLog({ version: V2_VERSION, seed: rng.getSeed(), mapId: mapInfo.id, startDay: startDay ?? config.time.startDay, startHour: startHour ?? config.time.startHour, aiBotId: config.ai?.defaultBotId || 'bot1', maxEntries: config.ai?.decisionLogMax });
   let saveCtrl = null;
@@ -185,7 +183,7 @@ async function boot() {
     onRadioFact: (msg, t, meta) => { const tk = socialSys?.getSubsystems?.()?.talk; if (tk) tk.addChatLine({ timeInfo: t, gameTimeSec: botManager.getElapsedGameSec(), speaker: 'radio', listener: 'all', kind: 'shout', text: msg }); const ttl = meta?.title || 'EMERGENCY RADIO', hold = meta?.holdSec || 9.0; activeRadioBanner = { title: ttl, text: msg }; radioBannerTimer = hold; if (storyOverlay) storyOverlay.showRadioBanner(ttl, msg, hold); },
     onRunEnded: ({ reason }) => { pollHighlightsNow(); if (autoClip) autoClip.finalizeOnRunEnd(performance.now()); if (broadcastRec?.isRecording()) broadcastRec.stop(); lastEndData = buildEndData(reason); clock.setSpeed(0); if (endScreen) endScreen.show(lastEndData); },
   });
-  saveCtrl = createSaveController({ version: V2_VERSION, seed: rng.getSeed(), config, world, botManager, zombieManager, clock, decisionLog, runSaveStore, aiController, helicopter, onStateRestored: () => { if (hud) hud.setResumeAvailable(false); if (diaryModal) diaryModal.refresh(); syncDebugUi(); syncAiHud(); } });
+  saveCtrl = createSaveController({ version: V2_VERSION, seed: rng.getSeed(), config, world, botManager, zombieManager, clock, decisionLog, runSaveStore, aiController, helicopter, onStateRestored: () => { lastClockGameSec = clock.getState().totalGameSeconds; if (hud) { hud.setResumeAvailable(false); hud.syncDifficulty?.(); } if (diaryModal) diaryModal.refresh(); syncDebugUi(); syncAiHud(); } });
   events.on('endgame:helicopter_landed', (ev) => { const pad = helicopter.getState().helipad; highlights.noteHelicopterLanded(ev?.time, pad); if (storyCam) storyCam.notifyBigEvent({ kind: 'helicopter', reason: 'heli_landed', holdMs: 12000, captionTitle: '🚁 RESCUE HELICOPTER', captionSub: `Landed at ${pad?.label || 'helipad'}` }, performance.now()); if (autoClip) autoClip.noteEvent('helicopter', { nowMs: performance.now(), timeInfo: ev?.time || clock.getTime(), tag: 'landed', label: '🚁 Helicopter landed' }); });
   events.on('bot:turned', (ev) => { const nm = nameTag(ev?.botId); if (storyCam) storyCam.notifyBigEvent({ kind: 'death', subjectId: ev?.botId || null, isDeath: true, reason: 'turned', holdMs: 9000, captionTitle: `🧟 ${nm.toUpperCase()} TURNED!`, captionSub: 'Infected survivor rose as a zombie' }, performance.now()); if (autoClip) autoClip.noteEvent('death', { nowMs: performance.now(), timeInfo: ev?.time || clock.getTime(), tag: `${nm}-turned`, label: `🧟 ${nm} turned into a zombie!` }); if (fxPopups && ev?.bot) fxPopups.spawnPopup({ x: ev.bot.x, z: ev.bot.z, text: '🧟 TURNED!', color: '#68d391', life: 2.4 }); });
   const heliVisual = createHelicopterVisual(THREE, worldRenderer.scene, helicopter, config); botPanel = createBotPanel(hudRoot, {
@@ -261,7 +259,7 @@ async function boot() {
     counts: { buildings: world.objectsWith(TAGS.BUILDING).length, furnishings: world.objectsWith(TAGS.FURNITURE).length, volumes: world.getRuleVolumes().length, litLamps: lampMood.getLitCount() },
     onRunWc17: () => recorder.runSelfTest(3000),
     onRunHeavyChecks: async () => { worldCheckReport = await runHeavyChecksMerged(worldCheckReport, world, worldCheckOptions); return worldCheckReport; },
-    onTimeJump: urlParams.debug ? (j) => { lastEndData = null; if (endScreen) endScreen.hide(); applyDebugTimeJump(j, { clock, world, botManager, zombieManager, helicopter, config }); lighting.update(clock.getTime()); lampMood.update(clock.getTime()); hud.update(clock.getTime()); syncDebugUi(); } : null,
+    onTimeJump: urlParams.debug ? (j) => { lastEndData = null; if (endScreen) endScreen.hide(); applyDebugTimeJump(j, { clock, world, botManager, zombieManager, helicopter, config }); lastClockGameSec = clock.getState().totalGameSeconds; lighting.update(clock.getTime()); lampMood.update(clock.getTime()); hud.update(clock.getTime()); syncDebugUi(); } : null,
   });
 
   let strategyHud = null, diaryModal = null, hlPanel = null, castStrip = null, rivModal = null;
@@ -306,6 +304,8 @@ async function boot() {
     onFullscreenChange: () => { worldRenderer.resize(); cameraRig.resize(); followCam.resize(); },
     onFullscreenUnsupported: () => showNoticeToast(hudRoot, 'Full screen not supported by this browser.'),
     onResumeSave: () => { saveCtrl.resumeLastSave(); },
+    isRecording: () => recorder.isRecording() || Boolean(broadcastRec?.isRecording?.()) || Boolean(autoClip?.getStatus?.()?.recording),
+    onDifficultyChange: (lv) => { const stamp = formatClockStamp(clock.getTime()); const ev = setLevel(lv, { stamp }); if (ev.changed) botManager.botLog.record(clock.getTime(), 'sys', 'difficulty', formatChangeLine(stamp, ev.prev, ev.level), { ok: true, reason: 'change' }); return ev; },
   });
 
   window.addEventListener('keydown', (e) => { if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
@@ -338,11 +338,11 @@ async function boot() {
   lighting.update(clock.getTime()); lampMood.update(clock.getTime()); hud.update(clock.getTime()); strategyHud.update(clock.getTime(), true); syncAiHud(); syncDebugUi(); if (replayNotice) showNoticeToast(hudRoot, replayNotice); if (!replayDriver) runSaveStore.hasSave().then((has) => { if (has && !botManager.isSpawned()) hud.setResumeAvailable(true); });
   setProgress(100, 'Ready'); if (loadEl) loadEl.classList.add('is-done');
   window.addEventListener('resize', () => { worldRenderer.resize(); cameraRig.resize(); followCam.resize(); });
-  let lastTs = performance.now(), fpsFrames = 0, fpsAccum = 0, hlPollAccum = 0, lastStoryDay = clock.getTime().day, frameCrashed = false; const assetStats = gltfCache.getStats(), maxDt = Number(config.time?.maxDt ?? 0.05);
+  let lastTs = performance.now(), lastClockGameSec = clock.getState().totalGameSeconds, fpsFrames = 0, fpsAccum = 0, hlPollAccum = 0, lastStoryDay = clock.getTime().day, frameCrashed = false; const assetStats = gltfCache.getStats(), maxDt = Number(config.time?.maxDt ?? 0.05);
   function frame(nowTs) { if (frameCrashed) return; try {
     const rawDt = Math.max(0, (nowTs - lastTs) / 1000); lastTs = nowTs; const pacedDt = rawDt * (cinemaHub ? cinemaHub.slowMo.getScale() : 1);
     const simDt = computeSimDt(pacedDt, clock.getSpeed(), maxDt);
-    clock.advance(pacedDt);
+    clock.advance(pacedDt); const curGSec = clock.getState().totalGameSeconds; const dGSec = Math.max(0, curGSec - lastClockGameSec); lastClockGameSec = curGSec; if (botManager.isSpawned() && dGSec > 0) tickDifficultyHours(dGSec);
     const timeInfo = clock.getTime(), subSteps = Math.max(1, clock.getSpeed());
     for (let s = 0; s < subSteps && clock.getSpeed() > 0; s += 1) { botManager.update(pacedDt, zombieManager.getZombies(), { steps: 1 }); zombieManager.update(pacedDt, botManager.getBots(), { steps: 1 }); }
     const liveZombies = zombieManager.getZombies();

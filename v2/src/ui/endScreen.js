@@ -6,6 +6,7 @@
 
 import { TAGS } from '../world/worldIndex.js';
 import { redact } from '../ai/aiStats.js';
+import { getLevel, getLevelName, getHoursByLevel, formatSummaryLine } from '../core/difficulty.js';
 
 export const END_SCREEN_STAGES = Object.freeze(['viewer', 'creator']);
 
@@ -109,8 +110,9 @@ export function buildEndScreenData({
       : `Day ${currentDay} Extraction — ${escapedCount}/${rows.length} Escaped`);
 
   const superlatives = buildSuperlatives({ rows, botLog, socialSystem: socialSystem || botManager?.getSocialSystem?.() || null, currentDay, apiKeys });
+  const difficulty = { level: getLevel(), name: getLevelName(), hoursByLevel: getHoursByLevel(), summaryLine: formatSummaryLine() };
   return {
-    reason: cleanReason, title: redact(title, apiKeys), rows, superlatives,
+    reason: cleanReason, title: redact(title, apiKeys), rows, superlatives, difficulty,
     totals: { daysSurvived: currentDay, escapedCount, diedCount, totalKills, gardensBuilt, fenceSegmentsBuilt, hordesSurvived, aiCallsUsed },
   };
 }
@@ -119,6 +121,7 @@ export function formatEndLogBlock(endData, apiKeys = '') {
   if (!endData || !endData.totals) return '';
   const t = endData.totals;
   const lines = [`[end] reason=${endData.reason} days=${t.daysSurvived} escaped=${t.escapedCount} died=${t.diedCount} kills=${t.totalKills} gardens=${t.gardensBuilt} fences=${t.fenceSegmentsBuilt} hordes=${t.hordesSurvived} aiCalls=${t.aiCallsUsed}`];
+  if (endData.difficulty?.summaryLine) lines.push(`[end] ${endData.difficulty.summaryLine}`);
   for (const r of (endData.rows || [])) lines.push(`[end] ${r.id} (${r.name}): ${r.statusLabel} | days=${r.daysSurvived} kills=${r.kills} weapon=${r.weapon}`);
   for (const a of (endData.superlatives || [])) lines.push(`[end] award ${a.title}: ${a.winner} (${a.detail})`);
   return redact(lines.join('\n'), apiKeys);
@@ -180,9 +183,10 @@ export function createEndScreen(rootElement, {
   const viewerPane = document.createElement('div');
   viewerPane.style.cssText = 'display:flex;flex-direction:column;gap:10px;';
   const statsGrid = document.createElement('div'); statsGrid.className = 'end-stats';
+  const diffLine = document.createElement('div'); diffLine.className = 'end-row-sub'; diffLine.style.cssText = 'text-align:center;padding:4px 8px;border-radius:7px;background:rgba(255,255,255,0.04);';
   const awardsBox = document.createElement('div'); awardsBox.className = 'end-awards';
   const rowsBox = document.createElement('div'); rowsBox.className = 'end-rows';
-  viewerPane.append(statsGrid, awardsBox, rowsBox);
+  viewerPane.append(statsGrid, diffLine, awardsBox, rowsBox);
 
   const creatorPane = document.createElement('div');
   creatorPane.style.cssText = 'display:flex;flex-direction:column;gap:9px;';
@@ -266,6 +270,8 @@ export function createEndScreen(rootElement, {
       const dk = document.createElement('div'); dk.className = 'end-stat-k'; dk.textContent = k;
       d.append(dv, dk); statsGrid.appendChild(d);
     }
+    diffLine.textContent = data.difficulty?.summaryLine ? `⚔ ${data.difficulty.summaryLine}` : '';
+    diffLine.hidden = !diffLine.textContent;
     awardsBox.innerHTML = '';
     const sup = Array.isArray(data.superlatives) ? data.superlatives : [];
     awardsBox.hidden = sup.length === 0;

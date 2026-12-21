@@ -2,6 +2,8 @@
 // Pure zombie body state & sub-step movement along A* paths using world.sweepMove
 // (no teleport, no wall tunneling, zombie nav mode). Zero Three.js, zero DOM, zero window.
 
+import { scaled } from '../core/difficulty.js';
+
 export const ZOMBIE_STATES = Object.freeze([
   'WANDER', 'NOTICE', 'CHASE', 'BREAK_BARRICADE', 'ENTER_OPENING', 'ATTACK', 'LOSE_TARGET',
 ]);
@@ -14,9 +16,9 @@ function makeStateTimeMap(src = null) {
 
 export function createZombieBody(opts = {}) {
   const zCfg = opts.config?.zombies || {};
-  const maxHp = Math.max(1, Number(zCfg.hp ?? 100));
+  const maxHp = Math.max(1, Number(scaled('zombies.hp', opts.config) ?? zCfg.hp ?? 100));
   const walkSpeedMps = Math.max(0.2, Number(zCfg.walkSpeedMps ?? 1.0));
-  const chaseSpeedMps = Math.max(walkSpeedMps, Number(zCfg.chaseSpeedMps ?? 2.2));
+  const chaseSpeedMps = Math.max(walkSpeedMps, Number(scaled('zombies.chaseSpeedMps', opts.config) ?? zCfg.chaseSpeedMps ?? 2.2));
   const radiusM = Math.max(0.15, Number(zCfg.radiusM ?? 0.35));
 
   const body = {
@@ -190,3 +192,18 @@ export function createZombieBody(opts = {}) {
   return Object.assign(body, { getTile, setPath, clearPath, facePoint, stepMovement, serialize, restore });
 }
 
+export function rescaleZombieForDifficulty(body, newMaxHp, newChaseSpeed = null) {
+  if (!body) return;
+  const targetMax = Math.max(1, Number(newMaxHp) || 100);
+  if (!body.dead && body.hp > 0) {
+    const oldMax = Math.max(1, Number(body.maxHp) || 100);
+    const ratio = Math.max(0, Math.min(1, Number(body.hp) / oldMax));
+    body.maxHp = targetMax;
+    body.hp = Math.max(0.01, Math.min(targetMax, Math.round(ratio * targetMax * 1000) / 1000));
+  } else {
+    body.maxHp = targetMax;
+  }
+  if (Number.isFinite(newChaseSpeed)) {
+    body.chaseSpeedMps = Math.max(body.walkSpeedMps, Number(newChaseSpeed));
+  }
+}

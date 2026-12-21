@@ -4,6 +4,7 @@
 // At most 1 drawer opens at a time on the right edge; tapping the 3D map retracts immediately & fades tabs.
 
 import { computeHordeCountdown, buildCastStripRows } from './castStrip.js';
+import { createDifficultyUi } from './difficultyUi.js';
 
 export const HUD_DRAWER_GROUPS = Object.freeze(['sim', 'rec', 'story']);
 
@@ -58,6 +59,7 @@ export function createHud(rootElement, options) {
     onToggleCleanView, onToggleRivalries, onToggleMute, onToggleCutaway,
     onToggleGraphics, onToggleDevDebug, onDownloadLog, onOpenFinale,
     onFullscreenChange, onFullscreenUnsupported, onResumeSave,
+    onDifficultyChange, isRecording = null,
   } = options;
 
   // === 1. TOP-LEFT CLOCK + HORDE COUNTDOWN + OFF-SCREEN MINI CAST ===
@@ -84,6 +86,12 @@ export function createHud(rootElement, options) {
     tabBtns[id] = b;
   }
   rootElement.appendChild(tabsWrap);
+  const diffUi = createDifficultyUi(rootElement, {
+    tabsWrap, config, isRecording,
+    onSelectLevel: (lv) => (typeof onDifficultyChange === 'function' ? onDifficultyChange(lv) : null),
+    onWillOpen: () => { if (openDrawerId) closeDrawers(); },
+    onPopupToggle: (open) => { tabsWrap.classList.toggle('has-open', open || Boolean(openDrawerId)); if (open) { tabsWrap.classList.remove('is-faded'); if (fadeTimer) clearTimeout(fadeTimer); } else bumpFade(); },
+  });
 
   const mkBtn = (label, handler, cls = 'hud-d-btn') => {
     const b = document.createElement('button');
@@ -190,6 +198,7 @@ export function createHud(rootElement, options) {
 
   function closeDrawers() {
     openDrawerId = null;
+    diffUi.close();
     tabsWrap.classList.remove('has-open');
     for (const id of HUD_DRAWER_GROUPS) {
       drawers[id].hidden = true;
@@ -199,6 +208,7 @@ export function createHud(rootElement, options) {
   }
 
   function toggleDrawer(id) {
+    diffUi.close();
     if (openDrawerId === id) { closeDrawers(); return; }
     openDrawerId = id;
     tabsWrap.classList.add('has-open');
@@ -211,7 +221,7 @@ export function createHud(rootElement, options) {
   }
 
   // Retract immediately whenever user taps the 3D map canvas
-  const onDocPointerDown = () => { if (openDrawerId) closeDrawers(); };
+  const onDocPointerDown = () => { if (openDrawerId || diffUi.isOpen()) closeDrawers(); };
   if (typeof document !== 'undefined') document.addEventListener('pointerdown', onDocPointerDown);
   bumpFade();
 
@@ -252,6 +262,7 @@ export function createHud(rootElement, options) {
   function setRecordingState(isRawRec, rawElapsed = '00:00', { isBroadcastRec = false, bcElapsed = '00:00', isAutoRec = false } = {}) {
     const anyRec = Boolean(isRawRec || isBroadcastRec || isAutoRec);
     recDot.classList.toggle('is-on', anyRec);
+    diffUi.setRecording(anyRec);
     tabBtns.rec.classList.toggle('is-rec-live', anyRec);
     bcRecBtn.textContent = isBroadcastRec ? `■ Stop Rec (${bcElapsed})` : '🔴 Broadcast Rec';
     rawRecBtn.textContent = isRawRec ? `■ Stop Raw (${rawElapsed})` : '● Raw 3D Rec';
@@ -295,13 +306,13 @@ export function createHud(rootElement, options) {
   return {
     element: tlWrap, update, updateOffscreenCast, setRecordingState, setToggleStates,
     setCameraButton, setAiStatus, setResumeAvailable: (avail) => { resumeBtn.hidden = !avail; },
-    closeDrawers, isDrawerOpen: () => Boolean(openDrawerId),
+    closeDrawers, isDrawerOpen: () => Boolean(openDrawerId || diffUi.isOpen()), syncDifficulty: () => diffUi.sync(),
     setHudHidden: (v) => rootElement.classList.toggle('is-hud-hidden', Boolean(v)),
     isHudHidden: () => rootElement.classList.contains('is-hud-hidden'),
     dispose: () => {
       if (fadeTimer) clearTimeout(fadeTimer);
       if (typeof document !== 'undefined') { document.removeEventListener('pointerdown', onDocPointerDown); document.removeEventListener('fullscreenchange', syncFs); document.removeEventListener('webkitfullscreenchange', syncFs); }
-      tlWrap.remove(); tabsWrap.remove(); dSim.remove(); dRec.remove(); dStory.remove();
+      diffUi.dispose(); tlWrap.remove(); tabsWrap.remove(); dSim.remove(); dRec.remove(); dStory.remove();
     },
   };
 }

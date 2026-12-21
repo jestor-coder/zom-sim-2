@@ -4,6 +4,7 @@
 // NEVER saves AI settings or API keys. Zero Three.js imports.
 
 import { redact } from '../ai/aiStats.js';
+import { serializeDifficulty, restoreDifficulty } from '../core/difficulty.js';
 
 export const RUN_SAVE_FORMAT = 'zombieSim_runSave_v1';
 export const DEFAULT_SAVE_KEY = 'zombieSim_runSave_v1';
@@ -56,6 +57,7 @@ export function buildRunSave({
     world: worldSnap,
     bots: botsData,
     zombies: zombiesData,
+    difficulty: serializeDifficulty(),
     decisionLog: decisionLog && typeof decisionLog.toJSON === 'function'
       ? decisionLog.toJSON()
       : (decisionLog || null),
@@ -91,6 +93,7 @@ export function applyRunSave(save, { world, botManager, zombieManager = null, cl
     if (typeof zombieManager.restore === 'function') zombieManager.restore(save.zombies);
     else zombieManager.loadSnapshot(save.zombies);
   }
+  if (save.difficulty) restoreDifficulty(save.difficulty);
   if (decisionLog && save.decisionLog && typeof decisionLog.load === 'function') {
     decisionLog.load(save.decisionLog);
   }
@@ -217,5 +220,3 @@ export function createRunSaveStore(config = null, opts = {}) {
     storageKey,
   };
 }
-
-

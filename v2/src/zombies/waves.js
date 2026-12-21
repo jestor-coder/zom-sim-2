@@ -3,6 +3,8 @@
 // Returns null or { kind: 'night' | 'horde' | 'siege', size, headsToBase, night, maxAlive }.
 // Zero Three.js, zero DOM, zero window.
 
+import { scaled } from '../core/difficulty.js';
+
 export function resolveWavesConfig(config = null) {
   const w = config?.waves || {};
   const rawSizes = Array.isArray(w.sizeByWeek) && w.sizeByWeek.length ? w.sizeByWeek : [3, 4, 5, 6];
@@ -52,28 +54,36 @@ export function planWave(day, hour, aliveCount, configOrCfg = null) {
   const alive = Math.max(0, Math.floor(Number(aliveCount) || 0));
   if (h < cfg.spawnHour) return null;
 
-  // 1. Hordes: nights 7, 14, 21 — spawns regardless of alive count, cap 18, no normal wave
+  const diffCfg = { waves: cfg, ...(configOrCfg?.difficulty ? { difficulty: configOrCfg.difficulty } : {}) };
+
+  // 1. Hordes: nights 7, 14, 21 — spawns regardless of alive count, cap scaled, no normal wave
   const hordeIdx = cfg.hordes.nights.indexOf(d);
   if (hordeIdx >= 0) {
-    const wanted = Number(cfg.hordes.sizes[Math.min(hordeIdx, cfg.hordes.sizes.length - 1)] ?? 6);
-    const size = Math.min(wanted, Math.max(0, cfg.hordes.maxAlive - alive));
-    return size > 0 ? { kind: 'horde', size, headsToBase: true, night: d, maxAlive: cfg.hordes.maxAlive } : null;
+    const hSizes = scaled('waves.hordes.sizes', diffCfg);
+    const hMaxAlive = scaled('waves.hordes.maxAlive', diffCfg);
+    const wanted = Number(hSizes[Math.min(hordeIdx, hSizes.length - 1)] ?? 6);
+    const size = Math.min(wanted, Math.max(0, hMaxAlive - alive));
+    return size > 0 ? { kind: 'horde', size, headsToBase: true, night: d, maxAlive: hMaxAlive } : null;
   }
 
-  // 2. Siege: nights 26..29 — spawns 4 regardless of alive count, cap 14, no normal wave
+  // 2. Siege: nights 26..29 — spawns regardless of alive count, cap scaled, no normal wave
   if (d >= cfg.siege.firstNight && d <= cfg.siege.lastNight) {
-    const size = Math.min(cfg.siege.size, Math.max(0, cfg.siege.maxAlive - alive));
-    return size > 0 ? { kind: 'siege', size, headsToBase: true, night: d, maxAlive: cfg.siege.maxAlive } : null;
+    const sSize = scaled('waves.siege.size', diffCfg);
+    const sMaxAlive = scaled('waves.siege.maxAlive', diffCfg);
+    const size = Math.min(sSize, Math.max(0, sMaxAlive - alive));
+    return size > 0 ? { kind: 'siege', size, headsToBase: true, night: d, maxAlive: sMaxAlive } : null;
   }
 
-  // 3. Normal night waves (unchanged)
+  // 3. Normal night waves (scaled sizes & maxAlive)
   if (d < cfg.firstNight) return null;
   if (alive > cfg.maxAliveToSpawn) return null;
 
-  const weekIdx = Math.min(cfg.sizeByWeek.length - 1, Math.max(0, Math.floor((d - 1) / 7)));
-  const wanted = Number(cfg.sizeByWeek[weekIdx] ?? 3);
-  const size = Math.min(wanted, Math.max(0, cfg.maxAlive - alive));
+  const weekSizes = scaled('waves.sizeByWeek', diffCfg);
+  const wMaxAlive = scaled('waves.maxAlive', diffCfg);
+  const weekIdx = Math.min(weekSizes.length - 1, Math.max(0, Math.floor((d - 1) / 7)));
+  const wanted = Number(weekSizes[weekIdx] ?? 3);
+  const size = Math.min(wanted, Math.max(0, wMaxAlive - alive));
   if (size <= 0) return null;
 
-  return { kind: 'night', size, headsToBase: false, night: d, maxAlive: cfg.maxAlive };
+  return { kind: 'night', size, headsToBase: false, night: d, maxAlive: wMaxAlive };
 }
