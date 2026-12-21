@@ -40,6 +40,7 @@ export function scoreContainerForSweep(obj, mode = 'gear', config = null) {
   const bId = obj.props?.buildingId || null;
   const rep = bId ? getPlaceRep(bId, config) : {};
   if (mode === 'food') return getFoodRepForObject(obj, config) * 10;
+  if (mode === 'medical') return fType === 'medical_cabinet' ? 20 : ((fType === 'cupboard' || fType === 'shelf') ? 8 : 3);
   const base = Number(GEAR_CONTAINER_VALUE[fType] ?? 2);
   return base + Number(rep.weapons ?? 0) * 3 + Number(rep.ammo ?? 0) * 2 + Number(rep.armour ?? 0);
 }
@@ -218,3 +219,4 @@ export function buildValuesSummaryLine(body, world, clock, config = null) {
   const topStr = top ? `${top.item} x${top.qty}` : 'none';
   return `values: best weapon ${bestW.id}(${bestW.value}) | best upgrade known: ${upgStr} | most valuable carried: ${topStr}`;
 }
+

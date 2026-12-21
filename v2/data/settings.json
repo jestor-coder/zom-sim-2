@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.19.15.2",
+  "version": "v2.L3.19.16",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -3223,3 +3223,4 @@
     "biteDecayPerGameHour": 0.5
   }
 }
+

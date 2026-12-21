@@ -180,8 +180,9 @@ export function findOpeningOrBlocker(body, world, curTile, targetTile, failedOpe
     )
   );
 
-  // 0. Check built fence segments first: broken gap wins over intact segment
-  const fences = world.objectsWith(TAGS.FENCE).filter((o) => o.kind === 'fence_segment');
+  // 0. Check built fence segments scoped to target's building or immediate yard
+  const bldg = findBuildingContaining(world, targetTile);
+  const fences = world.objectsWith(TAGS.FENCE).filter((o) => o.kind === 'fence_segment' && (!o.props?.buildingId || (bldg ? o.props.buildingId === bldg.id : Math.hypot(o.tx - targetTile.tx, o.tz - targetTile.tz) <= 10)));
   if (fences.length) {
     const openFences = [];
     const intactFences = [];
@@ -207,7 +208,6 @@ export function findOpeningOrBlocker(body, world, curTile, targetTile, failedOpe
     }
   }
 
-  const bldg = findBuildingContaining(world, targetTile);
   if (bldg) {
     const ids = [...(bldg.props?.doorIds || []), ...(bldg.props?.windowIds || [])];
     const openCandidates = [];
@@ -271,5 +271,6 @@ export function pickWanderTile(body, world, rng, wanderRadiusM) {
   }
   return null;
 }
+
 
 

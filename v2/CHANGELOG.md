@@ -1,5 +1,12 @@
 # Changelog — Zombie Sim v2 (`v2.L3.19.15`)
 
+## v2.L3.19.16 — Survival Regression Fix (Critical Needs, Shelter Caps, 18h Infection)
+- **Critical need beats hiding & base stock (`src/bots/needCommit.js`, `src/bots/goalLadder.js`, `src/bots/needsBrain.js`):** Hiding/sheltering bots at critical thirst/hunger (<=10) consume carried water/food immediately, check Maple House `team_stash` even when doors are broken open, yield from `hide [T1]` to drink/eat from base stock, and lower desperate-need chase bypass from HP <= 65 to <= 85; `pickTier4Needs` skips blocked outdoor errands behind closed doors.
+- **Shelter rule enforced (`src/bots/dangerModel.js`, `src/bots/goalLadder.js`, `src/bots/needsBrain.js`, `src/debug/worldCheckL3LadderHeavy.js`):** `updateShelterStay` tracks both `hide [T1]` and daytime `shelter_wait [T5]` toward the ~45 min stay cap and 2 h/day daytime limit (persisting across short gaps and open/broken doors); `evaluateDanger` requires LOS / fresh movement instead of letting a stationary zombie behind a wall re-stamp `seenAt` every tick; `WC-L3-50` counts daytime `hide` alongside `shelter_wait`.
+- **18h infection timing (`src/bots/infection.js`, `src/bots/needs.js`, `src/bots/needCommit.js`, `src/bots/placeRep.js`):** Fever HP drain clamps at >= 1 HP and turning occurs only once `infectionProgress >= 100` (full `turnHours`, 18h) — removing premature instant-turn on `hp <= 0` in `recordBiteDamage`, `tickInfection`, and `tickNeeds`; restored `!body.dead` infect guard, `alreadyDead` double-death guard, Maple House `team_stash` antibiotics check, empty-clinic `markBuildingSwept`, `needCommit` `'infection'` restore/unblock, and `placeRep.js` `medical_cabinet` sweep priority.
+- **Scoped fence targeting (`src/zombies/zombieVerbs.js`):** `findOpeningOrBlocker` scopes fence segments to the target's building or immediate yard so zombies elsewhere do not chew Maple House fences.
+- **World Checks & version (`src/debug/worldCheckL3SurvivalFix.js`, `src/debug/worldCheck.js`, `src/version.js`, `src/core/config.js`, `data/settings.json`):** Added `WC-L3-145` (critical need beats hiding + base stock), `WC-L3-146` (daytime hiding <=45m run & <=2h/day), and `WC-L3-147` (low-HP infection turns at >=`turnHours`, `needCommit` infection restore/unblock); synced version to `v2.L3.19.16`.
+
 ## v2.L3.19.15 — Stable Recording Release (Camera, Broadcast UI, Recording, Mobile FPS & Verified Core)
 - **Core stability:** Restored proven `v2.L3.19.14` multi-day survival/AI brain core, adding targeted fence-entombment prevention (`botManager.js`, `needsSteps.js`, `buildFence.js`), `chat_hold` memory hygiene (`chatLock.js`), same-room melee defense (`goalLadder.js`), `WC-L3-140..142` fixes (`aiDrop.js`, `worldCheckL3Finale.js`), async mobile heavy checks (`check.html`), and synced `v2.L3.19.15` version across all files.
 - **Kept 100% of `v2.L3.19.15` Camera, Recording, UI & Mobile FPS upgrades:** Clean View `.end-backdrop`, Story Cam / Fight Cam / Follow Cam polish, seekable O(N) MP4 + WebM fixer, 120 MB clipVault cap, nice-loot highlights, GPU/RAM leak fixes, zero-alloc A* pathfinding, zero-clone LOS, and sky/clutter shadow optimizations.
@@ -710,3 +717,4 @@
 | `v2/src/world/worldIndex.js` | `52c4a3149bcebf46` |
 
 - v2.L2.10 fixes: an unarmed survivor near zombies indoors now hides instead of fist-fighting; flee also tries sideways angles near walls; WC-L2-33 now runs headless.
+

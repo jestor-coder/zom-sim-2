@@ -58,7 +58,7 @@ export function checkL3LadderThreeDaySwitches(options = {}) {
       const g = bots.getBotGoal(b.id);
       const tNow = clock.getTime();
       const isDaytime = tNow.hourFloat >= 6 && tNow.hourFloat < 18;
-      if (isDaytime && g && g.plan === 'shelter_wait') {
+      if (isDaytime && g && (g.plan === 'shelter_wait' || g.name === 'hide')) {
         const nextRun = (curDayWaitRun.get(b.id) || 0) + gameSecPerCall;
         curDayWaitRun.set(b.id, nextRun);
         if (nextRun > (maxDayWaitRun.get(b.id) || 0)) maxDayWaitRun.set(b.id, nextRun);
@@ -150,3 +150,4 @@ export function checkL3LadderThreeDaySwitches(options = {}) {
     }),
   };
 }
+

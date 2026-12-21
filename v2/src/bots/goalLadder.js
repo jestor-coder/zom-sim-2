@@ -109,7 +109,8 @@ export function pickTier1Danger(ctx) {
   const inFightRange = Boolean(threat && (threat.dist <= cfg.fightDistM || (gunArmed && threat.dist <= gunRangeM && (threat.dist <= cfg.fleeDistM || world.hasLineOfSight({ x: body.x, z: body.z }, { x: threat.x, z: threat.z })))));
   const fpIn = indoors?.obj?.footprint, tTile = threat ? world.worldToTile(threat.x, threat.z) : null;
   const sameBldgThreat = Boolean(fpIn && tTile && tTile.tx > fpIn.tx && tTile.tx < fpIn.tx + fpIn.w - 1 && tTile.tz > fpIn.tz && tTile.tz < fpIn.tz + fpIn.d - 1);
-  const lockedDoorHold = Boolean(ctx.indoorsClosed && !sameBldgThreat && !gunArmed && !beingBitten && threat && threat.dist > lc.gunCloseKeepFightM);
+  const stayCapped = Boolean(indoors && (state?.shelterStayCapped || (ctx.isDaytime && Number(state?.dayWaitSec || 0) >= Number(ctx.dCfg?.chaseWaitDayCapSec ?? 6900))));
+  const lockedDoorHold = Boolean(ctx.indoorsClosed && !stayCapped && !sameBldgThreat && !gunArmed && !beingBitten && threat && threat.dist > lc.gunCloseKeepFightM);
   if (!lockedDoorHold && usefulWeapon && inFightRange && hpOkForFight && (gunArmed ? gunCountOk : meleeCountOk) &&
       canEngageTarget(body, world, curTile, threat, gunArmed)) {
     return { tier: 1, name: 'fight', score: 100 - threat.dist, need: beingBitten ? 'bitten' : 'zombie', needVal: dVal, targetId: threat.id, ip: null, plan: 'fight' };
@@ -126,14 +127,18 @@ export function pickTier1Danger(ctx) {
       return { ...escExit, tier: 1, name: 'flee', score: 80, need: 'danger', needVal: dVal };
     }
   }
-  // 3. B21 / N5 / P24 / P30: Hide indoors (one sequence: hide_close -> hide_barricade -> hide_barricade_window -> hide_here)
+  // 3. B21 / N5 / P24 / P30: Hide indoors (critical need & shelter-cap always beat hiding)
   if (indoors && (!threat || threat.dist > lc.gunCloseKeepFightM)) {
-    const hideBreakAt = Number(cfg.hideBreakNeedAt ?? cfg.criticalAt ?? 10);
-    const critT = body.thirst <= hideBreakAt && !body.hasItem('water_bottle', 1) && !isNeedCommitBlocked(state, 'thirst', state.gameTimeSec, config);
-    const critH = body.hunger <= hideBreakAt && !body.hasItem('food', 1) && !isNeedCommitBlocked(state, 'hunger', state.gameTimeSec, config);
-    const hasInSup = Boolean(ctx.indoorsClosed && ctx.indoorsBldgId && ((critT && findSameBuildingSupply(body, world, curTile, ctx.indoorsBldgId, 'water_bottle', isBlacklisted, state)) || (critH && findSameBuildingSupply(body, world, curTile, ctx.indoorsBldgId, 'food', isBlacklisted, state))));
-    if ((critT || critH) && (hasInSup || isHideSafeToBreak(body, world, cfg, state.gameTimeSec, config))) return null;
-
+    const hideBreakAt = Number(cfg.hideBreakNeedAt ?? cfg.criticalAt ?? 10), meleeNow = Boolean(beingBitten || (threat && threat.dist <= 2.5));
+    if (!meleeNow && ((body.thirst <= hideBreakAt && body.hasItem('water_bottle', 1)) || (body.hunger <= hideBreakAt && body.hasItem('food', 1)))) return null;
+    const critT = body.thirst <= hideBreakAt && !body.hasItem('water_bottle', 1), critH = body.hunger <= hideBreakAt && !body.hasItem('food', 1);
+    if (!meleeNow && ctx.indoorsBldgId && ((critT && findSameBuildingSupply(body, world, curTile, ctx.indoorsBldgId, 'water_bottle', isBlacklisted, state)) || (critH && findSameBuildingSupply(body, world, curTile, ctx.indoorsBldgId, 'food', isBlacklisted, state)))) return null;
+    const critOut = (critT && !isNeedCommitBlocked(state, 'thirst', state.gameTimeSec, config)) || (critH && !isNeedCommitBlocked(state, 'hunger', state.gameTimeSec, config));
+    if (critOut && ((!meleeNow && Number(body.hp ?? 100) <= 85) || isHideSafeToBreak(body, world, cfg, state.gameTimeSec, config))) return null;
+    if (stayCapped) {
+      const escCap = threat ? findEscapeOtherExit(body, world, curTile, indoors, threat, { ...cfg, escapeDoorThreatM: Math.max(cfg.escapeDoorThreatM, threat.dist + 2) }, isBlacklisted, { getBuildingDoors, isReachable }) : null;
+      return (escCap && isReachable(world, curTile, escCap.ip)) ? { ...escCap, tier: 1, name: 'flee', score: 80, need: 'danger', needVal: dVal } : null;
+    }
     const doors = getBuildingDoors(world, indoors.obj);
     const openDoor = doors.find((d) => canCloseDoor(body, world, d.id) && (() => { const ip = getTargetIp(world, d.id, ['exit']); return Boolean(ip && isReachable(world, curTile, ip)); })());
     const closedDoor = doors.find((d) => {
@@ -174,7 +179,7 @@ export function pickTier1Danger(ctx) {
   if (armed && threat && threat.dist <= cfg.fightDistM && body.hp > cfg.fleeHp) {
     return { tier: 1, name: 'fight', score: 80, need: 'cornered', needVal: dVal, targetId: threat.id, ip: null, plan: 'fight' };
   }
-  return { tier: 1, name: 'hide', score: 50, need: 'danger', needVal: dVal, targetId: indoors?.id || null, doorId: null, ip: null, plan: 'hide_here' };
+  return stayCapped ? null : { tier: 1, name: 'hide', score: 50, need: 'danger', needVal: dVal, targetId: indoors?.id || null, doorId: null, ip: null, plan: 'hide_here' };
 }
 // === TIER 2: CRITICAL NEEDS (B22 / P33 / KEEP fix 4; Fix 3 skips outdoor exit while chaser cooldown holds) ===
 export function pickTier2Critical(ctx) {
@@ -255,10 +260,10 @@ export function pickTier4Needs(ctx) {
   const { body, cfg, lc, state, config, indoorsClosed, isDaytime } = ctx;
   const indoorWait = Boolean(indoorsClosed && !state.shelterStayCapped && (isDangerClockRunning(state, state.gameTimeSec, config) || isIndoorChaseWaitActive(state, state.gameTimeSec, indoorsClosed, config, isDaytime)));
   const cands = [];
-  const pushOk = (g) => { if (g && !(indoorWait && isOutdoorPlanStep(g, ctx))) cands.push(g); };
-  if (body.thirst < cfg.lowAt) pushOk(buildDrinkGoal(ctx, 4, 100 - body.thirst + 0.01));
-  if (body.hunger < cfg.lowAt) pushOk(buildEatGoal(ctx, 4, 100 - body.hunger));
-  if (body.hp < lc.hpLowAt) pushOk(buildHealGoal(ctx, 4, 100 - body.hp));
+  const pushOk = (g, need) => { if (g && !(indoorsClosed && !state.shelterStayCapped && isOutdoorPlanStep(g, ctx) && (indoorWait || (need && isNeedCommitBlocked(state, need, state.gameTimeSec, config))))) cands.push(g); };
+  if (body.thirst < cfg.lowAt) pushOk(buildDrinkGoal(ctx, 4, 100 - body.thirst + 0.01), 'thirst');
+  if (body.hunger < cfg.lowAt) pushOk(buildEatGoal(ctx, 4, 100 - body.hunger), 'hunger');
+  if (body.hp < lc.hpLowAt) pushOk(buildHealGoal(ctx, 4, 100 - body.hp), null);
   if (!cands.length) return null;
   cands.sort((a, b) => b.score - a.score);
   return cands[0];
@@ -297,7 +302,7 @@ function buildLadderCtx(body, world, rng, cfg, state, isBlacklisted, config, vis
   const effFightDistM = gunArmed ? Math.max(cfg.fightDistM, gunRangeM) : cfg.fightDistM;
   const nowSec = Number.isFinite(extra.nowSec) ? extra.nowSec : Number(state?.gameTimeSec ?? 0);
   const danger = preDanger || evaluateDanger(body, world, state, {
-    nowSec, indoorsClosed, justBitten: Boolean(extra.justBitten ?? state?._justBittenThisTick),
+    nowSec, indoors: Boolean(indoors), indoorsClosed, justBitten: Boolean(extra.justBitten ?? state?._justBittenThisTick),
     liveZombies: extra.zombies, partnerIds: extra.partnerIds, effFightDistM, commit: false,
   }, config);
   const biteReachM = Math.max(1.6, Number(config?.zombies?.attackRangeM ?? 1.1) * 1.6);
@@ -393,5 +398,3 @@ export function wouldPickCriticalTier(body, world, state, ctx = {}) {
   })) return { break: true, tier: 1, goalName: 'flee', reason: 'T1:flee' };
   return { break: false, tier: null, goalName: null, reason: null };
 }
-
-

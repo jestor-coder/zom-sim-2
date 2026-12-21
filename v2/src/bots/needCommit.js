@@ -40,7 +40,7 @@ export function restoreNeedCommitState(data) {
   if (data.active && typeof data.active === 'object' && data.active.need) {
     const started = Number(data.active.startedAtSec ?? 0);
     out.active = {
-      need: data.active.need === 'hunger' ? 'hunger' : 'thirst',
+      need: data.active.need === 'hunger' ? 'hunger' : (data.active.need === 'infection' ? 'infection' : 'thirst'),
       startedAtSec: started,
       lastProgressSec: Number.isFinite(data.active.lastProgressSec) ? Number(data.active.lastProgressSec) : started,
       bestTargetDist: Number.isFinite(data.active.bestTargetDist) ? Number(data.active.bestTargetDist) : null,
@@ -50,7 +50,7 @@ export function restoreNeedCommitState(data) {
   }
   if (data.blocked && typeof data.blocked === 'object') {
     for (const [k, rec] of Object.entries(data.blocked)) {
-      if ((k === 'thirst' || k === 'hunger') && rec && Number.isFinite(rec.lastRealThreatSec)) {
+      if ((k === 'thirst' || k === 'hunger' || k === 'infection') && rec && Number.isFinite(rec.lastRealThreatSec)) {
         out.blocked[k] = {
           brokenAtSec: Number(rec.brokenAtSec ?? rec.lastRealThreatSec),
           lastRealThreatSec: Number(rec.lastRealThreatSec),
@@ -114,14 +114,14 @@ export function isRealThreat(body, ctx = {}, config = null) {
   if (ctx.justBitten || hpDrop > expectedStarveDrop + 0.25) {
     return { hit: true, reason: 'damage' };
   }
-  const desperateThirst = Number(body.thirst ?? 100) <= 10 && Number(body.hp ?? 100) <= 65;
-  const atkRange = desperateThirst ? Math.max(ncCfg.breakAttackRangeM, 2.5) : ncCfg.breakAttackRangeM;
+  const desperateNeed = (Number(body.thirst ?? 100) <= 10 || Number(body.hunger ?? 100) <= 10) && Number(body.hp ?? 100) <= 85;
+  const atkRange = desperateNeed ? Math.max(ncCfg.breakAttackRangeM, 2.5) : ncCfg.breakAttackRangeM;
   if (Array.isArray(ctx.zombies)) {
     for (const z of ctx.zombies) {
       if (!z || z.dead || z.hp <= 0) continue;
       if (Math.hypot(z.x - body.x, z.z - body.z) <= atkRange) return { hit: true, reason: 'attack_range' };
     }
-    if (desperateThirst) return { hit: false, reason: null };
+    if (desperateNeed) return { hit: false, reason: null };
     for (const z of ctx.zombies) {
       if (!z || z.dead || z.hp <= 0) continue;
       const dist = Math.hypot(z.x - body.x, z.z - body.z);
@@ -132,7 +132,7 @@ export function isRealThreat(body, ctx = {}, config = null) {
   const nowSec = Number.isFinite(ctx.nowSec) ? Number(ctx.nowSec) : 0;
   const fresh = getFreshZombies(body, dCfg.chaseEnterM, nowSec, 30);
   if (fresh.some((z) => z.dist <= atkRange)) return { hit: true, reason: 'attack_range' };
-  if (!desperateThirst && fresh.some((z) => z.targetId === body.id && CHASE_STATES.has(String(z.state || '')))) return { hit: true, reason: 'chase' };
+  if (!desperateNeed && fresh.some((z) => z.targetId === body.id && CHASE_STATES.has(String(z.state || '')))) return { hit: true, reason: 'chase' };
   return { hit: false, reason: null };
 }
 
@@ -204,12 +204,15 @@ export function updateNeedCommit(state, body, world, curTile, ctx = {}, config =
   const botLog = ctx.botLog || null;
 
   let unblocked = false;
-  for (const key of ['thirst', 'hunger']) {
+  for (const key of ['thirst', 'hunger', 'infection']) {
     const rec = nc.blocked[key];
     if (!rec) continue;
-    const val = key === 'thirst' ? body.thirst : body.hunger;
-    if (val > ncCfg.satisfiedAbove) { delete nc.blocked[key]; continue; }
-    if (key === 'thirst' && val <= 10 && Number(body.hp ?? 100) <= 65 && !realThreat.hit) { delete nc.blocked[key]; unblocked = true; continue; }
+    if (key === 'infection') { if (!body.infected) { delete nc.blocked[key]; continue; } }
+    else {
+      const val = key === 'thirst' ? body.thirst : body.hunger;
+      if (val > ncCfg.satisfiedAbove) { delete nc.blocked[key]; continue; }
+      if (val <= 10 && Number(body.hp ?? 100) <= 85 && !realThreat.hit) { delete nc.blocked[key]; unblocked = true; continue; }
+    }
     if (realThreat.hit) rec.lastRealThreatSec = nowSec;
     else if ((nowSec - rec.lastRealThreatSec) >= ncCfg.recommitQuietGameSec) {
       delete nc.blocked[key];
@@ -270,23 +273,34 @@ export function findSameBuildingSupply(body, world, curTile, buildingId, itemId,
   if (!body?.memory || !world || !buildingId || !itemId) return null;
   const nowSec = Number(state?.gameTimeSec ?? 0);
   let best = null;
-  for (const e of body.memory.recall(null, body)) {
-    if (isAvoided(state, e.id, nowSec) || (typeof isBlacklisted === 'function' && isBlacklisted(e.id))) continue;
-    const obj = world.getObject(e.id);
-    if (!obj || obj.props?.buildingId !== buildingId) continue;
-    if (!obj.tags?.includes(TAGS.LOOTABLE) || obj.props?.locked === true) continue;
-    if (obj.props?.state === 'broken' || obj.props?.broken === true) continue;
-    if (!Array.isArray(obj.props?.contents) || !obj.props.contents.some((c) => c && c.item === itemId && c.qty > 0)) continue;
+  const consider = (obj) => {
+    if (!obj || obj.props?.buildingId !== buildingId) return;
+    if (isAvoided(state, obj.id, nowSec) || (typeof isBlacklisted === 'function' && isBlacklisted(obj.id))) return;
+    if (!obj.tags?.includes(TAGS.LOOTABLE) || obj.props?.locked === true) return;
+    if (obj.props?.state === 'broken' || obj.props?.broken === true) return;
+    if (!Array.isArray(obj.props?.contents) || !obj.props.contents.some((c) => c && c.item === itemId && c.qty > 0)) return;
     const ip = getTargetIp(world, obj.id, ['search']);
-    if (!ip || !isReachable(world, curTile, ip)) continue;
+    if (!ip || !isReachable(world, curTile, ip)) return;
     const dist = Math.hypot((Number(obj.pose?.x) || 0) - body.x, (Number(obj.pose?.z) || 0) - body.z);
     const adjacent = (Math.abs(curTile.tx - obj.tx) + Math.abs(curTile.tz - obj.tz) <= 1) ||
       (Math.abs(curTile.tx - ip.tx) + Math.abs(curTile.tz - ip.tz) <= 1);
     if (!best || (adjacent && !best.adjacent) || (adjacent === best.adjacent && dist < best.dist)) {
-      best = { id: obj.id, ip, dist, adjacent };
+      best = { id: obj.id, ip, dist, adjacent, obj };
+    }
+  };
+  for (const e of body.memory.recall(null, body)) consider(world.getObject(e.id));
+  const bObj = world.getObject?.(buildingId);
+  if (bObj?.tags?.includes(TAGS.HOME_BASE) && body.memory.knows(buildingId)) {
+    for (const o of (world.objectsWith?.(TAGS.LOOTABLE) || [])) {
+      if (o?.props?.buildingId === buildingId && (o.tags?.includes('team_stash') || o.props?.furnitureType === 'team_stash')) consider(o);
     }
   }
-  return best;
+  if (best && !body.memory.knows(best.id)) {
+    const o = best.obj;
+    const left = (o.props?.contents || []).map((c) => ({ item: c.item, qty: c.qty }));
+    body.memory.seed({ id: o.id, kind: o.kind || 'team_stash', x: Number(o.pose?.x) || 0, z: Number(o.pose?.z) || 0, buildingId, searched: true, contents: left, state: 'has_loot', lootable: true, seenAt: nowSec });
+  }
+  return best ? { id: best.id, ip: best.ip, dist: best.dist, adjacent: best.adjacent } : null;
 }
 
 function consumeAdjacentSupply(state, body, world, sup, itemId, verb, botLog, config) {
@@ -308,8 +322,10 @@ function consumeAdjacentSupply(state, body, world, sup, itemId, verb, botLog, co
 
 export function tryShelterIndoorConsume(state, body, world, curTile, indoorsBldgId, cfg, botLog, config = null) {
   if (!state || !body || !world) return false;
-  if (state.step !== 'hiding' && state.step !== 'sheltering') return false;
-  const thresh = state.step === 'sheltering' ? Number(cfg?.lowAt ?? 30) : Math.max(Number(cfg?.hideBreakNeedAt ?? 10), Number(cfg?.criticalAt ?? 10));
+  const critAt = Math.max(Number(cfg?.hideBreakNeedAt ?? 10), Number(cfg?.criticalAt ?? 10));
+  const inHideOrShelter = state.step === 'hiding' || state.step === 'sheltering';
+  if (!inHideOrShelter && !(indoorsBldgId && (body.thirst <= critAt || body.hunger <= critAt))) return false;
+  const thresh = state.step === 'sheltering' ? Number(cfg?.lowAt ?? 30) : critAt;
   if (body.thirst <= thresh) {
     if (body.hasItem('water_bottle', 1)) {
       const r = drink(body, world, config);
@@ -336,3 +352,4 @@ export function tryShelterIndoorConsume(state, body, world, curTile, indoorsBldg
   }
   return false;
 }
+

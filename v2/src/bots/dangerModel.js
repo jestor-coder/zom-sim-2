@@ -88,20 +88,34 @@ export function updateShelterStay(state, nowSec, stepGameSec, indoorsBldgId, ind
   const hour = Number.isFinite(timeInfo?.hourFloat) ? timeInfo.hourFloat : Number(timeInfo?.hour ?? 8);
   const isDaytime = hour >= 6 && hour < 18;
   if (!state) return { isDaytime, capJustHit: false, capped: false };
-  if (state.dayWaitDay !== day) { state.dayWaitDay = day; state.dayWaitSec = 0; }
-  if (isDaytime && state.step === 'sheltering' && state.goal?.plan === 'shelter_wait') state.dayWaitSec += Math.max(0, Number(stepGameSec) || 0);
+  const dtSec = Math.max(0, Number(stepGameSec) || 0);
+  if (state.dayWaitDay !== day) {
+    state.dayWaitDay = day; state.dayWaitSec = 0; state.shelterStaySec = 0; state.shelterNonHideSec = 0;
+    state.shelterStayStartSec = null; state.shelterStayCapped = false; state.shelterCapPending = false;
+  }
+  const isHiding = Boolean(indoorsBldgId && (state.step === 'hiding' || (state.step === 'sheltering' && state.goal?.plan === 'shelter_wait')));
+  if (isDaytime && isHiding) state.dayWaitSec = Number(state.dayWaitSec || 0) + dtSec;
   if (!indoorsBldgId || indoorsBldgId !== state.shelterStayBldgId) {
     state.shelterStayBldgId = indoorsBldgId || null;
-    state.shelterStayStartSec = null;
-    state.shelterStayCapped = false;
-    state.shelterCapPending = false;
+    state.shelterStayStartSec = null; state.shelterStaySec = 0; state.shelterNonHideSec = 0;
+    state.shelterStayCapped = false; state.shelterCapPending = false;
   }
   const hasChase = Number.isFinite(state.lastChaseSeenSec) && (nowSec - state.lastChaseSeenSec) < dCfg.chaseWaitSec;
-  if (!hasChase) { state.shelterStayStartSec = null; state.shelterStayCapped = false; state.shelterCapPending = false; }
-  else if (indoorsClosed && !state.shelterStayCapped && !Number.isFinite(state.shelterStayStartSec)) state.shelterStayStartSec = nowSec;
-  const hitStayCap = hasChase && Number.isFinite(state.shelterStayStartSec) && (nowSec - state.shelterStayStartSec) >= dCfg.chaseWaitCapSec;
   const hitDayCap = isDaytime && Number(state.dayWaitSec || 0) >= dCfg.chaseWaitDayCapSec;
-  const capJustHit = Boolean(indoorsClosed && hasChase && !state.shelterStayCapped && (hitStayCap || hitDayCap));
+  if (isHiding) {
+    state.shelterStaySec = Number(state.shelterStaySec || 0) + dtSec;
+    state.shelterNonHideSec = 0;
+    if (!state.shelterStayCapped && !Number.isFinite(state.shelterStayStartSec)) state.shelterStayStartSec = nowSec;
+  } else if (indoorsBldgId) {
+    state.shelterNonHideSec = Number(state.shelterNonHideSec || 0) + dtSec;
+    if (!hasChase && state.shelterNonHideSec >= 600) {
+      state.shelterStayStartSec = null; state.shelterStaySec = 0;
+      if (!hitDayCap) { state.shelterStayCapped = false; state.shelterCapPending = false; }
+    }
+  }
+  const stayElapsed = Number.isFinite(state.shelterStayStartSec) ? Math.max(Number(state.shelterStaySec || 0), nowSec - state.shelterStayStartSec) : Number(state.shelterStaySec || 0);
+  const hitStayCap = Boolean(indoorsBldgId && (hasChase || isHiding) && (Number(state.shelterStaySec || 0) >= dCfg.chaseWaitCapSec || (isHiding && stayElapsed >= dCfg.chaseWaitCapSec)));
+  const capJustHit = Boolean(indoorsBldgId && (hasChase || isHiding) && !state.shelterStayCapped && (hitStayCap || hitDayCap));
   if (capJustHit) { state.shelterStayCapped = true; state.shelterCapPending = true; }
   return { isDaytime, capJustHit, capped: Boolean(state.shelterStayCapped || hitDayCap) };
 }
@@ -147,6 +161,7 @@ export function evaluateDanger(body, world, state, ctx = {}, config = null) {
   const dCfg = resolveDangerConfig(config);
   const nowSec = Number.isFinite(ctx.nowSec) ? Number(ctx.nowSec) : Number(state?.gameTimeSec ?? 0);
   const indoorsClosed = Boolean(ctx.indoorsClosed);
+  const indoors = Boolean(ctx.indoors ?? indoorsClosed);
   const justBitten = Boolean(ctx.justBitten);
   const commit = ctx.commit !== false;
   const botLog = ctx.botLog || null;
@@ -161,18 +176,29 @@ export function evaluateDanger(body, world, state, ctx = {}, config = null) {
   const scanDistM = Math.max(dCfg.exitM, dCfg.chaseEnterM, Number(ctx.effFightDistM || 0));
   const allFresh = getFreshZombies(body, scanDistM, nowSec, dCfg.clockSec);
   const watchIds = new Set([body.id, ...(Array.isArray(ctx.partnerIds) ? ctx.partnerIds : [])]);
+  const hidingIn = Boolean(indoors && (state?.step === 'hiding' || state?.step === 'sheltering'));
   for (const lz of liveZombies) {
     if (!lz || lz.dead || lz.hp <= 0) continue;
     const dist = Math.hypot(lz.x - body.x, lz.z - body.z);
     if (dist > scanDistM) continue;
-    const liveChasing = dist <= dCfg.chaseEnterM && watchIds.has(lz.targetId) && CHASE_STATES.has(String(lz.state || ''));
-    const liveNear = indoorsClosed ? isIndoorNearThreat(body, world, { x: lz.x, z: lz.z, dist }, dCfg) : (dist <= dCfg.enterM || liveChasing);
+    const zSt = String(lz.state || 'CHASE');
+    const liveChasing = dist <= dCfg.chaseEnterM && watchIds.has(lz.targetId) && CHASE_STATES.has(zSt);
+    const hasLos = typeof world?.hasLineOfSight === 'function' ? world.hasLineOfSight({ x: body.x, z: body.z }, { x: lz.x, z: lz.z }) : true;
+    const liveNear = dist <= biteReachM || (indoorsClosed
+      ? (isIndoorNearThreat(body, world, { x: lz.x, z: lz.z, dist }, dCfg) && (hasLos || liveChasing))
+      : (indoors ? ((dist <= dCfg.enterM && hasLos) || (liveChasing && (hasLos || dist <= dCfg.escapeDoorThreatM))) : (dist <= dCfg.enterM || liveChasing)));
     if (!liveNear) continue;
+    const prevMem = body?.memory?.get?.(lz.id);
+    const sameSpot = Boolean(hidingIn && dist > biteReachM && prevMem && Number.isFinite(prevMem.seenAt) &&
+      Math.hypot((Number(prevMem.x) || 0) - lz.x, (Number(prevMem.z) || 0) - lz.z) < 1.0 && prevMem.state === zSt && zSt !== 'ATTACK' && zSt !== 'BREAK_BARRICADE');
+    const stampedAt = sameSpot ? prevMem.seenAt : nowSec;
+    if ((nowSec - stampedAt) > dCfg.clockSec) continue;
     const idx = allFresh.findIndex((m) => m.id === lz.id);
-    const rec = { id: lz.id, kind: 'zombie', x: lz.x, z: lz.z, state: String(lz.state || 'CHASE'), targetId: lz.targetId || null, seenAt: nowSec, dist };
+    const rec = { id: lz.id, kind: 'zombie', x: lz.x, z: lz.z, state: zSt, targetId: lz.targetId || null, seenAt: stampedAt, dist };
     if (idx >= 0) allFresh[idx] = rec; else allFresh.push(rec);
-    if (commit && body?.memory && !body.memory.update(lz.id, { x: lz.x, z: lz.z, state: rec.state }, nowSec)) body.memory.seed(rec);
+    if (!sameSpot && commit && body?.memory && !body.memory.update(lz.id, { x: lz.x, z: lz.z, state: rec.state, targetId: rec.targetId }, nowSec)) body.memory.seed(rec);
   }
+  if (allFresh.length > 1) allFresh.sort((a, b) => a.dist - b.dist);
   const noiseEnter = getFreshZombieNoises(body, indoorsClosed ? dCfg.escapeDoorThreatM : dCfg.enterM, nowSec, dCfg.clockSec);
   const noiseExit = getFreshZombieNoises(body, indoorsClosed ? dCfg.escapeDoorThreatM : dCfg.exitM, nowSec, dCfg.clockSec);
 
@@ -301,3 +327,4 @@ export function checkFleeProgress(state, body, safeDt, tileChanged, threat, worl
   if (state.fleeMoveRealSec >= FLEE_NO_PROGRESS_REAL_SEC) return { stuck: true, reason: 'no_progress' };
   return { stuck: false, reason: null };
 }
+

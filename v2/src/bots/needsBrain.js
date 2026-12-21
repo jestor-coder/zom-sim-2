@@ -57,7 +57,7 @@ export function createNeedsBrain(botIndex = 0) {
     dangerActive: false, fleeMoveRealSec: 0, fleeSameTileRealSec: 0, fleeBestDist: null, fleeBestGoalDist: null,
     sweptBuildings: {}, sweep: null, stepWalkSec: 0, resumableStep: null,
     lastHp: null, lastBittenGameSec: null, lastFleeGameSec: null, lastDangerSeenSec: null, lastChaseSeenSec: null, doorStallSec: 0,
-    shelterStayBldgId: null, shelterStayStartSec: null, shelterStayCapped: false, shelterCapPending: false, dayWaitDay: null, dayWaitSec: 0, corneredAtSec: null, corneredBldgId: null,
+    shelterStayBldgId: null, shelterStayStartSec: null, shelterStaySec: 0, shelterNonHideSec: 0, shelterStayCapped: false, shelterCapPending: false, dayWaitDay: null, dayWaitSec: 0, corneredAtSec: null, corneredBldgId: null,
     t1SinceGameSec: null, lastPathFailGameSec: null, lastActiveTier: null, tierSwitches: {}, chatSwitchPending: false, chatBreakReturnTier: null,
     criticalSinceSec: null, lastEatDrinkHarvestSec: null,
     tickCount: 0, goalStartTick: null, commitLogTick: -1, needCommit: createNeedCommitState(), weaponChoice: createWeaponChoiceState(), woodGuessDay: null, woodGuessCount: 0, projects: createProjectState(),
@@ -190,7 +190,7 @@ export function createNeedsBrain(botIndex = 0) {
     if (!danger.inDanger || nc?.suppressDanger || body.dead || body.vault || (state.goal && state.step !== 'idle')) return;
     const p1 = pickGoalFromLadder(body, world, rng, cfg, state, isBlacklisted, config, visitedSet, botLog, danger, nc);
     if (p1 && inferGoalTier(p1) === 1) startGoal(body, world, rng, botLog, config, cfg, p1, 't1_hold');
-    if (!state.goal || state.step === 'idle') {
+    if ((!state.goal || state.step === 'idle') && (!state.shelterStayCapped || danger.bite)) {
       state.goal = { tier: 1, name: 'hide', score: 50, need: 'danger', needVal: 0, targetId: null, ip: null, plan: 'hide_here' };
       state.step = 'hiding'; body.running = false; body.currentAction = { type: 'idle', hiding: true, targetId: null };
     }
@@ -228,18 +228,18 @@ export function createNeedsBrain(botIndex = 0) {
     state._justBittenThisTick = justBitten;
     const indoorsRec = findIndoorsBuilding(body, world, cur);
     const indoorsBldgId = indoorsRec?.obj?.id || null;
-    if ((state.step === 'hiding' || state.step === 'sheltering') && tryShelterIndoorConsume(state, body, world, cur, indoorsBldgId, cfg, botLog, config)) return;
+    if ((state.step === 'hiding' || state.step === 'sheltering' || (indoorsBldgId && (body.thirst <= cfg.criticalAt || body.hunger <= cfg.criticalAt))) && tryShelterIndoorConsume(state, body, world, cur, indoorsBldgId, cfg, botLog, config)) return;
     // === N1: SINGLE DANGER MODEL + NEED COMMIT ===
     const indoorsClosed = isIndoorsDoorClosed(world, indoorsRec);
     const gunArmed = hasGunWithAmmo(body, config);
     const effFightDistM = gunArmed ? Math.max(cfg.fightDistM, Number(getWeaponsTable(config)[getBestWeaponId(body, config)]?.rangeM ?? cfg.fightDistM)) : cfg.fightDistM;
     if (hasUsableWeapon(body, config)) resetWeaponChoiceCounters(state);
     else trackFleeShelterTime(state, state.gameTimeSec, stepGameSec, Boolean(state.goal?.name === 'flee' || state.step === 'hiding' || state.step === 'sheltering'), config);
-    const danger = evaluateDanger(body, world, state, { nowSec: state.gameTimeSec, indoorsClosed, justBitten, liveZombies: ctx.zombies, effFightDistM, botLog, commit: true }, config);
+    const danger = evaluateDanger(body, world, state, { nowSec: state.gameTimeSec, indoors: Boolean(indoorsRec), indoorsClosed, justBitten, liveZombies: ctx.zombies, effFightDistM, botLog, commit: true }, config);
     if (state.step === 'moving' && state.goal?.tier === 2 && !state.needCommit?.active && getCriticalNeedKind(state.goal)) startNeedCommit(state, body, state.goal, world, botLog, config);
     const nc = updateNeedCommit(state, body, world, cur, { nowSec: state.gameTimeSec, stepGameSec, prevHp, justBitten, zombies: ctx.zombies, botLog }, config);
     const stay = updateShelterStay(state, state.gameTimeSec, stepGameSec, indoorsBldgId, indoorsClosed, world.getTime?.(), config);
-    if (stay.capJustHit && (state.step === 'sheltering' || state.step === 'idle')) { if (state.step === 'sheltering') clearGoal(body); state.rethinkTimer = 0; }
+    if (stay.capJustHit && (state.step === 'sheltering' || state.step === 'hiding' || state.step === 'idle')) { if (state.step === 'sheltering' || state.step === 'hiding') clearGoal(body); state.rethinkTimer = 0; }
     if (checkFleeProgress(state, body, safeDt, tileChanged, danger.threat, world).stuck) {
       const aOpts = { config, botLog, botId: body.id, world };
       if (state.goal?.doorId) avoid(state, state.goal.doorId, 'stuck', state.gameTimeSec, aOpts);
@@ -256,7 +256,7 @@ export function createNeedsBrain(botIndex = 0) {
     }
     const curTier = inferGoalTier(state.goal);
     if ((danger.inDanger && !nc.suppressDanger && (curTier === null || curTier > 1 || (state.goal?.name === 'flee' && hasUsableWeapon(body, config)))) || nc.broke || nc.unblocked) state.rethinkTimer = 0;
-    else if (curTier === 5 && (body.hunger <= cfg.criticalAt || body.thirst <= cfg.criticalAt || (body.hp <= lc.hpCriticalAt && body.hasItem('bandage', 1)))) state.rethinkTimer = 0;
+    else if ((curTier === 5 || state.step === 'hiding') && (body.hunger <= cfg.criticalAt || body.thirst <= cfg.criticalAt || (body.hp <= lc.hpCriticalAt && body.hasItem('bandage', 1)))) state.rethinkTimer = 0;
     else if ((curTier === 2 || curTier === 4) && (((state.goal?.name === 'drinkWater' || state.goal?.need === 'thirst') && body.thirst > cfg.lowAt) || ((state.goal?.name === 'eatFood' || state.goal?.need === 'hunger') && body.hunger > cfg.lowAt) || ((state.goal?.name === 'heal' || state.goal?.need === 'hp') && body.hp >= lc.hpLowAt))) clearGoal(body);
     if (state.step === 'chat_resume_walk' && state.goal?.plan === 'chat_resume_walk') {
       if (danger.inDanger || body.hunger <= cfg.criticalAt || body.thirst <= cfg.criticalAt || (body.hp <= lc.hpCriticalAt && (body.hasItem('bandage', 1) || body.hasItem('medkit', 1)))) { clearGoal(body); }
@@ -338,7 +338,7 @@ export function createNeedsBrain(botIndex = 0) {
     state.stepWalkSec = Number.isFinite(data.stepWalkSec) ? Number(data.stepWalkSec) : 0; state.doorStallSec = Number.isFinite(data.doorStallSec) ? Number(data.doorStallSec) : 0;
     state.resumableStep = data.resumableStep && typeof data.resumableStep === 'object' ? JSON.parse(JSON.stringify(data.resumableStep)) : null;
     state.sweep = data.sweep && typeof data.sweep === 'object' ? JSON.parse(JSON.stringify(data.sweep)) : null;
-    state.shelterStayBldgId = data.shelterStayBldgId ? String(data.shelterStayBldgId) : null; state.shelterStayCapped = Boolean(data.shelterStayCapped); state.shelterCapPending = Boolean(data.shelterCapPending); state.corneredBldgId = data.corneredBldgId ? String(data.corneredBldgId) : null; state.dayWaitSec = Number.isFinite(data.dayWaitSec) ? Number(data.dayWaitSec) : 0;
+    state.shelterStayBldgId = data.shelterStayBldgId ? String(data.shelterStayBldgId) : null; state.shelterStaySec = Number.isFinite(data.shelterStaySec) ? Number(data.shelterStaySec) : 0; state.shelterNonHideSec = Number.isFinite(data.shelterNonHideSec) ? Number(data.shelterNonHideSec) : 0; state.shelterStayCapped = Boolean(data.shelterStayCapped); state.shelterCapPending = Boolean(data.shelterCapPending); state.corneredBldgId = data.corneredBldgId ? String(data.corneredBldgId) : null; state.dayWaitSec = Number.isFinite(data.dayWaitSec) ? Number(data.dayWaitSec) : 0;
     for (const k of ['lastHp', 'lastBittenGameSec', 'lastFleeGameSec', 'lastDangerSeenSec', 'lastChaseSeenSec', 'shelterStayStartSec', 'dayWaitDay', 'corneredAtSec', 't1SinceGameSec', 'lastPathFailGameSec', 'criticalSinceSec', 'lastEatDrinkHarvestSec']) state[k] = Number.isFinite(data[k]) ? Number(data[k]) : null;
     state.lastActiveTier = Number.isFinite(data.lastActiveTier) ? Number(data.lastActiveTier) : (state.goal ? state.goal.tier : null);
     state.chatSwitchPending = Boolean(data.chatSwitchPending); state.chatBreakReturnTier = Number.isFinite(data.chatBreakReturnTier) ? Number(data.chatBreakReturnTier) : null;
@@ -372,7 +372,7 @@ export function createNeedsBrain(botIndex = 0) {
       state.dangerActive = false; state.t1SinceGameSec = null;
       if (!Number.isFinite(state.lastDangerSeenSec) || (gameTimeSec - state.lastDangerSeenSec) >= clockSec) state.lastDangerSeenSec = null;
       if (!Number.isFinite(state.lastChaseSeenSec) || (gameTimeSec - state.lastChaseSeenSec) >= chaseWaitSec) {
-        state.lastChaseSeenSec = null; state.shelterStayStartSec = null; state.shelterStayCapped = false; state.shelterCapPending = false;
+        state.lastChaseSeenSec = null; state.shelterStayStartSec = null; state.shelterStaySec = 0; state.shelterNonHideSec = 0; state.shelterStayCapped = false; state.shelterCapPending = false;
       }
       state.fleeMoveRealSec = 0; state.fleeSameTileRealSec = 0; state.fleeBestDist = null; state.fleeBestGoalDist = null;
     }
@@ -394,5 +394,3 @@ export function createNeedsBrain(botIndex = 0) {
     serialize, restore,
   };
 }
-
-
