@@ -158,7 +158,7 @@ export function findGearContainerTarget(body, world, curTile, isBlacklisted, vis
     if (!bObj || bObj.props?.locked === true || !isPriorityGearRef(bE.id, bObj) || (localOnly && isPoliceOrArmyRef(bE.id, bObj))) continue;
     for (const d of (bObj.props?.doors || [])) {
       const dObj = d.id ? world.getObject(d.id) : null;
-      if (d.locked || !d.insideTile || (dObj && (dObj.props?.locked || dObj.props?.state === 'barricaded' || dObj.props?.boarded))) continue;
+      if (d.locked || !d.insideTile || (visitedSet && visitedSet.has(`${d.insideTile.tx},${d.insideTile.tz}`)) || (dObj && (dObj.props?.locked || dObj.props?.state === 'barricaded' || dObj.props?.boarded))) continue;
       const ip = { tx: d.insideTile.tx, tz: d.insideTile.tz };
       if (!isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) {
         bldgCands.push({ id: bE.id, ip, plan: 'gear_enter', prio: 0, dist: Math.hypot(bE.x - body.x, bE.z - body.z) });

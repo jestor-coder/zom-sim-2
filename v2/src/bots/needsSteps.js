@@ -269,6 +269,8 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     const hasFood = Array.isArray(sRes.items) && sRes.items.some((it) => it.item === 'food' && it.qty > 0);
     if (!hasFood) {
       stockUpContainer(body, world, g.targetId, [...COMBAT_LOOT_ITEMS, 'water_bottle', 'empty_bottle'], botLog, config, state.gameTimeSec);
+      const remC = world.getObject(g.targetId)?.props?.contents || [];
+      if (body.memory) body.memory.update(g.targetId, { state: remC.length === 0 ? 'empty' : 'nofood' }, state.gameTimeSec);
       avoid(state, g.targetId, 'failed', state.gameTimeSec, avoidOpts); clearGoal(body); return;
     }
     makeRoomFor(body, world, 'food', config, { containerContents: sRes.items }, botLog);

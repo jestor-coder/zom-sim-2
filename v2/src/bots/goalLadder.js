@@ -255,9 +255,9 @@ export function pickTier4Needs(ctx) {
   const { body, cfg, lc, state, config, indoorsClosed, isDaytime } = ctx;
   const indoorWait = Boolean(indoorsClosed && !state.shelterStayCapped && (isDangerClockRunning(state, state.gameTimeSec, config) || isIndoorChaseWaitActive(state, state.gameTimeSec, indoorsClosed, config, isDaytime)));
   const cands = [];
-  const pushOk = (g) => { if (g && !(indoorWait && isOutdoorPlanStep(g, ctx))) cands.push(g); };
-  if (body.thirst < cfg.lowAt) pushOk(buildDrinkGoal(ctx, 4, 100 - body.thirst + 0.01));
-  if (body.hunger < cfg.lowAt) pushOk(buildEatGoal(ctx, 4, 100 - body.hunger));
+  const pushOk = (g, need = null) => { if (g && !(indoorWait && isOutdoorPlanStep(g, ctx)) && !(indoorsClosed && !state?.shelterStayCapped && need && isNeedCommitBlocked(state, need, state.gameTimeSec, config) && isOutdoorPlanStep(g, ctx))) cands.push(g); };
+  if (body.thirst < cfg.lowAt) pushOk(buildDrinkGoal(ctx, 4, 100 - body.thirst + 0.01), 'thirst');
+  if (body.hunger < cfg.lowAt) pushOk(buildEatGoal(ctx, 4, 100 - body.hunger), 'hunger');
   if (body.hp < lc.hpLowAt) pushOk(buildHealGoal(ctx, 4, 100 - body.hp));
   if (!cands.length) return null;
   cands.sort((a, b) => b.score - a.score);

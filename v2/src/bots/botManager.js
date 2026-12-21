@@ -136,7 +136,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
   let firstThreatReported = false;
   if (events && typeof events.on === 'function') {
     unsubNoise = events.on('noise', handleNoise);
-    unsubWorld = events.on('world:changed', (ev) => { if (cachedPerc && ev?.type !== 'takeFromContainer' && ev?.type !== 'putInContainer' && ev?.type !== 'damageBreakable' && ev?.type !== 'updateGardenPlot') cachedPerc.refresh(); });
+    unsubWorld = events.on('world:changed', (ev) => { if (cachedPerc && ev?.type !== 'damageBreakable') cachedPerc.refresh(); });
     unsubWave = events.on('wave:spawned', (ev) => {
       for (const e of bots) if (e.brain && typeof e.brain.notifyWave === 'function') e.brain.notifyWave(ev);
       if (socialSystem) socialSystem.onWaveStarted(getBots(), elapsedGameSec);
