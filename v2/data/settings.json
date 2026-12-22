@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.19.18",
+  "version": "v2.L3.19.19",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -2531,7 +2531,8 @@
     "criticalAt": 10,
     "restPerGameHour": 20,
     "fearPerZombieSeen": 60,
-    "restHealHpPerGameHour": 3
+    "restHealHpPerGameHour": 3,
+    "carryWaterBottles": 2
   },
   "memory": {
     "scanEveryGameSec": 30,

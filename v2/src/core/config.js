@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.19.18',
+  version: 'v2.L3.19.19',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -192,6 +192,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     restPerGameHour: 20, restHealHpPerGameHour: 3,
     lowAt: 30,
     criticalAt: 10,
+    carryWaterBottles: 2,
   },
   memory: {
     scanEveryGameSec: 30,
@@ -389,3 +390,4 @@ function deepMerge(base, override) {
 export function createConfig(rawSettings = {}) {
   return deepMerge(DEFAULT_SETTINGS, rawSettings);
 }
+

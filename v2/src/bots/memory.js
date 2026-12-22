@@ -165,15 +165,16 @@ export function createMemory(initial = null) {
     const staleSec = memCfg.staleGameHours * 3600;
     const now = Number(gameTimeSec) || 0;
 
+    const isPinned = (e) => Boolean(e.localKnowledge || e.kind === 'water_source');
     for (const [id, entry] of objects.entries()) {
-      if (!entry.localKnowledge && now - entry.seenAt > staleSec) objects.delete(id);
+      if (!isPinned(entry) && now - entry.seenAt > staleSec) objects.delete(id);
     }
     for (let i = noises.length - 1; i >= 0; i -= 1) if (now - noises[i].heardAt > staleSec) noises.splice(i, 1);
     while (noises.length > memCfg.maxNoises) noises.shift();
 
     const maxObjects = Math.max(0, memCfg.maxEntries - noises.length);
     if (objects.size > maxObjects) {
-      const sorted = [...objects.values()].filter((e) => !e.localKnowledge).sort((a, b) => a.seenAt - b.seenAt);
+      const sorted = [...objects.values()].filter((e) => !isPinned(e)).sort((a, b) => a.seenAt - b.seenAt);
       for (let i = 0; i < objects.size - maxObjects && i < sorted.length; i += 1) objects.delete(sorted[i].id);
     }
   }
@@ -388,3 +389,4 @@ export function createMemory(initial = null) {
 
   return { scan, hear, recall, knows, get, update, seed, getNoises, count, clear, serialize, restore, toJSON: serialize, load: restore };
 }
+

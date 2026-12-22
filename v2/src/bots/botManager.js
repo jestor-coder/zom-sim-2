@@ -7,7 +7,7 @@
 import { createRng } from '../core/rng.js';
 import { TAGS } from '../world/worldIndex.js';
 import { createBotBody } from './botBody.js';
-import { registerDoorBodyLookup } from './botActions.js';
+import { registerDoorBodyLookup } from './botActions.js'; import { registerDoorClearanceLookup } from './doorClearance.js';
 import { createTestScript, inferActionForIp } from './testScript.js';
 import { createNeedsBrain } from './needsBrain.js';
 import { createBotLog } from './botLog.js';
@@ -263,7 +263,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
   }
 
   const getBots = () => bots.map((e) => e.body);
-  registerDoorBodyLookup(world, getBots, Number(botCfg.doorClearMarginM ?? 0.15));
+  registerDoorBodyLookup(world, getBots, Number(botCfg.doorClearMarginM ?? 0.15)); registerDoorClearanceLookup(world, getBots, Number(botCfg.doorClearMarginM ?? 0.15));
   const getBot = (id) => (bots.find((e) => e.body.id === id)?.body || null);
   const getBotBrain = (id) => (bots.find((e) => e.body.id === id)?.brain || null);
 
@@ -397,3 +397,4 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
   if (socialSystem) socialSystem.setBotManager(api);
   return api;
 }
+

@@ -148,6 +148,8 @@ export function createBotLog(maxEntries = 1000, config = null) {
       line = `[escape] ${targetStr}`;
     } else if (action === 'difficulty') {
       line = targetStr;
+    } else if (action === 'door_wait') {
+      line = `[${stamp}] door_wait ${botId} ${targetStr}`;
     } else if (action === 'moveTo' && !ok) {
       const tId = String(result?.targetId || targetStr);
       const fromStr = result?.fromTile ? `(${result.fromTile.tx},${result.fromTile.tz})` : '';
@@ -173,7 +175,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
     }
 
     if (action === 'plan' || action === 'review' || action === 'replan') { planHistory.push(line); if (planHistory.length > 24) planHistory.shift(); }
-    if (action !== 'need' && action !== 'goal' && action !== 'zombie' && action !== 'bite' && action !== 'plan' && action !== 'plan_skip' && action !== 'commit' && action !== 'replan' && action !== 'review' && action !== 'wave' && action !== 'danger' && action !== 'avoid' && action !== 'chat_lock' && action !== 'chat_resume' && action !== 'need_commit' && action !== 'escape' && action !== 'difficulty' &&
+    if (action !== 'need' && action !== 'goal' && action !== 'zombie' && action !== 'bite' && action !== 'plan' && action !== 'plan_skip' && action !== 'commit' && action !== 'replan' && action !== 'review' && action !== 'wave' && action !== 'danger' && action !== 'avoid' && action !== 'chat_lock' && action !== 'chat_resume' && action !== 'need_commit' && action !== 'escape' && action !== 'difficulty' && action !== 'door_wait' &&
         action !== 'death' && action !== 'noise' && action !== 'kill' && action !== 'equip' && action !== 'cam' && action !== 'stuck' && action !== 'pinDiag') {
       if (!counts[action]) counts[action] = { pass: 0, fail: 0 };
       if (ok) counts[action].pass += 1;
@@ -181,7 +183,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
     }
 
     const moveTargetKey = (action === 'moveTo' && !ok) ? String(result?.targetId || targetStr) : null;
-    if (!ok && action !== 'need' && action !== 'goal' && action !== 'zombie' && action !== 'noise' && action !== 'stuck' && action !== 'pinDiag' && action !== 'plan' && action !== 'plan_skip' && action !== 'commit' && action !== 'replan' && action !== 'review' && action !== 'wave' && action !== 'danger' && action !== 'avoid' && action !== 'need_commit' && action !== 'escape' && action !== 'difficulty') {
+    if (!ok && action !== 'need' && action !== 'goal' && action !== 'zombie' && action !== 'noise' && action !== 'stuck' && action !== 'pinDiag' && action !== 'plan' && action !== 'plan_skip' && action !== 'commit' && action !== 'replan' && action !== 'review' && action !== 'wave' && action !== 'danger' && action !== 'avoid' && action !== 'need_commit' && action !== 'escape' && action !== 'difficulty' && action !== 'door_wait') {
       if (!actionFailStats[action]) actionFailStats[action] = { byReason: {}, byTarget: {} };
       const tKey = String(result?.targetId || targetStr);
       actionFailStats[action].byReason[reason] = (actionFailStats[action].byReason[reason] || 0) + 1;
@@ -212,7 +214,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
     else if (action !== 'need' && action !== 'goal' && action !== 'noise') lastFailKeyByBot.delete(entry.botId);
     if (!skipDupLine) { if (action === 'moveTo' && !ok) moveFailLogged += 1; entries.push(entry); }
     latestByBot.set(entry.botId, entry);
-    if (entry.action !== 'moveTo' && entry.action !== 'vault' && entry.action !== 'need' && entry.action !== 'goal' && entry.action !== 'rest' && entry.action !== 'zombie' && entry.action !== 'bite' && entry.action !== 'death' && entry.action !== 'noise' && entry.action !== 'kill' && entry.action !== 'equip' && entry.action !== 'cam' && entry.action !== 'attack' && entry.action !== 'plan' && entry.action !== 'plan_skip' && entry.action !== 'commit' && entry.action !== 'replan' && entry.action !== 'review' && entry.action !== 'wave' && entry.action !== 'chat_lock' && entry.action !== 'chat_resume' && entry.action !== 'need_commit' && entry.action !== 'escape' && entry.action !== 'difficulty') {
+    if (entry.action !== 'moveTo' && entry.action !== 'vault' && entry.action !== 'need' && entry.action !== 'goal' && entry.action !== 'rest' && entry.action !== 'zombie' && entry.action !== 'bite' && entry.action !== 'death' && entry.action !== 'noise' && entry.action !== 'kill' && entry.action !== 'equip' && entry.action !== 'cam' && entry.action !== 'attack' && entry.action !== 'plan' && entry.action !== 'plan_skip' && entry.action !== 'commit' && entry.action !== 'replan' && entry.action !== 'review' && entry.action !== 'wave' && entry.action !== 'chat_lock' && entry.action !== 'chat_resume' && entry.action !== 'need_commit' && entry.action !== 'escape' && entry.action !== 'difficulty' && entry.action !== 'door_wait') {
       latestActionByBot.set(entry.botId, entry);
     }
     if (entries.length > maxEntries) entries.shift();
@@ -376,3 +378,4 @@ export function createBotLog(maxEntries = 1000, config = null) {
     clear,
   };
 }
+

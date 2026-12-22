@@ -17,6 +17,7 @@ import { isHelipadWindowActive } from '../endgame/helicopter.js';
 import { isAvoided, isGuardedByZombie } from './avoidList.js';
 import { findSameBuildingSupply, isNeedCommitBlocked, getCriticalNeedKind, resolveNeedCommitConfig } from './needCommit.js';
 import { findAntibioticsTarget } from './infection.js';
+import { findCriticalKnownWaterTarget } from './thirstHelper.js';
 import {
   getTargetIp, isReachable, findWaterTarget, findFoodContainerTarget,
   findWaterContainerTarget, findGardenTarget, findBandageContainerTarget,
@@ -57,6 +58,8 @@ function buildDrinkGoal(ctx, tier, score) {
   if (ws) return { tier, name: 'drinkWater', score, need: 'thirst', needVal: val, targetId: ws.id, ip: ws.ip, plan: hasBottle ? 'fill_drink' : 'drink_source' };
   const wCont = findWaterContainerTarget(body, world, curTile, isBlacklisted, config, state, indoorsBldgId, { isCritical });
   if (wCont) return { tier, name: 'drinkWater', score, need: 'thirst', needVal: val, targetId: wCont.id, ip: wCont.ip, plan: wCont.plan };
+  const knownW = isCritical ? findCriticalKnownWaterTarget(body, world, curTile, isBlacklisted, config, state, indoorsBldgId) : null;
+  if (knownW) return { tier, name: 'drinkWater', score, need: 'thirst', needVal: val, targetId: knownW.id, buildingId: knownW.buildingId, ip: knownW.ip, plan: knownW.plan };
   const bo = breakOutGoal(world, curTile, indoors, 'thirst', val, score, tier);
   if (bo) return bo;
   if (tier === 4 && ctx.inShelterWin && indoors) return null;
@@ -394,3 +397,4 @@ export function wouldPickCriticalTier(body, world, state, ctx = {}) {
   })) return { break: true, tier: 1, goalName: 'flee', reason: 'T1:flee' };
   return { break: false, tier: null, goalName: null, reason: null };
 }
+

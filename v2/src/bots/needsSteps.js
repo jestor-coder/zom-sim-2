@@ -8,16 +8,25 @@ import { executeLookAroundArrival, executeLookAroundScan, executeBuildingEnterAr
 import { getTargetIp, canCloseDoor, isHideSafeToBreak } from './targetFinders.js';
 import { resolveDangerConfig } from './dangerModel.js';
 import { avoid } from './avoidList.js';
-import { attack, shouldThrowGrenade, throwGrenade } from './combat.js';
+import { attack, shouldThrowGrenade, throwGrenade, getZombiesForWorld } from './combat.js';
 import { notifyHighlightPickup } from '../record/highlights.js'; import { executeSearchAntibioticsArrival, clearDoorwayTile } from './infection.js';
-export function tryCloseDoorSafe(body, world, doorId, botLog) {
+import { checkDoorClearForClose, stepAwayFromDoorIfBlocking } from './doorClearance.js'; import { topUpWaterAtSource } from './thirstHelper.js';
+export function tryCloseDoorSafe(body, world, doorId, botLog, state = null) {
   if (!doorId) return false;
-  { const t = world.getTime(); if ((body.doorCloseWaitUntil?.[doorId] ?? 0) > t.day * 24 + t.hourFloat) return false; } // still waiting after a blocked close
+  const t = world.getTime(); const nowH = t ? (t.day * 24 + t.hourFloat) : 0;
+  if ((body.doorCloseWaitUntil?.[doorId] ?? 0) > nowH) return false; // still waiting after a blocked/clear wait
   const dObj = world.getObject(doorId);
   if (!dObj || dObj.kind !== 'door' || isClosedDoor(dObj) || dObj.props?.state !== 'intact') return false;
+  const chk = checkDoorClearForClose(body, world, doorId, { zombies: getZombiesForWorld(world) });
+  if (!chk.clear) {
+    (body.doorCloseWaitUntil ||= {})[doorId] = nowH + (chk.approaching ? (2 / 60) : (1.5 / 60));
+    if (botLog && (nowH - (body._doorWaitLogHour?.[doorId] ?? -Infinity)) >= 1) { (body._doorWaitLogHour ||= {})[doorId] = nowH; botLog.record(t, body.id, 'door_wait', `${doorId} (${chk.reason})`, { ok: true, reason: chk.reason }); }
+    if (state?.goal) state.goal._doorWaited = true;
+    return false;
+  }
   const res = closeDoor(body, world, doorId);
   if (botLog) botLog.record(world.getTime(), body.id, 'closeDoor', doorId, res);
-  if (!res.ok && res.reason === 'body_in_door') { const t = world.getTime(); (body.doorCloseWaitUntil ||= {})[doorId] = t.day * 24 + t.hourFloat + 0.5; } // blocked by a body: wait 30 game min before retrying
+  if (!res.ok && res.reason === 'body_in_door') { (body.doorCloseWaitUntil ||= {})[doorId] = nowH + 0.5; } // blocked by a body: wait 30 game min before retrying
   return res.ok;
 }
 function ensureInsideDoorCentre(state, body, world, doorId) {
@@ -177,8 +186,8 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
       return;
     }
     if (g.doorId) {
-      if (tryCloseDoorSafe(body, world, g.doorId, botLog)) { if (recordSuccess) { recordSuccess(g.doorId); recordSuccess(`close:${g.doorId}`); } }
-      else if (g.plan === 'close_shelter_door' && !isClosedDoor(world.getObject(g.doorId))) avoid(state, `close:${g.doorId}`, 'failed', state.gameTimeSec, avoidOpts);
+      if (tryCloseDoorSafe(body, world, g.doorId, botLog, state)) { if (recordSuccess) { recordSuccess(g.doorId); recordSuccess(`close:${g.doorId}`); } }
+      else if (g.plan === 'close_shelter_door' && !g._doorWaited && !isClosedDoor(world.getObject(g.doorId))) avoid(state, `close:${g.doorId}`, 'failed', state.gameTimeSec, avoidOpts);
       clearDoorwayTile(body, world, { botIndex: state.botIndex, includeDoorPad: true, stepDeeperDoorId: g.doorId });
     }
     clearGoal(body); return;
@@ -187,21 +196,10 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     if (!res.ok) recordFailure(body, world, g.targetId, res.reason, cfg, config, false, g.tier);
     clearGoal(body); return;
   }
-  if (g.plan === 'drink_source') { const res = drinkFromSource(body, world, g.targetId, config); if (botLog) botLog.record(world.getTime(), body.id, 'drink', g.targetId, res);
+  if (g.plan === 'drink_source' || g.plan === 'fill_drink') {
+    const res = topUpWaterAtSource(state, body, world, g.targetId, config, botLog, { plan: g.plan, ensureWaterSlot, dropExcessEmptyBottles, drinkFn: drink, drinkFromSourceFn: drinkFromSource, fillWaterFn: fillWater, fillAllBottlesFn: fillAllBottles });
     if (!res.ok) recordFailure(body, world, g.targetId, res.reason, cfg, config, false, g.tier);
-    else { state.lastEatDrinkHarvestSec = state.gameTimeSec; if (recordSuccess) recordSuccess(g.targetId); }
-    clearGoal(body); return;
-  }
-  if (g.plan === 'fill_drink') {
-    ensureWaterSlot(body, world, botLog, config);
-    const res = fillWater(body, world, g.targetId); if (botLog) botLog.record(world.getTime(), body.id, 'fillWater', g.targetId, res);
-    if (!res.ok) { recordFailure(body, world, g.targetId, res.reason, cfg, config, false, g.tier); clearGoal(body); return; }
-    if (recordSuccess) recordSuccess(g.targetId);
-    const dRes = drink(body, world, config); if (botLog) botLog.record(world.getTime(), body.id, 'drink', 'self', dRes);
-    if (dRes.ok) state.lastEatDrinkHarvestSec = state.gameTimeSec;
-    const vc = resolveValuesConfig(config);
-    if (vc.waterCarryMax > 0 && body.hasItem('empty_bottle', 1)) { ensureWaterSlot(body, world, botLog, config); fillAllBottles(body, world, g.targetId, vc.waterCarryMax, botLog); }
-    dropExcessEmptyBottles(body, world, config, botLog);
+    else if (recordSuccess) recordSuccess(g.targetId);
     clearGoal(body); return;
   }
   if (g.plan === 'chop') {
@@ -364,7 +362,7 @@ export function executeBuildingStep(state, body, world, stepGameSec, ctx, cfg, h
   clearGoal(body);
 }
 export function executeHidingStep(state, body, world, cur, botLog, config, cfg) {
-  clearDoorwayTile(body, world, { botIndex: state.botIndex, includeDoorPad: true }); body.running = false; body.currentAction = { type: 'idle', hiding: true, targetId: state.goal?.targetId || null };
+  stepAwayFromDoorIfBlocking(body, world, { botIndex: state.botIndex }); clearDoorwayTile(body, world, { botIndex: state.botIndex, includeDoorPad: true }); body.running = false; body.currentAction = { type: 'idle', hiding: true, targetId: state.goal?.targetId || null };
   if ((body.thirst <= cfg.hideBreakNeedAt || body.hunger <= cfg.hideBreakNeedAt) && isHideSafeToBreak(body, world, cfg, state.gameTimeSec, config)) state.rethinkTimer = 0;
 }
 export function executeMovingStep(state, body, world, dt, stepGameSec, botLog, config, cfg, helpers) {
@@ -395,3 +393,4 @@ export function executeMovingStep(state, body, world, dt, stepGameSec, botLog, c
     clearGoal(body);
   }
 }
+

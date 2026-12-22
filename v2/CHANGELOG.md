@@ -1,4 +1,9 @@
-# Changelog — Zombie Sim v2 (`v2.L3.19.18`)
+# Changelog — Zombie Sim v2 (`v2.L3.19.19`)
+
+## v2.L3.19.19 — Doorway Close-Wait Fix & Thirst Top-Up / Bottle-Carry Fix
+- **Doorway occupancy pre-check & stationary step-aside (`src/bots/doorClearance.js`, `src/bots/botManager.js`, `src/bots/needsSteps.js`, `src/bots/needsBrain.js`, `src/bots/chatLock.js`, `src/bots/botLog.js`):** Added read-only `checkDoorClearForClose` / `isDoorClearForClose` (matching `botActions.js:closeDoor` without modifying protected `botActions.js`). `tryCloseDoorSafe` checks doorway clearance first and skips calling `closeDoor` when a living bot or zombie occupies or approaches the doorway (zero `body_in_door` fails / `REPEAT_FAIL`), waits 1.5–2 game min so the last bot entering closes the door, logs at most one quiet `door_wait` line per bot/door/hour (excluded from action counts and fail stats), preserves the 30-min wait only if `closeDoor` actually fails, and adds `stepAwayFromDoorIfBlocking` so idle, resting, hiding, sheltering, eating, drinking, and chatting bots step 1–2 tiles deeper inside instead of standing on a door tile or its `insideTile`.
+- **Thirst top-up, bottle carrying, critical bottle drinking & known-water routing (`src/bots/thirstHelper.js`, `src/bots/needsSteps.js`, `src/bots/needsBrain.js`, `src/bots/goalLadder.js`, `src/bots/memory.js`, `data/settings.json`, `src/core/config.js`):** Added `needs.carryWaterBottles: 2`; `topUpWaterAtSource` drinks at taps/ponds/wells/sinks until `thirst >= 90` and fills up to 2 `water_bottle`s when bag slots are free; `tryCriticalBottleDrink` lets fleeing or hiding bots drink a carried `water_bottle` immediately at `thirst <= criticalAt` (and top up toward 90) unless a zombie is within `breakAttackRangeM` (2 m); `memory.js` keeps seen `water_source` landmarks from expiring after 48 h; `findCriticalKnownWaterTarget` routes critical-thirst bots to known Maple House `team_stash` water or the nearest known building with a water source/rep before exploring.
+- **World Checks & version (`src/debug/worldCheckL3DoorThirst.js`, `src/debug/worldCheck.js`, `src/version.js`, `src/core/config.js`, `data/settings.json`):** Added `WC-L3-157..160` and synced version to `v2.L3.19.19`.
 
 ## v2.L3.19.18 — Live Difficulty System (Very Easy ↔ Brutal)
 - **Pure live difficulty engine (`src/core/difficulty.js`, `data/settings.json`, `src/core/config.js`):** Added 5 tunable world-only difficulty levels (`1 Very Easy` .. `5 Brutal`, default `3 Normal` = ×1 everywhere) in `settings.json -> difficulty.levels`, persisted under `zombieSim_difficulty_v1` with `?diff=1..5` URL override (invalid falls back to `3`). Exposes `getLevel()`, `setLevel(n)`, `scaled(path, config)`, `onChange(fn)`, per-level game-hour tracking, and save/restore serialization.
@@ -730,3 +735,4 @@
 | `v2/src/world/worldIndex.js` | `52c4a3149bcebf46` |
 
 - v2.L2.10 fixes: an unarmed survivor near zombies indoors now hides instead of fist-fighting; flee also tries sideways angles near walls; WC-L2-33 now runs headless.
+

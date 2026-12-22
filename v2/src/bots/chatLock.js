@@ -6,6 +6,7 @@
 
 import { wouldPickCriticalTier, captureBaseBarrierSnapshot } from './goalLadder.js';
 import { resolveSocialConfig } from './memoryBook.js';
+import { stepAwayFromDoorIfBlocking } from './doorClearance.js';
 
 export const CHAT_HOLD_TIER = 2.5;
 
@@ -46,6 +47,7 @@ export function createChatLockManager(config = null) {
 
       b.running = false;
       b.clearPath();
+      stepAwayFromDoorIfBlocking(b, world, { botIndex: valid.indexOf(b) });
       if (partners[0]) b.facePoint(partners[0].x, partners[0].z);
       b.currentAction = { type: 'idle', talking: true, targetId: partnerIds[0] || null };
 
@@ -221,4 +223,5 @@ export function createChatLockManager(config = null) {
     restore,
   };
 }
+
 

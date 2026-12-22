@@ -18,7 +18,7 @@ import { evaluateDanger, checkFleeProgress, isDangerClockRunning, isIndoorChaseW
 import { createAvoidState, pruneAvoid, avoid, recordFail, isAvoided, clear as clearAvoid, serializeAvoidState, restoreAvoidState } from './avoidList.js';
 import { createNeedCommitState, restoreNeedCommitState, updateNeedCommit, startNeedCommit, finishNeedCommitIfSatisfied, tryShelterIndoorConsume, getCriticalNeedKind } from './needCommit.js';
 import { createWeaponChoiceState, restoreWeaponChoiceState, resetWeaponChoiceCounters, recordFleeStart, trackFleeShelterTime, recordWeaponChoiceDecision } from './weaponChoice.js';
-import { useAntibiotics, clearDoorwayTile } from './infection.js';
+import { useAntibiotics, clearDoorwayTile } from './infection.js'; import { stepAwayFromDoorIfBlocking } from './doorClearance.js'; import { tryCriticalBottleDrink, THIRST_TOP_UP_TARGET } from './thirstHelper.js';
 const SECONDS_PER_GAME_DAY = 24 * 60 * 60, INSTANT_PLANS = new Set(['drink', 'eat', 'use_bandage', 'use_medkit', 'use_antibiotics', 'look_around_scan']);
 function resolveBrainConfig(config) {
   const b = config?.brain || {}; const n = config?.needs || {};
@@ -128,8 +128,8 @@ export function createNeedsBrain(botIndex = 0) {
     if (picked.plan === 'drink' || picked.plan === 'eat' || picked.plan === 'use_bandage' || picked.plan === 'use_medkit' || picked.plan === 'use_antibiotics') {
       const v = picked.plan === 'use_bandage' ? 'useBandage' : (picked.plan === 'use_medkit' ? 'useMedkit' : (picked.plan === 'use_antibiotics' ? 'useAntibiotics' : picked.plan));
       const useMk = () => (body.removeItem('medkit', 1).ok ? { ok: true, reason: 'medkit', hp: (body.hp = Math.min(body.maxHp, body.hp + 60)) } : { ok: false, reason: 'no_medkit' });
-      const res = v === 'drink' ? drink(body, world, config) : (v === 'eat' ? eat(body, world, config) : (v === 'useAntibiotics' ? useAntibiotics(body, world, config, { botLog }) : (v === 'useMedkit' ? useMk() : useBandage(body, world, config))));
-      if (res.ok && (v === 'drink' || v === 'eat')) { state.lastEatDrinkHarvestSec = state.gameTimeSec; finishNeedCommitIfSatisfied(state, body, world, botLog, config); }
+      stepAwayFromDoorIfBlocking(body, world, { botIndex: state.botIndex }); const res = v === 'drink' ? drink(body, world, config) : (v === 'eat' ? eat(body, world, config) : (v === 'useAntibiotics' ? useAntibiotics(body, world, config, { botLog }) : (v === 'useMedkit' ? useMk() : useBandage(body, world, config))));
+      if (res.ok && (v === 'drink' || v === 'eat')) { state.lastEatDrinkHarvestSec = state.gameTimeSec; finishNeedCommitIfSatisfied(state, body, world, botLog, config); if (v === 'drink' && body.thirst < THIRST_TOP_UP_TARGET && body.hasItem('water_bottle', 1)) state.thirstTopUp = true; }
       if (botLog && v !== 'useAntibiotics') botLog.record(world.getTime(), body.id, v, 'self', res);
       clearGoal(body); state.goal = { ...picked, tier, ip: null }; return;
     }
@@ -229,6 +229,7 @@ export function createNeedsBrain(botIndex = 0) {
     state._justBittenThisTick = justBitten;
     const indoorsRec = findIndoorsBuilding(body, world, cur);
     const indoorsBldgId = indoorsRec?.obj?.id || null;
+    tryCriticalBottleDrink(state, body, world, cfg, botLog, config, ctx.zombies, { drinkFn: drink, onDrank: () => finishNeedCommitIfSatisfied(state, body, world, botLog, config) });
     if ((state.step === 'hiding' || state.step === 'sheltering' || (indoorsBldgId && (body.thirst <= cfg.criticalAt || body.hunger <= cfg.criticalAt))) && tryShelterIndoorConsume(state, body, world, cur, indoorsBldgId, cfg, botLog, config)) return;
     // === N1: SINGLE DANGER MODEL + NEED COMMIT ===
     const indoorsClosed = isIndoorsDoorClosed(world, indoorsRec);
@@ -264,9 +265,9 @@ export function createNeedsBrain(botIndex = 0) {
       else { body.running = false; const stWalk = body.stepMovement(world, dt, { botLog }); if (stWalk.arrived || stWalk.blocked) clearGoal(body); return; }
     }
     if (state.step === 'post_action' && state.nextVerb) {
-      const v = state.nextVerb;
+      const v = state.nextVerb; stepAwayFromDoorIfBlocking(body, world, { botIndex: state.botIndex });
       const res = v === 'drink' ? drink(body, world, config) : (v === 'useBandage' ? useBandage(body, world, config) : (v === 'useAntibiotics' ? useAntibiotics(body, world, config, { botLog }) : eat(body, world, config)));
-      if (res.ok && (v === 'drink' || v === 'eat')) state.lastEatDrinkHarvestSec = state.gameTimeSec;
+      if (res.ok && (v === 'drink' || v === 'eat')) { state.lastEatDrinkHarvestSec = state.gameTimeSec; if (v === 'drink' && body.thirst < THIRST_TOP_UP_TARGET && body.hasItem('water_bottle', 1)) state.thirstTopUp = true; }
       if (botLog && v !== 'useAntibiotics') botLog.record(world.getTime(), body.id, v, 'self', res);
       clearGoal(body, { keepDanger: danger.inDanger }); if (!danger.inDanger) return;
     }
@@ -304,14 +305,14 @@ export function createNeedsBrain(botIndex = 0) {
     else if (state.step === 'chopping') executeChoppingStep(state, body, world, stepGameSec, ctx, cfg, helpers);
     else if (state.step === 'building') executeBuildingStep(state, body, world, stepGameSec, ctx, cfg, helpers);
     else if (state.step === 'hiding') executeHidingStep(state, body, world, cur, botLog, config, cfg);
-    else if (state.step === 'sheltering') { clearDoorwayTile(body, world, { botIndex: state.botIndex, includeDoorPad: true }); body.running = false; body.currentAction = { type: 'idle', sheltering: true, targetId: state.goal?.targetId || null }; }
+    else if (state.step === 'sheltering') { stepAwayFromDoorIfBlocking(body, world, { botIndex: state.botIndex }); clearDoorwayTile(body, world, { botIndex: state.botIndex, includeDoorPad: true }); body.running = false; body.currentAction = { type: 'idle', sheltering: true, targetId: state.goal?.targetId || null }; }
     else if (state.step === 'resting') {
-      clearDoorwayTile(body, world, { botIndex: state.botIndex, includeDoorPad: true }); body.running = false; body.currentAction = { type: 'idle', resting: true, targetId: state.goal?.targetId || null };
+      stepAwayFromDoorIfBlocking(body, world, { botIndex: state.botIndex }); clearDoorwayTile(body, world, { botIndex: state.botIndex, includeDoorPad: true }); body.running = false; body.currentAction = { type: 'idle', resting: true, targetId: state.goal?.targetId || null };
       if (indoorsBldgId) tryDepositHomeStash(body, world, indoorsBldgId, botLog);
       const res = rest(body, stepGameSec, config, { indoors: Boolean(indoorsBldgId), recoverHp: state.goal?.need === 'injury' });
       if (res.done || !res.ok) { if (botLog) botLog.record(world.getTime(), body.id, 'rest', state.goal?.targetId || 'shelter', res); clearGoal(body); }
     } else if (state.step === 'moving') { executeMovingStep(state, body, world, dt, stepGameSec, botLog, config, cfg, helpers); finishNeedCommitIfSatisfied(state, body, world, botLog, config); }
-    if (state.step === 'idle') clearDoorwayTile(body, world, { botIndex: state.botIndex, includeDoorPad: true });
+    if (state.step === 'idle') { stepAwayFromDoorIfBlocking(body, world, { botIndex: state.botIndex }); clearDoorwayTile(body, world, { botIndex: state.botIndex, includeDoorPad: true }); }
     ensureT1Active(body, world, rng, botLog, config, cfg, danger, nc);
   }
   function getGoal() { return state.goal ? { tier: inferGoalTier(state.goal), name: state.goal.name, plan: state.goal.plan || null, score: Math.round(state.goal.score), targetId: state.goal.targetId || null, need: state.goal.need, needVal: state.goal.needVal } : null; }
@@ -396,3 +397,4 @@ export function createNeedsBrain(botIndex = 0) {
     serialize, restore,
   };
 }
+
