@@ -194,7 +194,7 @@ export function checkL3DifficultyBrainIsolated(options = {}) {
       setLevel(lv, { persist: false, silent: true });
       const beforeReads = getScaledCallCount();
       const danger = dangerModelMod.evaluateDanger(b, world, [zNear], 120, config);
-      const goal = goalLadderMod.evaluateGoalLadder(b, world, { config, zombies: [zNear], gameTimeSec: 120, brainState, bots: list });
+      const goal = goalLadderMod.pickGoalFromLadder(b, world, sb.rng, { criticalAt: Number(config?.needs?.criticalAt ?? 10), lowAt: Number(config?.needs?.lowAt ?? 30), ladder: goalLadderMod.resolveLadderConfig(config) }, { ...(brainState || {}), gameTimeSec: 120, visited: brainState?.visited || [] }, null, config, null, null, dangerModelMod.evaluateDanger(b, world, brainState, { nowSec: 120, liveZombies: [zNear], commit: false }, config), null);
       const nc = needCommitMod.updateNeedCommit(brainState || {}, b, world, [zNear], 120, config, null, null);
       const promptTxt = promptMod.buildProjectPlanPrompt({ body: b, world, clock, brainState, config, bots: list, zombies: [zNear] }, PROJECT_IDS);
       const afterReads = getScaledCallCount();

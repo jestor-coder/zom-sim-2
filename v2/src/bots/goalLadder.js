@@ -107,7 +107,7 @@ export function pickTier1Danger(ctx) {
   // 1. B18: Fight when armed and in range (never melee 3+ pack or close-range <=5m 3+ pack)
   const closePack = nearbyZombies.filter((z) => z.dist <= 12).length;
   const meleeCountOk = nearbyZombies.length <= Math.min(2, (beingBitten ? cfg.maxZombiesToFight : cfg.meleeFightMaxZombies) + (getArmourReduction(body, config) > 0 ? 1 : 0)) && closePack < 3;
-  const gunCountOk = (threat && threat.dist > 5.0) || (closePack < 3 && (nearbyZombies.length <= cfg.gunFightMaxZombies || beingBitten || (threat && threat.dist <= lc.gunCloseKeepFightM)));
+  const gunCountOk = (threat && threat.dist > 5.0) || beingBitten || nearbyZombies.length <= cfg.gunFightMaxZombies || (closePack < 3 && threat && threat.dist <= lc.gunCloseKeepFightM);
   const hpOkForFight = body.hp > cfg.fleeHp || (gunArmed && (beingBitten || (threat && threat.dist <= lc.gunCloseKeepFightM)));
   const inFightRange = Boolean(threat && (threat.dist <= cfg.fightDistM || (gunArmed && threat.dist <= gunRangeM && (threat.dist <= cfg.fleeDistM || world.hasLineOfSight({ x: body.x, z: body.z }, { x: threat.x, z: threat.z })))));
   const fpIn = indoors?.obj?.footprint, tTile = threat ? world.worldToTile(threat.x, threat.z) : null;
@@ -133,9 +133,9 @@ export function pickTier1Danger(ctx) {
   // 3. B21 / N5 / P24 / P30: Hide indoors (critical need & shelter-cap always beat hiding)
   if (indoors && (!threat || threat.dist > lc.gunCloseKeepFightM)) {
     const hideBreakAt = Number(cfg.hideBreakNeedAt ?? cfg.criticalAt ?? 10), meleeNow = Boolean(beingBitten || (threat && threat.dist <= 2.5));
-    if (!meleeNow && ((body.thirst <= hideBreakAt && body.hasItem('water_bottle', 1)) || (body.hunger <= hideBreakAt && body.hasItem('food', 1)) || (body.infected && body.hasItem('antibiotics', 1)))) return null;
+    if (!meleeNow && isHideSafeToBreak(body, world, cfg, state.gameTimeSec, config) && ((body.thirst <= hideBreakAt && body.hasItem('water_bottle', 1)) || (body.hunger <= hideBreakAt && body.hasItem('food', 1)) || (body.infected && body.hasItem('antibiotics', 1)))) return null;
     const critT = body.thirst <= hideBreakAt && !body.hasItem('water_bottle', 1), critH = body.hunger <= hideBreakAt && !body.hasItem('food', 1);
-    if (!meleeNow && ctx.indoorsBldgId && ((critT && findSameBuildingSupply(body, world, curTile, ctx.indoorsBldgId, 'water_bottle', isBlacklisted, state)) || (critH && findSameBuildingSupply(body, world, curTile, ctx.indoorsBldgId, 'food', isBlacklisted, state)))) return null;
+    if (!meleeNow && isHideSafeToBreak(body, world, cfg, state.gameTimeSec, config) && ctx.indoorsBldgId && ((critT && findSameBuildingSupply(body, world, curTile, ctx.indoorsBldgId, 'water_bottle', isBlacklisted, state)) || (critH && findSameBuildingSupply(body, world, curTile, ctx.indoorsBldgId, 'food', isBlacklisted, state)))) return null;
     if (!meleeNow && body.infected && !isNeedCommitBlocked(state, 'infection', state.gameTimeSec, config) && ((ctx.indoorsBldgId && findSameBuildingSupply(body, world, curTile, ctx.indoorsBldgId, 'antibiotics', isBlacklisted, state)) || isHideSafeToBreak(body, world, cfg, state.gameTimeSec, config))) return null;
     const critOut = (critT && !isNeedCommitBlocked(state, 'thirst', state.gameTimeSec, config)) || (critH && !isNeedCommitBlocked(state, 'hunger', state.gameTimeSec, config));
     if (critOut && ((!meleeNow && Number(body.hp ?? 100) <= 85) || isHideSafeToBreak(body, world, cfg, state.gameTimeSec, config))) return null;

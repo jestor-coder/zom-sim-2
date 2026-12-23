@@ -18,7 +18,7 @@ import { evaluateDanger, checkFleeProgress, isDangerClockRunning, isIndoorChaseW
 import { createAvoidState, pruneAvoid, avoid, recordFail, isAvoided, clear as clearAvoid, serializeAvoidState, restoreAvoidState } from './avoidList.js';
 import { createNeedCommitState, restoreNeedCommitState, updateNeedCommit, startNeedCommit, finishNeedCommitIfSatisfied, tryShelterIndoorConsume, getCriticalNeedKind } from './needCommit.js';
 import { createWeaponChoiceState, restoreWeaponChoiceState, resetWeaponChoiceCounters, recordFleeStart, trackFleeShelterTime, recordWeaponChoiceDecision } from './weaponChoice.js';
-import { useAntibiotics, clearDoorwayTile } from './infection.js'; import { stepAwayFromDoorIfBlocking } from './doorClearance.js'; import { tryCriticalBottleDrink, THIRST_TOP_UP_TARGET } from './thirstHelper.js';
+import { useAntibiotics, clearDoorwayTile, isTileADoor } from './infection.js'; import { stepAwayFromDoorIfBlocking } from './doorClearance.js'; import { tryCriticalBottleDrink, THIRST_TOP_UP_TARGET } from './thirstHelper.js';
 const SECONDS_PER_GAME_DAY = 24 * 60 * 60, INSTANT_PLANS = new Set(['drink', 'eat', 'use_bandage', 'use_medkit', 'use_antibiotics', 'look_around_scan']);
 function resolveBrainConfig(config) {
   const b = config?.brain || {}; const n = config?.needs || {};
@@ -229,7 +229,7 @@ export function createNeedsBrain(botIndex = 0) {
     state._justBittenThisTick = justBitten;
     const indoorsRec = findIndoorsBuilding(body, world, cur);
     const indoorsBldgId = indoorsRec?.obj?.id || null;
-    tryCriticalBottleDrink(state, body, world, cfg, botLog, config, ctx.zombies, { drinkFn: drink, onDrank: () => finishNeedCommitIfSatisfied(state, body, world, botLog, config) });
+    if (tryCriticalBottleDrink(state, body, world, cfg, botLog, config, ctx.zombies, { drinkFn: drink, onDrank: () => finishNeedCommitIfSatisfied(state, body, world, botLog, config) }) && (state.step === 'hiding' || state.step === 'sheltering')) return;
     if ((state.step === 'hiding' || state.step === 'sheltering' || (indoorsBldgId && (body.thirst <= cfg.criticalAt || body.hunger <= cfg.criticalAt))) && tryShelterIndoorConsume(state, body, world, cur, indoorsBldgId, cfg, botLog, config)) return;
     // === N1: SINGLE DANGER MODEL + NEED COMMIT ===
     const indoorsClosed = isIndoorsDoorClosed(world, indoorsRec);
@@ -296,6 +296,7 @@ export function createNeedsBrain(botIndex = 0) {
         const why = `${danger.inDanger ? 'dng ' : ''}${justBitten ? 'bit ' : ''}H=${Math.round(body.hunger)} T=${Math.round(body.thirst)} E=${Math.round(body.energy)} HP=${Math.round(body.hp)} st=${state.step}`;
         if (state.step === 'resting' && state.goal?.name === 'rest' && picked.name !== 'rest' && botLog) botLog.record(world.getTime(), body.id, 'rest', state.goal.targetId || 'shelter', { ok: true, reason: 'interrupted' });
         startGoal(body, world, rng, botLog, config, cfg, picked, why);
+        { const dt0 = body.getTile(world); if (isTileADoor(world, dt0.tx, dt0.tz)) stepAwayFromDoorIfBlocking(body, world, { botIndex: state.botIndex }); }
         ensureT1Active(body, world, rng, botLog, config, cfg, danger, nc);
         return;
       }
@@ -347,6 +348,7 @@ export function createNeedsBrain(botIndex = 0) {
     state.chatSwitchPending = Boolean(data.chatSwitchPending); state.chatBreakReturnTier = Number.isFinite(data.chatBreakReturnTier) ? Number(data.chatBreakReturnTier) : null;
     state.needCommit = restoreNeedCommitState(data.needCommit); state.weaponChoice = restoreWeaponChoiceState(data.weaponChoice); state.woodGuessDay = Number.isFinite(data.woodGuessDay) ? Number(data.woodGuessDay) : null; state.woodGuessCount = Number.isFinite(data.woodGuessCount) ? Math.max(0, Math.floor(data.woodGuessCount)) : 0;
     state.projects = normalizeProjectState(data.projects);
+    state.thirstTopUp = Boolean(data.thirstTopUp);
   }
   function enterChatHold(holdGoal, world = null) { pushJournal(world, state.lastActiveTier, 2.5, holdGoal || { name: 'chat_hold', plan: 'chat_hold' }, 'chat_enter', 'chat'); state.goal = holdGoal ? { ...holdGoal } : null; state.step = 'chat_hold'; state.nextVerb = null; state.rethinkTimer = 0; }
   function enterChatResumeWalk(walkGoal, body, world) {

@@ -61,11 +61,10 @@ export function isDoorClearForClose(body, world, doorId, opts = null) {
 export function stepAwayFromDoorIfBlocking(body, world, { botIndex = 0 } = {}) {
   if (!body || body.dead || !world || typeof world.objectsWith !== 'function') return false;
   const bt = typeof body.getTile === 'function' ? body.getTile(world) : world.worldToTile(body.x, body.z);
-  const doors = world.objectsWith(TAGS.DOOR).filter((o) => o && o.kind === 'door');
+  const doors = world.objectsWith(TAGS.ENTRANCE).filter((o) => o && o.kind === 'door');
   const hit = doors.find((d) => {
     if (d.tx === bt.tx && d.tz === bt.tz) return true;
-    const ins = d.props?.insideTile;
-    return Boolean(ins && ins.tx === bt.tx && ins.tz === bt.tz);
+    return false; // a bot on insideTile does not block closeDoor; only the door tile itself does
   });
   if (!hit) return false;
 

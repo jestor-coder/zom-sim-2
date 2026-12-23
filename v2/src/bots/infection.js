@@ -54,7 +54,7 @@ export function getInfectionHoursLeft(body, config = null) {
 
 export function isTileADoor(world, tx, tz) {
   if (!world || typeof world.objectsWith !== 'function') return false;
-  for (const d of world.objectsWith(TAGS.DOOR)) {
+  for (const d of world.objectsWith(TAGS.ENTRANCE)) {
     if (d && d.kind === 'door' && d.tx === tx && d.tz === tz) return true;
   }
   return false;
@@ -66,7 +66,7 @@ export function clearDoorwayTile(body, world, { isCorpse = false, botIndex = 0, 
   const bt = typeof body.getTile === 'function' ? body.getTile(world) : world.worldToTile(body.x, body.z);
   const ts = world.getMapInfo?.()?.tileSizeM || 2;
   const pad = Math.max(0.15, Number(body.radiusM ?? 0.35)) + 0.2;
-  const doors = world.objectsWith(TAGS.DOOR).filter((o) => o && o.kind === 'door');
+  const doors = world.objectsWith(TAGS.ENTRANCE).filter((o) => o && o.kind === 'door');
   const hitDoor = doors.find((d) => {
     if (d.tx === bt.tx && d.tz === bt.tz) return true;
     if (stepDeeperDoorId && d.id === stepDeeperDoorId && d.props?.insideTile && d.props.insideTile.tx === bt.tx && d.props.insideTile.tz === bt.tz) return true;

@@ -51,7 +51,7 @@ export function checkL3DoorCloseWaitsThenCloses(options = {}) {
   for (let i = 0; i < 6; i += 1) {
     br.tick(bCloser, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: (i + 1) * 18, gameSec: 18, zombies: [] });
   }
-  const failDuringBlock = bots.botLog.getActionFailStats().closeDoor?.byReason?.body_in_door || 0;
+  const failDuringBlock = bots.botLog.getAnalysis().actionFails.closeDoor?.byReason?.body_in_door || 0;
   const closeCallsDuringBlock = (bots.botLog.getCounts().closeDoor?.pass || 0) + (bots.botLog.getCounts().closeDoor?.fail || 0);
   const doorWaitLines = bots.botLog.getBotEntries(bCloser.id, 60).filter((e) => e.action === 'door_wait').length;
 
@@ -61,7 +61,7 @@ export function checkL3DoorCloseWaitsThenCloses(options = {}) {
     br.tick(bCloser, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 200 + (i + 1) * 18, gameSec: 18, zombies: [] });
     if (isClosedDoor(world.getObject(door.id))) break;
   }
-  const failAfter = bots.botLog.getActionFailStats().closeDoor?.byReason?.body_in_door || 0;
+  const failAfter = bots.botLog.getAnalysis().actionFails.closeDoor?.byReason?.body_in_door || 0;
   const closedNow = isClosedDoor(world.getObject(door.id));
   const ok = failDuringBlock === 0 && closeCallsDuringBlock === 0 && doorWaitLines <= 1 && failAfter === 0 && closedNow;
   return {
