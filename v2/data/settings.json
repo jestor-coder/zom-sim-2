@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.19.19.4",
+  "version": "v2.L3.20",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -2841,7 +2841,13 @@
     "backoffMaxSec": 300,
     "decisionLogMax": 200,
     "logMax": 500,
-    "replanCooldownGameSec": 7200
+    "replanCooldownGameSec": 7200,
+    "callsPerBotPerDay": 40,
+    "survivalReserveCalls": 8,
+    "tacticalCooldownGameSec": 600,
+    "tacticalExpireGameSec": 1800,
+    "tacticalMaxTokens": 120,
+    "tacticalMinGapRealSec": 2
   },
   "debug": {
     "failTraceMaxLines": 400,
@@ -3331,3 +3337,4 @@
     }
   }
 }
+

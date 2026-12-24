@@ -288,6 +288,7 @@ export function runL3LadderChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-47', 'L3: zombie memory >danger.clockSec (300s) does not trigger T1; 5s old one does', () => checkL3LadderThreatFreshness(options)));
   results.push(runCheck('WC-L3-48', 'L3: outdoor bot at 19:00 picks T3 shelter & enters; 12:00 does not', () => checkL3LadderNightShelter(options)));
   results.push(runCheck('WC-L3-49', 'L3: HP 20+bandage->T2 heal, HP 55+bandage->T4 heal, no bandage->no trap', () => checkL3LadderHealthBandage(options)));
-  results.push(runCheck('WC-L3-50', 'L3: 3d headless run (seed 1337, AI off): <=6 tier switches/hr & 0 stale T1 holds', () => checkL3LadderThreeDaySwitches(options)));
+  results.push(runCheck('WC-L3-50', 'L3: 3d headless engine/fact integrity (seed 1337): 0 NaN/stuck/fake-bites/stale-T1/bad-swept', () => checkL3LadderThreeDaySwitches(options)));
 }
+
 

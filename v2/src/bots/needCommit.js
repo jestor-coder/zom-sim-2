@@ -109,9 +109,10 @@ export function isRealThreat(body, ctx = {}, config = null) {
   const stepGameSec = Math.max(0, Number(ctx.stepGameSec) || 0);
   const starveRate = Number(config?.needs?.starveHpPerGameHour ?? 5);
   const starveCount = (body.hunger <= 0 ? 1 : 0) + (body.thirst <= 0 ? 1 : 0);
-  const expectedStarveDrop = starveCount > 0 ? starveRate * starveCount * (stepGameSec / 3600) : 0;
+  const feverRate = body.infected ? Number(config?.infection?.hpDrainPerGameHour ?? 2.5) : 0;
+  const expectedPassiveDrop = (starveRate * starveCount + feverRate) * (stepGameSec / 3600);
   const hpDrop = Number.isFinite(ctx.prevHp) ? (ctx.prevHp - body.hp) : 0;
-  if (ctx.justBitten || hpDrop > expectedStarveDrop + 0.25) {
+  if (ctx.justBitten || hpDrop > expectedPassiveDrop + 1.0) {
     return { hit: true, reason: 'damage' };
   }
   const desperateNeed = (Number(body.thirst ?? 100) <= 10 || Number(body.hunger ?? 100) <= 10) && Number(body.hp ?? 100) <= 85;
@@ -352,4 +353,5 @@ export function tryShelterIndoorConsume(state, body, world, curTile, indoorsBldg
   }
   return false;
 }
+
 

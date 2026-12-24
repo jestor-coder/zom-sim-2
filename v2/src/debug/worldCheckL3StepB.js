@@ -244,19 +244,20 @@ export function checkL3StepBCallCap(options = {}) {
   };
   const ctrl = createAiController({ config: testCfg, getSettings: () => settings, fetchImpl: mockFetch, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
 
+  const socialCap = Math.max(1, Number(testCfg?.ai?.callsPerBotPerDay ?? 40) - Number(testCfg?.ai?.survivalReserveCalls ?? 8));
   clock.setTime({ day: 2, hour: 5, minute: 0 });
-  for (let i = 0; i < 40; i += 1) ctrl.requestSocialCall({ botId: 'bot1', kind: 'chat', prompt: 'hi', clock, world });
-  const callsAt40 = fetchCalls;
-  let call41Capped = false;
-  ctrl.requestSocialCall({ botId: 'bot1', kind: 'chat', prompt: 'hi41', clock, world }).then((r) => { call41Capped = Boolean(!r.ok && r.capped); });
-  const callsAfter41 = fetchCalls;
+  for (let i = 0; i < socialCap; i += 1) ctrl.requestSocialCall({ botId: 'bot1', kind: 'chat', prompt: 'hi', clock, world });
+  const callsAtCap = fetchCalls;
+  let nextCapped = false;
+  ctrl.requestSocialCall({ botId: 'bot1', kind: 'chat', prompt: 'hiCap', clock, world }).then((r) => { nextCapped = Boolean(!r.ok && r.capped); });
+  const callsAfterCap = fetchCalls;
   const capLogs = ctrl.getStats().logs.filter((l) => l.includes('chat_cap')).length;
 
   clock.setTime({ day: 2, hour: 6, minute: 15 });
   fc.advance(25000);
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 108900 });
-  const pass = callsAt40 === 40 && call41Capped && callsAfter41 === 40 && capLogs === 1 && fetchCalls === 41;
-  return { pass, details: pass ? '40 calls OK, 41st capped to template (0 fetch, 1 chat_cap log), dawn still ran (#41)' : `c40=${callsAt40} c41=${callsAfter41}/${call41Capped} log=${capLogs} dawn=${fetchCalls}` };
+  const pass = callsAtCap === socialCap && nextCapped && callsAfterCap === socialCap && capLogs === 1 && fetchCalls === socialCap + 1;
+  return { pass, details: pass ? `${socialCap} social calls OK, next capped (0 fetch, 1 chat_cap log), dawn ran inside 8-call reserve (#${fetchCalls})` : `c=${callsAtCap}/${socialCap} next=${callsAfterCap}/${nextCapped} log=${capLogs} dawn=${fetchCalls}` };
 }
 
 // === WC-L3-79: MEETING DISTANCE FILTER, CODE TALLY, YES-VOTERS ONLY, 4TH REFUSED ===
@@ -327,5 +328,6 @@ export function runL3StepBChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-79', 'L3: Step B meeting <=15m filter, code majority tally, yes-voters only, 4th refused', () => checkL3StepBMeeting(options)));
   results.push(runCheck('WC-L3-80', 'L3: Step B Download Log has CHAT/TRUST/DIARY/SPOTLIGHTS & 0 keys', () => checkL3StepBDownloadLog(options)));
 }
+
 
 

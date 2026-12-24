@@ -6,7 +6,7 @@
 import { TAGS, syncGardenPlotsRipeness } from '../world/worldIndex.js';
 import { isAvoided, isGuardedByZombie } from '../bots/avoidList.js';
 import { getTargetIp, isReachable } from '../bots/targetFinders.js';
-import { findNextBuildingContainer, markBuildingSwept, isBuildingSwept } from '../bots/lookAround.js';
+import { findNextBuildingContainer, markBuildingSwept, isBuildingSwept, getBuildingSearchStats } from '../bots/lookAround.js';
 import {
   resolveEndgameConfig, resolveHelipad, isAiHelipadAllowed, isBackupHelipadAllowed, findHelipadWalkTarget,
 } from './helicopter.js';
@@ -45,7 +45,7 @@ export function buildRaidStep(body, world, curTile, state, config, isBlk, indoor
     if (cont) {
       return { tier: 5, name: 'gearUp', score: 54, need: 'raid', needVal: 0, targetId: cont.id, buildingId: indoorsBldgId, ip: cont.ip, plan: 'gear_search', projectId };
     }
-    markBuildingSwept(body, state, indoorsBldgId, nowSec);
+    if (getBuildingSearchStats(body, world, indoorsBldgId, state).allSearched) markBuildingSwept(body, state, indoorsBldgId, nowSec);
   }
 
   // 2. Travel to nearest unswept reachable raid building (raid_army may breach locked army_armoury door)
@@ -179,3 +179,4 @@ export function applyDebugTimeJump({ day, hour, minute = 0 }, { clock, world, bo
   }
   return timeInfo;
 }
+

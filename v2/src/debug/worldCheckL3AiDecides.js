@@ -1,0 +1,273 @@
+// === WORLD_CHECK_L3_AI_DECIDES ===
+// Pure Layer 3 v2.L3.20 verification checks (WC-L3-161..165):
+// - WC-L3-161: Real bites from biteSurvivor vs passive starve/thirst/fever drain (needsBrain, needCommit, chatLock, aiController)
+// - WC-L3-162: Honest swept status, searched/total container counts, infected medical recheck & tree-to-stump memory
+// - WC-L3-163: Prompt fact honesty & zero banned words (you should / should / must / urgent) on dawn & tactical prompts
+// - WC-L3-164: Tactical execution fidelity (including reckless death), aiCommitment hold, in-flight hold, staleness & snapshot round-trip
+// - WC-L3-165: Independent per-bot 40/day budget + 8-call survival reserve (zero shared team pool)
+// Zero Three.js, zero DOM, zero window.
+
+import { TAGS } from '../world/worldIndex.js';
+import { createBotBody } from '../bots/botBody.js';
+import { createZombieBody } from '../zombies/zombieBody.js';
+import { biteSurvivor } from '../zombies/zombieVerbs.js';
+import { equipBest } from '../bots/equip.js';
+import { isRealThreat } from '../bots/needCommit.js';
+import { wouldPickCriticalTier } from '../bots/goalLadder.js';
+import { advanceBuildingSweep, getBuildingSearchStats, isBuildingSwept } from '../bots/lookAround.js';
+import { findAntibioticsTarget } from '../bots/infection.js';
+import { seedLocalTownKnowledge } from '../bots/placeRep.js';
+import { createAvoidState } from '../bots/avoidList.js';
+import { detectTacticalTrigger, isTacticalReplyStale } from '../bots/aiDecision.js';
+import { buildProjectPlanPrompt, buildTacticalPrompt } from '../ai/prompt.js';
+import { createAiController } from '../ai/aiController.js';
+import { makeL3Sandbox, makeFakeClockAndTimers } from './worldCheckL3Step2Heavy.js';
+import { createMockAiRig, makeTestMockResp, createTestSyncDeferred, BANNED_PROMPT_RE } from './mockAiHelper.js';
+
+// === WC-L3-161: REAL BITES VS PASSIVE DRAIN ===
+export function checkL3RealBitesVsPassiveDrain(options = {}) {
+  const sb = makeL3Sandbox(options, 1461);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { world, bots, clock, config } = sb;
+  const list = bots.spawn();
+  const bot = list[0];
+  const brain = bots.getBotBrain(bot.id);
+  bot.hp = 90; bot.hunger = 0; bot.thirst = 0; bot.infected = true; bot.infectionProgress = 10;
+  const zNear = createZombieBody({ id: 'z_near_161', x: bot.x + 2.6, z: bot.z, config });
+
+  // 1. Passive starvation + dehydration + fever drain near zombie (NOT attacking) must NOT count as a bite
+  brain.tick(bot, world, 0.05, { rng: sb.rng, botLog: bots.botLog, config, gameTimeSec: 100, gameSec: 18, zombies: [zNear] });
+  const hpBefore = bot.hp;
+  bot.hp = hpBefore - 0.0625; // exact 18s drain for starve(5)+thirst(5)+fever(2.5)=12.5/hr
+  brain.tick(bot, world, 0.05, { rng: sb.rng, botLog: bots.botLog, config, gameTimeSec: 118, gameSec: 18, zombies: [zNear] });
+  const passiveNotBite = brain.serialize().lastBittenGameSec === null;
+  const passiveNotThreat = !isRealThreat(bot, { prevHp: hpBefore, stepGameSec: 18, justBitten: false, zombies: [] }, config).hit;
+  const passiveNoChatBreak = !wouldPickCriticalTier(bot, world, brain.serialize(), { config, gameTimeSec: 118, startHp: hpBefore, biteSeqAtStart: 0, heldGameSec: 18, zombies: [] }).break || (bot.hunger <= 10 || bot.thirst <= 10);
+  // Check chatLock damage rule: fever drain never causes T1:flee damage break, and small passive-scale HP drop (<1.0) when healthy does not break chat
+  bot.hunger = 90; bot.thirst = 90;
+  const feverHp0 = bot.hp; bot.hp = feverHp0 - 0.015;
+  const fevRes = wouldPickCriticalTier(bot, world, brain.serialize(), { config, gameTimeSec: 136, startHp: feverHp0, biteSeqAtStart: 0, heldGameSec: 18, zombies: [] });
+  bot.infected = false;
+  const smallDropRes = wouldPickCriticalTier(bot, world, brain.serialize(), { config, gameTimeSec: 136, startHp: feverHp0, biteSeqAtStart: 0, heldGameSec: 18, zombies: [] });
+  const feverNoChatBreak = fevRes.reason !== 'T1:flee' && !smallDropRes.break;
+
+  // 2. Real bite from biteSurvivor increments lastBiteSeq and triggers justBitten + chatLock break
+  const zBiter = createZombieBody({ id: 'z_bite_161', x: bot.x + 0.8, z: bot.z, config });
+  const bRes = biteSurvivor(zBiter, bot, world, config, bots.botLog);
+  const seqIncremented = bRes.ok && bot.lastBiteSeq === 1 && bot.lastBiteBy === zBiter.id;
+  brain.tick(bot, world, 0.05, { rng: sb.rng, botLog: bots.botLog, config, gameTimeSec: 154, gameSec: 18, zombies: [zBiter] });
+  const realBiteDetected = brain.serialize().lastBittenGameSec === 154;
+  const realBiteBreaksChat = wouldPickCriticalTier(bot, world, brain.serialize(), { config, gameTimeSec: 154, startHp: bot.hp, biteSeqAtStart: 0, heldGameSec: 18, zombies: [] }).break;
+
+  // 3. Legacy manual external HP drop (> passive + 1.0) still counts as external damage
+  const extDmgHit = isRealThreat(bot, { prevHp: bot.hp + 12, stepGameSec: 18, justBitten: false, zombies: [] }, config).hit;
+
+  const pass = passiveNotBite && passiveNotThreat && passiveNoChatBreak && feverNoChatBreak && seqIncremented && realBiteDetected && realBiteBreaksChat && extDmgHit;
+  return { pass, details: pass ? 'passive starve+fever!=bite; biteSurvivor->lastBiteSeq=1->detected+chatBreak; extDmg>passive+1 ok' : `pBite=${passiveNotBite} pThr=${passiveNotThreat} fevChat=${feverNoChatBreak} seq=${seqIncremented} det=${realBiteDetected} bChat=${realBiteBreaksChat} ext=${extDmgHit}` };
+}
+
+// === WC-L3-162: HONEST SWEPT, SEARCHED/TOTAL COUNTS, INFECTED MEDICAL RECHECK & TREE-TO-STUMP ===
+export function checkL3HonestSweptAndStumpMemory(options = {}) {
+  const sb = makeL3Sandbox(options, 1462);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { world, bots, config } = sb;
+  const pharm = world.getObject('pharmacy') || world.objectsWith(TAGS.BUILDING).find((b) => /pharmacy|hospital/i.test(b.id));
+  const door = pharm?.props?.doors?.find((d) => !d.locked && d.insideTile);
+  if (!pharm || !door) return { pass: false, details: 'pharmacy missing' };
+
+  const inW = world.tileToWorldCenter(door.insideTile.tx, door.insideTile.tz);
+  const bot = createBotBody({ id: 'b_162', x: inW.x, z: inW.z, hp: 100, hunger: 90, thirst: 90, energy: 90, config });
+  seedLocalTownKnowledge(bot, world, config);
+  const stats0 = getBuildingSearchStats(bot, world, pharm.id, null);
+
+  // 1. Threat-cancelled sweep with unsearched containers must NOT mark building swept
+  const zNear = createZombieBody({ id: 'z_162', x: inW.x + 4, z: inW.z, config });
+  bot.memory.seed({ id: zNear.id, kind: 'zombie', x: zNear.x, z: zNear.z, state: 'CHASE', seenAt: 20 });
+  const st = {
+    gameTimeSec: 20, step: 'moving', sweptBuildings: {}, avoidList: createAvoidState(), projects: { planVersion: 0 },
+    goal: { tier: 5, name: 'lookAround', targetId: pharm.id, buildingId: pharm.id, plan: 'look_around', planVersion: 0 },
+    sweep: { buildingId: pharm.id, count: 0, startedGameSec: 20, searchedIds: [], maxContainers: 6, maxGameSec: 7200, mode: 'gear', projectId: null },
+  };
+  advanceBuildingSweep(st, bot, world, bots.botLog, config, { criticalAt: 10, lowAt: 30, ladder: { hpCriticalAt: 25 } }, {
+    clearGoal: () => { st.goal = null; st.step = 'idle'; }, getTargetIp: (w, id, uses) => w.interactionPoint(id, uses[0]), isReachable: () => true, isBlacklisted: () => false,
+  });
+  const notMarkedOnCancel = !isBuildingSwept(bot, st, pharm.id) && stats0.total > 0 && stats0.searched === 0;
+
+  // 2. Infected bot still rechecks pharmacy even if old sweptBuildings flag was set while unsearched containers remain
+  bot.memory.update(zNear.id, null);
+  bot.infected = true;
+  st.sweptBuildings[pharm.id] = true;
+  const abxTarget = findAntibioticsTarget(bot, world, bot.getTile(world), null, st, config, pharm.id);
+  const infectedRechecks = Boolean(abxTarget && abxTarget.buildingId === pharm.id);
+
+  // 3. Tree chopped by someone else updates to stump/chopped in bot's own memory when seen in view cone
+  const tree = world.objectsWith(TAGS.CHOPPABLE).find((t) => t.props?.alive !== false && t.interactionPoints?.chop);
+  let stumpOk = false;
+  if (tree) {
+    const chopPos = world.tileToWorldCenter(tree.interactionPoints.chop.tx, tree.interactionPoints.chop.tz);
+    bot.x = chopPos.x; bot.z = chopPos.z; bot.facePoint(tree.pose.x, tree.pose.z);
+    bot.memory.seed({ id: tree.id, kind: 'tree', x: tree.pose.x, z: tree.pose.z, state: 'intact', seenAt: 10 });
+    world.setTreeAlive(tree.id, false);
+    bot.memory.scan(bot, world, world, 100, config, { force: true });
+    const memT = bot.memory.get(tree.id);
+    stumpOk = Boolean(memT && memT.kind === 'stump' && memT.state === 'chopped');
+  }
+
+  const pass = notMarkedOnCancel && infectedRechecks && stumpOk;
+  return { pass, details: pass ? `${pharm.id} ${stats0.searched}/${stats0.total} not swept on cancel; infected recheck ok; tree->stump scan ok` : `cancel=${notMarkedOnCancel} med=${infectedRechecks} stump=${stumpOk}` };
+}
+
+// === WC-L3-163: PROMPT FACT HONESTY & ZERO BANNED WORDS ===
+export function checkL3PromptFactsAndNeutrality(options = {}) {
+  const sb = makeL3Sandbox(options, 1463);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { world, bots, clock, config } = sb;
+  const list = bots.spawn();
+  const bot = list[0];
+  const home = world.objectsWith(TAGS.HOME_BASE)[0] || world.objectsWith(TAGS.BUILDING)[0];
+  const door = home?.props?.doors?.find((d) => !d.locked && d.insideTile);
+  if (door) { const p = world.tileToWorldCenter(door.insideTile.tx, door.insideTile.tz); bot.x = p.x; bot.z = p.z; }
+  bot.addItem('pistol', 1); bot.addItem('pistol_ammo', 12); equipBest(bot, config);
+
+  const z1 = createZombieBody({ id: 'z_p1', x: bot.x + 3.5, z: bot.z, state: 'CHASE', targetId: bot.id, config });
+  const z2 = createZombieBody({ id: 'z_p2', x: bot.x + 4.2, z: bot.z + 1.0, state: 'CHASE', targetId: bot.id, config });
+  const z3 = createZombieBody({ id: 'z_p3', x: bot.x + 9.0, z: bot.z, state: 'WANDER', targetId: null, config });
+  for (const z of [z1, z2, z3]) bot.memory.seed({ id: z.id, kind: 'zombie', x: z.x, z: z.z, state: z.state, seenAt: 500 });
+
+  const br = bots.getBotBrain(bot.id);
+  const bs = { ...br.serialize(), gameTimeSec: 500, shelterStayCapped: true, shelterStaySec: 2700, dayWaitSec: 5400 };
+  const trigCap = detectTacticalTrigger(bot, world, bs, { nowSec: 500, zombies: [z1, z2, z3] }, config);
+  const tacPrompt = trigCap ? buildTacticalPrompt({ body: bot, world, clock, brainState: bs, config, trigger: trigCap, zombies: [z1, z2, z3] }) : '';
+  const planPrompt = buildProjectPlanPrompt({ body: bot, world, clock, brainState: bs, config, bots: list }, null);
+
+  const wordsTac = tacPrompt.split(/\s+/).filter(Boolean).length;
+  const hasFacts = tacPrompt.includes('SITUATION:') && tacPrompt.includes('THREATS: 3 total') && tacPrompt.includes('<=5m') && tacPrompt.includes('OPTIONS:') && tacPrompt.includes('searched');
+  const noBannedTac = !BANNED_PROMPT_RE.test(tacPrompt);
+  const noBannedPlan = !BANNED_PROMPT_RE.test(planPrompt);
+  const conciseTac = wordsTac > 40 && wordsTac < 320;
+
+  const pass = Boolean(trigCap) && hasFacts && noBannedTac && noBannedPlan && conciseTac;
+  return { pass, details: pass ? `tactical prompt ${wordsTac}w with honest threats/exits/searched counts, 0 banned words on tactical+dawn` : `trig=${Boolean(trigCap)} facts=${hasFacts} banT=${noBannedTac} banP=${noBannedPlan} w=${wordsTac}` };
+}
+
+// === WC-L3-164: EXECUTION FIDELITY (RECKLESS DEATH PASSES), HOLD, IN-FLIGHT, STALENESS & SNAPSHOT ===
+export function checkL3AiExecutionAndHold(options = {}) {
+  const sb = makeL3Sandbox(options, 1464);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { world, bots, clock, config } = sb;
+  const list = bots.spawn();
+  const bot = list[0];
+  for (let i = 1; i < list.length; i += 1) { list[i].dead = true; list[i].hp = 0; list[i].clearPath(); }
+  const home = world.objectsWith(TAGS.HOME_BASE)[0] || world.objectsWith(TAGS.BUILDING)[0];
+  const door = home?.props?.doors?.find((d) => !d.locked && d.insideTile);
+  if (door) { const p = world.tileToWorldCenter(door.insideTile.tx, door.insideTile.tz); bot.x = p.x; bot.z = p.z; }
+  bot.clearPath(); bot.hp = 100; bot.hunger = 90; bot.thirst = 90; bot.energy = 90;
+  const br = bots.getBotBrain(bot.id);
+  const z1 = createZombieBody({ id: 'z_e1', x: bot.x + 4.0, z: bot.z, state: 'CHASE', targetId: bot.id, config });
+  const z2 = createZombieBody({ id: 'z_e2', x: bot.x + 4.5, z: bot.z + 1.0, state: 'CHASE', targetId: bot.id, config });
+  bot.memory.seed({ id: z1.id, kind: 'zombie', x: z1.x, z: z1.z, state: 'CHASE', seenAt: 100 });
+  bot.memory.seed({ id: z2.id, kind: 'zombie', x: z2.x, z: z2.z, state: 'CHASE', seenAt: 100 });
+
+  // 1. Reckless AI choice (unarmed stand_fight vs 2 zombies) is executed AND held without fallback override
+  const fc = makeFakeClockAndTimers();
+  const rig = createMockAiRig({ bots: ['bot1'], policy: () => '{"action":"stand_fight","target":"","note":"stand ground unarmed"}' });
+  const ctrl = createAiController({ config, getSettings: rig.getSettings, fetchImpl: rig.fetchImpl, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
+  clock.setTime({ day: 1, hour: 10, minute: 0 });
+  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 100, zombies: [z1, z2] });
+  const comm1 = br.getAiCommitment();
+  br.tick(bot, world, 0.05, { rng: sb.rng, botLog: bots.botLog, config, gameTimeSec: 118, gameSec: 18, zombies: [z1, z2] });
+  const g1 = bots.getBotGoal('bot1');
+  const recklessExecOk = Boolean(comm1 && comm1.action === 'stand_fight' && g1?.name === 'fight');
+  // Hold persists across ticks even when unarmed & low HP (fallback fleeHp does not override!)
+  bot.hp = 20;
+  br.tick(bot, world, 0.05, { rng: sb.rng, botLog: bots.botLog, config, gameTimeSec: 136, gameSec: 18, zombies: [z1, z2] });
+  const heldAgainstFallback = br.getAiCommitment()?.action === 'stand_fight' && bots.getBotGoal('bot1')?.name === 'fight';
+
+  // 2. Snapshot round-trip preserves aiCommitment & strips transient aiPendingTactical
+  br.setAiPendingTactical({ triggerKind: 'close_pack_contact', biteSeqAtSend: 0, sentGameSec: 136 });
+  const snap = br.serialize();
+  const pendingNotSaved = snap.aiPendingTactical === undefined && Boolean(snap.aiCommitment);
+  br.restore(snap);
+  const restoredOk = br.getAiCommitment()?.action === 'stand_fight' && br.getAiPendingTactical() === null;
+
+  // 3. Real bite ends commitment; bot death from bad AI choice is allowed (not a failure)
+  z1.x = bot.x + 0.6; z1.z = bot.z;
+  biteSurvivor(z1, bot, world, config, bots.botLog);
+  br.tick(bot, world, 0.05, { rng: sb.rng, botLog: bots.botLog, config, gameTimeSec: 154, gameSec: 18, zombies: [z1, z2] });
+  const biteEndedCommit = br.getAiCommitment() === null;
+
+  // 4. Stale in-flight reply is discarded if threat cleared while waiting
+  let deferred = createTestSyncDeferred();
+  const rig2 = createMockAiRig({ bots: ['bot1'], policy: () => deferred });
+  const ctrl2 = createAiController({ config, getSettings: rig2.getSettings, fetchImpl: rig2.fetchImpl, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
+  bot.hp = 80; bot.dead = false;
+  br.restore({ ...br.serialize(), aiCommitment: null, aiTriggerCooldowns: {} });
+  fc.advance(5000);
+  ctrl2.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 900, zombies: [z1, z2] });
+  const inFlightPending = br.getAiPendingTactical() !== null;
+  // Threat clears before reply arrives -> staleness check discards reply
+  const staleNow = isTacticalReplyStale(bot, br.serialize(), br.getAiPendingTactical(), 950, [], config, world);
+  bot.memory.update(z1.id, null); bot.memory.update(z2.id, null);
+  const staleCleared = isTacticalReplyStale(bot, br.serialize(), br.getAiPendingTactical(), 950, [], config, world);
+  deferred.resolve(makeTestMockResp({ content: '{"action":"flee_away","target":"","note":"late"}' }));
+
+  // 5. Impossible aiCommitment (indoor_consume with 0 supplies) clears cleanly instead of thrashing
+  while (bot.hasItem('food', 1)) bot.removeItem('food', 1); while (bot.hasItem('water_bottle', 1)) bot.removeItem('water_bottle', 1);
+  bot.hunger = 5; bot.thirst = 90; bot.infected = false;
+  br.applyAiTacticalDecision(bot, { action: 'indoor_consume', target: null, note: 'check' }, 960, config, world);
+  br.tick(bot, world, 0.05, { rng: sb.rng, botLog: bots.botLog, config, gameTimeSec: 978, gameSec: 18, zombies: [] });
+  const nullClearedOk = br.getAiCommitment() === null || bots.getBotGoal('bot1')?.aiAction === 'indoor_consume';
+
+  const pass = recklessExecOk && heldAgainstFallback && pendingNotSaved && restoredOk && biteEndedCommit && inFlightPending && staleCleared && nullClearedOk;
+  return { pass, details: pass ? 'reckless stand_fight held past fleeHp; snapshot clean; real bite ends hold; stale discarded; null-commit safe' : `exec=${recklessExecOk} hold=${heldAgainstFallback} snap=${pendingNotSaved}/${restoredOk} bite=${biteEndedCommit} pend=${inFlightPending} stale=${staleCleared}/${staleNow} nullClr=${nullClearedOk}` };
+}
+
+// === WC-L3-165: PER-BOT 40/DAY INDEPENDENT BUDGET + 8-CALL SURVIVAL RESERVE ===
+export function checkL3PerBotBudgetAndReserve(options = {}) {
+  const sb = makeL3Sandbox(options, 1465);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { world, bots, clock, config } = sb;
+  const list = bots.spawn();
+  for (const b of list) { b.hunger = 90; b.thirst = 90; b.energy = 90; b.hp = 100; b.addItem('food', 10); b.addItem('water_bottle', 6); }
+  const fc = makeFakeClockAndTimers();
+  const rig = createMockAiRig({
+    bots: ['bot1', 'bot2'],
+    policy: (rec) => (rec.isTactical
+      ? '{"action":"flee_away","target":"","note":"evade"}'
+      : (rec.userPrompt.includes('PICK 1-3 from:') ? '{"plan":["localWeapon"],"note":"ok"}' : '{"say":"ok","ask":null,"feel":"calm"}')),
+  });
+  const testCfg = { ...(config || {}), ai: { ...(config?.ai || {}), minGapRealSec: 0, tacticalMinGapRealSec: 0, callsPerBotPerDay: 40, survivalReserveCalls: 8 } };
+  const ctrl = createAiController({ config: testCfg, getSettings: rig.getSettings, fetchImpl: rig.fetchImpl, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
+
+  clock.setTime({ day: 2, hour: 5, minute: 0 });
+  // 1. bot1 burns 32 social calls -> 33rd social call capped (last 8 reserved for survival/tactical)
+  for (let i = 0; i < 32; i += 1) ctrl.requestSocialCall({ botId: 'bot1', kind: 'chat', prompt: `hi ${i}`, clock, world });
+  const c32 = ctrl.getBotCallsToday('bot1').count;
+  let social33Capped = false;
+  ctrl.requestSocialCall({ botId: 'bot1', kind: 'chat', prompt: 'hi 33', clock, world }).then((r) => { social33Capped = Boolean(!r.ok && r.capped); });
+
+  // 2. bot1's remaining 8 calls still work for dawn + survival calls up to 40, then 41st is blocked
+  clock.setTime({ day: 2, hour: 6, minute: 30 });
+  for (let k = 0; k < 10; k += 1) {
+    fc.advance(5000);
+    ctrl.update({ bots: [list[0]], botManager: bots, world, clock, gameTimeSec: 100000 + k * 600, forceProjectPlan: true });
+  }
+  const b1Final = ctrl.getBotCallsToday('bot1').count;
+
+  // 3. bot2 is completely unaffected by bot1 hitting 40 (independent per-bot pool!)
+  const b2Before = ctrl.getBotCallsToday('bot2').count;
+  let b2SocialOk = false;
+  ctrl.requestSocialCall({ botId: 'bot2', kind: 'chat', prompt: 'bot2 hi', clock, world }).then((r) => { b2SocialOk = Boolean(r.ok); });
+  const b2After = ctrl.getBotCallsToday('bot2').count;
+
+  const pass = c32 === 32 && social33Capped && b1Final === 40 && b2Before === 0 && b2SocialOk && b2After === 1;
+  return { pass, details: pass ? 'bot1: 32 social -> 33rd capped, 8 reserve survival -> 40 max; bot2 independent (0->1)' : `c32=${c32} cap33=${social33Capped} b1=${b1Final} b2=${b2Before}->${b2After}(${b2SocialOk})` };
+}
+
+export function runL3AiDecidesChecks(results, runCheck, options) {
+  results.push(runCheck('WC-L3-161', 'L3: real bites (biteSurvivor lastBiteSeq) vs passive starve/thirst/fever drain', () => checkL3RealBitesVsPassiveDrain(options)));
+  results.push(runCheck('WC-L3-162', 'L3: honest swept status, searched/total container counts, infected medical recheck & tree->stump scan', () => checkL3HonestSweptAndStumpMemory(options)));
+  results.push(runCheck('WC-L3-163', 'L3: dawn & tactical prompts carry true facts and 0 banned hint/command words', () => checkL3PromptFactsAndNeutrality(options)));
+  results.push(runCheck('WC-L3-164', 'L3: AI execution fidelity (incl. reckless), aiCommitment hold, staleness & snapshot round-trip', () => checkL3AiExecutionAndHold(options)));
+  results.push(runCheck('WC-L3-165', 'L3: independent per-bot 40/day AI budget + 8-call survival reserve (no shared team pool)', () => checkL3PerBotBudgetAndReserve(options)));
+}

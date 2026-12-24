@@ -10,7 +10,7 @@ import { hasUsableWeapon } from './equip.js';
 import { getZombiesForWorld } from './combat.js';
 import { isAvoided, isGuardedByZombie } from './avoidList.js';
 import { getTargetIp, isReachable } from './targetFinders.js';
-import { findNextBuildingContainer, markBuildingSwept } from './lookAround.js';
+import { findNextBuildingContainer, markBuildingSwept, getBuildingSearchStats } from './lookAround.js';
 
 const CHASE_STATES = new Set(['CHASE', 'ATTACK', 'BREAK_BARRICADE', 'ENTER_OPENING']);
 const ARMY_RE = /(?:army|armoury|barracks|watchtower)/i;
@@ -294,7 +294,7 @@ export function buildGetWeaponStep(body, world, curTile, state, config, isBlk, i
     if (indoorsBldgId === placeId) {
       const cont = findNextBuildingContainer(body, world, curTile, placeId, isBlk, state, config, { getTargetIp, isReachable });
       if (cont) return { tier: 5, name: 'getWeapon', score: 52, need: 'weapon', needVal: 0, targetId: cont.id, buildingId: placeId, ip: cont.ip, plan: 'look_around', projectId: 'get_weapon' };
-      markBuildingSwept(body, state, placeId, nowSec);
+      if (getBuildingSearchStats(body, world, placeId, state).allSearched) markBuildingSwept(body, state, placeId, nowSec);
       wc.chosenPlaceId = null;
       return null;
     }
@@ -320,3 +320,4 @@ export function buildGetWeaponStep(body, world, curTile, state, config, isBlk, i
   }
   return null;
 }
+

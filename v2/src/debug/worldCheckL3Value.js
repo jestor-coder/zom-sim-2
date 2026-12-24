@@ -190,14 +190,14 @@ export function checkL3LookAroundSweep(options = {}) {
     clearGoal: () => { cleared = true; stThr.goal = null; stThr.step = 'idle'; },
     getTargetIp, isReachable, isBlacklisted: () => false,
   });
-  const threatCancelledAndMarked = cleared && Boolean(stThr.sweptBuildings[pol.id]) && Boolean(bThreat.memory.get(pol.id)?.swept);
+  const threatCancelledHonest = cleared && !stThr.sweptBuildings[pol.id] && !bThreat.memory.get(pol.id)?.swept;
 
-  const pass = safeSweepOk && threatCancelledAndMarked;
+  const pass = safeSweepOk && threatCancelledHonest;
   return {
     pass,
     details: pass
-      ? `gear_enter swept ${searchedEntries.length}<=${cap} containers in ${pol.id}; zombie<=8m cancelled & marked swept`
-      : `searched=${searchedEntries.length} swept=${st.sweptBuildings[pol.id]}/${bot.memory.get(pol.id)?.swept} thrCancel=${threatCancelledAndMarked}`,
+      ? `gear_enter swept ${searchedEntries.length}<=${cap} containers in ${pol.id}; zombie<=8m cancelled without fake swept`
+      : `searched=${searchedEntries.length} swept=${st.sweptBuildings[pol.id]}/${bot.memory.get(pol.id)?.swept} thrCancel=${threatCancelledHonest}`,
   };
 }
 
@@ -311,5 +311,6 @@ export function runL3ValueChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-32', 'L3: moving bot plays walk/run <=1s after vault & attack; log shows anim+oneShot', () => checkL3AnimRecoveryAndLog(options)));
   results.push(runCheck('WC-L3-33', 'L3: 5d headless run (AI off): 0 unneeded starve deaths & clean anomalies', () => checkL3ValueMultiDayRun(options)));
 }
+
 
 

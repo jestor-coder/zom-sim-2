@@ -87,6 +87,8 @@ export function biteSurvivor(body, target, world, config = null, botLog = null) 
   const dmg = Math.max(0, cfg.damage * (1 - armourShare));
   target.hp = Math.max(0, Number(target.hp) - dmg);
   target.fear = Math.min(100, Number(target.fear || 0) + cfg.fearOnBite);
+  target.lastBiteSeq = Math.max(0, Math.floor(Number(target.lastBiteSeq || 0))) + 1; target.lastBiteBy = String(body.id || 'zombie');
+  const _bt = world?.getTime?.(); target.lastBiteGameSec = typeof world?.getGameTimeSec === 'function' ? Number(world.getGameTimeSec()) : (_bt ? (Math.max(1, Math.floor(Number(_bt.day ?? 1))) - 1) * 86400 + Number(_bt.hourFloat ?? _bt.hour ?? 0) * 3600 : null);
   const hpRound = Math.round(target.hp);
 
   if (botLog) botLog.record(world.getTime(), body.id, 'bite', `${target.id} hp ${hpRound}`, { ok: true, reason: 'bite' });
@@ -272,3 +274,4 @@ export function pickWanderTile(body, world, rng, wanderRadiusM) {
   }
   return null;
 }
+

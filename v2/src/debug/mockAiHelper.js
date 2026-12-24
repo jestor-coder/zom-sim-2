@@ -1,0 +1,88 @@
+// === MOCK_AI_HELPER (TEST-ONLY) ===
+// Deterministic mock AI rig for headless World Checks. NEVER imported by runtime src/ai or src/bots.
+// Uses a non-key sentinel ('test-mock') so zero API key patterns ever appear in code or logs.
+
+export const TEST_MOCK_SENTINEL = 'test-mock';
+export const BANNED_PROMPT_RE = /\b(?:you should|should|must|urgent)\b/i;
+
+function syncThen(value) {
+  return {
+    then(onFulfilled) {
+      const next = typeof onFulfilled === 'function' ? onFulfilled(value) : value;
+      return next && typeof next.then === 'function' ? next : syncThen(next);
+    },
+    catch() { return syncThen(value); },
+  };
+}
+
+export function makeTestMockResp({ ok = true, status = 200, content = '{}', promptTokens = 120, completionTokens = 24, headers = {} } = {}) {
+  const hdrs = { get: (k) => headers[k] ?? headers[String(k || '').toLowerCase()] ?? null };
+  const body = { choices: [{ message: { content } }], usage: { prompt_tokens: promptTokens, completion_tokens: completionTokens } };
+  return syncThen({ ok, status, headers: hdrs, json: () => syncThen(body), text: () => syncThen(JSON.stringify(body)) });
+}
+
+export function createMockAiRig({
+  bots = ['bot1', 'bot2', 'bot3', 'bot4'],
+  provider = 'deepseek',
+  model = 'deepseek-chat',
+  policy = null,
+} = {}) {
+  const prompts = [];
+  const calls = [];
+  const botSettings = {};
+  for (const id of bots) botSettings[id] = { enabled: true, provider, model, apiKey: TEST_MOCK_SENTINEL };
+  const settings = { bots: botSettings };
+
+  const fetchImpl = (url, init = {}) => {
+    let parsed = {};
+    try { parsed = JSON.parse(String(init?.body || '{}')); } catch { parsed = {}; }
+    const msgs = Array.isArray(parsed.messages) ? parsed.messages : [];
+    const systemPrompt = String(msgs[0]?.content || '');
+    const userPrompt = String(msgs[1]?.content || '');
+    const isTactical = userPrompt.includes('OPTIONS:');
+    const botMatch = userPrompt.match(/(?:SITUATION:\s*(bot\d+)|bot=(bot\d+))/);
+    const botId = botMatch ? (botMatch[1] || botMatch[2]) : 'bot1';
+    prompts.push({ botId, isTactical, systemPrompt, userPrompt });
+    const rec = { botId, isTactical, url: String(url || ''), userPrompt, systemPrompt };
+    calls.push(rec);
+
+    if (typeof policy === 'function') {
+      const out = policy(rec, calls.length);
+      if (out && typeof out.then === 'function') return out;
+      if (out && typeof out === 'object' && ('content' in out || 'ok' in out)) return makeTestMockResp(out);
+      if (typeof out === 'string') return makeTestMockResp({ content: out });
+    }
+    const defaultContent = isTactical
+      ? '{"action":"flee_away","target":"","note":"disengage from threat"}'
+      : '{"plan":["localWeapon","secureHome"],"note":"arm and secure"}';
+    return makeTestMockResp({ content: defaultContent });
+  };
+
+  return {
+    getSettings: () => settings,
+    fetchImpl,
+    getCalls: () => calls.slice(),
+    getPrompts: () => prompts.slice(),
+    reset: () => { prompts.length = 0; calls.length = 0; },
+  };
+}
+
+export function createTestSyncDeferred() {
+  let settled = false;
+  let val = null;
+  const cbs = [];
+  const p = {
+    then(fn) {
+      if (settled) { const out = fn(val); return out && typeof out.then === 'function' ? out : syncThen(out); }
+      cbs.push(fn);
+      return p;
+    },
+    catch() { return p; },
+    resolve(v) {
+      if (settled) return;
+      settled = true; val = v;
+      for (const fn of cbs.splice(0)) fn(v);
+    },
+  };
+  return p;
+}

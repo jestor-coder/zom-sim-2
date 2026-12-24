@@ -10,7 +10,7 @@ import { formatClockStamp } from './botLog.js';
 import { searchContainer, pickUp, drop } from './botActions.js';
 import { isAvoided, isGuardedByZombie } from './avoidList.js';
 import { getTargetIp, isReachable } from './targetFinders.js';
-import { isBuildingSwept, markBuildingSwept } from './lookAround.js';
+import { isBuildingSwept, markBuildingSwept, getBuildingSearchStats } from './lookAround.js';
 import { notifyHighlightPickup } from '../record/highlights.js';
 
 const MED_BLDG_RE = /(?:pharmacy|hospital)/i;
@@ -279,7 +279,9 @@ export function findAntibioticsTarget(body, world, curTile, isBlk = null, state 
   // 3. Nearest reachable unswept medical building (pharmacy & hospital); fallback to unguarded avoided if chased off both
   const bldgs = []; const retryBldgs = [];
   for (const b of world.objectsWith(TAGS.BUILDING)) {
-    if (!b || !b.id || b.props?.locked === true || !MED_BLDG_RE.test(b.id) || isBuildingSwept(body, state, b.id)) continue;
+    if (!b || !b.id || b.props?.locked === true || !MED_BLDG_RE.test(b.id)) continue;
+    const mStats = getBuildingSearchStats(body, world, b.id, state);
+    if (isBuildingSwept(body, state, b.id) && mStats.unsearched === 0 && !mStats.hasAntibiotics) continue;
     const isSkip = skipped(b.id);
     if (!isSkip && indoorsBldgId === b.id) {
       for (const o of world.objectsWith(TAGS.LOOTABLE)) {
@@ -292,7 +294,7 @@ export function findAntibioticsTarget(body, world, curTile, isBlk = null, state 
           return { id: o.id, buildingId: b.id, ip, plan: 'search_antibiotics' };
         }
       }
-      markBuildingSwept(body, state, b.id, nowSec);
+      if (getBuildingSearchStats(body, world, b.id, state).allSearched) markBuildingSwept(body, state, b.id, nowSec);
       continue;
     }
     let bestDoor = null;
@@ -344,3 +346,4 @@ export function executeSearchAntibioticsArrival(state, body, world, botLog, conf
   if (body.memory) body.memory.update(g.targetId, { searched: true, contents: left, state: left.length ? 'has_loot' : 'empty' }, state.gameTimeSec);
   clearGoal(body);
 }
+

@@ -302,10 +302,11 @@ export function executeFightStep(state, body, world, dt, ctx, cfg, helpers) {
     const unseenSec = zMem && Number.isFinite(zMem.seenAt) ? (state.gameTimeSec - zMem.seenAt) : Infinity;
     if (unseenSec >= (state.goal?.need === 'cap_fight' && distToZ <= dCfg.exitM ? dCfg.chaseWaitSec : dCfg.clockSec)) { state.rethinkTimer = 0; clearGoal(body); return; }
   }
-  const keepShooting = hasGunWithAmmo(body, config) && distToZ <= cfg.ladder.gunCloseKeepFightM;
+  const keepShooting = Boolean(state.goal?.fromAiCommitment) || (hasGunWithAmmo(body, config) && distToZ <= cfg.ladder.gunCloseKeepFightM);
   if (body.hp <= cfg.fleeHp && !keepShooting) { state.rethinkTimer = 0; return; }
   equipBest(body, config, { botLog, world }); body.facePoint(liveZ.x, liveZ.z);
-  const res = shouldThrowGrenade(body, liveZ, zombies, config) ? throwGrenade(body, world, liveZ, config, { zombies, perc: perc || world, rng, botLog }) : attack(body, world, liveZ, config, { zombies, perc: perc || world, rng, botLog });
+  const useGrenade = Boolean((state.goal?.forceGrenade && body.hasItem?.('grenade', 1) && distToZ >= 3.0) || shouldThrowGrenade(body, liveZ, zombies, config));
+  const res = useGrenade ? throwGrenade(body, world, liveZ, config, { zombies, perc: perc || world, rng, botLog }) : attack(body, world, liveZ, config, { zombies, perc: perc || world, rng, botLog });
   if (res.ok) { body.clearPath(); if (res.killed) { if (body.memory) body.memory.update(targetId, null); clearGoal(body); } else equipBest(body, config, { botLog, world }); return; }
   if (res.reason === 'target_dead') { if (body.memory) body.memory.update(targetId, null); clearGoal(body); return; }
   if (res.reason === 'no_ammo' || res.reason === 'no_weapon') { equipBest(body, config, { botLog, world }); state.rethinkTimer = 0; return; }
@@ -393,4 +394,5 @@ export function executeMovingStep(state, body, world, dt, stepGameSec, botLog, c
     clearGoal(body);
   }
 }
+
 

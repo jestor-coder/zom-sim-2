@@ -85,7 +85,8 @@ export function checkL3StepATriggers(options = {}) {
     calls += 1;
     return makeMockResp({ content: '{"plan":["localWeapon","collectWood"],"note":"arm and gather"}', promptTokens: 80, completionTokens: 16 });
   };
-  const ctrl = createAiController({ config, getSettings: () => settings, fetchImpl: mockFetch, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
+  const testCapCfg = { ...(config || {}), ai: { ...(config?.ai || {}), callsPerBotPerDay: 3, survivalReserveCalls: 1 } };
+  const ctrl = createAiController({ config: testCapCfg, getSettings: () => settings, fetchImpl: mockFetch, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
 
   // 1. Night (Day 2 01:00): fire barricade_broken 5 times in a row -> at most 1 call goes out & <=1 throttled line
   clock.setTime({ day: 2, hour: 1, minute: 0 });
@@ -97,43 +98,38 @@ export function checkL3StepATriggers(options = {}) {
   const callsAfter5Bar = calls;
   const throttledLines = ctrl.getStats().logs.filter((l) => l.includes('barricade_broken throttled')).length;
 
-  // 2. Use 2nd event call (hits aiEventCallsPerDay = 2), then verify 3rd event is blocked by daily_cap
+  // 2. Use 2nd and 3rd calls (hits callsPerBotPerDay = 3), then 4th call blocked by daily_cap
   clock.setTime({ day: 2, hour: 3, minute: 0 });
-  ctrl.notifyBigEvent('wave_arrived', 'bot1');
-  fc.advance(30000);
+  ctrl.notifyBigEvent('wave_arrived', 'bot1'); fc.advance(30000);
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 97200 });
   const callsAtEventCap = calls;
 
-  clock.setTime({ day: 2, hour: 4, minute: 0 });
-  ctrl.notifyBigEvent('wave_arrived', 'bot1');
-  fc.advance(30000);
-  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 100800 });
-  const callsAfter3rdEvent = calls;
-
-  // 3. Dawn (Day 2 06:15): daily event cap is ALREADY full (2/2), yet dawn_plan STILL goes out!
   clock.setTime({ day: 2, hour: 6, minute: 15 });
   fc.advance(30000);
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 108900 });
   const callsAfterDawn = calls;
 
-  // 4. Day 3: 1 dawn + 2 event calls = 3; 3rd event blocked
+  clock.setTime({ day: 2, hour: 7, minute: 0 });
+  ctrl.notifyBigEvent('wave_arrived', 'bot1'); fc.advance(30000);
+  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 111600 });
+  const callsAfter3rdEvent = calls;
+
+  // 3. Day 3 resets per-bot counter cleanly (max 3 calls)
   const beforeD3 = calls;
-  clock.setTime({ day: 3, hour: 6, minute: 15 });
-  fc.advance(30000);
+  clock.setTime({ day: 3, hour: 6, minute: 15 }); fc.advance(30000);
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 195300 });
   for (let e = 0; e < 3; e += 1) {
-    ctrl.notifyBigEvent('wave_arrived', 'bot1');
-    fc.advance(30000);
+    ctrl.notifyBigEvent('wave_arrived', 'bot1'); fc.advance(30000);
     ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 196000 + e * 600 });
   }
   const d3Calls = calls - beforeD3;
 
   const pass = callsAfter5Bar === 1 && throttledLines === 1 && callsAtEventCap === 2 &&
-    callsAfter3rdEvent === 2 && callsAfterDawn === 3 && d3Calls === 3;
+    callsAfterDawn === 3 && callsAfter3rdEvent === 3 && d3Calls === 3;
   return {
     pass,
     details: pass
-      ? `5x barricade_broken->1 call (1 throttled log); dawn ran past 2/2 event cap; D3 cap=dawn+2 events (${d3Calls})`
+      ? `5x barricade_broken->1 call (1 throttled log); per-bot daily cap=3 enforced; D3 reset=${d3Calls}`
       : `bar5=${callsAfter5Bar} thr=${throttledLines} evCap=${callsAtEventCap}/${callsAfter3rdEvent} dawn=${callsAfterDawn} d3=${d3Calls}`,
   };
 }
@@ -252,9 +248,10 @@ export function checkL3StepADownloadLog(options = {}) {
 
 export function runL3StepAChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-65', 'L3: Step A organized prompt order, neutral facts, carry limit, filtered menu & length', () => checkL3StepAPrompt(options)));
-  results.push(runCheck('WC-L3-66', 'L3: Step A barricade_broken throttle (<=1/night/6h) & dawn reserved past 2-event cap', () => checkL3StepATriggers(options)));
+  results.push(runCheck('WC-L3-66', 'L3: Step A barricade_broken throttle (<=1/night/6h) & per-bot daily call cap + reset', () => checkL3StepATriggers(options)));
   results.push(runCheck('WC-L3-67', 'L3: Step A collectWood raises wood, matches progress/done & unblocks secureHome', () => checkL3StepACollectWood(options)));
   results.push(runCheck('WC-L3-68', 'L3: Step A Download Log lists >13 per-bot AI calls 1-line each with 0 keys', () => checkL3StepADownloadLog(options)));
 }
+
 
 

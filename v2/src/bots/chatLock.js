@@ -73,6 +73,7 @@ export function createChatLockManager(config = null) {
         durationSec: Math.max(1, safeEnd - gameTimeSec),
         heldGameSec: 0,
         startHp: Number(b.hp ?? 100),
+        biteSeqAtStart: Math.max(0, Math.floor(Number(b.lastBiteSeq || 0))),
         baseBarrierSnap: captureBaseBarrierSnapshot(world, b),
         savedState,
       });
@@ -140,7 +141,7 @@ export function createChatLockManager(config = null) {
 
     const brk = shouldBreakChatLock(body, {
       world, zombies, gameTimeSec, config, partnerIds: lock.partnerIds, botManager: ctx.botManager,
-      bots, startHp: lock.startHp, lockStartedSec: lock.startedSec, baseBarrierSnap: lock.baseBarrierSnap,
+      bots, startHp: lock.startHp, biteSeqAtStart: lock.biteSeqAtStart, heldGameSec: lock.heldGameSec, lockStartedSec: lock.startedSec, baseBarrierSnap: lock.baseBarrierSnap,
     });
     if (brk.break) {
       releaseGroup(groupIds, brk.reason, { ...ctx, bots, world, zombies, gameTimeSec });
@@ -173,6 +174,7 @@ export function createChatLockManager(config = null) {
         startedSec: rec.startedSec,
         endAtSec: rec.endAtSec,
         startHp: rec.startHp,
+        biteSeqAtStart: Math.max(0, Math.floor(Number(rec.biteSeqAtStart || 0))),
       };
     }
     return { active, counts: { ...counts, breaksByReason: { ...counts.breaksByReason } } };
@@ -223,5 +225,6 @@ export function createChatLockManager(config = null) {
     restore,
   };
 }
+
 
 

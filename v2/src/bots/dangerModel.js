@@ -93,7 +93,7 @@ export function updateShelterStay(state, nowSec, stepGameSec, indoorsBldgId, ind
     state.dayWaitDay = day; state.dayWaitSec = 0; state.shelterStaySec = 0; state.shelterNonHideSec = 0;
     state.shelterStayStartSec = null; state.shelterStayCapped = false; state.shelterCapPending = false;
   }
-  const isHiding = Boolean(indoorsBldgId && (state.step === 'hiding' || (state.step === 'sheltering' && state.goal?.plan === 'shelter_wait')));
+  const isHiding = Boolean(indoorsBldgId && (state.step === 'hiding' || state.goal?.name === 'hide' || (state.step === 'sheltering' && state.goal?.plan === 'shelter_wait')));
   if (isDaytime && isHiding) state.dayWaitSec = Number(state.dayWaitSec || 0) + dtSec;
   if (!indoorsBldgId || indoorsBldgId !== state.shelterStayBldgId) {
     state.shelterStayBldgId = indoorsBldgId || null;
@@ -327,4 +327,5 @@ export function checkFleeProgress(state, body, safeDt, tileChanged, threat, worl
   if (state.fleeMoveRealSec >= FLEE_NO_PROGRESS_REAL_SEC) return { stuck: true, reason: 'no_progress' };
   return { stuck: false, reason: null };
 }
+
 

@@ -17,6 +17,11 @@ import { resolveEndgameConfig, resolveHelipad, getHelipadDistanceFromBase, isAiH
 import { getRadioPromptLine } from '../endgame/radioBroadcasts.js';
 import { buildBagLine } from './aiDrop.js';
 import { getInfectionHoursLeft } from '../bots/infection.js';
+import { getBuildingSearchStats } from '../bots/lookAround.js';
+import { resolveAiDecisionConfig, collectNearbyZombies } from '../bots/aiDecision.js';
+import { findIndoorsBuilding, getBuildingDoors } from '../bots/targetFinders.js';
+import { isClosedDoor } from '../world/worldIndex.js';
+import { findSameBuildingSupply } from '../bots/needCommit.js';
 
 const WOOD_BLDG_RE = /(?:house|maple_house|hardware|garage|warehouse)/i;
 const pad2 = (n) => String(Math.floor(Math.max(0, Number(n) || 0))).padStart(2, '0');
@@ -60,7 +65,7 @@ function buildDangerNowLine(body, world, nowSec, config, ctxOrObs) {
   return parts.length ? `DANGER NOW: ${parts.join('; ')}` : '';
 }
 
-function buildWhereThingsAre(body, world, homeSec, config) {
+function buildWhereThingsAre(body, world, homeSec, config, brainState = null) {
   if (!body?.memory) return '';
   const parts = [];
   const wpnPlaces = [];
@@ -69,14 +74,14 @@ function buildWhereThingsAre(body, world, homeSec, config) {
     if (!b?.id) continue;
     const dist = Math.round(Math.hypot((Number(b.x) || 0) - body.x, (Number(b.z) || 0) - body.z));
     const rep = b.rep || getPlaceRep(b.id, config);
-    if (!b.swept && b.state !== 'swept' && Number(rep?.weapons ?? 0) >= 0.4) {
-      wpnPlaces.push({ id: b.id, dist });
-    }
+    const st = world ? getBuildingSearchStats(body, world, b.id, brainState) : null;
+    const unswept = st ? (st.unsearched > 0 || !b.swept) : (!b.swept && b.state !== 'swept');
+    if (unswept && Number(rep?.weapons ?? 0) >= 0.4) wpnPlaces.push({ id: b.id, dist, st });
     if (!b.swept && b.state !== 'swept' && WOOD_BLDG_RE.test(b.id)) woodDists.push(dist);
   }
   wpnPlaces.sort((a, b) => a.dist - b.dist);
   if (wpnPlaces.length) {
-    parts.push(`weapons likely ${wpnPlaces.slice(0, 3).map((p) => `${p.id} ${p.dist}m`).join(', ')}`);
+    parts.push(`weapons likely ${wpnPlaces.slice(0, 3).map((p) => `${p.id} ${p.dist}m${p.st?.total ? ` (${p.st.searched}/${p.st.total} searched)` : ''}`).join(', ')}`);
   }
   if (homeSec?.woodNeeded > 0) {
     const trees = body.memory.recall('tree', body).filter((t) => t.state === 'intact');
@@ -198,9 +203,9 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
   if (doneIds.length) statusParts.push(`DONE: ${doneIds.join(', ')}`);
   if (impossibleItems.length) statusParts.push(`NOT POSSIBLE NOW: ${impossibleItems.join('; ')}`);
 
-  const evCap = Math.max(0, Math.floor(Number(config?.projects?.aiEventCallsPerDay ?? 2)));
+  const aiDecCfg = resolveAiDecisionConfig(config);
   const dangerLine = buildDangerNowLine(body, world, fc.nowSec, config, ctxOrObs);
-  const whereLine = buildWhereThingsAre(body, world, hs, config);
+  const whereLine = buildWhereThingsAre(body, world, hs, config, brainState);
   const yesterdayLine = String(ctxOrObs?.yesterday || 'none');
   const lastNote = String(ctxOrObs?.lastNote ?? brainState?.projects?.aiNote ?? '').trim();
   const diaryIntentionLine = ctxOrObs?.diaryIntentionLine ? String(ctxOrObs.diaryIntentionLine).trim() : '';
@@ -211,7 +216,7 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
   const radioLine = getRadioPromptLine(tInfo, config);
   const lines = [
     'RULES:',
-    `Reply JSON only: {"plan":["id1","id2"],"drop":[],"note":"<max 15 words>"}. IDs only from PICK, 1-3 ids. Optional drop=bag items to toss. 1 dawn + ${evCap} events/day.`,
+    `Reply JSON only: {"plan":["id1","id2"],"drop":[],"note":"<max 15 words>"}. IDs only from PICK, 1-3 ids. Optional drop=bag items to toss. Budget: ${aiDecCfg.callsPerBotPerDay} calls/day/bot.`,
     'Menu: localWeapon=nearby houses, weapon=town weapon shops, gearUpgrade=better weapon.',
     'Waves 20:00 from night 3 (alive <= 2). Hordes nights 7, 14, 21. Siege nights 26-29. Helicopter Day 30 06:00-08:00.',
     '',
@@ -225,10 +230,90 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
     ...(whereLine ? [whereLine] : []),
     ...(statusParts.length ? [statusParts.join(' | ')] : []),
     `YESTERDAY: ${yesterdayLine}${lastNote ? ` | last_note: "${lastNote}"` : ''}`,
+    ...(brainState?.aiHistory?.recentEvents?.length ? [`RECENT EVENTS: ${brainState.aiHistory.recentEvents.slice(-3).join('; ')}`] : []),
+    ...(brainState?.aiHistory?.recentFailures?.length ? [`RECENT FAILURES: ${brainState.aiHistory.recentFailures.slice(-3).join('; ')}`] : []),
     ...(diaryIntentionLine ? [diaryIntentionLine] : []),
     ...(promiseLine ? [promiseLine] : []),
     ...(changedFact ? [`CHANGED: ${changedFact}`] : []),
     `PICK 1-3 from: ${menuIds.join(', ')}`,
+  ];
+  return lines.join('\n');
+}
+
+// === BUILD_TACTICAL_PROMPT (compact, <300w, plain facts & neutral options only, zero hints/commands) ===
+export function buildTacticalPrompt({ body, world, clock, brainState, config, trigger, zombies = null } = {}) {
+  if (!body || !world || !trigger) return '';
+  const tInfo = clock?.getTime?.() || world?.getTime?.() || { day: 1, hour: 8, minute: 0, phase: 'day' };
+  const day = Math.max(1, Math.floor(Number(tInfo.day ?? 1)));
+  const hh = pad2(tInfo.hour ?? 8), mm = pad2(tInfo.minute ?? 0);
+  const phase = String(tInfo.phase || (tInfo.isNight ? 'night' : 'day'));
+  const nowSec = Number(brainState?.gameTimeSec ?? 0);
+  const curTile = body.getTile(world);
+  const indoorsRec = trigger.indoorsRec || findIndoorsBuilding(body, world, curTile);
+  const bldgId = indoorsRec?.obj?.id || null;
+  const zList = Array.isArray(trigger.zombies) ? trigger.zombies : collectNearbyZombies(body, world, nowSec, zombies, config);
+
+  const fp = indoorsRec?.obj?.footprint;
+  const isInsideZ = (z) => {
+    if (!fp) return false;
+    const zt = world.worldToTile(z.x, z.z);
+    return zt.tx > fp.tx && zt.tx < fp.tx + fp.w - 1 && zt.tz > fp.tz && zt.tz < fp.tz + fp.d - 1;
+  };
+  const insideCount = fp ? zList.filter(isInsideZ).length : 0;
+  const within5 = zList.filter((z) => z.dist <= 5.0);
+  const mid5_15 = zList.filter((z) => z.dist > 5.0 && z.dist <= 15.0);
+  const zDesc = (z) => `${round1(z.dist)}m ${(z.state === 'CHASE' || z.state === 'ATTACK' || z.state === 'BREAK_BARRICADE') ? 'chasing' : 'wandering'}`;
+  const threatParts = [`${zList.length} total`];
+  if (within5.length) threatParts.push(`${within5.length} <=5m (${within5.slice(0, 3).map(zDesc).join(', ')})`);
+  if (mid5_15.length) threatParts.push(`${mid5_15.length} at 5-15m (${mid5_15.slice(0, 2).map(zDesc).join(', ')})`);
+  if (bldgId) threatParts.push(`${insideCount} inside building`);
+
+  let exitLine = '';
+  if (indoorsRec?.obj) {
+    const doors = getBuildingDoors(world, indoorsRec.obj);
+    const doorSummary = doors.map((d) => `${d.id}(${d.props?.state === 'barricaded' || d.props?.boarded ? 'barricaded' : (d.props?.locked ? 'locked' : (isClosedDoor(d) ? 'closed' : 'open'))})`).join(', ');
+    const wins = (indoorsRec.obj.props?.windowIds || []).map((id) => world.getObject(id)).filter((w) => w && !w.props?.boarded && w.props?.state !== 'barricaded').length;
+    exitLine = `EXITS: doors [${doorSummary || 'none'}]; unboarded windows=${wins}.`;
+  }
+
+  const held = hasUsableWeapon(body, config) ? (body.heldItem || 'armed') : 'none (unarmed)';
+  const ammoStr = buildAmmoSummary(body, config);
+  const inv = typeof body.getInventory === 'function' ? body.getInventory() : (body.inventory || []);
+  const carryStr = inv.map((s) => `${s.item}${s.qty > 1 ? ` x${s.qty}` : ''}`).join(', ') || 'empty';
+  let roomStock = '';
+  if (bldgId) {
+    const found = ['food', 'water_bottle', 'antibiotics'].filter((it) => findSameBuildingSupply(body, world, curTile, bldgId, it, null, brainState));
+    if (found.length) roomStock = ` | same-building supplies: ${found.join(', ')}`;
+  }
+
+  const placeParts = [];
+  if (body.memory) {
+    const bList = body.memory.recall('building', body).filter((b) => b?.id && b.id !== bldgId).slice(0, 4);
+    for (const b of bList) {
+      const dist = Math.round(Math.hypot((Number(b.x) || 0) - body.x, (Number(b.z) || 0) - body.z));
+      const st = getBuildingSearchStats(body, world, b.id, brainState);
+      placeParts.push(`${b.id} ${dist}m (${st.searched}/${st.total} searched${st.hasAntibiotics ? ', antibiotics seen' : ''})`);
+    }
+  }
+
+  const hist = brainState?.aiHistory || {};
+  const optLines = (trigger.options || []).map((o) => `- ${o.id}: ${o.desc}`);
+  const lines = [
+    'RULES:',
+    'Reply JSON only: {"action":"<id>","target":"<optional_id>","note":"<max 15 words>"}. Pick 1 action from OPTIONS.',
+    '',
+    `SITUATION: ${body.id}${body.name && !/^bot\s*\d+$/i.test(body.name) ? ` (${body.name})` : ''}, Day ${day}, ${hh}:${mm} (${phase}). Location: ${bldgId ? `indoors ${bldgId}` : 'outdoors'}.`,
+    `EVENT: ${trigger.triggerKind} (${trigger.fact || 'triggered'}).`,
+    ...(exitLine ? [exitLine] : []),
+    `THREATS: ${threatParts.join('; ')}.`,
+    `BODY: HP ${Math.round(body.hp)}/${Math.round(body.maxHp || 100)}, hunger ${Math.round(body.hunger)}, thirst ${Math.round(body.thirst)}, energy ${Math.round(body.energy)}, infected=${body.infected ? `yes(${Math.round(body.infectionProgress || 0)}%)` : 'no'}.`,
+    `GEAR: weapon=${held}${ammoStr ? ` (${ammoStr})` : ''}; bag(${inv.length}/${body.maxSlots || 8}): ${carryStr}${roomStock}.`,
+    ...(hist.recentEvents?.length ? [`RECENT EVENTS: ${hist.recentEvents.slice(-3).join('; ')}.`] : []),
+    ...(hist.recentDecisions?.length ? [`LAST CHOICES: ${hist.recentDecisions.slice(-3).join('; ')}.`] : []),
+    ...(hist.recentFailures?.length ? [`RECENT FAILURES: ${hist.recentFailures.slice(-2).join('; ')}.`] : []),
+    ...(placeParts.length ? [`KNOWN PLACES: ${placeParts.join('; ')}.`] : []),
+    'OPTIONS:',
+    ...optLines,
   ];
   return lines.join('\n');
 }

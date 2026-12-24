@@ -61,10 +61,10 @@ function buildHeavySpecs(world, options) {
     { id: 'WC-L3-18', title: 'L3: 1d headless mock-AI run within caps & <= base+1 anomalies', fn: () => checkL3OneDayMockAiRun(options) },
     { id: 'WC-L3-25', title: 'L3: 2d headless run arms >=1 bot via looting w/ clean anomalies', fn: () => checkL3MultiDayWeaponsRun(options) },
     { id: 'WC-L3-33', title: 'L3: 5d headless run (AI off): 0 unneeded starve deaths & clean anomalies', fn: () => checkL3ValueMultiDayRun(options) },
-    { id: 'WC-L3-50', title: 'L3: 3d headless run (seed 1337, AI off): <=6 tier switches/hr & 0 stale T1 holds', fn: () => checkL3LadderThreeDaySwitches(options) },
+    { id: 'WC-L3-50', title: 'L3: 3d headless engine/fact integrity (seed 1337): 0 NaN/stuck/fake-bites/stale-T1/bad-swept', fn: () => checkL3LadderThreeDaySwitches(options) },
     { id: 'WC-L3-55', title: 'L3: 20d headless run (seed 1337, 4 bots, AI off): 0 starve/thirst deaths & <=6h hunger=0', fn: () => checkL3GardenTwentyDaySurvival(options) },
-    { id: 'WC-L3-62', title: 'L3: 5d headless (seed 1337, waves ON, AI off): safe room barricaded & >=50% fenced', fn: () => checkL3BrainFiveDayBase(options) },
-    { id: 'WC-L3-63', title: 'L3: 10d headless (seed 1337, waves ON, AI off): 0 starve/thirst deaths & <=6 sw/hr', fn: () => checkL3BrainTenDayWaves(options) },
+    { id: 'WC-L3-62', title: 'L3: 5d headless engine/fact integrity (seed 1337, waves ON): 0 NaN/stuck/fake-bites/stale-T1/bad-swept', fn: () => checkL3BrainFiveDayBase(options) },
+    { id: 'WC-L3-63', title: 'L3: 10d headless engine/fact integrity (seed 1337, waves ON): 0 NaN/stuck/fake-bites/stale-T1/bad-swept', fn: () => checkL3BrainTenDayWaves(options) },
   ];
 }
 
@@ -91,4 +91,5 @@ export async function runHeavyChecksMerged(report, world, options = {}) {
   const allPass = nextResults.every((r) => r.pass);
   return { ...report, results: nextResults, allPass, summary: allPass ? 'ALL PASS' : 'FAIL' };
 }
+
 

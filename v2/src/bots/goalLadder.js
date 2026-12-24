@@ -18,6 +18,7 @@ import { isAvoided, isGuardedByZombie } from './avoidList.js';
 import { findSameBuildingSupply, isNeedCommitBlocked, getCriticalNeedKind, resolveNeedCommitConfig } from './needCommit.js';
 import { findAntibioticsTarget } from './infection.js';
 import { findCriticalKnownWaterTarget } from './thirstHelper.js';
+import { buildGoalFromAiCommitment, failAiCommitment, computeExpectedPassiveDrain } from './aiDecision.js';
 import {
   getTargetIp, isReachable, findWaterTarget, findFoodContainerTarget,
   findWaterContainerTarget, findGardenTarget, findBandageContainerTarget,
@@ -27,15 +28,10 @@ import {
 export function resolveLadderConfig(config = null) {
   const l = config?.brain?.ladder || {};
   return {
-    gunCloseKeepFightM: Math.max(1, Number(l.gunCloseKeepFightM ?? 3.5)),
-    closeShelterDoorAtNight: l.closeShelterDoorAtNight !== undefined ? Boolean(l.closeShelterDoorAtNight) : true,
-    hpCriticalAt: Math.max(1, Number(l.hpCriticalAt ?? 25)),
-    hpLowAt: Math.max(10, Number(l.hpLowAt ?? 60)),
-    shelterHour: Math.max(0, Math.min(23.9, Number(l.shelterHour ?? 19))),
-    shelterLeadHours: Math.max(0, Number(l.shelterLeadHours ?? 1)),
-    maxTierSwitchesPerHour: Math.max(1, Math.floor(Number(l.maxTierSwitchesPerHour ?? 6))),
-    guardedTargetM: Math.max(2, Number(l.guardedTargetM ?? 12)),
-    commitMinTicks: Math.max(1, Math.floor(Number(l.commitMinTicks ?? 10))),
+    gunCloseKeepFightM: Math.max(1, Number(l.gunCloseKeepFightM ?? 3.5)), closeShelterDoorAtNight: l.closeShelterDoorAtNight !== undefined ? Boolean(l.closeShelterDoorAtNight) : true,
+    hpCriticalAt: Math.max(1, Number(l.hpCriticalAt ?? 25)), hpLowAt: Math.max(10, Number(l.hpLowAt ?? 60)),
+    shelterHour: Math.max(0, Math.min(23.9, Number(l.shelterHour ?? 19))), shelterLeadHours: Math.max(0, Number(l.shelterLeadHours ?? 1)),
+    maxTierSwitchesPerHour: Math.max(1, Math.floor(Number(l.maxTierSwitchesPerHour ?? 6))), guardedTargetM: Math.max(2, Number(l.guardedTargetM ?? 12)), commitMinTicks: Math.max(1, Math.floor(Number(l.commitMinTicks ?? 10))),
   };
 }
 // === B25 / L11: BODY HARD GUARD "HOME BY DARK" (19:00 to dawn; 18:00 lead lives in fallbackPlan.js) ===
@@ -236,9 +232,7 @@ export function pickTier3Safety(ctx) {
       state.goal.ip && isReachable(world, curTile, state.goal.ip)) {
     const gDoor = state.goal.doorId;
     const closeOk = !gDoor || (canCloseDoor(body, world, gDoor) && !isAvoided(state, `close:${gDoor}`, state.gameTimeSec));
-    if (lc.closeShelterDoorAtNight && indoors && closeOk) {
-      return state.goal;
-    }
+    if (lc.closeShelterDoorAtNight && indoors && closeOk) return state.goal;
   }
   // B26 / P31 / FIX C: start close_shelter_door at night ONLY when stationary inside; skip doors avoided on close fail
   const isStationary = state.step === 'idle' || state.step === 'resting' || state.step === 'hiding' || state.step === 'sheltering';
@@ -316,8 +310,9 @@ function buildLadderCtx(body, world, rng, cfg, state, isBlacklisted, config, vis
     isNight: Boolean(t?.isNight), isDaytime: h >= 6 && h < 18, inShelterWin: isInShelterWindow(world, cfg, config),
   };
 }
-export function pickGoalFromLadder(body, world, rng, cfg, state, isBlacklisted, config = null, visitedSet = null, botLog = null, preDanger = null, needCommitInfo = null) {
-  const ctx = buildLadderCtx(body, world, rng, cfg, state, isBlacklisted, config, visitedSet, botLog, preDanger);
+export function pickGoalFromLadder(body, world, rng, cfg, state, isBlacklisted, config = null, visitedSet = null, botLog = null, preDanger = null, needCommitInfo = null, liveZombies = null) {
+  const ctx = buildLadderCtx(body, world, rng, cfg, state, isBlacklisted, config, visitedSet, botLog, preDanger, { zombies: liveZombies });
+  if (state?.aiCommitment) { const aiG = buildGoalFromAiCommitment({ ...ctx, liveZombies }, { pickTier2Critical }); if (aiG) return aiG; failAiCommitment(state, world, 'impossible'); }
   const ncOn = resolveNeedCommitConfig(config).enabled;
   const skipT1 = Boolean(needCommitInfo?.suppressDanger);
   if (!skipT1 && ncOn && state.step !== 'hiding' && needCommitInfo && !needCommitInfo.realThreat?.hit && ((body.thirst <= cfg.criticalAt && !body.hasItem('water_bottle', 1) && !isNeedCommitBlocked(state, 'thirst', state.gameTimeSec, config)) || (body.hunger <= cfg.criticalAt && !body.hasItem('food', 1) && !isNeedCommitBlocked(state, 'hunger', state.gameTimeSec, config)) || (body.infected && !isNeedCommitBlocked(state, 'infection', state.gameTimeSec, config)))) {
@@ -380,8 +375,10 @@ export function wouldPickCriticalTier(body, world, state, ctx = {}) {
   // Critical thirst/hunger is always T2 even when no target is currently known/reachable
   if (body.thirst <= cfg.criticalAt) return { break: true, tier: 2, goalName: 'critical_thirst', reason: 'T2:critical_thirst' };
   if (body.hunger <= cfg.criticalAt) return { break: true, tier: 2, goalName: 'critical_hunger', reason: 'T2:critical_hunger' };
-  // Extra input 1: bot took damage since lock started
-  if (Number.isFinite(ctx.startHp) && body.hp < ctx.startHp - 0.01) return { break: true, tier: 1, goalName: 'flee', reason: 'T1:flee' };
+  // Extra input 1: real bite OR external damage > passive drain + 1.0 since lock started
+  const _biteHit = Number.isFinite(ctx.biteSeqAtStart) && Math.floor(Number(body.lastBiteSeq || 0)) > ctx.biteSeqAtStart;
+  const _passDr = computeExpectedPassiveDrain(body, Number(ctx.heldGameSec || 0), config);
+  if (_biteHit || (Number.isFinite(ctx.startHp) && (ctx.startHp - body.hp) > _passDr + 1.0)) return { break: true, tier: 1, goalName: 'flee', reason: 'T1:flee' };
   // Extra input 2: barricade broken or base breached at bot's home base
   if (ctx.barricadeBroken === true || isBaseBarricadeBreached(world, ctx.baseBarrierSnap)) return { break: true, tier: 1, goalName: 'barricade_broken', reason: 'T1:barricade_broken' };
   // Extra input 3: horde at base fence OR horde / wave / siege started during lock
@@ -397,4 +394,5 @@ export function wouldPickCriticalTier(body, world, state, ctx = {}) {
   })) return { break: true, tier: 1, goalName: 'flee', reason: 'T1:flee' };
   return { break: false, tier: null, goalName: null, reason: null };
 }
+
 

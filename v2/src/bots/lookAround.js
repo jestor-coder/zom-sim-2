@@ -1,7 +1,7 @@
 // === LOOK_AROUND ===
 // Arrival-only indoor sweep for food_enter & gear_enter plan steps (P23 / N3 / KEEP fix 3).
 // T5 override (A15) and look-around-while-hiding (P25) are deleted.
-// Only T1 danger or T2 critical cancels a sweep (never lowAt); any cancel marks the building swept.
+// Only T1 danger or T2 critical cancels a sweep (never lowAt); mark swept ONLY when every unlocked container is searched.
 // Zero Three.js, zero DOM, zero window.
 
 import { TAGS } from '../world/worldIndex.js';
@@ -15,6 +15,20 @@ import { avoid, isAvoided } from './avoidList.js';
 import { notifyHighlightPickup } from '../record/highlights.js';
 
 const SINGLE_COPY_ITEMS = new Set([...WEAPON_ITEM_IDS, ...ARMOUR_ITEM_IDS, 'backpack', 'flashlight']);
+
+export function getBuildingSearchStats(body, world, buildingId, state = null) {
+  if (!buildingId || !world) return { total: 0, searched: 0, unsearched: 0, allSearched: false, hasAntibiotics: false };
+  const swIds = state?.sweep?.buildingId === buildingId && Array.isArray(state.sweep.searchedIds) ? state.sweep.searchedIds : [];
+  let total = 0; let searched = 0; let hasAntibiotics = false;
+  for (const obj of world.objectsWith(TAGS.LOOTABLE)) {
+    if (!obj || obj.props?.buildingId !== buildingId || obj.props?.locked === true || obj.props?.state === 'broken' || obj.props?.broken === true) continue;
+    total += 1;
+    const mem = body?.memory ? body.memory.get(obj.id) : null;
+    if (mem?.searched || swIds.includes(obj.id)) searched += 1;
+    if (Array.isArray(mem?.contents) && mem.contents.some((c) => c && c.item === 'antibiotics' && c.qty > 0)) hasAntibiotics = true;
+  }
+  return { total, searched, unsearched: Math.max(0, total - searched), allSearched: total > 0 ? searched >= total : true, hasAntibiotics };
+}
 
 export function isBuildingSwept(body, state, buildingId) {
   if (!buildingId) return true;
@@ -37,7 +51,7 @@ export function markBuildingSwept(body, state, buildingId, gameTimeSec) {
 
 export function cancelBuildingSweep(body, state) {
   if (!state?.sweep?.buildingId) return;
-  markBuildingSwept(body, state, state.sweep.buildingId, state.gameTimeSec);
+  state.sweep = null;
 }
 
 export function hasZombieWithinSafeM(body, safeM, gameTimeSec, configOrClockSec = 300) {
@@ -68,7 +82,7 @@ export function scanRoomDirections(body, world, config, buildingId, gameTimeSec)
   const bObj = buildingId ? world.getObject(buildingId) : null;
   if (bObj?.pose) body.facePoint(bObj.pose.x, bObj.pose.z);
   const baseFacing = Number(body.facing) || 0;
-  for (const offset of [0, Math.PI * 0.5, -Math.PI * 0.5]) {
+  for (const offset of [0, Math.PI * 0.5, -Math.PI * 0.5, Math.PI]) {
     body.facing = baseFacing + offset;
     body.memory.scan(body, world, world, gameTimeSec, config, { force: true });
   }
@@ -118,7 +132,7 @@ export function advanceBuildingSweep(state, body, world, botLog, config, cfg, he
   const elapsed = (state.gameTimeSec || 0) - Number(sw.startedGameSec || 0);
 
   if (isSweepCancelled(body, state, config, cfg) || sw.count >= maxCont || elapsed >= maxSec) {
-    if (sw.mode !== 'medical') markBuildingSwept(body, state, bldgId, state.gameTimeSec);
+    if (getBuildingSearchStats(body, world, bldgId, state).allSearched) markBuildingSwept(body, state, bldgId, state.gameTimeSec);
     else state.sweep = null;
     clearGoal(body);
     return;
@@ -127,7 +141,8 @@ export function advanceBuildingSweep(state, body, world, botLog, config, cfg, he
   const cur = body.getTile(world);
   const nextCont = findNextBuildingContainer(body, world, cur, bldgId, isBlacklisted, state, config, { getTargetIp, isReachable });
   if (!nextCont) {
-    markBuildingSwept(body, state, bldgId, state.gameTimeSec);
+    if (getBuildingSearchStats(body, world, bldgId, state).allSearched) markBuildingSwept(body, state, bldgId, state.gameTimeSec);
+    else state.sweep = null;
     clearGoal(body);
     return;
   }
@@ -174,7 +189,7 @@ export function executeBuildingEnterArrival(state, body, world, botLog, config, 
 
   const effMode = mode || (isGearTrip ? 'gear' : 'food');
   if (isSweepCancelled(body, state, config, cfg)) {
-    if (effMode !== 'medical') markBuildingSwept(body, state, bldgId, state.gameTimeSec);
+    if (getBuildingSearchStats(body, world, bldgId, state).allSearched) markBuildingSwept(body, state, bldgId, state.gameTimeSec);
     clearGoal(body);
     return;
   }
@@ -201,7 +216,7 @@ export function executeLookAroundArrival(state, body, world, botLog, config, cfg
   const vc = resolveValuesConfig(config);
 
   if (isSweepCancelled(body, state, config, cfg)) {
-    if (state.sweep?.mode !== 'medical') markBuildingSwept(body, state, bldgId, state.gameTimeSec);
+    if (getBuildingSearchStats(body, world, bldgId, state).allSearched) markBuildingSwept(body, state, bldgId, state.gameTimeSec);
     else state.sweep = null;
     clearGoal(body);
     return;
@@ -257,3 +272,4 @@ export function executeLookAroundArrival(state, body, world, botLog, config, cfg
   if (!state.sweep.searchedIds.includes(g.targetId)) state.sweep.searchedIds.push(g.targetId);
   advanceBuildingSweep(state, body, world, botLog, config, cfg, helpers);
 }
+

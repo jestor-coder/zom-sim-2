@@ -12,6 +12,7 @@ import { isDangerClockRunning, isIndoorChaseWaitActive } from './dangerModel.js'
 import { isAvoided, isGuardedByZombie } from './avoidList.js';
 import { FALLBACK_PLAN, isBackupEvening, isBackupProjectAllowed, isStepBlockedByDangerClock, pickIndoorWaitWork, pickShelterCapResolution, buildBackupEveningHomeGoal, nextStepCollectWood, findFortifyMaterialTarget, annotateProjectFeasibility } from './fallbackPlan.js';
 import { buildGetWeaponStep, isLocalWeaponExhausted } from './weaponChoice.js';
+import { recordAiFailure } from './aiDecision.js';
 import { createRaidProjectEntries, createHelipadProjectEntry, buildHelipadStep } from '../endgame/raidProjects.js';
 import { isBackupHelipadAllowed } from '../endgame/helicopter.js';
 import {
@@ -337,7 +338,8 @@ export function pickProjectGoal(ctx) {
   const planVer = Number(ps.planVersion || 0);
   if (state.shelterCapPending && indoors) { const capStep = pickShelterCapResolution(ctx, planVer, { getBuildingDoors, isReachable }); if (capStep) return capStep; }
   const capBlocked = Boolean(indoors && (state.shelterStayCapped || (ctx.isDaytime && Number(state.dayWaitSec || 0) >= Number(ctx.dCfg?.chaseWaitDayCapSec ?? 6900))));
-  const dangerClock = !capBlocked && (isDangerClockRunning(state, state.gameTimeSec, config) || isIndoorChaseWaitActive(state, state.gameTimeSec, ctx.indoorsClosed, config, ctx.isDaytime));
+  const isAiPlan = ps.planSource === 'ai';
+  const dangerClock = !isAiPlan && !state.aiCommitment && !capBlocked && (isDangerClockRunning(state, state.gameTimeSec, config) || isIndoorChaseWaitActive(state, state.gameTimeSec, ctx.indoorsClosed, config, ctx.isDaytime));
   const stepCtx = { ...ctx, dangerClockRunning: dangerClock };
   if (state.resumableStep && state.resumableStep.planVersion === planVer) {
     const r = state.resumableStep; state.resumableStep = null;
@@ -346,16 +348,9 @@ export function pickProjectGoal(ctx) {
   }
   const ev = evaluateProjects(body, world, state, config, { isBlacklisted });
   const day = Math.max(1, Math.floor(Number(world?.getTime?.()?.day ?? 1)));
-  const logSkip = (id, reason) => {
-    const key = `${day}|${id}|${reason}`; if (ps.skippedToday[key]) return;
-    ps.skippedToday[key] = true;
-    if (botLog) botLog.record(world?.getTime?.(), body.id, 'plan_skip', `${id} ${reason}`, { ok: true, reason });
-  };
+  const logSkip = (id, reason) => { const key = `${day}|${id}|${reason}`; if (ps.skippedToday[key]) return; ps.skippedToday[key] = true; if (botLog) botLog.record(world?.getTime?.(), body.id, 'plan_skip', `${id} ${reason}`, { ok: true, reason }); if (reason === 'impossible') recordAiFailure(state, '', `${id} impossible`); };
   const isFallback = ps.planSource !== 'ai';
-  if (isFallback && isBackupHelipadAllowed(world?.getTime?.(), config)) {
-    const hStep = buildHelipadStep(body, world, curTile, state, config, { isBackup: true });
-    if (hStep && !isStepBlockedByDangerClock(hStep, dangerClock, stepCtx)) { ps.activeId = 'go_helipad'; return { ...hStep, tier: 5, planVersion: planVer }; }
-  }
+  if (isFallback && isBackupHelipadAllowed(world?.getTime?.(), config)) { const hStep = buildHelipadStep(body, world, curTile, state, config, { isBackup: true }); if (hStep && !isStepBlockedByDangerClock(hStep, dangerClock, stepCtx)) { ps.activeId = 'go_helipad'; return { ...hStep, tier: 5, planVersion: planVer }; } }
   const evening = isFallback && isBackupEvening(world, config);
   if (evening && !indoors && !dangerClock) {
     const goHome = buildBackupEveningHomeGoal(body, world, curTile, state, config, { findRestTarget, isReachable });
@@ -377,7 +372,7 @@ export function pickProjectGoal(ctx) {
     }
     return null;
   };
-  const hit = tryList(planList, startIdx, ps.planSource) || (startIdx > 0 ? tryList(planList, 0, ps.planSource) : null) || (!isFallback ? tryList(FALLBACK_PLAN, 0, 'fallback') : null);
+  const hit = tryList(planList, startIdx, ps.planSource) || (startIdx > 0 ? tryList(planList, 0, ps.planSource) : null);
   if (hit) return hit; if (indoors && (dangerClock || ctx.inShelterWin || evening)) {
     if (dangerClock && !ctx.inShelterWin) { const work = pickIndoorWaitWork(stepCtx, planVer, { getTargetIp, isReachable }); if (work) return work; }
     return { tier: 5, name: 'shelter', score: 1, need: dangerClock ? 'danger_wait' : 'night', needVal: 0, targetId: indoors.id, ip: null, plan: 'shelter_wait', planVersion: planVer };
@@ -398,3 +393,4 @@ export function buildProjectsSummary(body, world, state, config = null) {
   const aiLine = `projects: ${rows.map((r) => `${r.id}:${r.progressPct}%[${r.status}]`).join(', ')} | food:${ev.forecast.foodDays.toFixed(1)}d water:${ev.forecast.waterDays.toFixed(1)}d nightIn:${ev.forecast.hoursToNight}h threats:${ev.forecast.recentThreatLevel}`;
   return { plan: [...activePlan], planSource: ps.planSource || 'fallback', activeId: ps.activeId, aiNote: ps.aiNote || '', stepIndex: ps.stepIndex || 1, stepTotal: ps.stepTotal || activePlan.length, forecast: ev.forecast, rows, logLines, aiLine };
 }
+

@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.19.19.4',
+  version: 'v2.L3.20',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -251,6 +251,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     decisionLogMax: 200,
     logMax: 500,
     replanCooldownGameSec: 7200,
+    callsPerBotPerDay: 40, survivalReserveCalls: 8, tacticalCooldownGameSec: 600, tacticalExpireGameSec: 1800, tacticalMaxTokens: 120, tacticalMinGapRealSec: 2,
   },
   values: {
     base: { fists: 0, bat: 2, fire_axe: 3, pistol: 6, shotgun: 7, rifle: 9, grenade: 6, bandage: 3, antibiotics: 10, food: 3, water_bottle: 3, empty_bottle: 1.5, wood: 1, concrete: 1.5, steel: 2, flashlight: 2, flare: 1, backpack: 5, pistol_ammo: 1, shotgun_ammo: 1, rifle_ammo: 1, police_vest: 5, military_armour: 8 },
@@ -390,4 +391,5 @@ function deepMerge(base, override) {
 export function createConfig(rawSettings = {}) {
   return deepMerge(DEFAULT_SETTINGS, rawSettings);
 }
+
 

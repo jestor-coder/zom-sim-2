@@ -31,7 +31,7 @@ export function mapErrorBucket(reason) {
     r === 'not_in_menu' || r === 'missing_goal' || r === 'invalid_target_id' ||
     r === 'validation_error' || r === 'empty_menu' || r === 'resolve_failed' ||
     r.startsWith('unknown_goal:') || r.startsWith('goal_not_in_menu:') ||
-    r.startsWith('target_not_in_menu:') || r.startsWith('missing_target_for:') || r === 'missing_plan' || r === 'invalid_project_id' || r.startsWith('unknown_project:')
+    r.startsWith('target_not_in_menu:') || r.startsWith('missing_target_for:') || r === 'missing_plan' || r === 'invalid_project_id' || r.startsWith('unknown_project:') || r === 'missing_action' || r.startsWith('unknown_action:')
   ) return 'not_in_menu';
   return 'http_other';
 }
@@ -253,3 +253,4 @@ export function createAiStats(config = null) {
     getSnapshot, getChangeSeq: () => state.changeSeq, formatAiDebug,
   };
 }
+

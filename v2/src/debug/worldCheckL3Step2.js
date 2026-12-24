@@ -209,7 +209,7 @@ export function checkL3RateLimitAndReflex(options = {}) {
   const list = bots.spawn();
   const bot = list[0];
   const fc = makeFakeClockAndTimers();
-  const testCfg = { ...(config || {}), ai: { ...(config?.ai || {}), minGapRealSec: 20 }, projects: { ...(config?.projects || {}), aiEventCallsPerDay: 1 } };
+  const testCfg = { ...(config || {}), ai: { ...(config?.ai || {}), minGapRealSec: 20, callsPerBotPerDay: 2, survivalReserveCalls: 0 } };
   const settings = { enabled: true, provider: 'groq', model: 'm', apiKey: makeFakeKey('14'), aiBotId: 'bot1' };
   let calls = 0;
   const ctrl = createAiController({ config: testCfg, getSettings: () => settings, fetchImpl: () => { calls += 1; return makeMockResp({ content: '{"plan":["secureHome"],"note":"ok"}' }); }, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
@@ -365,5 +365,6 @@ export function runL3Step2Checks(results, runCheck, options) {
   results.push(runCheck('WC-L3-17', 'L3: keys never leak across error echoes, logs, modal or redact()', () => checkL3KeysNeverLeak(options)));
   results.push(runCheck('WC-L3-18', 'L3: 1d headless mock-AI run within caps & <= base+1 anomalies', () => checkL3OneDayMockAiRun(options)));
 }
+
 
 

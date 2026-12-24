@@ -67,6 +67,10 @@ export function createReplayDriver(rawLog) {
         if (entry.data?.weaponChoice && typeof brain.recordWeaponChoice === 'function') brain.recordWeaponChoice(entry.data.weaponChoice === 'flee' ? 'flee' : 'get_weapon', entry.data.weaponChoice === 'flee' ? null : entry.data.weaponChoice, nowSec);
         if (Array.isArray(entry.data?.drop) && entry.data.drop.length && useWorld) applySafeAiDrops(body, useWorld, entry.data.drop, botManager?.botLog || null, config);
         if (ids.length) { brain.setAiProjectPlan(ids, dayNum, entry.note || null); appliedCount += 1; appliedNow += 1; }
+      } else if (entry.goal === 'tactical' && entry.targetId && brain && typeof brain.applyAiTacticalDecision === 'function') {
+        const raw = String(entry.targetId); const idx = raw.indexOf(':');
+        const action = idx >= 0 ? raw.slice(0, idx).trim() : raw.trim(); const target = idx >= 0 ? raw.slice(idx + 1).trim() : null;
+        if (action && brain.applyAiTacticalDecision(body, { action, target, note: entry.note || '', triggerKind: 'replay' }, nowSec, config, useWorld)) { appliedCount += 1; appliedNow += 1; }
       }
     }
     return appliedNow;
@@ -117,4 +121,5 @@ export async function loadReplaySource(replayParam, { runSaveStore = null, fetch
     return { ok: false, reason: 'replay_load_failed', log: null };
   }
 }
+
 

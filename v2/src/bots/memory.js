@@ -242,7 +242,9 @@ export function createMemory(initial = null) {
         Math.abs(facingRad - lastFacing) < 0.02) {
       for (const id of lastSeenIds) {
         const entry = objects.get(id);
-        if (entry) entry.seenAt = now;
+        if (!entry) continue;
+        entry.seenAt = now;
+        if (entry.kind === 'tree' && world.getObject?.(id)?.props?.alive === false) { entry.kind = 'stump'; entry.state = 'chopped'; }
       }
       prune(now, memCfg);
       return { scanned: true, seen: lastSeenIds.length + zombiesSeen, zombiesSeen };
@@ -280,10 +282,11 @@ export function createMemory(initial = null) {
     lastSeenIds = seenIds;
 
     for (const [id, entry] of objects.entries()) {
-      if (presentIds.has(id) || aliveZombieIds.has(id)) continue;
-      if (perc.inViewCone(origin, facingVec, { x: entry.x, z: entry.z }, coneOpts)) {
-        objects.delete(id);
+      if (entry.kind === 'tree' && world.getObject?.(id)?.props?.alive === false && perc.inViewCone(origin, facingVec, { x: entry.x, z: entry.z }, coneOpts)) {
+        entry.kind = 'stump'; entry.state = 'chopped'; entry.seenAt = now; continue;
       }
+      if (presentIds.has(id) || aliveZombieIds.has(id)) continue;
+      if (perc.inViewCone(origin, facingVec, { x: entry.x, z: entry.z }, coneOpts)) objects.delete(id);
     }
 
     prune(now, memCfg);
@@ -389,4 +392,5 @@ export function createMemory(initial = null) {
 
   return { scan, hear, recall, knows, get, update, seed, getNoises, count, clear, serialize, restore, toJSON: serialize, load: restore };
 }
+
 

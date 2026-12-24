@@ -238,8 +238,8 @@ export function checkReplanTriggers(body, world, brainState, forecast, ctx = {})
 // === POLL_REPLAN_TRIGGERS (~1x per game minute per bot, routes through notifyBigEvent or fallback) ===
 export function pollReplanTriggers({
   list, world, botManager, clock, config, botMap, curGameSec, curDay, tNow,
-  getBotState, notifyBigEvent, hasFetch, maxEventCallsPerDay = 2, replanCooldownSec, triggerIdCooldownSec = 14400,
-  zombies = null, teamCallsToday = 0, teamCallsPerDayCap = 40,
+  getBotState, notifyBigEvent, hasFetch, callsPerBotPerDay = 40, replanCooldownSec, triggerIdCooldownSec = 14400,
+  zombies = null,
 }) {
   if (!Array.isArray(list) || !list.length || !world) return;
   const curMin = Math.floor(curGameSec / 60);
@@ -250,7 +250,7 @@ export function pollReplanTriggers({
   for (const body of list) {
     if (!body || body.dead) continue;
     const bs = getBotState(body.id);
-    if (bs.eventCallsDay !== curDay) { bs.eventCallsDay = curDay; bs.eventCallsToday = 0; }
+    if (bs.botCallsDay !== curDay) { bs.botCallsDay = curDay; bs.botCallsToday = 0; }
     if (bs.replanTracker.lastCheckMin === curMin) continue;
     bs.replanTracker.lastCheckMin = curMin;
     const brain = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(body.id) : null;
@@ -263,7 +263,7 @@ export function pollReplanTriggers({
     if (botAiOn && bs.pendingBigEvent !== 'chased_unarmed') {
       const wcTrig = evaluateWeaponChoiceTrigger(body, world, brainState, config, { zombies, nowSec: curGameSec });
       if (wcTrig) {
-        if (teamCallsToday >= teamCallsPerDayCap) {
+        if (bs.botCallsToday >= callsPerBotPerDay) {
           logReplanSkipOncePerHour(bs, bLog, tNow, body.id, wcTrig.id, 'cap', curHour);
         } else {
           bs.triggerLastFiredSec[wcTrig.id] = curGameSec;
@@ -295,7 +295,7 @@ export function pollReplanTriggers({
       if (bLog) bLog.record(tNow, body.id, 'replan', `trigger=${trig.id} reason=${trig.reason}`, { ok: true, reason: 'fallback_replan' });
       continue;
     }
-    if (bs.eventCallsToday >= maxEventCallsPerDay) {
+    if (bs.botCallsToday >= callsPerBotPerDay) {
       logReplanSkipOncePerHour(bs, bLog, tNow, body.id, trig.id, 'cap', curHour);
       continue;
     }
@@ -329,4 +329,5 @@ export function isBarricadeThrottled(bs, nowSec, nInfo) {
   const sameNight = Boolean(nInfo?.isNightWin && bs.lastBarricadeBrokenNightKey === nInfo.nightKey);
   return within6h || sameNight;
 }
+
 

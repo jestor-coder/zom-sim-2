@@ -47,6 +47,7 @@ export function createBotBody(opts = {}) {
     escaped: Boolean(opts.escaped), escapedDay: Number.isFinite(opts.escapedDay) ? Number(opts.escapedDay) : null, escapedAtStamp: opts.escapedAtStamp || null, running: Boolean(opts.running), runSpeedMps,
     heldItem: opts.heldItem || null, attackCooldownSec: Math.max(0, Number(opts.attackCooldownSec ?? 0)),
     lastAttackSeq: 0, lastAttackWeapon: null,
+    lastBiteSeq: Math.max(0, Math.floor(Number(opts.lastBiteSeq ?? 0))), lastBiteGameSec: Number.isFinite(opts.lastBiteGameSec) ? Number(opts.lastBiteGameSec) : null, lastBiteBy: opts.lastBiteBy ? String(opts.lastBiteBy) : null,
     hunger: Number(opts.hunger ?? 70), thirst: Number(opts.thirst ?? 70), energy: Number(opts.energy ?? 100), fear: Number(opts.fear ?? 0),
     memory: createMemory(opts.memory || null),
     maxSlots, maxStack, ammoMaxStack, walkSpeedMps, radiusM, inventory: [], currentAction: null, vault: null,
@@ -297,6 +298,7 @@ export function createBotBody(opts = {}) {
       id: body.id, name: body.name, color: body.color, x: body.x, z: body.z, facing: body.facing,
       hp: body.hp, maxHp: body.maxHp, dead: body.dead, deathCause: body.deathCause, deathDay: body.deathDay, infected: body.infected, infectionProgress: body.infectionProgress, biteDamageAccum: body.biteDamageAccum, turned: body.turned, escaped: body.escaped, escapedDay: body.escapedDay, escapedAtStamp: body.escapedAtStamp, running: body.running,
       heldItem: body.heldItem || null, attackCooldownSec: body.attackCooldownSec,
+      lastBiteSeq: Math.max(0, Math.floor(Number(body.lastBiteSeq || 0))), lastBiteGameSec: Number.isFinite(body.lastBiteGameSec) ? Number(body.lastBiteGameSec) : null, lastBiteBy: body.lastBiteBy || null,
       hunger: body.hunger, thirst: body.thirst, energy: body.energy, fear: body.fear,
       memory: body.memory.serialize(), inventory: cloneInv(body.inventory),
       currentAction: cloneAction(body.currentAction), vault: cloneVault(body.vault),
@@ -313,6 +315,7 @@ export function createBotBody(opts = {}) {
     body.infected = Boolean(data.infected); body.infectionProgress = Math.max(0, Math.min(100, Number(data.infectionProgress ?? 0))); body.biteDamageAccum = Math.max(0, Number(data.biteDamageAccum ?? 0)); body.turned = Boolean(data.turned);
     body.escaped = Boolean(data.escaped); body.escapedDay = Number.isFinite(data.escapedDay) ? Number(data.escapedDay) : null; body.escapedAtStamp = data.escapedAtStamp || null; body.running = Boolean(data.running);
     body.heldItem = data.heldItem || null; body.attackCooldownSec = Math.max(0, Number(data.attackCooldownSec ?? 0));
+    body.lastBiteSeq = Math.max(0, Math.floor(Number(data.lastBiteSeq ?? 0))); body.lastBiteGameSec = Number.isFinite(data.lastBiteGameSec) ? Number(data.lastBiteGameSec) : null; body.lastBiteBy = data.lastBiteBy ? String(data.lastBiteBy) : null;
     body.hunger = Number(data.hunger ?? body.hunger); body.thirst = Number(data.thirst ?? body.thirst);
     body.energy = Number(data.energy ?? 100); body.fear = Number(data.fear ?? 0);
     if (data.memory) body.memory.restore(data.memory); else body.memory.clear();
@@ -334,4 +337,5 @@ export function createBotBody(opts = {}) {
     startVault, stepMovement, serialize, restore, toJSON: serialize, load: restore,
   });
 }
+
 
