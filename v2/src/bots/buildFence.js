@@ -95,13 +95,25 @@ export function buildFenceSegment(body, world, tile, config = null, options = {}
   if (isTileBlockedForFence(world, tx, tz)) {
     return { ok: false, reason: 'blocked' };
   }
-  if (Array.isArray(options.survivors)) {
-    for (const s of options.survivors) {
-      if (!s || s.dead) continue;
-      const st = world.worldToTile(s.x, s.z);
-      if (st.tx === tx && st.tz === tz) return { ok: false, reason: 'blocked' };
+  const ts = Number(world.getMapInfo?.()?.tileSizeM) || 2;
+  const fMinX = tx * ts, fMaxX = (tx + 1) * ts, fMinZ = tz * ts, fMaxZ = (tz + 1) * ts;
+  const survs = Array.isArray(options.survivors) ? options.survivors : [body];
+  const nudges = [];
+  for (const s of survs) {
+    if (!s || s.dead) continue;
+    const st = world.worldToTile(s.x, s.z);
+    if (st.tx === tx && st.tz === tz) return { ok: false, reason: 'blocked' };
+    const rad = Math.max(0.15, Number(s.radiusM ?? 0.35)), r = rad + 0.05;
+    const cx = Math.max(fMinX, Math.min(s.x, fMaxX)), cz = Math.max(fMinZ, Math.min(s.z, fMaxZ));
+    if ((s.x - cx) * (s.x - cx) + (s.z - cz) * (s.z - cz) < r * r) {
+      const sc = world.tileToWorldCenter(st.tx, st.tz);
+      const scx = Math.max(fMinX, Math.min(sc.x, fMaxX)), scz = Math.max(fMinZ, Math.min(sc.z, fMaxZ));
+      const okCenter = ((sc.x - scx) * (sc.x - scx) + (sc.z - scz) * (sc.z - scz) >= r * r) && world.isWalkable(st.tx, st.tz) && (typeof world.isCircleClear !== 'function' || world.isCircleClear(sc.x, sc.z, rad));
+      if (!okCenter) return { ok: false, reason: 'blocked' };
+      nudges.push({ s, x: sc.x, z: sc.z });
     }
   }
+  for (const n of nudges) { n.s.x = n.x; n.s.z = n.z; }
 
   const pos = world.tileToWorldCenter(tx, tz);
   body.facePoint(pos.x, pos.z);
@@ -273,3 +285,4 @@ export function findSeenWindowToBarricade(body, world, curTile, buildingId, isBl
   }
   return null;
 }
+

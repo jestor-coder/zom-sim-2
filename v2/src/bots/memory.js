@@ -165,7 +165,8 @@ export function createMemory(initial = null) {
     const staleSec = memCfg.staleGameHours * 3600;
     const now = Number(gameTimeSec) || 0;
 
-    const isPinned = (e) => Boolean(e.localKnowledge || e.kind === 'water_source');
+    const hasFoodOrMed = (e) => Array.isArray(e?.contents) && e.contents.some((c) => c && c.qty > 0 && (c.item === 'food' || c.item === 'water_bottle' || c.item === 'antibiotics' || c.item === 'bandage' || c.item === 'medkit'));
+    const isPinned = (e) => Boolean(e.localKnowledge || e.kind === 'water_source' || e.searched || hasFoodOrMed(e));
     for (const [id, entry] of objects.entries()) {
       if (!isPinned(entry) && now - entry.seenAt > staleSec) objects.delete(id);
     }

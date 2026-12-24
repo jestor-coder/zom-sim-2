@@ -214,10 +214,7 @@ export function checkL3RateLimitAndReflex(options = {}) {
   let calls = 0;
   const ctrl = createAiController({ config: testCfg, getSettings: () => settings, fetchImpl: () => { calls += 1; return makeMockResp({ content: '{"plan":["secureHome"],"note":"ok"}' }); }, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
 
-  bot.thirst = 5;
-  ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 0, forceProjectPlan: true });
-  const callsCritical = calls;
-
+  // Active threat/T1 still blocks project plan calls
   bot.thirst = 90; bot.fear = 80;
   const z = createZombieBody({ id: 'z_ref', x: bot.x + 4, z: bot.z, config: testCfg });
   bot.memory.restore({ lastScanAt: 0, lastOriginX: bot.x, lastOriginZ: bot.z, objects: [{ id: z.id, kind: 'zombie', x: z.x, z: z.z, state: 'CHASE', seenAt: 0 }], noises: [] });
@@ -225,22 +222,25 @@ export function checkL3RateLimitAndReflex(options = {}) {
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 10, forceProjectPlan: true });
   const callsThreat = calls;
 
-  bot.fear = 0; bot.memory.clear();
+  // Critical thirst with no threat IS allowed to call AI; minGap blocks rapid repeat
+  bot.fear = 0; bot.memory.clear(); bot.thirst = 5;
   const br = bots.getBotBrain('bot1');
   br.restore({ ...br.serialize(), goal: null, step: 'idle' });
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 100, forceProjectPlan: true });
+  const callsCritical = calls;
   fc.advance(5000);
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 120, forceProjectPlan: true });
   const callsInsideMinGap = calls;
 
+  bot.thirst = 90;
   fc.advance(25000);
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 200, forceProjectPlan: true });
   fc.advance(25000);
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 300, forceProjectPlan: true });
   const callsAtCap = calls;
 
-  const pass = callsCritical === 0 && callsThreat === 0 && callsInsideMinGap === 1 && callsAtCap === 2;
-  return { pass, details: pass ? 'reflex=0 calls; minGap=1 call; cap=dawn+1 event (2) respected' : `crit=${callsCritical} thr=${callsThreat} gap=${callsInsideMinGap} cap=${callsAtCap}` };
+  const pass = callsThreat === 0 && callsCritical === 1 && callsInsideMinGap === 1 && callsAtCap === 2;
+  return { pass, details: pass ? 'threat=0 calls; critThirst allowed; minGap=1 call; cap=2 respected' : `thr=${callsThreat} crit=${callsCritical} gap=${callsInsideMinGap} cap=${callsAtCap}` };
 }
 
 // === WC-L3-15: VALID AI PROJECT PLAN APPLIES IN ORDER & REJECTS INVALID PROJECT ID ===

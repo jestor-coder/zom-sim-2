@@ -214,5 +214,6 @@ export function runL3GardenChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-52', 'L3: garden plot regrows after garden.regrowDays with garden.yield food', () => checkL3GardenRegrowth(options)));
   results.push(runCheck('WC-L3-53', 'L3: hungry bot picks T2 harvest_garden & gains food; guarded plot skipped', () => checkL3GardenHarvestAndGuard(options)));
   results.push(runCheck('WC-L3-54', 'L3: tendGarden boosts ripening & respects cooldown; not_ripe updates memory cleanly', () => checkL3GardenTendAndNotRipe(options)));
-  results.push(runCheck('WC-L3-55', 'L3: 20d headless run (seed 1337, 4 bots, AI off): 0 starve/thirst deaths & <=6h hunger=0', () => checkL3GardenTwentyDaySurvival(options)));
+  results.push(runCheck('WC-L3-55', 'L3: 20d headless mock-AI run (seed 1337): 0 starve/thirst deaths, food facts & critical_need trigger', () => checkL3GardenTwentyDaySurvival(options)));
 }
+

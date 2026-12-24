@@ -39,6 +39,7 @@ export function resolveAiDecisionConfig(config = null) {
     callsPerBotPerDay, survivalReserveCalls,
     socialCapPerBot: Math.max(1, callsPerBotPerDay - survivalReserveCalls),
     tacticalCooldownGameSec: Math.max(30, Number(ai.tacticalCooldownGameSec ?? 600)),
+    tacticalRejectCooldownGameSec: Math.max(10, Number(ai.tacticalRejectCooldownGameSec ?? 60)),
     tacticalExpireGameSec: Math.max(60, Number(ai.tacticalExpireGameSec ?? 1800)),
     tacticalMaxTokens: Math.max(60, Math.floor(Number(ai.tacticalMaxTokens ?? 120))),
     tacticalMinGapRealSec: Math.max(0, Number(ai.tacticalMinGapRealSec ?? 2)),
@@ -141,12 +142,13 @@ function buildOptionsForContext(body, world, state, curTile, indoorsRec, zombies
   const escExit = indoorsRec && threat
     ? findEscapeOtherExit(body, world, curTile, indoorsRec, threat, { escapeDoorThreatM: Math.max(6, threat.dist + 2), escapeMinAwayM: 1.5 }, (id) => isAvoided(state, id, state?.gameTimeSec ?? 0), { getBuildingDoors, isReachable })
     : null;
-  const hasIndoorSupply = Boolean(indoorsBldgId && (
-    body.hasItem?.('food', 1) || body.hasItem?.('water_bottle', 1) || body.hasItem?.('antibiotics', 1) || body.hasItem?.('bandage', 1) || body.hasItem?.('medkit', 1) ||
+  const hasCarrySupply = Boolean(body.hasItem?.('food', 1) || body.hasItem?.('water_bottle', 1) || body.hasItem?.('antibiotics', 1) || body.hasItem?.('bandage', 1) || body.hasItem?.('medkit', 1));
+  const hasLocalSupply = hasCarrySupply || Boolean(indoorsBldgId && (
     findSameBuildingSupply(body, world, curTile, indoorsBldgId, 'food', null, state) ||
     findSameBuildingSupply(body, world, curTile, indoorsBldgId, 'water_bottle', null, state) ||
     findSameBuildingSupply(body, world, curTile, indoorsBldgId, 'antibiotics', null, state)
   ));
+  const isNeedTrig = triggerKind === 'critical_need_hiding' || triggerKind === 'critical_need' || triggerKind === 'infected_or_injured';
   if (gunArmed && zombies.length) options.push({ id: 'kite_shoot', desc: 'back away to open distance and shoot from range' });
   if (zombies.length) options.push({ id: 'stand_fight', desc: 'hold position and attack nearest zombie' });
   if (hasGrenade) options.push({ id: 'throw_grenade', desc: 'throw grenade at zombies (>=3m away)' });
@@ -154,8 +156,8 @@ function buildOptionsForContext(body, world, state, curTile, indoorsRec, zombies
   if (escExit) options.push({ id: 'escape_exit', desc: 'exit via alternate door or window' });
   if (zombies.length) options.push({ id: 'flee_away', desc: 'disengage and sprint away from nearby zombies' });
   if (indoorsBldgId) options.push({ id: 'stay_hidden', desc: 'remain inside current building' });
-  if (hasIndoorSupply && (triggerKind === 'critical_need_hiding' || triggerKind === 'infected_or_injured')) options.push({ id: 'indoor_consume', desc: 'use carried or same-building food, water, or medicine' });
-  if (triggerKind === 'critical_need_hiding' || triggerKind === 'infected_or_injured') options.push({ id: 'go_outside_need', desc: 'leave current spot to seek food, water, or medicine' });
+  if (hasLocalSupply && isNeedTrig) options.push({ id: 'indoor_consume', desc: 'use carried or same-building food, water, or medicine' });
+  if (isNeedTrig) options.push({ id: 'go_outside_need', desc: 'seek food, water, or medicine from known places' });
   if (indoorsBldgId && (triggerKind === 'infected_or_injured' || Number(body.hp ?? 100) < 45 || Number(body.energy ?? 100) < 45)) options.push({ id: 'rest_indoors', desc: 'rest indoors to recover energy or HP' });
   options.push({ id: 'switch_project', desc: 'resume or change daily project (target: project id)' });
   return { options, otherBldgs };
@@ -184,6 +186,9 @@ export function detectTacticalTrigger(body, world, state, ctx = {}, config = nul
   } else if (indoorsBldgId && zombies.length && (body.hunger <= critAt || body.thirst <= critAt || body.infected || body.hp <= hpCrit) && canFire('critical_need_hiding')) {
     triggerKind = 'critical_need_hiding';
     fact = `indoors with ${zombies.length} zombie(s) nearby; hunger=${Math.round(body.hunger)} thirst=${Math.round(body.thirst)} hp=${Math.round(body.hp)}${body.infected ? ' infected=yes' : ''}`;
+  } else if ((body.hunger <= critAt || body.thirst <= critAt) && canFire('critical_need')) {
+    triggerKind = 'critical_need';
+    fact = `hunger=${Math.round(body.hunger)} thirst=${Math.round(body.thirst)} hp=${Math.round(body.hp)} ${indoorsBldgId ? `indoors=${indoorsBldgId}` : 'outdoors'}`;
   } else if (Number.isFinite(state.corneredAtSec) && (nowSec - state.corneredAtSec) <= 600 && canFire('cornered_or_breached')) {
     triggerKind = 'cornered_or_breached';
     fact = `cornered in ${state.corneredBldgId || indoorsBldgId || 'shelter'}`;
@@ -264,15 +269,17 @@ export function checkAiCommitmentExit(state, body, world, curTile, danger, nowSe
   const indoorsRec = findIndoorsBuilding(body, world, curTile);
   const indoorsBldgId = indoorsRec?.obj?.id || null;
   const zombies = collectNearbyZombies(body, world, nowSec, liveZombies, config);
-  const critAt = Number(config?.needs?.criticalAt ?? 10);
+  const critAt = Number(config?.needs?.criticalAt ?? 10), dCfg = resolveDangerConfig(config);
+  const quietSec = Number.isFinite(state.lastDangerSeenSec) ? Math.max(0, nowSec - state.lastDangerSeenSec) : Math.max(0, nowSec - Number(c.startedAtSec ?? nowSec));
   if (indoorsRec && (c.action === 'stay_hidden' || c.action === 'indoor_consume' || c.action === 'rest_indoors') && zombies.some((z) => isZombieInsideBuilding(world, z, indoorsRec))) return finish('big_event');
   if (c.action === 'sprint_building') {
     if (c.targetId && indoorsBldgId === c.targetId) return finish('done');
     if (!c.targetId && indoorsBldgId && indoorsBldgId !== c.originBldgId) return finish('done');
     if (c.targetId) { const bObj = world.getObject(c.targetId); if (!bObj || bObj.props?.locked === true) return finish('impossible'); if (isAvoided(state, c.targetId, nowSec)) c.targetId = null; }
   } else if (c.action === 'escape_exit') { if (!indoorsBldgId || (c.originBldgId && indoorsBldgId !== c.originBldgId)) return finish('done'); }
-  else if (c.action === 'flee_away' || c.action === 'stand_fight') { if (!zombies.length) return finish('done'); }
-  else if (c.action === 'stay_hidden') { if (!indoorsBldgId) return finish('impossible'); if (!zombies.length && !danger?.inDanger) return finish('done'); }
+  else if (c.action === 'flee_away') { if (!zombies.length || danger?.ended || quietSec >= dCfg.staleT1Sec) return finish('done'); }
+  else if (c.action === 'stand_fight') { if (!zombies.length) return finish('done'); }
+  else if (c.action === 'stay_hidden') { if (!indoorsBldgId) return finish('impossible'); if (danger?.ended || quietSec >= dCfg.staleT1Sec || (!zombies.length && !danger?.inDanger)) return finish('done'); }
   else if (c.action === 'kite_shoot') { if (!zombies.length) return finish('done'); if (!hasGunWithAmmo(body, config)) return finish('impossible'); }
   else if (c.action === 'throw_grenade') { const nowG = body.countItem ? body.countItem('grenade') : 0; if (nowG < c.grenadesAtStart) return finish('done'); if (nowG <= 0 || !zombies.length) return finish('impossible'); }
   else if (c.action === 'indoor_consume' || c.action === 'go_outside_need') { if (!(body.hunger <= critAt || body.thirst <= critAt || body.infected || body.hp <= Number(config?.brain?.ladder?.hpCriticalAt ?? 25))) return finish('done'); }

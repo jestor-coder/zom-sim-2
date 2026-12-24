@@ -145,6 +145,7 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
   if (g.plan === 'flee_shelter' || g.plan === 'hide_close') { if (g.doorId && !ensureInsideDoorCentre(state, body, world, g.doorId) && body.path.length) return;
     if (g.doorId && tryCloseDoorSafe(body, world, g.doorId, botLog) && recordSuccess) recordSuccess(g.doorId);
     clearDoorwayTile(body, world, { botIndex: state.botIndex, includeDoorPad: true, stepDeeperDoorId: g.doorId });
+    if (!state.dangerActive) { clearGoal(body); return; }
     state.step = 'hiding'; state.goal.name = 'hide'; state.goal.plan = 'hide_here'; state.goal.tier = 1; state.rethinkTimer = 0; body.clearPath(); body.currentAction = { type: 'idle', hiding: true, targetId: g.targetId }; return;
   }
   if (g.plan === 'hide_barricade') { if (g.doorId && body.countItem('wood') >= cfg.barricadeWood) {

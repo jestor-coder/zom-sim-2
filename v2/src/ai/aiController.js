@@ -167,7 +167,7 @@ export function createAiController({
       }
       bs.consecutive429 = 0; bs.backoffUntilRealMs = 0; stats.recordPromptReply(promptRec, res.text || '', apiKey);
       const chk = validateTacticalReply(stripJsonFence(res.text), allowedActions);
-      if (!chk.ok) { finishFb(chk.reason || 'bad_json'); return; }
+      if (!chk.ok) { if (targetBrain && typeof targetBrain.markTriggerCooldown === 'function') targetBrain.markTriggerCooldown(trig.triggerKind, replyGameSec - Math.max(0, decCfg.tacticalCooldownGameSec - decCfg.tacticalRejectCooldownGameSec)); finishFb(chk.reason || 'bad_json'); return; }
       const curBs = typeof targetBrain?.serialize === 'function' ? targetBrain.serialize() : brainState;
       const liveZNow = getZombiesForWorld(world);
       if (isTacticalReplyStale(body, curBs, reqMeta, replyGameSec, liveZNow.length ? liveZNow : zombies, config, world)) { finishFb('stale_reply', chk.action); return; }
@@ -232,8 +232,9 @@ export function createAiController({
       const threatNearby = Boolean(findNearestThreatZombie(body, dCfg.chaseEnterM, curGameSec, dCfg.clockSec));
       const isHeliWakeDue = Boolean(isAiHelipadAllowed(tNow, config) && bs.lastHeliWakeDay !== curDay);
       const isWeaponChoicePending = bs.pendingBigEvent === 'chased_unarmed';
+      const isCritFoodWater = body.hunger <= criticalAt || body.thirst <= criticalAt;
       const reflexActive = (isWeaponChoicePending || isHeliWakeDue) ? false
-        : Boolean((curGoal && Number.isFinite(curGoal.tier) && curGoal.tier >= 1 && curGoal.tier <= 4) || threatNearby || body.hunger <= criticalAt || body.thirst <= criticalAt || body.energy <= criticalAt);
+        : (isCritFoodWater ? Boolean(threatNearby || curGoal?.tier === 1) : Boolean((curGoal && Number.isFinite(curGoal.tier) && curGoal.tier >= 1 && curGoal.tier <= 4) || threatNearby || body.energy <= criticalAt));
       if (reflexActive) { lastReason = 'reflex_active'; continue; }
       if (bs.pendingBigEvent === 'barricade_broken' && isBarricadeThrottled(bs, curGameSec, lastNightInfo)) {
         bs.pendingBigEvent = null; bs.pendingBigFact = ''; bs.pendingBigMeta = null; logBarricadeThrottledOnce(bs, body.id, stamp, lastNightInfo, apiKey);

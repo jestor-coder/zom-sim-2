@@ -20,7 +20,7 @@ import { getInfectionHoursLeft } from '../bots/infection.js';
 import { getBuildingSearchStats } from '../bots/lookAround.js';
 import { resolveAiDecisionConfig, collectNearbyZombies } from '../bots/aiDecision.js';
 import { findIndoorsBuilding, getBuildingDoors } from '../bots/targetFinders.js';
-import { isClosedDoor } from '../world/worldIndex.js';
+import { TAGS, isClosedDoor } from '../world/worldIndex.js';
 import { findSameBuildingSupply } from '../bots/needCommit.js';
 
 const WOOD_BLDG_RE = /(?:house|maple_house|hardware|garage|warehouse)/i;
@@ -65,6 +65,39 @@ function buildDangerNowLine(body, world, nowSec, config, ctxOrObs) {
   return parts.length ? `DANGER NOW: ${parts.join('; ')}` : '';
 }
 
+function buildFoodWhereSummary(body, world, config, brainState = null) {
+  if (!body?.memory) return '';
+  const knownConts = [];
+  for (const e of body.memory.recall(null, body)) {
+    if (!e?.id || e.state === 'empty' || e.state === 'broken' || e.state === 'locked' || !Array.isArray(e.contents)) continue;
+    const qty = e.contents.reduce((s, c) => s + (c && c.item === 'food' && c.qty > 0 ? Number(c.qty) : 0), 0);
+    if (qty <= 0) continue;
+    const obj = world?.getObject?.(e.id);
+    if (obj && (!obj.tags?.includes(TAGS.LOOTABLE) || obj.props?.locked === true)) continue;
+    const dist = Math.round(Math.hypot((Number(e.x) || 0) - body.x, (Number(e.z) || 0) - body.z));
+    knownConts.push({ place: obj?.props?.buildingId || e.buildingId || e.id, qty, dist });
+  }
+  knownConts.sort((a, b) => a.dist - b.dist);
+  const foodBldgs = [];
+  for (const b of body.memory.recall('building', body)) {
+    if (!b?.id) continue;
+    const obj = world?.getObject?.(b.id);
+    if (obj && obj.props?.locked === true) continue;
+    const rep = b.rep || getPlaceRep(b.id, config, obj);
+    if (Number(rep?.food ?? 0) < 0.4) continue;
+    const st = world ? getBuildingSearchStats(body, world, b.id, brainState) : null;
+    const unswept = st ? (st.unsearched > 0 || !b.swept) : (!b.swept && b.state !== 'swept');
+    if (!unswept) continue;
+    const dist = Math.round(Math.hypot((Number(b.x) || 0) - body.x, (Number(b.z) || 0) - body.z));
+    foodBldgs.push({ id: b.id, dist, st });
+  }
+  foodBldgs.sort((a, b) => a.dist - b.dist);
+  const out = [];
+  if (knownConts.length) out.push(`food known: ${knownConts.slice(0, 3).map((c) => `${c.place}(x${c.qty}) ${c.dist}m`).join(', ')}`);
+  if (foodBldgs.length) out.push(`food places: ${foodBldgs.slice(0, 2).map((p) => `${p.id} ${p.dist}m${p.st?.total ? ` (${p.st.searched}/${p.st.total} searched)` : ''}`).join(', ')}`);
+  return out.join('; ');
+}
+
 function buildWhereThingsAre(body, world, homeSec, config, brainState = null) {
   if (!body?.memory) return '';
   const parts = [];
@@ -94,6 +127,8 @@ function buildWhereThingsAre(body, world, homeSec, config, brainState = null) {
       parts.push(`wood: trees ${td}m (need ${homeSec.woodNeeded})`);
     }
   }
+  const foodWhere = buildFoodWhereSummary(body, world, config, brainState);
+  if (foodWhere) parts.push(foodWhere);
   return parts.length ? `WHERE THINGS ARE: ${parts.join('; ')}` : '';
 }
 
@@ -312,6 +347,7 @@ export function buildTacticalPrompt({ body, world, clock, brainState, config, tr
     ...(hist.recentDecisions?.length ? [`LAST CHOICES: ${hist.recentDecisions.slice(-3).join('; ')}.`] : []),
     ...(hist.recentFailures?.length ? [`RECENT FAILURES: ${hist.recentFailures.slice(-2).join('; ')}.`] : []),
     ...(placeParts.length ? [`KNOWN PLACES: ${placeParts.join('; ')}.`] : []),
+    ...(() => { const fw = buildFoodWhereSummary(body, world, config, brainState); return fw ? [`KNOWN FOOD: ${fw}.`] : []; })(),
     'OPTIONS:',
     ...optLines,
   ];

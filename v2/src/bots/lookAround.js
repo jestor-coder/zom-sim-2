@@ -16,15 +16,14 @@ import { notifyHighlightPickup } from '../record/highlights.js';
 
 const SINGLE_COPY_ITEMS = new Set([...WEAPON_ITEM_IDS, ...ARMOUR_ITEM_IDS, 'backpack', 'flashlight']);
 
-export function getBuildingSearchStats(body, world, buildingId, state = null) {
+export function getBuildingSearchStats(body, world, buildingId) {
   if (!buildingId || !world) return { total: 0, searched: 0, unsearched: 0, allSearched: false, hasAntibiotics: false };
-  const swIds = state?.sweep?.buildingId === buildingId && Array.isArray(state.sweep.searchedIds) ? state.sweep.searchedIds : [];
   let total = 0; let searched = 0; let hasAntibiotics = false;
   for (const obj of world.objectsWith(TAGS.LOOTABLE)) {
     if (!obj || obj.props?.buildingId !== buildingId || obj.props?.locked === true || obj.props?.state === 'broken' || obj.props?.broken === true) continue;
     total += 1;
     const mem = body?.memory ? body.memory.get(obj.id) : null;
-    if (mem?.searched || swIds.includes(obj.id)) searched += 1;
+    if (mem?.searched) searched += 1;
     if (Array.isArray(mem?.contents) && mem.contents.some((c) => c && c.item === 'antibiotics' && c.qty > 0)) hasAntibiotics = true;
   }
   return { total, searched, unsearched: Math.max(0, total - searched), allSearched: total > 0 ? searched >= total : true, hasAntibiotics };

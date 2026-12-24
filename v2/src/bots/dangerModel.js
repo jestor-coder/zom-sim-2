@@ -236,7 +236,7 @@ export function evaluateDanger(body, world, state, ctx = {}, config = null) {
   const t1HeldSec = (wasInDanger && Number.isFinite(state?.t1SinceGameSec)) ? Math.max(0, nowSec - state.t1SinceGameSec) : 0;
   const quietSec = Number.isFinite(state?.lastDangerSeenSec) ? Math.max(0, nowSec - state.lastDangerSeenSec) : t1HeldSec;
   // FIX A + FIX 1: clockRunning alone decides indoor/outdoor clear end (never depends on keepList); staleStop stays safety net
-  const staleStop = wasInDanger && !entry.active && !hasFreshWithinExit && quietSec >= dCfg.staleT1Sec;
+  const staleStop = wasInDanger && !bite && quietSec >= dCfg.staleT1Sec;
 
   let inDanger = false;
   let started = false;

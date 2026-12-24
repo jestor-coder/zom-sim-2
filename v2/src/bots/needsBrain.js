@@ -216,10 +216,6 @@ export function createNeedsBrain(botIndex = 0) {
     state._justBittenThisTick = justBitten;
     const indoorsRec = findIndoorsBuilding(body, world, cur);
     const indoorsBldgId = indoorsRec?.obj?.id || null;
-    if (!state.aiPendingTactical && (!state.aiCommitment || state.aiCommitment.action === 'indoor_consume')) {
-      if (tryCriticalBottleDrink(state, body, world, cfg, botLog, config, ctx.zombies, { drinkFn: drink, onDrank: () => finishNeedCommitIfSatisfied(state, body, world, botLog, config) }) && (state.step === 'hiding' || state.step === 'sheltering')) return;
-      if ((state.step === 'hiding' || state.step === 'sheltering' || (indoorsBldgId && (body.thirst <= cfg.criticalAt || body.hunger <= cfg.criticalAt))) && tryShelterIndoorConsume(state, body, world, cur, indoorsBldgId, cfg, botLog, config)) { if (state.aiCommitment) checkAiCommitmentExit(state, body, world, cur, null, state.gameTimeSec, config, ctx.zombies); return; }
-    }
     // === N1: SINGLE DANGER MODEL + NEED COMMIT ===
     const indoorsClosed = isIndoorsDoorClosed(world, indoorsRec);
     const gunArmed = hasGunWithAmmo(body, config);
@@ -227,6 +223,15 @@ export function createNeedsBrain(botIndex = 0) {
     if (hasUsableWeapon(body, config)) resetWeaponChoiceCounters(state);
     else trackFleeShelterTime(state, state.gameTimeSec, stepGameSec, Boolean(state.goal?.name === 'flee' || state.step === 'hiding' || state.step === 'sheltering'), config);
     const danger = evaluateDanger(body, world, state, { nowSec: state.gameTimeSec, indoors: Boolean(indoorsRec), indoorsClosed, justBitten, liveZombies: ctx.zombies, effFightDistM, botLog, commit: true }, config);
+    if (danger.ended) {
+      if (danger.staleStop && state.step === 'moving' && (state.fleeSameTileRealSec >= 1.5 || state.sameTileGameSec >= 900)) { const aOpts = { config, botLog, botId: body.id, world }; if (state.goal?.doorId) avoid(state, state.goal.doorId, 'timeout', state.gameTimeSec, aOpts); if (state.goal?.targetId) avoid(state, state.goal.targetId, 'timeout', state.gameTimeSec, aOpts); }
+      if (state.aiCommitment && (state.aiCommitment.action === 'stay_hidden' || state.aiCommitment.action === 'flee_away')) checkAiCommitmentExit(state, body, world, cur, danger, state.gameTimeSec, config, ctx.zombies);
+      if (inferGoalTier(state.goal) === 1 && (!state.aiPendingTactical || danger.staleStop)) clearGoal(body);
+    }
+    if (!state.aiPendingTactical && (!state.aiCommitment || state.aiCommitment.action === 'indoor_consume')) {
+      if (tryCriticalBottleDrink(state, body, world, cfg, botLog, config, ctx.zombies, { drinkFn: drink, onDrank: () => finishNeedCommitIfSatisfied(state, body, world, botLog, config) }) && (state.step === 'hiding' || state.step === 'sheltering')) { if (state.aiCommitment) checkAiCommitmentExit(state, body, world, cur, danger, state.gameTimeSec, config, ctx.zombies); return; }
+      if ((state.step === 'hiding' || state.step === 'sheltering' || (indoorsBldgId && (body.thirst <= cfg.criticalAt || body.hunger <= cfg.criticalAt))) && tryShelterIndoorConsume(state, body, world, cur, indoorsBldgId, cfg, botLog, config)) { if (state.aiCommitment) checkAiCommitmentExit(state, body, world, cur, danger, state.gameTimeSec, config, ctx.zombies); return; }
+    }
     if (state.step === 'moving' && state.goal?.tier === 2 && !state.needCommit?.active && getCriticalNeedKind(state.goal)) startNeedCommit(state, body, state.goal, world, botLog, config);
     const nc = updateNeedCommit(state, body, world, cur, { nowSec: state.gameTimeSec, stepGameSec, prevHp, justBitten, zombies: ctx.zombies, botLog }, config);
     const stay = updateShelterStay(state, state.gameTimeSec, stepGameSec, indoorsBldgId, indoorsClosed, world.getTime?.(), config);
@@ -237,10 +242,6 @@ export function createNeedsBrain(botIndex = 0) {
       if (state.goal?.doorId) avoid(state, state.goal.doorId, 'stuck', state.gameTimeSec, aOpts);
       if (state.goal?.targetId) avoid(state, state.goal.targetId, 'stuck', state.gameTimeSec, aOpts);
       clearGoal(body, { keepDanger: true });
-    }
-    if (danger.ended && !state.aiCommitment && !state.aiPendingTactical) {
-      if (danger.staleStop && state.step === 'moving' && (state.fleeSameTileRealSec >= 1.5 || state.sameTileGameSec >= 900)) { const aOpts = { config, botLog, botId: body.id, world }; if (state.goal?.doorId) avoid(state, state.goal.doorId, 'timeout', state.gameTimeSec, aOpts); if (state.goal?.targetId) avoid(state, state.goal.targetId, 'timeout', state.gameTimeSec, aOpts); }
-      if (inferGoalTier(state.goal) === 1) clearGoal(body);
     }
     const curTier = inferGoalTier(state.goal);
     if ((danger.inDanger && !nc.suppressDanger && (curTier === null || curTier > 1 || (state.goal?.name === 'flee' && hasUsableWeapon(body, config)))) || nc.broke || nc.unblocked) state.rethinkTimer = 0;

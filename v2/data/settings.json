@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.20.2",
+  "version": "v2.L3.20.3",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -2850,6 +2850,7 @@
     "callsPerBotPerDay": 40,
     "survivalReserveCalls": 8,
     "tacticalCooldownGameSec": 600,
+    "tacticalRejectCooldownGameSec": 60,
     "tacticalExpireGameSec": 1800,
     "tacticalMaxTokens": 120,
     "tacticalMinGapRealSec": 2

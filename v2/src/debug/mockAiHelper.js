@@ -16,6 +16,14 @@ function syncThen(value) {
   };
 }
 
+export function pickFirstOptionFromPrompt(userPrompt) {
+  const txt = String(userPrompt || '');
+  const idx = txt.indexOf('OPTIONS:');
+  if (idx < 0) return 'switch_project';
+  const m = txt.slice(idx).match(/\n-\s*([a-z_]+)\s*:/);
+  return m ? m[1] : 'switch_project';
+}
+
 export function makeTestMockResp({ ok = true, status = 200, content = '{}', promptTokens = 120, completionTokens = 24, headers = {} } = {}) {
   const hdrs = { get: (k) => headers[k] ?? headers[String(k || '').toLowerCase()] ?? null };
   const body = { choices: [{ message: { content } }], usage: { prompt_tokens: promptTokens, completion_tokens: completionTokens } };
@@ -54,7 +62,7 @@ export function createMockAiRig({
       if (typeof out === 'string') return makeTestMockResp({ content: out });
     }
     const defaultContent = isTactical
-      ? '{"action":"flee_away","target":"","note":"disengage from threat"}'
+      ? JSON.stringify({ action: pickFirstOptionFromPrompt(userPrompt), target: '', note: 'default option' })
       : '{"plan":["localWeapon","secureHome"],"note":"arm and secure"}';
     return makeTestMockResp({ content: defaultContent });
   };

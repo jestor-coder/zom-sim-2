@@ -342,20 +342,19 @@ export function checkL3AiProjectPlanMock(options = {}) {
   const keptPlanOk = JSON.stringify(bots.getBotBrain('bot1').getProjectsState().dailyPlan) === JSON.stringify(['foodStock', 'secureHome', 'weapon']);
   const fallbackOk = ctrl.getStats().fallbacks === 1 && keptPlanOk;
 
-  // 3. Critical need -> AI is NOT asked (0 extra calls)
+  // 3. Critical thirst -> AI IS asked via critical_need tactical trigger (never blocked by reflexActive)
   const callsBeforeCrit = calls;
   list[0].thirst = 5;
-  ctrl.notifyBigEvent('wave_arrived', 'bot1');
   fc.advance(30000);
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 500 });
-  const noCritCall = calls === callsBeforeCrit;
+  const critCalled = calls === callsBeforeCrit + 1 && String(sentPrompts[sentPrompts.length - 1] || '').includes('EVENT: critical_need');
 
-  const pass = appliedOk && noteOk && has8Sec && noHints && fallbackOk && noCritCall;
+  const pass = appliedOk && noteOk && has8Sec && noHints && fallbackOk && critCalled;
   return {
     pass,
     details: pass
-      ? 'per-bot dawn plans applied, 15w note capped, organized neutral sections, bad reply fallback, critical=0 calls'
-      : `app=${appliedOk} note=${noteOk} sec=${has8Sec} neutral=${noHints} fb=${fallbackOk} crit=${noCritCall}`,
+      ? 'per-bot dawn plans applied, 15w note capped, neutral sections, bad reply fallback, critical_need triggered'
+      : `app=${appliedOk} note=${noteOk} sec=${has8Sec} neutral=${noHints} fb=${fallbackOk} crit=${critCalled}`,
   };
 }
 
@@ -368,7 +367,7 @@ export function runL3BrainChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-61', 'L3: [plan]/[review] formats + --- Projects --- & extended --- Zombies --- log', () => checkL3PlanReviewAndDownloadLog(options)));
   results.push(runCheck('WC-L3-62', 'L3: 5d headless engine/fact integrity (seed 1337, waves ON): 0 NaN/stuck/fake-bites/stale-T1/bad-swept', () => checkL3BrainFiveDayBase(options)));
   results.push(runCheck('WC-L3-63', 'L3: 10d headless engine/fact integrity (seed 1337, waves ON): 0 NaN/stuck/fake-bites/stale-T1/bad-swept', () => checkL3BrainTenDayWaves(options)));
-  results.push(runCheck('WC-L3-64', 'L3: AI project plan (mock fetch): applies at dawn, bad reply fallback, 0 on critical', () => checkL3AiProjectPlanMock(options)));
+  results.push(runCheck('WC-L3-64', 'L3: AI project plan (mock fetch): applies at dawn, bad reply fallback, critical_need asks AI', () => checkL3AiProjectPlanMock(options)));
 }
 
 
