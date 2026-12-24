@@ -10,7 +10,7 @@ import { hasUsableWeapon } from './equip.js';
 import { getZombiesForWorld } from './combat.js';
 import { isAvoided, isGuardedByZombie } from './avoidList.js';
 import { getTargetIp, isReachable } from './targetFinders.js';
-import { findNextBuildingContainer, markBuildingSwept, getBuildingSearchStats } from './lookAround.js';
+import { findNextBuildingContainer, markBuildingSwept, getBuildingSearchStats, isBuildingSwept } from './lookAround.js';
 
 const CHASE_STATES = new Set(['CHASE', 'ATTACK', 'BREAK_BARRICADE', 'ENTER_OPENING']);
 const ARMY_RE = /(?:army|armoury|barracks|watchtower)/i;
@@ -321,3 +321,57 @@ export function buildGetWeaponStep(body, world, curTile, state, config, isBlk, i
   return null;
 }
 
+
+// === AI-CHOSEN WEAPON BUILDING (L3.20.10): plan ids "weapon:<building|type>" / "localWeapon:<building|type>" ===
+export const splitPlanPlace = (id) => { const s = String(id || ''); const i = s.indexOf(':'); return i > 0 ? [s.slice(0, i), s.slice(i + 1).trim()] : [s, null]; };
+export const planBaseId = (id) => splitPlanPlace(id)[0];
+const FOCUS_TYPES = { gear: /^(hardware_store|auto_garage|warehouse)$/, guns: /^(police_station|army_)/ };
+const WEAPON_TYPE_RE = { house: /house/i, houses: /house/i, army: /army/i, hospital: /hospital/i };
+export function resolveWeaponPlaceBuilding(world, body, place, s0 = null) {
+  if (!world || !place) return null;
+  const key = String(place).replace(/[^a-z0-9_]/gi, '');
+  if (!key) return null;
+  const direct = world.getObject(key);
+  const typeRe = WEAPON_TYPE_RE[key.toLowerCase()] || null;
+  if (direct && direct.kind === 'building' && !typeRe) return direct;
+  if (!typeRe && FOCUS_TYPES[key.toLowerCase()]) {
+    let fb = null; let fd = Infinity;
+    for (const b of world.objectsWith(TAGS.BUILDING)) {
+      if (!b || !FOCUS_TYPES[key.toLowerCase()].test(b.id) || b.props?.locked === true || isBuildingSwept(body, s0, b.id)) continue;
+      const d = Math.hypot((Number(b.pose?.x) || 0) - (body?.x || 0), (Number(b.pose?.z) || 0) - (body?.z || 0));
+      if (d < fd) { fd = d; fb = b; }
+    }
+    return fb;
+  }
+  const re = typeRe || (direct ? null : new RegExp(key, 'i'));
+  if (!re) return null;
+  let best = null; let bestD = Infinity;
+  for (const b of world.objectsWith(TAGS.BUILDING)) {
+    if (!b || !re.test(b.id + ' ' + (b.props?.category || ''))) continue;
+    const d = Math.hypot((Number(b.pose?.x) || 0) - (body?.x || 0), (Number(b.pose?.z) || 0) - (body?.z || 0));
+    if (d < bestD) { bestD = d; best = b; }
+  }
+  return best;
+}
+export function buildChosenWeaponPlaceStep(body, world, curTile, state, config, isBlk, indoorsBldgId, place, projectId) {
+  const obj = resolveWeaponPlaceBuilding(world, body, place, state);
+  if (!obj || !body) return null;
+  const placeId = obj.id;
+  const nowSec = Number(state?.gameTimeSec ?? 0);
+  if (isBuildingSwept(body, state, placeId) || isAvoided(state, placeId, nowSec) || (typeof isBlk === 'function' && isBlk(placeId))) return null;
+  if (body.memory && !body.memory.knows(placeId)) body.memory.seed({ id: placeId, kind: 'building', x: Number(obj.pose?.x) || 0, z: Number(obj.pose?.z) || 0, state: 'unvisited', seenAt: 0, swept: false, localKnowledge: true });
+  if (indoorsBldgId === placeId) {
+    const cont = findNextBuildingContainer(body, world, curTile, placeId, isBlk, state, config, { getTargetIp, isReachable });
+    if (cont) return { tier: 5, name: 'gearUp', score: 52, need: 'weapon', needVal: 0, targetId: cont.id, buildingId: placeId, ip: cont.ip, plan: 'look_around', projectId };
+    if (getBuildingSearchStats(body, world, placeId, state).allSearched) markBuildingSwept(body, state, placeId, nowSec);
+    return null;
+  }
+  for (const d of (obj.props?.doors || [])) {
+    if (d.locked || !d.insideTile) continue;
+    const dObj = d.id ? world.getObject(d.id) : null;
+    if (dObj && (dObj.props?.locked || dObj.props?.state === 'barricaded' || dObj.props?.boarded)) continue;
+    const ip = { tx: d.insideTile.tx, tz: d.insideTile.tz };
+    if (isReachable(world, curTile, ip)) return { tier: 5, name: 'gearUp', score: 52, need: 'weapon', needVal: 0, targetId: placeId, ip, plan: 'gear_enter', projectId };
+  }
+  return null;
+}

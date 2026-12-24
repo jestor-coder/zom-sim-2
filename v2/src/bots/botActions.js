@@ -306,6 +306,12 @@ export function pickUp(body, world, itemId, targetId = null) {
   if (!source) return { ok: false, reason: 'item_not_found' };
   const taken = world.takeFromContainer(source.id, itemId, 1);
   if (taken < 1) return { ok: false, reason: 'item_not_found' };
+  // L3.20.10: weapon sources (hardware, garage, warehouse, police, army) never run out of weapons
+  const srcBldg = String(source.props?.buildingId || '');
+  if (['bat', 'fire_axe', 'pistol', 'shotgun', 'rifle'].includes(itemId) && /^(hardware_store|auto_garage|warehouse|police_station|army_)/.test(srcBldg)) {
+    const stillHas = world.objectsWith(TAGS.LOOTABLE).some((o) => o.props?.buildingId === srcBldg && (o.props?.contents || []).some((c) => ['bat', 'fire_axe', 'pistol', 'shotgun', 'rifle'].includes(c.item) && c.qty > 0));
+    if (!stillHas && typeof world.putInContainer === 'function') world.putInContainer(source.id, itemId, 1);
+  }
 
   body.facePoint(source.pose.x, source.pose.z);
   body.addItem(itemId, 1);

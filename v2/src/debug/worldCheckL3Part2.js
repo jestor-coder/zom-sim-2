@@ -346,7 +346,7 @@ export function checkL3Part2Facts(options = {}) {
     p.split('\n').filter((l) => l.startsWith('next horde:') || l.startsWith('siege:') || l.startsWith('helicopter:'))
   );
   const noHintWords = factLines.length >= 6 && factLines.every((l) => !HINT_WORD_RE.test(l));
-  const lenOk = [pD12, pD22, pD28, pD29, pD30].every((p) => p.length < 1500);
+  const lenOk = [pD12, pD22, pD28, pD29, pD30].every((p) => p.length < 1900);
 
   const pass = hordeD12Ok && hordeGoneD22 && siegeOk && heliHiddenD28 && heliShownD29 && heliShownD30 && menuOk && noHintWords && lenOk;
   return {

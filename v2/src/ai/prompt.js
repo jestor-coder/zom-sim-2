@@ -18,6 +18,7 @@ import { getRadioPromptLine } from '../endgame/radioBroadcasts.js';
 import { buildBagLine } from './aiDrop.js';
 import { getInfectionHoursLeft } from '../bots/infection.js';
 import { getBuildingSearchStats } from '../bots/lookAround.js';
+import { resolveWeaponPlaceBuilding } from '../bots/weaponChoice.js';
 import { resolveAiDecisionConfig, collectNearbyZombies } from '../bots/aiDecision.js';
 import { findIndoorsBuilding, getBuildingDoors } from '../bots/targetFinders.js';
 import { TAGS, isClosedDoor } from '../world/worldIndex.js';
@@ -132,6 +133,27 @@ function buildWhereThingsAre(body, world, homeSec, config, brainState = null) {
   return parts.length ? `WHERE THINGS ARE: ${parts.join('; ')}` : '';
 }
 
+// === FOCUS OPTION FACTS (L3.20.10): odds, distance, zombies seen near; facts only ===
+const FOCUS_FACTS = [
+  { label: 'foodStock/waterStock=scavenge nearby (food and water in close houses)', type: 'house', odds: 'food 80% water 62% weapon 7%' },
+  { label: 'weapon=find gear (axe at hardware store, garage or warehouse)', type: 'gear', odds: 'axe hardware 71% garage 57% warehouse 82%' },
+  { label: 'raid_police/raid_army=find guns (police station or army base)', type: 'guns', odds: 'police 100% army armoury 100%' },
+  { label: 'gearUpgrade=upgrade (search anywhere for better stuff)', type: null, odds: '' },
+];
+function buildFocusFactsLine(body, world, brainState) {
+  const seenZ = body.memory ? body.memory.recall('zombie', body).filter((z) => z && z.state !== 'DEAD') : [];
+  const houses = world.objectsWith(TAGS.BUILDING).filter((b) => /house/i.test(b.id));
+  const parts = FOCUS_FACTS.map((f) => {
+    if (!f.type) return f.label;
+    const pool = f.type === 'house' ? houses : [];
+    const b = f.type === 'house' ? pool.sort((x, y) => Math.hypot(x.pose.x - body.x, x.pose.z - body.z) - Math.hypot(y.pose.x - body.x, y.pose.z - body.z))[0] : resolveWeaponPlaceBuilding(world, body, f.type, brainState);
+    if (!b) return f.label + ': ' + f.odds;
+    const dist = Math.round(Math.hypot((Number(b.pose?.x) || 0) - body.x, (Number(b.pose?.z) || 0) - body.z));
+    const zc = seenZ.filter((z) => Math.hypot((Number(z.x) || 0) - (Number(b.pose?.x) || 0), (Number(z.z) || 0) - (Number(b.pose?.z) || 0)) <= 20).length;
+    return f.label + ': ' + f.odds + ', ' + b.id + ' ' + dist + 'm z' + zc;
+  });
+  return 'FOCUS FACTS: ' + parts.join('; ');
+}
 // === BUILD_PROJECT_PLAN_PROMPT (Task 1: fixed ordered factual sections) ===
 export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
   const isRich = Boolean(ctxOrObs && typeof ctxOrObs === 'object' && ctxOrObs.body && ctxOrObs.world);
@@ -231,9 +253,10 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
   }
   const baseMenu = pickIds.length ? pickIds : ids;
   const withHeli = isAiHelipadAllowed(tInfo, config) && !baseMenu.includes('go_helipad') ? [...baseMenu, 'go_helipad'] : baseMenu;
-  const menuIds = ctxOrObs?.weaponChoiceFact
+  const menuIds = (ctxOrObs?.weaponChoiceFact
     ? [...withHeli, ctxOrObs.weaponChoicePlace ? `get_weapon:${ctxOrObs.weaponChoicePlace}` : 'get_weapon']
-    : withHeli;
+    : withHeli);
+  menuIds.sort((a, b) => (a < b ? -1 : (a > b ? 1 : 0)));
   const statusParts = [];
   if (doneIds.length) statusParts.push(`DONE: ${doneIds.join(', ')}`);
   if (impossibleItems.length) statusParts.push(`NOT POSSIBLE NOW: ${impossibleItems.join('; ')}`);
@@ -252,7 +275,6 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
   const lines = [
     'RULES:',
     `Reply JSON only: {"plan":["id1","id2"],"drop":[],"note":"<max 15 words>"}. IDs only from PICK, 1-3 ids. Optional drop=bag items to toss. Budget: ${aiDecCfg.callsPerBotPerDay} calls/day/bot.`,
-    'Menu: localWeapon=nearby houses, weapon=town weapon shops, gearUpgrade=better weapon.',
     'Waves 20:00 from night 3 (alive <= 2). Hordes nights 7, 14, 21. Siege nights 26-29. Helicopter Day 30 06:00-08:00.',
     '',
     `SITUATION (bot=${botId}${body?.name && !/^bot\s*\d+$/i.test(body.name) ? `, name=${body.name}` : ''}, Day ${day}, ${hh}:${mm} - ${phase}, ${daysToHeli} days to helicopter)`,
@@ -263,6 +285,7 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
     `DAILY NEEDS: ${waterPart}; ${foodPart}; hunger=${hunger} thirst=${thirst} energy=${energy}`,
     ...(bagLine ? [bagLine] : []),
     ...(whereLine ? [whereLine] : []),
+    ...(world && body ? [buildFocusFactsLine(body, world, brainState)] : []),
     ...(statusParts.length ? [statusParts.join(' | ')] : []),
     `YESTERDAY: ${yesterdayLine}${lastNote ? ` | last_note: "${lastNote}"` : ''}`,
     ...(brainState?.aiHistory?.recentEvents?.length ? [`RECENT EVENTS: ${brainState.aiHistory.recentEvents.slice(-3).join('; ')}`] : []),

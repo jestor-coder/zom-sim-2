@@ -11,7 +11,7 @@ import { findBestUpgradeTarget } from './placeRep.js';
 import { isDangerClockRunning, isIndoorChaseWaitActive } from './dangerModel.js';
 import { isAvoided, isGuardedByZombie } from './avoidList.js';
 import { FALLBACK_PLAN, isBackupEvening, isBackupProjectAllowed, isStepBlockedByDangerClock, pickIndoorWaitWork, pickShelterCapResolution, buildBackupEveningHomeGoal, nextStepCollectWood, findFortifyMaterialTarget, annotateProjectFeasibility } from './fallbackPlan.js';
-import { buildGetWeaponStep, isLocalWeaponExhausted } from './weaponChoice.js';
+import { buildGetWeaponStep, isLocalWeaponExhausted, buildChosenWeaponPlaceStep, splitPlanPlace, planBaseId } from './weaponChoice.js';
 import { recordAiFailure } from './aiDecision.js';
 import { createRaidProjectEntries, createHelipadProjectEntry, buildHelipadStep } from '../endgame/raidProjects.js';
 import { isBackupHelipadAllowed } from '../endgame/helicopter.js';
@@ -205,10 +205,10 @@ export function evaluateProjects(body, world, state, config = null, opts = {}) {
   const secWoodShort = !secDone && homeSec.homeChosen && woodNeed > 0 && woodCarried < Math.min(woodNeed, fCfg.woodPerSegment);
   const list = [
     {
-      id: 'localWeapon', progress: () => weaponProg, done: armed, impossible: !armed && Boolean(opts.checkFeasibility && isLocalWeaponExhausted(body, world, state, config)),
+      id: 'localWeapon', progress: () => weaponProg, done: armed, impossible: false, // L3.20.10: no houses-swept gate on localWeapon
       impossibleReason: 'no weapons in nearby houses', needs: () => (armed ? 'armed' : 'find local weapon'),
       label: () => (weaponProg > 0 ? `localWeapon(${Math.round(weaponProg * 100)}%)` : 'localWeapon'),
-      nextStep: (ctx) => { if (armed) return null; const gear = findGearContainerTarget(body, world, curTile, isBlk, ctx.visitedSet, state, ctx.indoorsBldgId, config, { localOnly: true }); return gear ? { tier: 5, name: 'gearUp', score: 50, need: 'weapon', needVal: 0, targetId: gear.id, ip: gear.ip, plan: gear.plan, projectId: 'localWeapon' } : (breakOutGoal(world, curTile, ctx.indoors, 'weapon', 0, 40, 5) || null); },
+      nextStep: (ctx) => { if (armed) return null; if (ctx.weaponPlace) return buildChosenWeaponPlaceStep(body, world, curTile, state, config, isBlk, ctx.indoorsBldgId, ctx.weaponPlace, 'localWeapon'); const gear = findGearContainerTarget(body, world, curTile, isBlk, ctx.visitedSet, state, ctx.indoorsBldgId, config); return gear ? { tier: 5, name: 'gearUp', score: 50, need: 'weapon', needVal: 0, targetId: gear.id, ip: gear.ip, plan: gear.plan, projectId: 'localWeapon' } : (breakOutGoal(world, curTile, ctx.indoors, 'weapon', 0, 40, 5) || null); },
     },
     { id: 'collectWood', progress: () => (batchTarget > 0 ? clamp01(woodCarried / batchTarget) : 1), done: cwDone, needs: () => (cwDone ? 'enough wood' : `needs ${Math.max(0, batchTarget - woodCarried)} wood (batch ${curBatch} of ${totalBatches})`), label: () => `collectWood(${woodCarried}/${batchTarget})`, nextStep: (ctx) => (cwDone ? null : nextStepCollectWood(ctx, homeSec, isBlk)) },
     {
@@ -222,6 +222,7 @@ export function evaluateProjects(body, world, state, config = null, opts = {}) {
       label: () => (weaponProg > 0 ? `weapon(${Math.round(weaponProg * 100)}%)` : 'weapon'),
       nextStep: (ctx) => {
         if (armed) return null;
+        return buildChosenWeaponPlaceStep(body, world, curTile, state, config, isBlk, ctx.indoorsBldgId, ctx.weaponPlace || 'gear', 'weapon');
         const gear = findGearContainerTarget(body, world, curTile, isBlk, ctx.visitedSet, state, ctx.indoorsBldgId, config);
         if (gear) return { tier: 5, name: 'gearUp', score: 50, need: 'weapon', needVal: 0, targetId: gear.id, ip: gear.ip, plan: gear.plan, projectId: 'weapon' };
         return breakOutGoal(world, curTile, ctx.indoors, 'weapon', 0, 40, 5) || { tier: 5, name: 'explore', score: 40, need: 'weapon', needVal: 0, targetId: null, ip: null, plan: 'explore', preferBuildings: true, projectId: 'weapon' };
@@ -356,15 +357,15 @@ export function pickProjectGoal(ctx) {
     const goHome = buildBackupEveningHomeGoal(body, world, curTile, state, config, { findRestTarget, isReachable });
     if (goHome) return { ...goHome, planVersion: planVer };
   }
-  const planList = (Array.isArray(ps.dailyPlan) && ps.dailyPlan.length ? ps.dailyPlan : FALLBACK_PLAN).filter((id) => ev.byId.has(id));
+  const planList = (Array.isArray(ps.dailyPlan) && ps.dailyPlan.length ? ps.dailyPlan : FALLBACK_PLAN).filter((id) => ev.byId.has(planBaseId(id)));
   const startIdx = isFallback && Number.isFinite(ps.stepCursor) ? Math.min(planList.length, Math.max(0, ps.stepCursor)) : 0;
   const tryList = (list, fromIdx, source) => {
     const useEv = source === 'fallback' && isBackupEvening(world, config);
     for (let i = fromIdx; i < list.length; i += 1) {
-      const id = list[i]; const p = ev.byId.get(id); if (!p) continue;
+      const [id, weaponPlace] = splitPlanPlace(list[i]); const p = ev.byId.get(id); if (!p) continue;
       if (p.done) { logSkip(id, 'done'); continue; }
       if (useEv && !isBackupProjectAllowed(id, { evening: true })) continue;
-      const step = p.nextStep(stepCtx);
+      const step = p.nextStep(weaponPlace && (id === 'weapon' || id === 'localWeapon') ? { ...stepCtx, weaponPlace } : stepCtx);
       if (!step) { logSkip(id, 'impossible'); continue; }
       if (isStepBlockedByDangerClock(step, dangerClock, stepCtx)) continue;
       ps.activeId = id; ps.stepIndex = i + 1; ps.stepTotal = list.length; ps.stepCursor = i;

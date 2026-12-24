@@ -45,6 +45,8 @@ export function validateProjectPlanReply(reply, maxLen = 4, allowedIds = null) {
         if (!clean.includes('get_weapon')) clean.push('get_weapon');
         continue;
       }
+      const wp = id.match(/^(weapon|localWeapon):([a-z0-9_]+)$/i);
+      if (wp && validSet.has(wp[1].toLowerCase() === 'localweapon' ? 'localWeapon' : 'weapon')) { if (!clean.includes(id)) clean.push(id); continue; }
       if (!validSet.has(id)) return { ok: false, plan: null, note: '', weaponPlaceId: null, reason: `unknown_project:${id}` };
       if (!clean.includes(id)) clean.push(id);
     }

@@ -50,13 +50,13 @@ export function checkL3StepAPrompt(options = {}) {
   const pickLine = prompt.split('\n').find((l) => l.startsWith('PICK 1-3 from:')) || '';
   const menuClean = !pickLine.includes('foodStock') && !pickLine.includes('explore') && !pickLine.includes('secureHome') && pickLine.includes('collectWood');
   const woodHintOk = /NOT POSSIBLE NOW:[^\n]*secureHome[^\n]*needs \d+ wood -> collectWood/.test(prompt);
-  const lenOk = prompt.length < 1500;
+  const lenOk = prompt.length < 1900;
 
   // Healthy & calm state omits empty DANGER NOW section and stays compact (<1500 chars)
   const bCalm = list[1];
   bCalm.hp = bCalm.maxHp; bCalm.hunger = 90; bCalm.thirst = 90; bCalm.energy = 90;
   const calmPrompt = buildProjectPlanPrompt({ body: bCalm, world, clock, brainState: { gameTimeSec: 120, visited: [] }, config, bots: list }, PROJECT_IDS);
-  const omitsEmptyDanger = !calmPrompt.includes('DANGER NOW:') && calmPrompt.length < 1500;
+  const omitsEmptyDanger = !calmPrompt.includes('DANGER NOW:') && calmPrompt.length < 1900;
 
   const pass = orderOk && noForbidden && hasCarryLimit && menuClean && woodHintOk && lenOk && omitsEmptyDanger;
   return {

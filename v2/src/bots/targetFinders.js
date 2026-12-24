@@ -148,7 +148,7 @@ export function findGearContainerTarget(body, world, curTile, isBlacklisted, vis
     }
   }
   containers.sort((a, b) => (a.prio !== b.prio ? a.prio - b.prio : a.dist - b.dist));
-  if (localOnly && containers.length) return pickForBot(containers, body);
+  // L3.20.10: removed localOnly early return (no nearby-container-first gate)
   const prioConts = containers.filter((c) => c.prio === 0);
   if (prioConts.length) return pickForBot(prioConts, body);
   const bldgCands = [];
