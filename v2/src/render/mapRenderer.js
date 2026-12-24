@@ -272,16 +272,18 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
     disposables.push(cloned);
     return cloned;
   }
+  const CORNER_ADJ = Object.freeze({ NW: ['N', 'W'], NE: ['N', 'E'], SW: ['S', 'W'], SE: ['S', 'E'] });
+  function applyGroupFade(grp, fade, opacity) {
+    if (!grp) return;
+    grp.traverse((c) => {
+      if (!c.isMesh && !c.isInstancedMesh) return;
+      if (!c.userData.origMat) c.userData.origMat = c.material;
+      c.material = fade ? getFadedMat(c.userData.origMat, opacity) : c.userData.origMat;
+    });
+  }
   function applySideFade(rec, sideKey, fade, opacity) {
-    const groups = [rec.sideGroups?.[sideKey], rec.sideOpeningsGroups?.[sideKey]];
-    for (const grp of groups) {
-      if (!grp) continue;
-      grp.traverse((c) => {
-        if (!c.isMesh && !c.isInstancedMesh) return;
-        if (!c.userData.origMat) c.userData.origMat = c.material;
-        c.material = fade ? getFadedMat(c.userData.origMat, opacity) : c.userData.origMat;
-      });
-    }
+    applyGroupFade(rec.sideGroups?.[sideKey], fade, opacity);
+    applyGroupFade(rec.sideOpeningsGroups?.[sideKey], fade, opacity);
   }
   function setDollhouseState(next) {
     const bId = next?.buildingId || null;
@@ -298,6 +300,12 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
         const wantFade = (rec.id === bId && primarySet.has(sKey)) || Boolean(extraSides && extraSides.includes(sKey));
         const hasFade = rec.fadedSides.has(sKey);
         if (wantFade !== hasFade) { applySideFade(rec, sKey, wantFade, op); if (wantFade) rec.fadedSides.add(sKey); else rec.fadedSides.delete(sKey); }
+      }
+      if (rec.cornerGroups && rec.fadedCorners) {
+        for (const [cKey, [a, b]] of Object.entries(CORNER_ADJ)) {
+          const wantC = rec.fadedSides.has(a) || rec.fadedSides.has(b);
+          if (wantC !== rec.fadedCorners.has(cKey)) { applyGroupFade(rec.cornerGroups[cKey], wantC, op); if (wantC) rec.fadedCorners.add(cKey); else rec.fadedCorners.delete(cKey); }
+        }
       }
     }
   }
@@ -342,3 +350,4 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
     dispose,
   };
 }
+

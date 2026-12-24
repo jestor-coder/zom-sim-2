@@ -258,6 +258,7 @@ export function createFollowCam(domElement, config, options = {}) {
       volumes: getRuleVolumes(),
       buildings,
       tileSizeM,
+      bots: getSurvivors(),
     });
     lastIndoorState = { indoors: res.indoors, buildingId: res.buildingId, camPos: { ...res.pos } };
     camera.position.set(res.pos.x, res.pos.y, res.pos.z);
@@ -302,3 +303,4 @@ export function createFollowCam(domElement, config, options = {}) {
     },
   };
 }
+

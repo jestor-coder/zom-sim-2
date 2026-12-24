@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.20.1',
+  version: 'v2.L3.20.2',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -164,8 +164,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     follow: {
       backM: 2.6, upM: 1.7, sideM: 0.5, lookAheadM: 2, smoothTime: 0.12, fov: 60,
       minBackM: 1.2, maxBackM: 8, recenterSec: 2, minPitch: -0.35, maxPitch: 0.85,
-      indoorMaxBackM: 1.55, indoorCeilingClearM: 0.35, deathHoldSec: 3,
-      indoorDollhouse: { backM: 5.8, heightM: 5.4, pitchDeg: 45, fadeOpacity: 0.18, scanIntervalRealSec: 0.2 },
+      indoorMaxBackM: 1.55, indoorCeilingClearM: 0.35, deathHoldSec: 3, minBotClearanceM: 0.95, headLiftYM: 2.15, otherBotClearanceM: 0.75,
+      indoorDollhouse: { backM: 5.8, heightM: 5.4, pitchDeg: 45, fadeOpacity: 0.18, scanIntervalRealSec: 0.2, sideFadeThresholdM: 0.35, sideFadeHysteresisM: 0.2 },
     },
     story: {
       evalIntervalRealSec: 0.5, minHoldRealSec: 4.0, manualPauseRealSec: 10.0, idleRotateRealSec: 24.0, hardCutDistM: 25.0, logMaxLines: 300,

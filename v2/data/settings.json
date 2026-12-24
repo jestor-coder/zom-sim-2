@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.20.1",
+  "version": "v2.L3.20.2",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -2413,12 +2413,17 @@
       "indoorMaxBackM": 1.55,
       "indoorCeilingClearM": 0.35,
       "deathHoldSec": 3,
+      "minBotClearanceM": 0.95,
+      "headLiftYM": 2.15,
+      "otherBotClearanceM": 0.75,
       "indoorDollhouse": {
         "backM": 5.8,
         "heightM": 5.4,
         "pitchDeg": 45,
         "fadeOpacity": 0.13,
-        "scanIntervalRealSec": 0.2
+        "scanIntervalRealSec": 0.2,
+        "sideFadeThresholdM": 0.35,
+        "sideFadeHysteresisM": 0.2
       }
     },
     "story": {

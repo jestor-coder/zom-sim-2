@@ -216,16 +216,18 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
 
     const sideGroups = { N: new THREE.Group(), S: new THREE.Group(), E: new THREE.Group(), W: new THREE.Group() };
     const sideOpeningsGroups = { N: new THREE.Group(), S: new THREE.Group(), E: new THREE.Group(), W: new THREE.Group() };
-    group.add(sideGroups.N, sideGroups.S, sideGroups.E, sideGroups.W);
+    const cornerGroups = { NW: new THREE.Group(), NE: new THREE.Group(), SW: new THREE.Group(), SE: new THREE.Group() };
+    group.add(sideGroups.N, sideGroups.S, sideGroups.E, sideGroups.W, cornerGroups.NW, cornerGroups.NE, cornerGroups.SW, cornerGroups.SE);
     const wallsBySide = { N: [], S: [], E: [], W: [] };
-    const cornersBySide = { N: [], S: [], E: [], W: [] };
+    const cornersByKey = { NW: [], NE: [], SW: [], SE: [] };
     const fbWallsBySide = { N: [], S: [], E: [], W: [] };
 
     for (const { wx, wz, side } of wallTileCoords) {
       if (openingKeys.has(`${wx},${wz}`)) continue;
       const isCorner = (wx === tx || wx === tx + w - 1) && (wz === tz || wz === tz + d - 1);
       if (isCorner && hasModCorner) {
-        cornersBySide[side].push({
+        const cKey = `${wz === tz ? 'N' : 'S'}${wx === tx ? 'W' : 'E'}`;
+        cornersByKey[cKey].push({
           x: (wx + 0.5) * tileSizeM, y: 0, z: (wz + 0.5) * tileSizeM,
           rotY: computeCornerRotY(cornerQuad, wx === tx ? -1 : 1, wz === tz ? -1 : 1),
         });
@@ -251,8 +253,10 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
     const wOpts = { map: style.isHouse ? getSidingTexture() : getTownWallTexture(), bumpMap: style.isHouse ? getSidingBumpTexture() : getTownWallBumpTexture(), bumpScale: style.isHouse ? 0.045 : 0.032 };
     for (const sKey of ['N', 'S', 'E', 'W']) {
       if (wallsBySide[sKey].length) gltfCache.addInstancedAsset(sideGroups[sKey], 'mod_wall', wallsBySide[sKey], disposables, { tintHex: style.wallColor, ...wOpts });
-      if (cornersBySide[sKey].length) gltfCache.addInstancedAsset(sideGroups[sKey], 'mod_wallCorner', cornersBySide[sKey], disposables, { tintHex: style.wallColor, ...wOpts });
       addWallBoxes(sideGroups[sKey], fbWallsBySide[sKey], style.wallColor, disposables, wOpts);
+    }
+    for (const cKey of ['NW', 'NE', 'SW', 'SE']) {
+      if (cornersByKey[cKey].length) gltfCache.addInstancedAsset(cornerGroups[cKey], 'mod_wallCorner', cornersByKey[cKey], disposables, { tintHex: style.wallColor, ...wOpts });
     }
 
     // Hospital ground-floor red stripe band (per-side so dollhouse wall-fade hides it cleanly)
@@ -286,7 +290,7 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
 
     const rec = {
       id: b.id, bldg: b, style, minX, maxX, minZ, maxZ, centerX: b.pose.x, centerZ: b.pose.z,
-      upperGroup, roofGroup, openingsGroup, furnitureGroup, sideGroups, sideOpeningsGroups, fadedSides: new Set(),
+      upperGroup, roofGroup, openingsGroup, furnitureGroup, sideGroups, sideOpeningsGroups, cornerGroups, fadedSides: new Set(), fadedCorners: new Set(),
     };
     records.push(rec);
     recordById.set(b.id, rec);
@@ -319,3 +323,4 @@ export function buildAllBuildings(root, world, config, gltfCache, disposables) {
     renderedOpeningFrames,
   };
 }
+

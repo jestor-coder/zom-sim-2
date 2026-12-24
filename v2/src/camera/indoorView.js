@@ -11,6 +11,8 @@ export function resolveIndoorDollhouseCfg(config = null) {
     pitchDeg: Math.max(20, Math.min(75, Number(dh.pitchDeg ?? 45))),
     fadeOpacity: Math.max(0.05, Math.min(0.6, Number(dh.fadeOpacity ?? 0.13))),
     scanIntervalRealSec: Math.max(0.1, Number(dh.scanIntervalRealSec ?? 0.2)),
+    sideFadeThresholdM: Math.max(0.05, Number(dh.sideFadeThresholdM ?? 0.35)),
+    sideFadeHysteresisM: Math.max(0.0, Number(dh.sideFadeHysteresisM ?? 0.2)),
   };
 }
 
@@ -50,7 +52,7 @@ export function segmentHitsBox2D(ax, az, bx, bz, box, pad = 0) {
 }
 
 // Returns sorted array of obstructing wall sides ('N'|'S'|'E'|'W') for buildingId ONLY
-export function findObstructingWallSides(camPos, botPos, buildingId, volumes = [], bldgBounds = null) {
+export function findObstructingWallSides(camPos, botPos, buildingId, volumes = [], bldgBounds = null, opts = null) {
   if (!camPos || !botPos || !buildingId) return [];
   const sides = new Set();
 
@@ -63,10 +65,17 @@ export function findObstructingWallSides(camPos, botPos, buildingId, volumes = [
   }
 
   if (bldgBounds) {
-    if (camPos.z < bldgBounds.minZ && botPos.z >= bldgBounds.minZ) sides.add('N');
-    if (camPos.z > bldgBounds.maxZ && botPos.z <= bldgBounds.maxZ) sides.add('S');
-    if (camPos.x < bldgBounds.minX && botPos.x >= bldgBounds.minX) sides.add('W');
-    if (camPos.x > bldgBounds.maxX && botPos.x <= bldgBounds.maxX) sides.add('E');
+    const cx = (Number(bldgBounds.minX) + Number(bldgBounds.maxX)) * 0.5;
+    const cz = (Number(bldgBounds.minZ) + Number(bldgBounds.maxZ)) * 0.5;
+    const prevSet = opts?.prevSides instanceof Set ? opts.prevSides : (Array.isArray(opts?.prevSides) ? new Set(opts.prevSides) : null);
+    const thOn = Math.max(0.05, Number(opts?.thresholdM ?? 0.35));
+    const thOff = Math.max(0.02, thOn - Math.max(0, Number(opts?.hysteresisM ?? 0.2)));
+    const dx = camPos.x - cx;
+    const dz = camPos.z - cz;
+    if (dx > (prevSet?.has('E') ? thOff : thOn)) sides.add('E');
+    else if (dx < -(prevSet?.has('W') ? thOff : thOn)) sides.add('W');
+    if (dz > (prevSet?.has('S') ? thOff : thOn)) sides.add('S');
+    else if (dz < -(prevSet?.has('N') ? thOff : thOn)) sides.add('N');
   }
 
   return [...sides].sort();
@@ -110,7 +119,11 @@ export function createIndoorViewController(config = null) {
       const bldg = Array.isArray(buildings) ? buildings.find((b) => b && b.id === inBldgId) : null;
       const fp = bldg?.footprint;
       const bldgBounds = fp ? { minX: fp.tx * tileSizeM, maxX: (fp.tx + fp.w) * tileSizeM, minZ: fp.tz * tileSizeM, maxZ: (fp.tz + fp.d) * tileSizeM } : null;
-      fadedSides = findObstructingWallSides(camPos, followed.body, inBldgId, volumes, bldgBounds);
+      fadedSides = findObstructingWallSides(camPos, followed.body, inBldgId, volumes, bldgBounds, {
+        prevSides: state.buildingId === inBldgId ? state.fadedSides : null,
+        thresholdM: dh.sideFadeThresholdM,
+        hysteresisM: dh.sideFadeHysteresisM,
+      });
     }
     const extraFaded = findAllObstructingWalls(camPos, followed.body, volumes, inBldgId);
     state = { buildingId: inBldgId, fadedSides, extraFaded, fadeOpacity: dh.fadeOpacity };
@@ -123,3 +136,4 @@ export function createIndoorViewController(config = null) {
     reset: () => { state = { buildingId: null, fadedSides: [], extraFaded: {}, fadeOpacity: dh.fadeOpacity }; },
   };
 }
+

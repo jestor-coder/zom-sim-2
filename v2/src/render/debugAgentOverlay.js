@@ -13,9 +13,7 @@ const PIN_COLOR_LOOT = new THREE.Color('#f6e05e');
 const PIN_COLOR_OTHER = new THREE.Color('#68d391');
 
 export function createDebugAgentOverlay(scene, hudRoot, world, config, { enabled = false } = {}) {
-  if (!enabled) {
-    return { sync() {}, dispose() {} };
-  }
+  let visible = Boolean(enabled);
 
   const survCfg = config?.perception?.survivor || { dayM: 40, coneDeg: 120, nightM: 15, flashlightM: 25 };
   const halfConeRad = ((Number(survCfg.coneDeg ?? 120) * 0.5) * Math.PI) / 180;
@@ -23,6 +21,7 @@ export function createDebugAgentOverlay(scene, hudRoot, world, config, { enabled
 
   const root = new THREE.Group();
   root.name = 'debug_agent_overlay';
+  root.visible = visible;
   scene.add(root);
 
   const coneMat = new THREE.LineBasicMaterial({ color: new THREE.Color('#90cdf4'), transparent: true, opacity: 0.6 });
@@ -55,7 +54,16 @@ export function createDebugAgentOverlay(scene, hudRoot, world, config, { enabled
     return lines;
   }
 
+  function setVisible(next) {
+    visible = Boolean(next);
+    root.visible = visible;
+    if (!visible) readout.hidden = true;
+    else accumSec = 1;
+    return visible;
+  }
+
   function sync(dt, { bots = [], getBotGoal = null, selectedBotId = null, timeInfo = null } = {}) {
+    if (!visible) return;
     accumSec += Math.max(0, Number(dt) || 0);
     if (accumSec < 0.16) return;
     accumSec = 0;
@@ -145,5 +153,6 @@ export function createDebugAgentOverlay(scene, hudRoot, world, config, { enabled
     readout.remove();
   }
 
-  return { sync, dispose };
+  return { sync, setVisible, isVisible: () => visible, dispose };
 }
+

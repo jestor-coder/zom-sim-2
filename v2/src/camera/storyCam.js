@@ -192,6 +192,7 @@ export function createStoryCam({ config = null, followCam = null, clock = null, 
     const nextBody = aliveBots.find((b) => b.id === cand.subjectId) || (cand.isDeath ? latestFrame.bots.find((b) => b && b.id === cand.subjectId) : null) || aliveBots[0] || latestFrame.bots.find(Boolean);
     if (!nextBody) return;
     const prevFollowed = followCam?.getFollowed?.()?.body || null;
+    const prevHadExternal = Boolean(currentShot?.usesFightCam || currentShot?.usesStoryShots);
     const hardCut = !prevFollowed || !currentShot || Math.hypot(nextBody.x - prevFollowed.x, nextBody.z - prevFollowed.z) > cfg.hardCutDistM;
     const extHold = (cand.isDeath || cand.kind === 'helicopter') && Number.isFinite(cand.holdMs) ? cand.holdMs : (cfg.minHoldRealSec * 1000);
     currentShot = { ...cand, subjectId: nextBody.id, startedRealMs: nowMs, holdUntilMs: nowMs + Math.max(cfg.minHoldRealSec * 1000, extHold) };
@@ -203,10 +204,11 @@ export function createStoryCam({ config = null, followCam = null, clock = null, 
     const wantHeli = Boolean(!wantFightCam && storyShots && cand.kind === 'helicopter');
     const wantNightWide = Boolean(!wantFightCam && storyShots && cand.kind === 'nightBaseWide');
     currentShot.usesFightCam = wantFightCam; currentShot.usesStoryShots = wantTwoShot || wantHeli || wantNightWide;
+    const effHardCut = hardCut || (prevHadExternal && !currentShot.usesFightCam && !currentShot.usesStoryShots);
 
     let loggedShot = cand.shotType;
     if (followCam) {
-      followCam.follow('bot', nextBody.id, { silent: true, hardCut });
+      followCam.follow('bot', nextBody.id, { silent: true, hardCut: effHardCut });
       if (wantFightCam && typeof followCam.setExternalPoseProvider === 'function') {
         if (storyShots) storyShots.reset();
         const targetId = nextBody.id;
@@ -240,7 +242,7 @@ export function createStoryCam({ config = null, followCam = null, clock = null, 
         if (fightCam) fightCam.stop();
         if (storyShots) storyShots.reset();
         if (typeof followCam.setExternalPoseProvider === 'function') followCam.setExternalPoseProvider(null);
-        if (typeof followCam.setShotPreset === 'function') followCam.setShotPreset(cfg.shots[cand.shotType] || cfg.shots.wide, { hardCut });
+        if (typeof followCam.setShotPreset === 'function') followCam.setShotPreset(cfg.shots[cand.shotType] || cfg.shots.wide, { hardCut: effHardCut });
       }
     }
     updateCaptionFor(currentShot, aliveBots);
@@ -331,3 +333,4 @@ export function createStoryCam({ config = null, followCam = null, clock = null, 
     getShotLog: () => [...shotLog], formatStoryCamSection,
   };
 }
+

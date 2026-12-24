@@ -5,7 +5,7 @@
 import { formatWorldCheckReport } from '../debug/worldCheck.js';
 
 export function createDebugPanel(rootElement, options) {
-  const { version, seed, mapInfo = null, counts = null, onRunWc17 = null, onRunHeavyChecks = null, onTimeJump = null } = options;
+  const { version, seed, mapInfo = null, counts = null, onRunWc17 = null, onRunHeavyChecks = null, onTimeJump = null, onToggleAgentLines = null } = options;
 
   const panel = document.createElement('aside');
   panel.className = 'debug-panel';
@@ -83,12 +83,19 @@ export function createDebugPanel(rootElement, options) {
   dlBtn.className = 'debug-hide-btn';
   dlBtn.textContent = 'Download';
 
+  const linesBtn = document.createElement('button');
+  linesBtn.type = 'button';
+  linesBtn.className = 'debug-hide-btn';
+  linesBtn.textContent = 'Agent Lines: ON';
+  if (onToggleAgentLines) linesBtn.addEventListener('click', () => { const on = onToggleAgentLines(); linesBtn.textContent = `Agent Lines: ${on ? 'ON' : 'OFF'}`; });
+
   const noteEl = document.createElement('span');
   noteEl.className = 'debug-meta';
   noteEl.style.marginBottom = '0';
 
   if (onRunWc17) actionRow.appendChild(wc17Btn);
   if (onRunHeavyChecks) actionRow.appendChild(heavyBtn);
+  if (onToggleAgentLines) actionRow.appendChild(linesBtn);
   actionRow.append(copyBtn, dlBtn, noteEl);
   body.appendChild(actionRow);
 
@@ -221,15 +228,16 @@ export function createDebugPanel(rootElement, options) {
 
   function renderReport(args) {
     lastRenderArgs = args;
-    const { scaleReport, worldCheckReport, gridVisible, navVisible, volumesVisible, ipVisible } = args;
+    const { scaleReport, worldCheckReport, gridVisible, navVisible, volumesVisible, ipVisible, agentLinesVisible } = args;
     const wc17Ok = !wc17Result || wc17Result.pass;
     const allPass = Boolean(scaleReport?.allPass) && (!worldCheckReport || worldCheckReport.allPass) && wc17Ok;
     statusBadge.textContent = allPass ? 'ALL PASS' : 'FAIL';
     statusBadge.classList.toggle('is-pass', allPass);
     statusBadge.classList.toggle('is-fail', !allPass);
 
+    if (typeof agentLinesVisible === 'boolean') linesBtn.textContent = `Agent Lines: ${agentLinesVisible ? 'ON' : 'OFF'}`;
     meta.textContent =
-      `Grid:${gridVisible ? 'ON' : 'OFF'} · Nav:${navVisible ? 'ON' : 'OFF'} · Vols:${volumesVisible ? 'ON' : 'OFF'} · IPs:${ipVisible ? 'ON' : 'OFF'}`;
+      `Grid:${gridVisible ? 'ON' : 'OFF'} · Nav:${navVisible ? 'ON' : 'OFF'} · Vols:${volumesVisible ? 'ON' : 'OFF'} · IPs:${ipVisible ? 'ON' : 'OFF'} · Lines:${agentLinesVisible ? 'ON' : 'OFF'}`;
 
     list.innerHTML = '';
 
@@ -281,4 +289,5 @@ export function createDebugPanel(rootElement, options) {
     setPerfStats,
   };
 }
+
 

@@ -260,6 +260,7 @@ async function boot() {
     onRunWc17: () => recorder.runSelfTest(3000),
     onRunHeavyChecks: async () => { worldCheckReport = await runHeavyChecksMerged(worldCheckReport, world, worldCheckOptions); return worldCheckReport; },
     onTimeJump: urlParams.debug ? (j) => { lastEndData = null; if (endScreen) endScreen.hide(); applyDebugTimeJump(j, { clock, world, botManager, zombieManager, helicopter, config }); lastClockGameSec = clock.getState().totalGameSeconds; lighting.update(clock.getTime()); lampMood.update(clock.getTime()); hud.update(clock.getTime()); syncDebugUi(); } : null,
+    onToggleAgentLines: () => { const on = debugAgentOverlay.setVisible(!debugAgentOverlay.isVisible()); syncDebugUi(); return on; },
   });
 
   let strategyHud = null, diaryModal = null, hlPanel = null, castStrip = null, rivModal = null;
@@ -268,7 +269,7 @@ async function boot() {
     if (!overlays.isIpVisible()) breakablePopup.hide();
     if (hud) hud.setToggleStates({ botsOn, cutawayOn, diariesOpen: Boolean(diaryModal?.isOpen()), rivalriesOpen: Boolean(rivModal?.isOpen()), highlightsOpen: Boolean(hlPanel?.isOpen()), autoClipOn: Boolean(autoClip?.isEnabled()), overlayMode: autoClip?.getStatus?.()?.overlayMode || 'broadcast', slowMoOn: Boolean(cinemaHub?.slowMo?.isEnabled()), cleanViewOn: Boolean(storyOverlay?.isCleanView()), sfxMuted: sfx.isMuted(), gfxQuality: worldRenderer.getQuality(), devDebugOn: Boolean(botPanel?.isDevVisible?.()), bots: botManager.getBots() });
     debugPanel.setVisible(initialDebugOn);
-    debugPanel.renderReport({ scaleReport: scaleCheck.getReport(), worldCheckReport, gridVisible: overlays.isGridVisible(), navVisible: overlays.isNavVisible(), volumesVisible: overlays.isVolumesVisible(), ipVisible: overlays.isIpVisible() });
+    debugPanel.renderReport({ scaleReport: scaleCheck.getReport(), worldCheckReport, gridVisible: overlays.isGridVisible(), navVisible: overlays.isNavVisible(), volumesVisible: overlays.isVolumesVisible(), ipVisible: overlays.isIpVisible(), agentLinesVisible: debugAgentOverlay.isVisible() });
     botRenderer.sync(botManager.getBots(), 0); zombieRenderer.sync(zombieManager.getZombies(), 0); overlays.syncZombiePaths(zombieManager.getZombies());
     syncCamButton();
     if (strategyHud) strategyHud.update(clock.getTime(), true); if (castStrip) castStrip.update(true);
@@ -387,14 +388,11 @@ async function boot() {
     if (autoClip && botManager.isSpawned()) autoClip.update(rawDt, { nowMs: nowTs, ...bcFrameOpts, isDialogueSpeaking: chatUi.hasActiveBubble(), ...sceneInfo, subjectTag: nameTag(sceneInfo.subjectTag) });
     if (fightCamDbg) fightCamDbg.update(storyCam.isEnabled() && fightCam ? fightCam.formatDebugText() : '');
     hlPollAccum += rawDt; if (hlPollAccum >= 0.5) { hlPollAccum = 0; pollHighlightsNow(); }
-
     fpsFrames += 1; fpsAccum += rawDt; if (fpsAccum >= 0.5) { debugPanel.setPerfStats({ fps: fpsFrames / fpsAccum, calls: worldRenderer.renderer.info.render.calls, assetStats }); fpsFrames = 0; fpsAccum = 0; }
-
     } catch (err) { frameCrashed = true; showCrash('frame', err); return; }
     requestAnimationFrame(frame);
   }
-
   requestAnimationFrame(frame);
 }
-
 boot().catch((err) => console.error('[v2] Boot failed:', err));
+
