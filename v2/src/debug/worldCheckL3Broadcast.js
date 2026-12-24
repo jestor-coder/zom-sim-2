@@ -11,6 +11,7 @@ import { buildProjectPlanPrompt } from '../ai/prompt.js';
 import { PROJECT_IDS } from '../bots/projects.js';
 import { buildCastStripRows } from '../ui/castStrip.js';
 import { tierForClipKind, buildClipFilename, createAutoClipStateMachine } from '../record/autoClipRecorder.js';
+import { createBuildClipPicker } from '../record/buildClipPicker.js';
 import { createBotBody } from '../bots/botBody.js';
 import { makeL3Sandbox, makeFakeKey, makeFakeGroqKey } from './worldCheckL3Step2Heavy.js';
 
@@ -117,10 +118,41 @@ export function checkL3BroadcastAutoClipTiers(options = {}) {
   return { pass, details: pass ? `${fEpic}, ${fClip} verified (0 keys); disabled chats/loot categories filtered cleanly` : `tier=${tierOk}(${fEpic}) cat=${catOk}` };
 }
 
+// v2.L3.20.9: build clips (chop wood / board door-window / fence): one per day overall, round-robin bots, skip dead.
+export function checkL3BuildClipPicker(options = {}) {
+  const mk = () => ['A', 'B', 'C'].map((id) => ({ id, name: id, dead: false, escaped: false, currentAction: null }));
+  const chop = (b, t) => { b.currentAction = { type: 'chopTree', targetId: t }; };
+  const idle = (b) => { b.currentAction = null; };
+  let bots = mk(); let p = createBuildClipPicker(options.config);
+  chop(bots[1], 't1'); const d1 = p.poll({ bots, day: 1 });            // turn A, A idle -> next builder B
+  chop(bots[2], 't2'); const d1b = p.poll({ bots, day: 1 });           // second clip same day blocked
+  bots.forEach(idle); p.poll({ bots, day: 2 });
+  const log = [{ seq: 1, botId: 'A', action: 'barricadeWindow', ok: true }];
+  const d2 = p.poll({ bots, botLog: { getEntries: () => log }, day: 2 }); // turn C -> wraps to A boarding
+  const onceOk = d1?.botId === 'B' && d1.label.endsWith('B chopping wood') && d1b === null && d2?.botId === 'A' && d2.label.endsWith('A boarding the window');
+
+  bots = mk(); p = createBuildClipPicker(options.config); bots[0].dead = true; chop(bots[2], 't3');
+  const deadOk = p.poll({ bots, day: 1 })?.botId === 'C';           // A dead (turn) and B idle -> C
+
+  bots = mk(); p = createBuildClipPicker({ autoClip: { buildClipEveryDays: 2 } });
+  chop(bots[0], 't4'); const e1 = p.poll({ bots, day: 1 }); idle(bots[0]); p.poll({ bots, day: 1 });
+  chop(bots[1], 't5'); const e2 = p.poll({ bots, day: 2 }); idle(bots[1]); p.poll({ bots, day: 2 });
+  chop(bots[2], 't6'); const e3 = p.poll({ bots, day: 3 });
+  const everyOk = e1?.botId === 'A' && e2 === null && e3?.botId === 'C';
+
+  const sm = createAutoClipStateMachine(options.config);
+  sm.noteEvent('fight', { nowMs: 0 });
+  const rf = sm.noteEvent('build', { nowMs: 100, label: 'build' });
+  const prioOk = rf.clip?.kind === 'fight';
+  const pass = Boolean(onceOk && deadOk && everyOk && prioOk);
+  return { pass, details: pass ? 'one build clip/day overall, round-robin with fallback + dead skip, everyDays=2 gap, fight clip not overridden' : `once=${onceOk}(${d1?.botId},${d1b?.botId},${d2?.botId}) dead=${deadOk} every2=${everyOk} prio=${prioOk}` };
+}
+
 export function runL3BroadcastChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-111', 'L3: OpenRouter endpoint allowlist, polite headers & API key isolation', () => checkL3OpenRouterProvider(options)));
   results.push(runCheck('WC-L3-112', 'L3: custom bot names/colors applied to live bodies & AI prompts (bot=bot1 kept)', () => checkL3CustomBotIdentity(options)));
   results.push(runCheck('WC-L3-113', 'L3: short punchy chats (12/6/8 words) enforced while 60-word diaries stay intact', () => checkL3ShortChatsAndFullDiary(options)));
   results.push(runCheck('WC-L3-114', 'L3: top cast scoreboard strip formats HP/weapon/kills/dead/escaped with 0 keys', () => checkL3CastStripRows(options)));
   results.push(runCheck('WC-L3-115', 'L3: autoClip EPIC/DRAMA/CLIP filename prefixes, 0 keys & category toggles', () => checkL3BroadcastAutoClipTiers(options)));
+  results.push(runCheck('WC-L3-168', 'L3: build auto-clips (chop/board) once per day overall, bots rotate round-robin, dead skipped', () => checkL3BuildClipPicker(options)));
 }

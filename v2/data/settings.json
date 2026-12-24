@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.20.8",
+  "version": "v2.L3.20.9",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -3204,6 +3204,8 @@
     "tailSec": 2.0,
     "deathTailSec": 3.0,
     "lootClipSec": 5.5,
+    "buildClipSec": 6.0,
+    "buildClipEveryDays": 1,
     "waveHoldSec": 10.0,
     "minValidChaseSec": 2.0,
     "maxFightSec": 45,

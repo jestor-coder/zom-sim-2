@@ -41,6 +41,7 @@ import { createRecorder } from './record/recorder.js';
 import { createHighlights, setPickupHook, resolvePlaceName } from './record/highlights.js';
 import { estimateApiSpendUsd, buildDiariesExportText, buildEpisodeScriptMarkdown, triggerTextDownload, createSessionClipVault } from './record/episodeExport.js';
 import { createAutoClipRecorder } from './record/autoClipRecorder.js';
+import { createBuildClipPicker } from './record/buildClipPicker.js';
 import { createManualBroadcastRecorder } from './record/broadcastCanvas.js';
 import { createRawRecordMirror } from './record/recordBubbleOverlay.js';
 import { createBotManager } from './bots/botManager.js';
@@ -177,6 +178,9 @@ async function boot() {
   let endScreen = null, lastEndData = null, botPanel = null, autoClip = null, broadcastRec = null, storyOverlay = null, activeRadioBanner = null, radioBannerTimer = 0; const clipVault = createSessionClipVault({ maxKeepBlobs: 25, maxKeepManualBlobs: 2, onChange: () => { if (endScreen) endScreen.refreshClips(); if (hlPanel) hlPanel.refresh(); } }); const nameTag = (bid) => { const b = botManager.getBot?.(bid); return b?.name || bid || ''; };
   const highlights = createHighlights({ config, world, botManager, clock, enabled: urlParams.highlights, onNewEntry: (e) => { if (!autoClip) return; if (e.kind === 'kill' || e.kind === 'death' || e.subKind === 'escape') autoClip.noteEvent(e.subKind === 'escape' ? 'escape' : e.kind, { nowMs: performance.now(), timeInfo: clock.getTime(), tag: nameTag(e.botIds?.[0]), label: e.label }); } });
   setPickupHook(urlParams.highlights ? (botId, itemId, fromId, w) => { const rec = highlights.notePickup(botId, itemId, fromId, w); if (rec && autoClip) autoClip.noteEvent('loot', { nowMs: performance.now(), timeInfo: clock.getTime(), tag: `${nameTag(botId)}-${itemId}`, label: rec.label }); } : null);
+  const buildClipPicker = createBuildClipPicker(config);
+  // v2.L3.20.9: one build clip (chop wood / board door-window / fence) per game day, bots rotate round-robin.
+  const buildClipTick = () => { if (!botManager.isSpawned()) return; const pick = buildClipPicker.poll({ bots: botManager.getBots(), botLog: botManager.botLog, day: clock.getTime().day, claim: Boolean(autoClip?.isEnabled()) && !recorder.isRecording() }); if (pick) autoClip.noteEvent('build', { nowMs: performance.now(), timeInfo: clock.getTime(), tag: `${pick.name}-${pick.what}`, label: pick.label }); };
   const pollHighlightsNow = () => highlights.poll({ botLog: botManager.botLog, bots: botManager.getBots(), drama: socialSys?.getSubsystems?.()?.drama || null, world });
   const buildEndData = (reason) => buildEndScreenData({ bots: botManager.getBots(), world, botManager, zombieManager, aiController, socialSystem: socialSys, clock, endReason: reason, apiKeys: collectAllApiKeys(getAiSettings(config)) });
   helicopter = createHelicopterController({
@@ -391,7 +395,7 @@ async function boot() {
     if (broadcastRec?.isRecording()) broadcastRec.drawFrame(bcFrameOpts);
     if (autoClip && botManager.isSpawned()) autoClip.update(rawDt, { nowMs: nowTs, ...bcFrameOpts, isDialogueSpeaking: chatUi.hasActiveBubble(), ...sceneInfo, subjectTag: nameTag(sceneInfo.subjectTag) });
     if (fightCamDbg) fightCamDbg.update(storyCam.isEnabled() && fightCam ? fightCam.formatDebugText() : '');
-    hlPollAccum += rawDt; if (hlPollAccum >= 0.5) { hlPollAccum = 0; pollHighlightsNow(); }
+    hlPollAccum += rawDt; if (hlPollAccum >= 0.5) { hlPollAccum = 0; pollHighlightsNow(); buildClipTick(); }
     fpsFrames += 1; fpsAccum += rawDt; if (fpsAccum >= 0.5) { debugPanel.setPerfStats({ fps: fpsFrames / fpsAccum, calls: worldRenderer.renderer.info.render.calls, assetStats }); fpsFrames = 0; fpsAccum = 0; }
     } catch (err) { frameCrashed = true; showCrash('frame', err); return; }
     requestAnimationFrame(frame);

@@ -9,7 +9,7 @@ import { redact } from '../ai/aiStats.js';
 import { drawBroadcastFrame } from './broadcastCanvas.js';
 import { fixRecordedVideoBlob } from './videoFixer.js';
 
-const PRIORITY = Object.freeze({ loot: 1, chase: 2, chat: 3, meeting: 3, wave: 4, breach: 4, kill: 5, fight: 5, helicopter: 6, escape: 6, death: 7 });
+const PRIORITY = Object.freeze({ build: 1, loot: 1, chase: 2, chat: 3, meeting: 3, wave: 4, breach: 4, kill: 5, fight: 5, helicopter: 6, escape: 6, death: 7 });
 
 export function tierForClipKind(kind) {
   const k = String(kind || '').toLowerCase();
@@ -20,7 +20,7 @@ export function tierForClipKind(kind) {
 
 export function categoryForClipKind(kind) {
   const k = String(kind || '').toLowerCase();
-  if (k === 'loot') return 'loot';
+  if (k === 'loot' || k === 'build') return 'loot';
   if (k === 'chat' || k === 'meeting') return 'chats';
   if (k === 'wave' || k === 'breach' || k === 'helicopter' || k === 'escape') return 'endgame';
   return 'fights';
@@ -37,6 +37,7 @@ export function resolveAutoClipConfig(config = null) {
     tailSec: Math.max(1.0, Number(a.tailSec ?? 2.0)),
     deathTailSec: Math.max(1.5, Number(a.deathTailSec ?? 3.0)),
     lootClipSec: Math.max(3.0, Number(a.lootClipSec ?? 5.5)),
+    buildClipSec: Math.max(3.0, Number(a.buildClipSec ?? 6.0)),
     waveHoldSec: Math.max(5.0, Number(a.waveHoldSec ?? 10.0)),
     minValidChaseSec: Math.max(1.0, Number(a.minValidChaseSec ?? 2.0)),
     maxFightSec: Math.max(10, Number(a.maxFightSec ?? 45)),
@@ -74,6 +75,7 @@ export function createAutoClipStateMachine(config = null) {
     if (kind === 'helicopter' || kind === 'escape') return cfg.maxHeliSec;
     if (kind === 'death') return cfg.maxDeathSec;
     if (kind === 'loot') return cfg.lootClipSec;
+    if (kind === 'build') return cfg.buildClipSec;
     return cfg.maxFightSec;
   }
 
@@ -83,7 +85,7 @@ export function createAutoClipStateMachine(config = null) {
     const normKind = kind === 'kill' ? 'fight' : kind;
     active = {
       kind: normKind, priority: PRIORITY[normKind] || 2, startedMs: nowMs, tailUntilMs: 0, effectiveMaxSec: maxDurFor(normKind),
-      minEndMs: kind === 'loot' ? nowMs + cfg.lootClipSec * 1000 : (kind === 'wave' || kind === 'breach' ? nowMs + cfg.waveHoldSec * 1000 : 0),
+      minEndMs: kind === 'loot' ? nowMs + cfg.lootClipSec * 1000 : kind === 'build' ? nowMs + cfg.buildClipSec * 1000 : (kind === 'wave' || kind === 'breach' ? nowMs + cfg.waveHoldSec * 1000 : 0),
       day: Number(timeInfo?.day ?? 1), hour: Number(timeInfo?.hour ?? 8), minute: Number(timeInfo?.minute ?? 0),
       tag: String(tag || ''), label: redact(String(label || kind)), verified: Boolean(verified || kind !== 'chase'),
     };
@@ -154,7 +156,7 @@ export function createAutoClipStateMachine(config = null) {
     else if (active.kind === 'chat' || active.kind === 'meeting') stillGoing = chatActive || isDialogueSpeaking || fightActive;
     else if (active.kind === 'wave' || active.kind === 'breach') stillGoing = fightActive || nowMs < active.minEndMs;
     else if (active.kind === 'helicopter' || active.kind === 'escape') stillGoing = heliActive || fightActive || nowMs < active.minEndMs;
-    else if (active.kind === 'loot') stillGoing = nowMs < active.minEndMs;
+    else if (active.kind === 'loot' || active.kind === 'build') stillGoing = nowMs < active.minEndMs;
 
     if (stillGoing) { state = 'recording'; active.tailUntilMs = 0; return { action: 'hold', clip: { ...active } }; }
     if (active.kind === 'chase' && !active.verified && elapsedSec < cfg.minValidChaseSec) {
