@@ -126,7 +126,7 @@ export function checkL3OneDayMockAiRun(options = {}) {
       }
       trace.sampleIfDue((i + 1) * gameSecPerCall, { world, clock, bots: bots.getBots(), zombies: zombies.getZombies(), getBotGoal: (id) => bots.getBotGoal(id) });
     }
-    return { analysis: bots.botLog.getAnalysis(), stats: ctrl ? ctrl.getStats() : null, trace, world, bots, zombies };
+    return { analysis: bots.botLog.getAnalysis(), stats: ctrl ? ctrl.getStats() : null, decisions: ctrl ? ctrl.getDecisionLog() : [], trace, world, bots, zombies };
   };
 
   const baseRun = runDay(false);
@@ -137,10 +137,12 @@ export function checkL3OneDayMockAiRun(options = {}) {
   const st = aiRun.stats;
   const aBase = baseRun.analysis.anomalies;
   const aAi = aiRun.analysis.anomalies;
-  const capsOk = st.calls > 0 && st.calls <= maxPerDay;
+  const callsByDay = {}; for (const d of aiRun.decisions) { const dk = String(d.gameTime || '').split(' ')[0]; callsByDay[dk] = (callsByDay[dk] || 0) + 1; }
+  const maxDayCalls = Math.max(0, ...Object.values(callsByDay));
+  const capsOk = st.calls > 0 && maxDayCalls <= maxPerDay;
   const survOk = aAi.STUCK <= aBase.STUCK + 1 && aAi.PATH_FAIL <= aBase.PATH_FAIL + 1;
   const pass = capsOk && survOk;
-  const details = `1d mock-AI: calls=${st.calls}/${maxPerDay} ok=${st.ok} fb=${st.fallbacks} STUCK=${aAi.STUCK}(base ${aBase.STUCK}) PATH_FAIL=${aAi.PATH_FAIL}(base ${aBase.PATH_FAIL})`;
+  const details = `1d mock-AI: calls=${st.calls} total, max ${maxDayCalls}/day of ${maxPerDay} ok=${st.ok} fb=${st.fallbacks} STUCK=${aAi.STUCK}(base ${aBase.STUCK}) PATH_FAIL=${aAi.PATH_FAIL}(base ${aBase.PATH_FAIL})`;
   if (pass) return { pass, details };
   return {
     pass,
