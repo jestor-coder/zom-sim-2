@@ -160,6 +160,9 @@ export function callProvider({
   if ((provKey === 'groq' || endpoint === OFFICIAL_ENDPOINTS.groq) && /qwen3/i.test(useModel)) {
     payload.reasoning_effort = 'none';
   }
+  if (provKey === 'openrouter' || endpoint === OFFICIAL_ENDPOINTS.openrouter) {
+    payload.reasoning = { effort: 'minimal', exclude: true }; // newer models think first; keep it short so the answer fits
+  }
 
   const abortCtrl = makeAbortPair();
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` };
@@ -261,7 +264,7 @@ export function testConnection(settings, config = null, fetchImpl, opts = {}) {
   return callProvider({
     provider: s.provider, model: s.model, apiKey: key,
     prompt: 'Reply with OK', systemPrompt: 'Reply with OK.',
-    maxTokens: 5, temperature: 0, jsonMode: false,
+    maxTokens: 200, temperature: 0, jsonMode: false,
     config, fetchImpl, timeoutMs: opts.timeoutMs,
     nowMs: opts.nowMs, setTimer: opts.setTimer, clearTimer: opts.clearTimer,
   }).then((res) => {
