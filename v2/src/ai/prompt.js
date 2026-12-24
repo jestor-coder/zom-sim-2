@@ -282,6 +282,8 @@ export function buildTacticalPrompt({ body, world, clock, brainState, config, tr
   const day = Math.max(1, Math.floor(Number(tInfo.day ?? 1)));
   const hh = pad2(tInfo.hour ?? 8), mm = pad2(tInfo.minute ?? 0);
   const phase = String(tInfo.phase || (tInfo.isNight ? 'night' : 'day'));
+  const eCfg = resolveEndgameConfig(config);
+  const daysToHeli = Math.max(0, eCfg.day - day);
   const nowSec = Number(brainState?.gameTimeSec ?? 0);
   const curTile = body.getTile(world);
   const indoorsRec = trigger.indoorsRec || findIndoorsBuilding(body, world, curTile);
@@ -336,8 +338,9 @@ export function buildTacticalPrompt({ body, world, clock, brainState, config, tr
   const lines = [
     'RULES:',
     'Reply JSON only: {"action":"<id>","target":"<optional_id>","note":"<max 15 words>"}. Pick 1 action from OPTIONS.',
+    `GOAL/STAKES: Helicopter lands Day ${eCfg.day} ${pad2(eCfg.arriveHour)}:00-${pad2(eCfg.departHour)}:00; living survivors board and escape, dead survivors do not respawn. Death occurs at HP 0 (bites, hunger 0, or thirst 0) or infection 100% (cured by antibiotics).`,
     '',
-    `SITUATION: ${body.id}${body.name && !/^bot\s*\d+$/i.test(body.name) ? ` (${body.name})` : ''}, Day ${day}, ${hh}:${mm} (${phase}). Location: ${bldgId ? `indoors ${bldgId}` : 'outdoors'}.`,
+    `SITUATION: ${body.id}${body.name && !/^bot\s*\d+$/i.test(body.name) ? ` (${body.name})` : ''}, Day ${day}, ${hh}:${mm} (${phase}), ${daysToHeli} days to helicopter. Location: ${bldgId ? `indoors ${bldgId}` : 'outdoors'}.`,
     `EVENT: ${trigger.triggerKind} (${trigger.fact || 'triggered'}).`,
     ...(exitLine ? [exitLine] : []),
     `THREATS: ${threatParts.join('; ')}.`,

@@ -24,6 +24,28 @@ export function pickFirstOptionFromPrompt(userPrompt) {
   return m ? m[1] : 'switch_project';
 }
 
+export const DEFAULT_TACTICAL_PREF = Object.freeze([
+  'indoor_consume', 'go_outside_need', 'escape_exit', 'sprint_building',
+  'flee_away', 'rest_indoors', 'stay_hidden', 'switch_project',
+]);
+
+export function pickOptionByPreference(userPrompt, preferredIds = DEFAULT_TACTICAL_PREF) {
+  const txt = String(userPrompt || '');
+  const idx = txt.indexOf('OPTIONS:');
+  if (idx < 0) return 'switch_project';
+  const offered = [];
+  const re = /\n-\s*([a-z_]+)\s*:/g;
+  const tail = txt.slice(idx);
+  let m;
+  while ((m = re.exec(tail)) !== null) offered.push(m[1]);
+  if (!offered.length) return 'switch_project';
+  const offeredSet = new Set(offered);
+  for (const id of (Array.isArray(preferredIds) ? preferredIds : DEFAULT_TACTICAL_PREF)) {
+    if (offeredSet.has(id)) return id;
+  }
+  return offered[0];
+}
+
 export function makeTestMockResp({ ok = true, status = 200, content = '{}', promptTokens = 120, completionTokens = 24, headers = {} } = {}) {
   const hdrs = { get: (k) => headers[k] ?? headers[String(k || '').toLowerCase()] ?? null };
   const body = { choices: [{ message: { content } }], usage: { prompt_tokens: promptTokens, completion_tokens: completionTokens } };
@@ -62,7 +84,7 @@ export function createMockAiRig({
       if (typeof out === 'string') return makeTestMockResp({ content: out });
     }
     const defaultContent = isTactical
-      ? JSON.stringify({ action: pickFirstOptionFromPrompt(userPrompt), target: '', note: 'default option' })
+      ? JSON.stringify({ action: pickOptionByPreference(userPrompt), target: '', note: 'default option' })
       : '{"plan":["localWeapon","secureHome"],"note":"arm and secure"}';
     return makeTestMockResp({ content: defaultContent });
   };

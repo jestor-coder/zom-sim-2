@@ -7,7 +7,7 @@ import { TAGS, getGardenStats } from '../world/worldIndex.js';
 import { createAiController } from '../ai/aiController.js';
 import { createFailTraceCollector } from './failTrace.js';
 import { makeL3Sandbox, makeFakeClockAndTimers } from './worldCheckL3Step2Heavy.js';
-import { createMockAiRig, pickFirstOptionFromPrompt, BANNED_PROMPT_RE } from './mockAiHelper.js';
+import { createMockAiRig, pickOptionByPreference, BANNED_PROMPT_RE } from './mockAiHelper.js';
 
 function countWorldFood(world, bots) {
   let total = 0;
@@ -47,12 +47,7 @@ export function checkL3GardenTwentyDaySurvival(options = {}) {
     bots: sList.map((b) => b.id),
     policy: (rec) => {
       if (rec.isTactical) {
-        const txt = rec.userPrompt;
-        if (txt.includes('EVENT: critical_need')) {
-          const opt = txt.includes('- indoor_consume:') ? 'indoor_consume' : (txt.includes('- go_outside_need:') ? 'go_outside_need' : pickFirstOptionFromPrompt(txt));
-          return JSON.stringify({ action: opt, target: '', note: 'address need' });
-        }
-        return JSON.stringify({ action: pickFirstOptionFromPrompt(txt), target: '', note: 'tactical' });
+        return JSON.stringify({ action: pickOptionByPreference(rec.userPrompt), target: '', note: 'tactical' });
       }
       return JSON.stringify({ plan: ['localWeapon', 'foodStock', 'gardenUpkeep'], note: 'arm and stock food' });
     },

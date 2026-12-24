@@ -160,6 +160,7 @@ function buildOptionsForContext(body, world, state, curTile, indoorsRec, zombies
   if (isNeedTrig) options.push({ id: 'go_outside_need', desc: 'seek food, water, or medicine from known places' });
   if (indoorsBldgId && (triggerKind === 'infected_or_injured' || Number(body.hp ?? 100) < 45 || Number(body.energy ?? 100) < 45)) options.push({ id: 'rest_indoors', desc: 'rest indoors to recover energy or HP' });
   options.push({ id: 'switch_project', desc: 'resume or change daily project (target: project id)' });
+  options.sort((a, b) => (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0)));
   return { options, otherBldgs };
 }
 

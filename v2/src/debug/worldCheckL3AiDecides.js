@@ -118,6 +118,8 @@ export function checkL3HonestSweptAndStumpMemory(options = {}) {
   return { pass, details: pass ? `${pharm.id} ${stats0.searched}/${stats0.total} not swept on cancel; infected recheck ok; tree->stump scan ok` : `cancel=${notMarkedOnCancel} med=${infectedRechecks} stump=${stumpOk}` };
 }
 
+const FORBIDDEN_PROMPT_RE = /\b(?:you should|should|must|urgent|critical|dangerous|important|hurry)\b/i;
+
 // === WC-L3-163: PROMPT FACT HONESTY & ZERO BANNED WORDS ===
 export function checkL3PromptFactsAndNeutrality(options = {}) {
   const sb = makeL3Sandbox(options, 1463);
@@ -142,13 +144,17 @@ export function checkL3PromptFactsAndNeutrality(options = {}) {
   const planPrompt = buildProjectPlanPrompt({ body: bot, world, clock, brainState: bs, config, bots: list }, null);
 
   const wordsTac = tacPrompt.split(/\s+/).filter(Boolean).length;
-  const hasFacts = tacPrompt.includes('SITUATION:') && tacPrompt.includes('THREATS: 3 total') && tacPrompt.includes('<=5m') && tacPrompt.includes('OPTIONS:') && tacPrompt.includes('searched');
-  const noBannedTac = !BANNED_PROMPT_RE.test(tacPrompt);
-  const noBannedPlan = !BANNED_PROMPT_RE.test(planPrompt);
+  const tacHeader = tacPrompt.split('\n').slice(0, 5).join('\n');
+  const hasGoalFacts = tacPrompt.includes('GOAL/STAKES:') && tacPrompt.includes('Day 30 06:00-08:00') && tacPrompt.includes('do not respawn') && tacPrompt.includes('antibiotics') && /\b\d+ days to helicopter\b/.test(tacHeader) && !/helipad|hospital/i.test(tacHeader);
+  const optIds = [...tacPrompt.slice(Math.max(0, tacPrompt.indexOf('OPTIONS:'))).matchAll(/\n-\s*([a-z_]+)\s*:/g)].map((m) => m[1]);
+  const optsAlpha = optIds.length >= 2 && optIds.every((id, i) => i === 0 || optIds[i - 1] <= id);
+  const hasFacts = hasGoalFacts && optsAlpha && tacPrompt.includes('SITUATION:') && tacPrompt.includes('THREATS: 3 total') && tacPrompt.includes('<=5m') && tacPrompt.includes('OPTIONS:') && tacPrompt.includes('searched');
+  const noBannedTac = !BANNED_PROMPT_RE.test(tacPrompt) && !FORBIDDEN_PROMPT_RE.test(tacPrompt);
+  const noBannedPlan = !BANNED_PROMPT_RE.test(planPrompt) && !FORBIDDEN_PROMPT_RE.test(planPrompt);
   const conciseTac = wordsTac > 40 && wordsTac < 320;
 
   const pass = Boolean(trigCap) && hasFacts && noBannedTac && noBannedPlan && conciseTac;
-  return { pass, details: pass ? `tactical prompt ${wordsTac}w with honest threats/exits/searched counts, 0 banned words on tactical+dawn` : `trig=${Boolean(trigCap)} facts=${hasFacts} banT=${noBannedTac} banP=${noBannedPlan} w=${wordsTac}` };
+  return { pass, details: pass ? `tactical prompt ${wordsTac}w with goal/stakes, alpha options, honest threats/exits/searched counts, 0 forbidden words` : `trig=${Boolean(trigCap)} goal=${hasGoalFacts} alpha=${optsAlpha} facts=${hasFacts} banT=${noBannedTac} banP=${noBannedPlan} w=${wordsTac}` };
 }
 
 // === WC-L3-164: EXECUTION FIDELITY (RECKLESS DEATH PASSES), HOLD, IN-FLIGHT, STALENESS & SNAPSHOT ===

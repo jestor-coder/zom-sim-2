@@ -1,4 +1,10 @@
-# Changelog — Zombie Sim v2 (`v2.L3.20.4`)
+# Changelog — Zombie Sim v2 (`v2.L3.20.5`)
+
+## v2.L3.20.5 — Tactical Goal/Stakes Facts, Alphabetical Options & Order-Independent Mock AI
+- **Tactical prompt goal/stakes facts (`src/ai/prompt.js`):** Added a declarative `GOAL/STAKES:` line inside `RULES:` in `buildTacticalPrompt` (Day 30 06:00-08:00 helicopter extraction, permanent death at HP 0 or infection 100%, antibiotics cure — zero hints/forbidden words, zero difficulty numbers, zero helipad name before Day 29) and appended `N days to helicopter` to `SITUATION:`.
+- **Neutral option ordering (`src/bots/aiDecision.js`):** Sorted `options` alphabetically by `id` right before returning from `buildOptionsForContext`, removing combat-first primacy bias.
+- **Order-independent mock AI & tests (`src/debug/mockAiHelper.js`, `src/debug/worldCheckL3GardenHeavy.js`, `src/debug/worldCheckL3AiDecides.js`):** Added stateless, prompt-ID-only `pickOptionByPreference` (`DEFAULT_TACTICAL_PREF`) as `createMockAiRig`'s tactical default and switched `WC-L3-55` (`checkL3GardenTwentyDaySurvival`) to it while keeping `pickFirstOptionFromPrompt`, `__isSyncDeferred`, and the `TOMORROW OPTIONS:` guard intact; tightened `WC-L3-163` (`checkL3PromptFactsAndNeutrality`) to verify the new goal/stakes facts, alphabetical `OPTIONS:` order, and the broader forbidden-word regex.
+- **Version:** synced to `v2.L3.20.5` in all 4 places (`src/version.js`, `data/settings.json`, `src/core/config.js`, `src/debug/worldCheck.js`). Kept all prior KEEP fixes including `v2.L3.20.4` (`WC-L3-36` `needsBrain.js`).
 
 ## v2.L3.20.4 — WC-L3-36 Fix: Hiding Bot Keeps Hide After Drinking Carried Bottle
 - **`src/bots/needsBrain.js`:** The `danger.ended` cleanup (moved before the indoor drink/eat early return in L3.20.3) no longer clears a Tier-1 hide goal when a hiding/sheltering bot is about to drink its carried bottle at critical thirst, so the bot drinks and stays hidden (WC-L3-36). Stale-T1 cleanup is otherwise unchanged.
