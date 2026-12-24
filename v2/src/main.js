@@ -42,6 +42,7 @@ import { createHighlights, setPickupHook, resolvePlaceName } from './record/high
 import { estimateApiSpendUsd, buildDiariesExportText, buildEpisodeScriptMarkdown, triggerTextDownload, createSessionClipVault } from './record/episodeExport.js';
 import { createAutoClipRecorder } from './record/autoClipRecorder.js';
 import { createManualBroadcastRecorder } from './record/broadcastCanvas.js';
+import { createRawRecordMirror } from './record/recordBubbleOverlay.js';
 import { createBotManager } from './bots/botManager.js';
 import { createZombieManager } from './zombies/zombieManager.js';
 import { createHud } from './ui/hud.js';
@@ -239,7 +240,8 @@ async function boot() {
     },
   });
   let hud = null;
-  const recorder = createRecorder(worldRenderer.domElement, hudRoot, { fps: 30, version: V2_VERSION, onStateChange: ({ recording }) => { if (hud) hud.setRecordingState(recording, recorder.getElapsedLabel()); } });
+  const rawMirror = createRawRecordMirror(worldRenderer.domElement);
+  const recorder = createRecorder(rawMirror.canvas, hudRoot, { fps: 30, version: V2_VERSION, onStateChange: ({ recording }) => { if (hud) hud.setRecordingState(recording, recorder.getElapsedLabel()); } });
 
   function syncAiHud() {
     if (!hud) return;
@@ -376,14 +378,16 @@ async function boot() {
     const activePlace = folBot ? resolvePlaceName(world, folBot.x, folBot.z) : '';
     syncCamButton(); hud.update(timeInfo, activePlace); if (strategyHud) strategyHud.update(timeInfo);
     const rawRecNow = recorder.isRecording() || Boolean(autoClip?.isRecordingRaw()) || Boolean(broadcastRec?.isRecordingRaw());
-    chatUi.update(rawDt, { bots: botManager.getBots(), camera: activeCam(), domElement: worldRenderer.domElement, show3dBubbles: rawRecNow });
+    chatUi.update(rawDt, { bots: botManager.getBots(), camera: activeCam(), domElement: worldRenderer.domElement, show3dBubbles: false }); // v2.L3.20.6: keep DOM bubbles on screen while recording; recordings get them from recordBubbleOverlay.js
     if (castStrip) castStrip.update(false, timeInfo.day);
     hud.updateOffscreenCast({ bots: botManager.getBots(), botLog: botManager.botLog, followedBotId: folBot?.id || null, visible: Boolean(folBot && botManager.isSpawned() && !isAnyCleanRec()) });
     if (socialSys && !storyCam.isEnabled()) socialSys.getSubsystems().drama.tickSpotlight({ nowMs: nowTs, followCam, isRecording: recorder.isRecording() });
     hud.setRecordingState(recorder.isRecording(), recorder.getElapsedLabel(), { isBroadcastRec: Boolean(broadcastRec?.isRecording()), bcElapsed: broadcastRec?.getElapsedLabel?.() || '00:00', isAutoRec: Boolean(autoClip?.getStatus?.()?.recording) });
     const sceneInfo = storyCam.getActiveSceneInfo(); if (storyOverlay) storyOverlay.update(rawDt, { storyOn: storyCam.isEnabled(), caption: storyCam.getCaptionState(), autoClipStatus: autoClip?.getStatus() });
     if (radioBannerTimer > 0) { radioBannerTimer -= rawDt; if (radioBannerTimer <= 0) activeRadioBanner = null; }
-    const bcFrameOpts = { config, timeInfo, bots: botManager.getBots(), botManager, socialSystem: socialSys, aiSettings: getAiSettings(config), followedBot: folBot, placeName: activePlace, activeSubtitle: chatUi.getActiveSubtitle(), radioBanner: activeRadioBanner, eventToast: cinemaHub?.getEventToast?.() || '' };
+    const bubbleOpts = { bubbles: chatUi.getActiveBubbles(), bots: botManager.getBots(), camera: activeCam(), viewW: worldRenderer.domElement.clientWidth, viewH: worldRenderer.domElement.clientHeight };
+    if (recorder.isRecording()) rawMirror.draw(bubbleOpts);
+    const bcFrameOpts = { ...bubbleOpts, config, timeInfo, bots: botManager.getBots(), botManager, socialSystem: socialSys, aiSettings: getAiSettings(config), followedBot: folBot, placeName: activePlace, activeSubtitle: chatUi.getActiveSubtitle(), radioBanner: activeRadioBanner, eventToast: cinemaHub?.getEventToast?.() || '' };
     if (broadcastRec?.isRecording()) broadcastRec.drawFrame(bcFrameOpts);
     if (autoClip && botManager.isSpawned()) autoClip.update(rawDt, { nowMs: nowTs, ...bcFrameOpts, isDialogueSpeaking: chatUi.hasActiveBubble(), ...sceneInfo, subjectTag: nameTag(sceneInfo.subjectTag) });
     if (fightCamDbg) fightCamDbg.update(storyCam.isEnabled() && fightCam ? fightCam.formatDebugText() : '');

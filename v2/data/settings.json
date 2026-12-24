@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.20.5",
+  "version": "v2.L3.20.6",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -3198,7 +3198,9 @@
     "enabledByDefault": false,
     "includeLoot": true,
     "fps": 30,
-    "videoBitsPerSecond": 3500000,
+    "videoBitsPerSecond": 10000000,
+    "recordMaxWidth": 1920,
+    "recordMaxHeight": 1080,
     "tailSec": 2.0,
     "deathTailSec": 3.0,
     "lootClipSec": 5.5,

@@ -1,4 +1,9 @@
-# Changelog — Zombie Sim v2 (`v2.L3.20.5`)
+# Changelog — Zombie Sim v2 (`v2.L3.20.6`)
+
+## v2.L3.20.6 — Recording: Overhead Chat Bubbles in Videos, Higher Quality & Frame Rate
+- **Overhead speech bubbles in recordings (`src/record/recordBubbleOverlay.js` NEW, `src/record/broadcastCanvas.js`, `src/ui/chatUi.js`, `src/main.js`):** The overhead chat/shout bubbles are HTML on top of the canvas, so no recording captured them. New `drawRecordBubbles` redraws each active bubble (same speaker name, text, colours, shout/spotlight style, projected position over its bot and the same `resolveBubblePositions` de-overlap) onto Broadcast Rec and Auto-Clip frames (broadcast and raw overlay modes). `● Raw 3D Rec` now records a mirror canvas (`createRawRecordMirror`) that copies the WebGL frame and adds the bubbles, so protected `recorder.js` is untouched. `chatUi.getActiveBubbles()` exposes the active bubbles; `main.js` passes `show3dBubbles: false` so the normal DOM bubbles stay on screen while recording instead of switching to the small 3D sprites.
+- **Recording quality & frame rate (`src/record/broadcastCanvas.js`, `src/record/autoClipRecorder.js`, `data/settings.json`, `src/core/config.js`):** Bitrate `3.5 Mbps` -> `10 Mbps`; recording resolution cap `1280x720` -> `1920x1080` (native canvas size up to that, no upscaling); frame-gap throttle loosened from ~31 ms to ~15.5 ms so frame timing jitter no longer drops recorded frames below 30 fps; fallback default fps in `config.js` `24` -> `30`.
+- **Version:** synced to `v2.L3.20.6` in all 4 places.
 
 ## v2.L3.20.5 — Tactical Goal/Stakes Facts, Alphabetical Options & Order-Independent Mock AI
 - **Tactical prompt goal/stakes facts (`src/ai/prompt.js`):** Added a declarative `GOAL/STAKES:` line inside `RULES:` in `buildTacticalPrompt` (Day 30 06:00-08:00 helicopter extraction, permanent death at HP 0 or infection 100%, antibiotics cure — zero hints/forbidden words, zero difficulty numbers, zero helipad name before Day 29) and appended `N days to helicopter` to `SITUATION:`.

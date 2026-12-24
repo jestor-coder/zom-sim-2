@@ -355,6 +355,7 @@ export function createChatUi(rootElement, { scene = null, socialSystem = null, i
 
   return {
     pushBubble, pushDiaryCard, update,
+    getActiveBubbles: () => [...activeBubbleByBot.entries()].map(([botId, cur]) => ({ botId, text: cur.rec?.text || '', kind: cur.rec?.kind || 'chat', spotlight: Boolean(cur.rec?.spotlight), name: cur.bInfo?.name || botId, color: cur.bInfo?.color || '#90cdf4' })),
     getActiveSubtitle: () => (activeSubtitle ? { ...activeSubtitle, pill: activeSubtitle.pill ? { ...activeSubtitle.pill } : null } : null),
     hasActiveBubble: () => [...activeBubbleByBot.values()].some((b) => b.rec?.kind !== 'shout') || [...queuesByBot.values()].some((q) => q.some((x) => x.kind !== 'shout')) || Boolean(activeSubtitle && activeSubtitle.speakerId !== 'radio'),
     togglePanel: () => { panel.hidden = !panel.hidden; if (!panel.hidden) renderFeedList(); return !panel.hidden; },

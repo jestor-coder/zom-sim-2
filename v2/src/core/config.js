@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.20.5',
+  version: 'v2.L3.20.6',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -174,7 +174,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     fight: { heightsM: [0.7, 1.3, 2.4], holdAfterRealSec: 2.0, indoorHeightM: 5.8, chaseEngageM: 14.0, orbitAmpRad: 0.14, orbitSpeedRad: 0.26 },
     storyShots: { twoShotHeightsM: [1.1, 1.55, 2.35], indoorHeightM: 5.8, nightOrbitRadiusM: 22.0, nightOrbitHeightM: 16.5, nightOrbitSpeedRad: 0.08, heliDistM: 15.5, heliHeightOffsetM: 6.5 },
   },
-  autoClip: { enabledByDefault: false, includeLoot: true, overlayMode: 'broadcast', fps: 24, videoBitsPerSecond: 3500000, tailSec: 2.0, deathTailSec: 3.0, lootClipSec: 5.5, waveHoldSec: 10.0, minValidChaseSec: 2.0, maxFightSec: 45, maxChatSec: 60, maxWaveSec: 30, maxHeliSec: 45, maxDeathSec: 15, broadcastSplitMin: 10 },
+  autoClip: { enabledByDefault: false, includeLoot: true, overlayMode: 'broadcast', fps: 30, videoBitsPerSecond: 10000000, recordMaxWidth: 1920, recordMaxHeight: 1080, tailSec: 2.0, deathTailSec: 3.0, lootClipSec: 5.5, waveHoldSec: 10.0, minValidChaseSec: 2.0, maxFightSec: 45, maxChatSec: 60, maxWaveSec: 30, maxHeliSec: 45, maxDeathSec: 15, broadcastSplitMin: 10 },
   cinema: { sfxEnabled: true, sfxVolume: 0.45, slowMoEnabled: true, slowMoScale: 0.35, slowMoSec: 1.25 },
   graphics: { defaultQuality: 'high', shadowMapSize: 1536, shadowFrustumM: 46, exposure: 1.06, fogDensity: 0.0042, grassTuftMax: 900, shrubMax: 110 },
   highlights: { maxEntries: 300, mergeWindowGameSec: 300, lootMinValue: 2 },

@@ -33,7 +33,7 @@ export function resolveAutoClipConfig(config = null) {
     includeLoot: a.includeLoot !== false,
     overlayMode: a.overlayMode === 'raw' ? 'raw' : 'broadcast',
     fps: Math.max(24, Math.min(60, Math.floor(Number(a.fps ?? 30)))),
-    videoBitsPerSecond: Math.max(1500000, Number(a.videoBitsPerSecond ?? 3500000)),
+    videoBitsPerSecond: Math.max(1500000, Number(a.videoBitsPerSecond ?? 10000000)),
     tailSec: Math.max(1.0, Number(a.tailSec ?? 2.0)),
     deathTailSec: Math.max(1.5, Number(a.deathTailSec ?? 3.0)),
     lootClipSec: Math.max(3.0, Number(a.lootClipSec ?? 5.5)),
@@ -233,7 +233,8 @@ export function createAutoClipRecorder(sourceCanvas, { config = null, isManualRe
     if (!sourceCanvas || typeof document === 'undefined') return null;
     if (!compCanvas) { compCanvas = document.createElement('canvas'); compCtx = compCanvas.getContext('2d'); }
     const rawW = Math.max(320, sourceCanvas.width || 640), rawH = Math.max(180, sourceCanvas.height || 360);
-    const sc = Math.min(1, 1280 / rawW, 720 / rawH);
+    const maxW = Math.max(640, Number(config?.autoClip?.recordMaxWidth ?? 1920)), maxH = Math.max(360, Number(config?.autoClip?.recordMaxHeight ?? 1080));
+    const sc = Math.min(1, maxW / rawW, maxH / rawH);
     const w = Math.max(320, Math.round((rawW * sc) / 2) * 2), h = Math.max(180, Math.round((rawH * sc) / 2) * 2);
     if (compCanvas.width !== w || compCanvas.height !== h) { compCanvas.width = w; compCanvas.height = h; }
     if (!stream && typeof compCanvas.captureStream === 'function') stream = compCanvas.captureStream(cfg.fps);
@@ -247,7 +248,7 @@ export function createAutoClipRecorder(sourceCanvas, { config = null, isManualRe
   function drawComposite(rawDt, opts = {}) {
     if (capTimer > 0) capTimer = Math.max(0, capTimer - rawDt);
     if (!activeRec || activeRec.state !== 'recording') return;
-    const tNow = performance.now(); if ((tNow - lastDrawMs) < frameGapMs) return; lastDrawMs = tNow;
+    const tNow = performance.now(); if ((tNow - lastDrawMs) < frameGapMs * 0.5) return; lastDrawMs = tNow;
     if (!ensureComposite() || !compCtx) return;
     const toast = opts.eventToast || (capTimer > 0 ? (capSub ? `${capTitle} · ${capSub}` : capTitle) : '');
     drawBroadcastFrame(compCtx, sourceCanvas, { ...opts, eventToast: toast, config, overlayMode });

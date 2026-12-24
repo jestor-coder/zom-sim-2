@@ -10,6 +10,7 @@
 import { redact } from '../ai/aiStats.js';
 import { computeHordeCountdown, buildCastStripRows, buildSingleBotMonitorData } from '../ui/castStrip.js';
 import { fixRecordedVideoBlob } from './videoFixer.js';
+import { drawRecordBubbles } from './recordBubbleOverlay.js';
 
 function roundRectFill(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -33,6 +34,7 @@ export function drawBroadcastFrame(ctx, sourceCanvas, {
   if (!ctx || !sourceCanvas) return;
   const w = ctx.canvas.width, h = ctx.canvas.height;
   ctx.drawImage(sourceCanvas, 0, 0, w, h);
+  drawRecordBubbles(ctx, arguments[2] || {}); // overhead chat bubbles (HTML, not in the WebGL canvas)
   if (overlayMode === 'raw') return;
 
   const sc = Math.max(0.75, Math.min(1.45, h / 540));
@@ -207,7 +209,7 @@ function pickMime(hasAudio = false) {
 export function createManualBroadcastRecorder(sourceCanvas, { config = null, getAudioTrack = null, onClipSaved = null, onFinalizingChange = null, onStateChange = null, onToast = null, getTimeInfo = null } = {}) {
   const fps = Math.max(24, Math.min(60, Math.floor(Number(config?.autoClip?.fps ?? 30))));
   const frameGapMs = Math.max(14, Math.floor(1000 / fps) - 2);
-  const bps = Math.max(2500000, Number(config?.autoClip?.videoBitsPerSecond ?? 4200000));
+  const bps = Math.max(2500000, Number(config?.autoClip?.videoBitsPerSecond ?? 10000000));
   let compCanvas = null, compCtx = null, stream = null, rec = null, chunks = [], startMs = 0, lastDrawMs = 0, metaTime = null, overlayMode = 'broadcast';
   let splitTimer = null, splitting = false; // auto-split: save a part every N min so a crash never loses the whole run
 
@@ -215,7 +217,8 @@ export function createManualBroadcastRecorder(sourceCanvas, { config = null, get
     if (!sourceCanvas || typeof document === 'undefined') return null;
     if (!compCanvas) { compCanvas = document.createElement('canvas'); compCtx = compCanvas.getContext('2d'); }
     const rawW = Math.max(320, sourceCanvas.width || 640), rawH = Math.max(180, sourceCanvas.height || 360);
-    const sc = Math.min(1, 1280 / rawW, 720 / rawH);
+    const maxW = Math.max(640, Number(config?.autoClip?.recordMaxWidth ?? 1920)), maxH = Math.max(360, Number(config?.autoClip?.recordMaxHeight ?? 1080));
+    const sc = Math.min(1, maxW / rawW, maxH / rawH);
     const w = Math.max(320, Math.round((rawW * sc) / 2) * 2), h = Math.max(180, Math.round((rawH * sc) / 2) * 2);
     if (compCanvas.width !== w || compCanvas.height !== h) { compCanvas.width = w; compCanvas.height = h; }
     if (!stream && typeof compCanvas.captureStream === 'function') stream = compCanvas.captureStream(fps);
@@ -288,7 +291,7 @@ export function createManualBroadcastRecorder(sourceCanvas, { config = null, get
       const s = Math.max(0, Math.floor((performance.now() - startMs) / 1000));
       return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
     },
-    drawFrame: (opts = {}) => { if (!rec || rec.state !== 'recording') return; const t = performance.now(); if ((t - lastDrawMs) < frameGapMs) return; lastDrawMs = t; if (ensureStream() && compCtx) drawBroadcastFrame(compCtx, sourceCanvas, { config, ...opts, overlayMode }); },
+    drawFrame: (opts = {}) => { if (!rec || rec.state !== 'recording') return; const t = performance.now(); if ((t - lastDrawMs) < frameGapMs * 0.5) return; lastDrawMs = t; if (ensureStream() && compCtx) drawBroadcastFrame(compCtx, sourceCanvas, { config, ...opts, overlayMode }); },
     dispose: () => stop(),
   };
 }
