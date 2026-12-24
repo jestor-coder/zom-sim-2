@@ -44,6 +44,7 @@ export function checkL3RealBitesVsPassiveDrain(options = {}) {
   const passiveNotThreat = !isRealThreat(bot, { prevHp: hpBefore, stepGameSec: 18, justBitten: false, zombies: [] }, config).hit;
   const passiveNoChatBreak = !wouldPickCriticalTier(bot, world, brain.serialize(), { config, gameTimeSec: 118, startHp: hpBefore, biteSeqAtStart: 0, heldGameSec: 18, zombies: [] }).break || (bot.hunger <= 10 || bot.thirst <= 10);
   // Check chatLock damage rule: fever drain never causes T1:flee damage break, and small passive-scale HP drop (<1.0) when healthy does not break chat
+  bot.memory.update(zNear.id, null);
   bot.hunger = 90; bot.thirst = 90;
   const feverHp0 = bot.hp; bot.hp = feverHp0 - 0.015;
   const fevRes = wouldPickCriticalTier(bot, world, brain.serialize(), { config, gameTimeSec: 136, startHp: feverHp0, biteSeqAtStart: 0, heldGameSec: 18, zombies: [] });
@@ -173,6 +174,7 @@ export function checkL3AiExecutionAndHold(options = {}) {
   const rig = createMockAiRig({ bots: ['bot1'], policy: () => '{"action":"stand_fight","target":"","note":"stand ground unarmed"}' });
   const ctrl = createAiController({ config, getSettings: rig.getSettings, fetchImpl: rig.fetchImpl, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
   clock.setTime({ day: 1, hour: 10, minute: 0 });
+  bots.setElapsedGameSec(100);
   ctrl.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 100, zombies: [z1, z2] });
   const comm1 = br.getAiCommitment();
   br.tick(bot, world, 0.05, { rng: sb.rng, botLog: bots.botLog, config, gameTimeSec: 118, gameSec: 18, zombies: [z1, z2] });
@@ -203,6 +205,8 @@ export function checkL3AiExecutionAndHold(options = {}) {
   bot.hp = 80; bot.dead = false;
   br.restore({ ...br.serialize(), aiCommitment: null, aiTriggerCooldowns: {} });
   fc.advance(5000);
+  bots.setElapsedGameSec(900);
+  bot.memory.update(z1.id, { x: z1.x, z: z1.z }, 900); bot.memory.update(z2.id, { x: z2.x, z: z2.z }, 900);
   ctrl2.update({ bots: list, botManager: bots, world, clock, gameTimeSec: 900, zombies: [z1, z2] });
   const inFlightPending = br.getAiPendingTactical() !== null;
   // Threat clears before reply arrives -> staleness check discards reply

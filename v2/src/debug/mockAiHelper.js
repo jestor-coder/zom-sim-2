@@ -7,6 +7,7 @@ export const BANNED_PROMPT_RE = /\b(?:you should|should|must|urgent)\b/i;
 
 function syncThen(value) {
   return {
+    __isSyncDeferred: true,
     then(onFulfilled) {
       const next = typeof onFulfilled === 'function' ? onFulfilled(value) : value;
       return next && typeof next.then === 'function' ? next : syncThen(next);
@@ -39,7 +40,7 @@ export function createMockAiRig({
     const msgs = Array.isArray(parsed.messages) ? parsed.messages : [];
     const systemPrompt = String(msgs[0]?.content || '');
     const userPrompt = String(msgs[1]?.content || '');
-    const isTactical = userPrompt.includes('OPTIONS:');
+    const isTactical = userPrompt.includes('OPTIONS:') && !userPrompt.includes('TOMORROW OPTIONS:');
     const botMatch = userPrompt.match(/(?:SITUATION:\s*(bot\d+)|bot=(bot\d+))/);
     const botId = botMatch ? (botMatch[1] || botMatch[2]) : 'bot1';
     prompts.push({ botId, isTactical, systemPrompt, userPrompt });
@@ -72,6 +73,7 @@ export function createTestSyncDeferred() {
   let val = null;
   const cbs = [];
   const p = {
+    __isSyncDeferred: true,
     then(fn) {
       if (settled) { const out = fn(val); return out && typeof out.then === 'function' ? out : syncThen(out); }
       cbs.push(fn);

@@ -218,7 +218,7 @@ export function createNeedsBrain(botIndex = 0) {
     const indoorsBldgId = indoorsRec?.obj?.id || null;
     if (!state.aiPendingTactical && (!state.aiCommitment || state.aiCommitment.action === 'indoor_consume')) {
       if (tryCriticalBottleDrink(state, body, world, cfg, botLog, config, ctx.zombies, { drinkFn: drink, onDrank: () => finishNeedCommitIfSatisfied(state, body, world, botLog, config) }) && (state.step === 'hiding' || state.step === 'sheltering')) return;
-      if ((state.step === 'hiding' || state.step === 'sheltering' || (indoorsBldgId && (body.thirst <= cfg.criticalAt || body.hunger <= cfg.criticalAt))) && tryShelterIndoorConsume(state, body, world, cur, indoorsBldgId, cfg, botLog, config)) return;
+      if ((state.step === 'hiding' || state.step === 'sheltering' || (indoorsBldgId && (body.thirst <= cfg.criticalAt || body.hunger <= cfg.criticalAt))) && tryShelterIndoorConsume(state, body, world, cur, indoorsBldgId, cfg, botLog, config)) { if (state.aiCommitment) checkAiCommitmentExit(state, body, world, cur, null, state.gameTimeSec, config, ctx.zombies); return; }
     }
     // === N1: SINGLE DANGER MODEL + NEED COMMIT ===
     const indoorsClosed = isIndoorsDoorClosed(world, indoorsRec);
