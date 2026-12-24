@@ -226,7 +226,8 @@ export function createNeedsBrain(botIndex = 0) {
     if (danger.ended) {
       if (danger.staleStop && state.step === 'moving' && (state.fleeSameTileRealSec >= 1.5 || state.sameTileGameSec >= 900)) { const aOpts = { config, botLog, botId: body.id, world }; if (state.goal?.doorId) avoid(state, state.goal.doorId, 'timeout', state.gameTimeSec, aOpts); if (state.goal?.targetId) avoid(state, state.goal.targetId, 'timeout', state.gameTimeSec, aOpts); }
       if (state.aiCommitment && (state.aiCommitment.action === 'stay_hidden' || state.aiCommitment.action === 'flee_away')) checkAiCommitmentExit(state, body, world, cur, danger, state.gameTimeSec, config, ctx.zombies);
-      if (inferGoalTier(state.goal) === 1 && (!state.aiPendingTactical || danger.staleStop)) clearGoal(body);
+      const keepHideForDrink = (state.step === 'hiding' || state.step === 'sheltering') && !state.aiPendingTactical && (!state.aiCommitment || state.aiCommitment.action === 'indoor_consume') && body.thirst <= cfg.criticalAt && body.hasItem('water_bottle', 1);
+      if (inferGoalTier(state.goal) === 1 && (!state.aiPendingTactical || danger.staleStop) && !keepHideForDrink) clearGoal(body);
     }
     if (!state.aiPendingTactical && (!state.aiCommitment || state.aiCommitment.action === 'indoor_consume')) {
       if (tryCriticalBottleDrink(state, body, world, cfg, botLog, config, ctx.zombies, { drinkFn: drink, onDrank: () => finishNeedCommitIfSatisfied(state, body, world, botLog, config) }) && (state.step === 'hiding' || state.step === 'sheltering')) { if (state.aiCommitment) checkAiCommitmentExit(state, body, world, cur, danger, state.gameTimeSec, config, ctx.zombies); return; }

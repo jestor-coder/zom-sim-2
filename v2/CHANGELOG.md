@@ -1,4 +1,8 @@
-# Changelog — Zombie Sim v2 (`v2.L3.20.3`)
+# Changelog — Zombie Sim v2 (`v2.L3.20.4`)
+
+## v2.L3.20.4 — WC-L3-36 Fix: Hiding Bot Keeps Hide After Drinking Carried Bottle
+- **`src/bots/needsBrain.js`:** The `danger.ended` cleanup (moved before the indoor drink/eat early return in L3.20.3) no longer clears a Tier-1 hide goal when a hiding/sheltering bot is about to drink its carried bottle at critical thirst, so the bot drinks and stays hidden (WC-L3-36). Stale-T1 cleanup is otherwise unchanged.
+- **Version:** synced to `v2.L3.20.4` in all 4 places.
 
 ## v2.L3.20.3 — Honest Food & Swept Facts, Critical-Need AI Trigger, Stale-T1 & Fence-Pin Engine Fixes
 - **Facts (`src/ai/prompt.js`, `src/bots/memory.js`, `src/bots/lookAround.js`):** Added factual per-bot food summary (`food known: <place>(xN) <dist>m` + unswept `food places: ...`) from the bot's own memory to `buildWhereThingsAre` and `buildTacticalPrompt` (`KNOWN FOOD:`, zero banned words); pinned searched containers and non-empty food/water/medicine containers in `memory.prune` so facts do not expire after 48h; made `getBuildingSearchStats` count only `mem.searched` (dropping temporary `sweep.searchedIds`) so failed containers never fake `swept`.
