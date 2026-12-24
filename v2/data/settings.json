@@ -3197,7 +3197,8 @@
     "maxWaveSec": 30,
     "maxHeliSec": 45,
     "maxDeathSec": 15,
-    "overlayMode": "broadcast"
+    "overlayMode": "broadcast",
+    "broadcastSplitMin": 10
   },
   "cinema": {
     "sfxEnabled": true,

@@ -204,11 +204,12 @@ function pickMime(hasAudio = false) {
 }
 
 // === MANUAL 🔴 BROADCAST REC RECORDER (uses shared broadcast compositor, untouched recorder.js) ===
-export function createManualBroadcastRecorder(sourceCanvas, { config = null, getAudioTrack = null, onClipSaved = null, onFinalizingChange = null, onStateChange = null, onToast = null } = {}) {
+export function createManualBroadcastRecorder(sourceCanvas, { config = null, getAudioTrack = null, onClipSaved = null, onFinalizingChange = null, onStateChange = null, onToast = null, getTimeInfo = null } = {}) {
   const fps = Math.max(24, Math.min(60, Math.floor(Number(config?.autoClip?.fps ?? 30))));
   const frameGapMs = Math.max(14, Math.floor(1000 / fps) - 2);
   const bps = Math.max(2500000, Number(config?.autoClip?.videoBitsPerSecond ?? 4200000));
   let compCanvas = null, compCtx = null, stream = null, rec = null, chunks = [], startMs = 0, lastDrawMs = 0, metaTime = null, overlayMode = 'broadcast';
+  let splitTimer = null, splitting = false; // auto-split: save a part every N min so a crash never loses the whole run
 
   function ensureStream() {
     if (!sourceCanvas || typeof document === 'undefined') return null;
@@ -232,14 +233,16 @@ export function createManualBroadcastRecorder(sourceCanvas, { config = null, get
     const mime = pickMime(hasAudio);
     if (mime === null || !strm) { if (onToast) onToast('Broadcast recording not supported in this browser.'); return false; }
     try {
-      chunks = []; startMs = performance.now(); metaTime = timeInfo || { day: 1, hour: 8, minute: 0 };
+      const myChunks = []; chunks = myChunks; startMs = performance.now(); metaTime = timeInfo || { day: 1, hour: 8, minute: 0 };
       const mr = mime ? new MediaRecorder(strm, { mimeType: mime, videoBitsPerSecond: bps }) : new MediaRecorder(strm);
       rec = mr;
-      mr.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+      mr.ondataavailable = (e) => { if (e.data && e.data.size > 0) myChunks.push(e.data); };
       mr.onerror = () => { chunks = []; rec = null; if (onFinalizingChange) onFinalizingChange(-1); if (onStateChange) onStateChange(false); };
       mr.onstop = async () => {
-        const copy = chunks.slice(), tInfo = metaTime, elapsedMs = Math.max(500, performance.now() - startMs), durSec = Math.max(1, Math.round(elapsedMs / 1000));
-        chunks = []; rec = null;
+        const partStartMs = mr._startMs || startMs, tInfo = mr._meta || metaTime;
+        const copy = myChunks.slice(), elapsedMs = Math.max(500, performance.now() - partStartMs), durSec = Math.max(1, Math.round(elapsedMs / 1000));
+        if (rec === mr) { chunks = []; rec = null; }
+        const wasSplit = mr._split === true;
         if (copy.length && typeof document !== 'undefined') {
           const rawBlob = new Blob(copy, { type: mime || 'video/webm' });
           const fixed = await fixRecordedVideoBlob(rawBlob, elapsedMs, mime || rawBlob.type);
@@ -253,17 +256,24 @@ export function createManualBroadcastRecorder(sourceCanvas, { config = null, get
           setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* ignore */ } }, 15000);
           if (onToast) onToast(`🔴 Saved ${fname} (${durSec}s${fixed.fixed ? ', seekable' : ''})`);
         }
+        if (wasSplit) return;
         if (onFinalizingChange) onFinalizingChange(-1);
         if (onStateChange) onStateChange(false);
       };
+      mr._startMs = startMs; mr._meta = metaTime;
       mr.start(1000);
       if (onStateChange) onStateChange(true);
-      if (onToast) onToast('🔴 Broadcast Recording started (stats & chat included)');
+      if (onToast) onToast(splitting ? '🔴 Next part recording' : '🔴 Broadcast Recording started (stats & chat included)');
+      splitting = false;
+      const splitMin = Number(config?.autoClip?.broadcastSplitMin ?? 10);
+      if (splitTimer) clearTimeout(splitTimer);
+      splitTimer = splitMin > 0 ? setTimeout(() => { if (rec === mr && mr.state === 'recording') { mr._split = true; splitting = true; try { mr.stop(); } catch { /* ignore */ } rec = null; if (!start(typeof getTimeInfo === 'function' ? getTimeInfo() : metaTime) && onStateChange) onStateChange(false); } }, splitMin * 60000) : null;
       return true;
     } catch { rec = null; return false; }
   }
 
   function stop() {
+    if (splitTimer) { clearTimeout(splitTimer); splitTimer = null; }
     if (rec && rec.state === 'recording') { if (onFinalizingChange) onFinalizingChange(1); try { rec.stop(); } catch { rec = null; if (onFinalizingChange) onFinalizingChange(-1); } }
   }
 
