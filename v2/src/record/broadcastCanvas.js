@@ -34,8 +34,10 @@ export function drawBroadcastFrame(ctx, sourceCanvas, {
   if (!ctx || !sourceCanvas) return;
   const w = ctx.canvas.width, h = ctx.canvas.height;
   ctx.drawImage(sourceCanvas, 0, 0, w, h);
-  drawRecordBubbles(ctx, arguments[2] || {}); // overhead chat bubbles (HTML, not in the WebGL canvas)
-  if (overlayMode === 'raw') return;
+  const bOpts = arguments[2] || {};
+  const drawBubblesLast = (obs) => { const k = ctx.canvas.width / (bOpts.viewW || ctx.canvas.width); drawRecordBubbles(ctx, { ...bOpts, hudObstacles: obs.map((o) => ({ x: o[0] / k, y: o[1] / k, w: o[2] / k, h: o[3] / k })) }); };
+  if (overlayMode === 'raw') { drawBubblesLast([]); return; }
+  const obs = []; // overlay rects (canvas px) that bubbles must avoid
 
   const sc = Math.max(0.75, Math.min(1.45, h / 540));
   const pad = Math.round(14 * sc);
@@ -59,6 +61,7 @@ export function drawBroadcastFrame(ctx, sourceCanvas, {
 
   ctx.fillStyle = 'rgba(10,15,24,0.84)';
   roundRectFill(ctx, pad, pad, topW, topH, Math.round(9 * sc));
+  obs.push([pad, pad, topW, topH]);
   ctx.fillStyle = '#fc8181';
   ctx.beginPath(); ctx.arc(pad + Math.round(14 * sc), pad + topH * 0.5, Math.round(4.5 * sc), 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#f7fafc'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
@@ -84,6 +87,7 @@ export function drawBroadcastFrame(ctx, sourceCanvas, {
       const ow = Math.round(ctx.measureText(lbl).width + 26 * sc);
       ctx.fillStyle = 'rgba(10,15,24,0.78)';
       roundRectFill(ctx, pad, oy, ow, oH, Math.round(10 * sc));
+      obs.push([pad, oy, ow, oH]);
       ctx.fillStyle = r.status === 'dead' ? '#fc8181' : r.color;
       ctx.beginPath(); ctx.arc(pad + Math.round(10 * sc), oy + oH * 0.5, Math.round(3.8 * sc), 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = r.status === 'dead' ? '#a0aec0' : '#edf2f7';
@@ -102,6 +106,7 @@ export function drawBroadcastFrame(ctx, sourceCanvas, {
       const mx = pad, my = h - pad - mh;
       monRightX = mx + mw + Math.round(12 * sc);
       ctx.fillStyle = 'rgba(10,15,24,0.88)'; roundRectFill(ctx, mx, my, mw, mh, Math.round(10 * sc));
+      obs.push([mx, my, mw, mh]);
       ctx.fillStyle = sd.color; ctx.fillRect(mx, my + Math.round(6 * sc), Math.round(4 * sc), mh - Math.round(12 * sc));
 
       ctx.font = `900 ${Math.round(13.5 * sc)}px ${fontBase}`; ctx.fillStyle = sd.color; ctx.textBaseline = 'top';
@@ -140,6 +145,7 @@ export function drawBroadcastFrame(ctx, sourceCanvas, {
     const mx = pad, my = h - pad - mh;
     monRightX = mx + mw + Math.round(12 * sc);
     ctx.fillStyle = 'rgba(10,15,24,0.84)'; roundRectFill(ctx, mx, my, mw, mh, Math.round(10 * sc));
+    obs.push([mx, my, mw, mh]);
     castRows.forEach((r, idx) => {
       const ry = my + Math.round(6 * sc) + idx * rowH;
       ctx.fillStyle = r.color; ctx.fillRect(mx + Math.round(6 * sc), ry + Math.round(4 * sc), Math.round(3.5 * sc), rowH - Math.round(8 * sc));
@@ -160,6 +166,7 @@ export function drawBroadcastFrame(ctx, sourceCanvas, {
     const rW = Math.min(w - pad * 2, Math.round(470 * sc)), rX = Math.round((w - rW) * 0.5), rY = pad + topH + Math.round(8 * sc);
     const rH = Math.round(48 * sc);
     ctx.fillStyle = 'rgba(12,16,24,0.92)'; roundRectFill(ctx, rX, rY, rW, rH, Math.round(9 * sc));
+    obs.push([rX, rY, rW, rH]);
     ctx.fillStyle = '#f6e05e'; ctx.fillRect(rX, rY + Math.round(4 * sc), Math.round(5 * sc), rH - Math.round(8 * sc));
     ctx.font = `900 ${Math.round(10 * sc)}px ${fontBase}`; ctx.fillStyle = '#f6e05e'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.fillText(`📻 ${String(radioBanner.title || 'EMERGENCY RADIO').toUpperCase()}`, rX + Math.round(12 * sc), rY + Math.round(7 * sc), rW - Math.round(20 * sc));
@@ -177,6 +184,7 @@ export function drawBroadcastFrame(ctx, sourceCanvas, {
     const bh = Math.round(tFs + mFs + 22 * sc);
     const bx = Math.max(monRightX, Math.round((w - bw) * 0.5)), by = h - pad - bh;
     ctx.fillStyle = 'rgba(8,12,20,0.9)'; roundRectFill(ctx, bx, by, bw, bh, Math.round(9 * sc));
+    obs.push([bx, by, bw, bh]);
     ctx.fillStyle = activeSubtitle.color || '#90cdf4'; ctx.fillRect(bx, by + Math.round(4 * sc), Math.round(4.5 * sc), bh - Math.round(8 * sc));
     ctx.font = `800 ${tFs}px ${fontBase}`; ctx.fillStyle = activeSubtitle.color || '#90cdf4'; ctx.textBaseline = 'top';
     ctx.fillText(`${sTitle.toUpperCase()}${activeSubtitle.pill ? `  [${activeSubtitle.pill.text}]` : ''}`, bx + Math.round(12 * sc), by + Math.round(7 * sc), bw - Math.round(20 * sc));
@@ -189,10 +197,12 @@ export function drawBroadcastFrame(ctx, sourceCanvas, {
     const ew = Math.min(w - monRightX - pad, Math.round(ctx.measureText(eventToast).width + 26 * sc));
     const eh = Math.round(30 * sc), ex = w - pad - ew, ey = h - pad - eh;
     ctx.fillStyle = 'rgba(10,15,24,0.86)'; roundRectFill(ctx, ex, ey, ew, eh, Math.round(9 * sc));
+    obs.push([ex, ey, ew, eh]);
     ctx.fillStyle = '#fefcbf'; ctx.textBaseline = 'middle';
     ctx.fillText(eventToast, ex + Math.round(13 * sc), ey + eh * 0.5, ew - Math.round(20 * sc));
   }
   ctx.restore();
+  drawBubblesLast(obs); // overhead chat bubbles on top, avoiding the broadcast overlay boxes
 }
 
 function pickMime(hasAudio = false) {

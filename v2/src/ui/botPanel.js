@@ -27,7 +27,7 @@ function ensureStyles() {
   const style = document.createElement('style');
   style.id = 'v2-bot-panel-style';
   style.textContent = [
-    '.bot-panel{position:fixed;right:10px;bottom:10px;z-index:15;pointer-events:auto;width:min(340px,calc(100vw - 20px));max-height:50vh;overflow-y:auto;padding:8px 10px;border-radius:10px;background:rgba(12,18,26,0.88);border:1px solid rgba(255,255,255,0.16);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);font-size:11.5px;color:#edf2f7;box-shadow:0 4px 16px rgba(0,0,0,0.45);}',
+    '.bot-panel{position:fixed;right:10px;top:128px;bottom:auto;z-index:15;pointer-events:auto;width:min(340px,calc(100vw - 20px));max-height:50vh;overflow-y:auto;padding:8px 10px;border-radius:10px;background:rgba(12,18,26,0.88);border:1px solid rgba(255,255,255,0.16);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);font-size:11.5px;color:#edf2f7;box-shadow:0 4px 16px rgba(0,0,0,0.45);}',
     '.bot-panel[hidden]{display:none;}',
     '.bot-panel.is-collapsed .bot-panel-body{display:none;}',
     '.bot-head{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;}',

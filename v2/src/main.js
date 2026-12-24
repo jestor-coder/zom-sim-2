@@ -384,7 +384,7 @@ async function boot() {
     if (socialSys && !storyCam.isEnabled()) socialSys.getSubsystems().drama.tickSpotlight({ nowMs: nowTs, followCam, isRecording: recorder.isRecording() });
     hud.setRecordingState(recorder.isRecording(), recorder.getElapsedLabel(), { isBroadcastRec: Boolean(broadcastRec?.isRecording()), bcElapsed: broadcastRec?.getElapsedLabel?.() || '00:00', isAutoRec: Boolean(autoClip?.getStatus?.()?.recording) });
     const sceneInfo = storyCam.getActiveSceneInfo(); if (storyOverlay) storyOverlay.update(rawDt, { storyOn: storyCam.isEnabled(), caption: storyCam.getCaptionState(), autoClipStatus: autoClip?.getStatus() });
-    if (radioBannerTimer > 0) { radioBannerTimer -= rawDt; if (radioBannerTimer <= 0) activeRadioBanner = null; }
+    if (radioBannerTimer > 0) { radioBannerTimer -= Math.min(rawDt, 0.1); if (radioBannerTimer <= 0) activeRadioBanner = null; }
     const bubbleOpts = { bubbles: chatUi.getActiveBubbles(), bots: botManager.getBots(), camera: activeCam(), viewW: worldRenderer.domElement.clientWidth, viewH: worldRenderer.domElement.clientHeight };
     if (recorder.isRecording()) rawMirror.draw(bubbleOpts);
     const bcFrameOpts = { ...bubbleOpts, config, timeInfo, bots: botManager.getBots(), botManager, socialSystem: socialSys, aiSettings: getAiSettings(config), followedBot: folBot, placeName: activePlace, activeSubtitle: chatUi.getActiveSubtitle(), radioBanner: activeRadioBanner, eventToast: cinemaHub?.getEventToast?.() || '' };

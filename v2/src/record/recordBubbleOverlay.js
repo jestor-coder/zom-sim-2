@@ -71,8 +71,54 @@ function roundRectPath(ctx, x, y, w, h, r) {
   if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
 }
 
+// v2.L3.20.7: push bubbles off HUD panels/banners (obstacles = [{x, y, w, h}] in the same px space).
+function avoidPass(placed, obstacles, { viewportW = 800, viewportH = 400, topSafe = 66, bottomSafe = 76, gap = 8 } = {}) {
+  if (!Array.isArray(obstacles) || !obstacles.length) return placed;
+  const rectOf = (p, cx = p.cx, bottom = p.bottom) => ({ l: cx - p.w / 2, t: bottom - p.h, r: cx + p.w / 2, b: bottom });
+  const hits = (a, o, g) => a.l < o.x + o.w + g && a.r > o.x - g && a.t < o.y + o.h + g && a.b > o.y - g;
+  const hitsObs = (a) => obstacles.some((o) => hits(a, o, 2));
+  const hitsBubbles = (cur, rc) => placed.some((p) => p !== cur && hits(rc, { x: p.cx - p.w / 2, y: p.bottom - p.h, w: p.w, h: p.h }, gap - 2));
+  for (let pass = 0; pass < 3; pass += 1) {
+    let movedAny = false;
+    for (const cur of placed) {
+      if (!hitsObs(rectOf(cur))) continue;
+      const cands = [];
+      for (const o of obstacles) {
+        cands.push([cur.cx, o.y - gap]);
+        cands.push([cur.cx, o.y + o.h + gap + cur.h]);
+        cands.push([o.x - gap - cur.w / 2, cur.bottom]);
+        cands.push([o.x + o.w + gap + cur.w / 2, cur.bottom]);
+      }
+      // Fallback grid: nearest free spot anywhere in the safe area
+      for (let y = topSafe + cur.h; y <= viewportH - bottomSafe; y += 12) for (let x = cur.w / 2 + 10; x <= viewportW - cur.w / 2 - 10; x += 16) cands.push([x, y]);
+      let best = null, bestD = Infinity;
+      for (const [cx0, b0] of cands) {
+        const cx = Math.max(cur.w / 2 + 10, Math.min(viewportW - cur.w / 2 - 10, cx0));
+        const bottom = Math.max(topSafe + cur.h, Math.min(viewportH - bottomSafe, b0));
+        const rc = rectOf(cur, cx, bottom);
+        if (hitsObs(rc) || hitsBubbles(cur, rc)) continue;
+        const d = Math.hypot(cx - cur.cx, bottom - cur.bottom);
+        if (d < bestD) { bestD = d; best = { cx, bottom }; }
+      }
+      if (best) { cur.cx = best.cx; cur.bottom = best.bottom; movedAny = true; }
+    }
+    if (!movedAny) break;
+  }
+  return placed;
+}
+
+// v2.L3.20.7: first avoid every HUD rect; if a bubble still sits on a key one (radio banner, subtitle,
+// top pills), retry against only those key rects, so on small screens bubbles may sit over debug panels
+// (bubbles are drawn on top) instead of covering the radio banner.
+function avoidHudRects(placed, obstacles, lay = {}) {
+  avoidPass(placed, obstacles, lay);
+  const hard = (obstacles || []).filter((o) => !o.soft);
+  if (hard.length && hard.length < obstacles.length) avoidPass(placed, hard, lay);
+  return placed;
+}
+
 // bubbles: [{ botId, text, kind, spotlight, name, color }] from chatUi.getActiveBubbles()
-export function drawRecordBubbles(ctx, { bubbles = [], bots = [], camera = null, viewW = 0, viewH = 0 } = {}) {
+export function drawRecordBubbles(ctx, { bubbles = [], bots = [], camera = null, viewW = 0, viewH = 0, hudObstacles = null } = {}) {
   if (!ctx || !camera || !Array.isArray(bubbles) || !bubbles.length) return;
   const cw = ctx.canvas.width, ch = ctx.canvas.height;
   const vw = viewW || cw, vh = viewH || ch;
@@ -98,7 +144,8 @@ export function drawRecordBubbles(ctx, { bubbles = [], bots = [], camera = null,
     const h = 6 * 2 + 3 + 13 + lines.length * Math.round(fs * 1.3);
     items.push({ bb, shout, fs, lines, w, h, x: (projVec.x * 0.5 + 0.5) * vw, y: (-projVec.y * 0.5 + 0.5) * vh });
   }
-  const solved = resolveBubblePositions(items, { viewportW: vw, viewportH: vh, topSafe: 66, bottomSafe: 76, gap: 8 });
+  const lay = { viewportW: vw, viewportH: vh, topSafe: 66, bottomSafe: 76, gap: 8 };
+  const solved = avoidHudRects(resolveBubblePositions(items, lay), hudObstacles, lay);
   for (const it of solved) {
     const { bb } = it;
     const x = it.cx - it.w / 2, y = it.bottom - it.h;

@@ -37,7 +37,7 @@ export function createDebugAgentOverlay(scene, hudRoot, world, config, { enabled
   root.add(pinInst);
 
   const readout = document.createElement('div');
-  readout.style.cssText = 'position:fixed;left:10px;bottom:10px;z-index:14;pointer-events:none;padding:5px 8px;border-radius:7px;background:rgba(12,18,26,0.82);border:1px solid rgba(144,205,244,0.35);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;color:#e2e8f0;max-width:calc(100vw - 20px);';
+  readout.className = 'dbg-readout'; readout.style.cssText = 'position:fixed;left:12px;bottom:168px;z-index:14;pointer-events:none;padding:5px 8px;border-radius:7px;background:rgba(12,18,26,0.82);border:1px solid rgba(144,205,244,0.35);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;color:#e2e8f0;max-width:calc(100vw - 20px);';
   readout.hidden = true;
   if (hudRoot) hudRoot.appendChild(readout);
 

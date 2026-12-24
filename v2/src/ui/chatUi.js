@@ -13,12 +13,12 @@ function ensureChatStyles() {
   const s = document.createElement('style');
   s.id = 'v2-chat-ui-style';
   s.textContent = [
-    '.chat-bubble-layer{position:fixed;inset:0;z-index:12;pointer-events:none;overflow:hidden;}',
+    '.chat-bubble-layer{position:fixed;inset:0;z-index:27;pointer-events:none;overflow:hidden;}',
     '.chat-bubble{position:absolute;transform:translate(-50%,-100%);max-width:230px;padding:6px 10px;border-radius:12px;background:rgba(12,18,28,0.92);border:1.5px solid var(--spk-color,#90cdf4);color:#f7fafc;font-size:12px;font-weight:600;line-height:1.3;box-shadow:0 4px 14px rgba(0,0,0,0.55);white-space:normal;word-wrap:break-word;}',
     '.chat-bubble-spk{display:block;font-size:10px;font-weight:800;letter-spacing:0.04em;text-transform:uppercase;color:var(--spk-color,#90cdf4);margin-bottom:2px;}',
     '.chat-bubble.is-shout{border-color:rgba(246,224,94,0.75);color:#fefcbf;font-size:11px;opacity:0.92;}',
     '.chat-bubble.is-spotlight{border-color:#fc8181;box-shadow:0 0 14px rgba(252,129,129,0.55);}',
-    '.chat-subtitle{position:fixed;left:clamp(260px,56%,calc(100vw - 260px));bottom:12px;transform:translateX(-50%);z-index:18;pointer-events:none;max-width:min(440px,calc(100vw - 276px));padding:8px 13px;border-radius:10px;background:rgba(8,12,20,0.88);border-left:4px solid var(--spk-color,#90cdf4);box-shadow:0 8px 26px rgba(0,0,0,0.62);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#f7fafc;text-align:left;}',
+    '.chat-subtitle{position:fixed;left:clamp(260px,56%,calc(100vw - 260px));bottom:12px;transform:translateX(-50%);z-index:27;pointer-events:none;max-width:min(440px,calc(100vw - 276px));padding:8px 13px;border-radius:10px;background:rgba(8,12,20,0.88);border-left:4px solid var(--spk-color,#90cdf4);box-shadow:0 8px 26px rgba(0,0,0,0.62);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#f7fafc;text-align:left;}',
     '@media (max-width:600px){.chat-subtitle{left:auto;right:10px;transform:none;max-width:calc(52vw - 14px);}}',
     '.chat-subtitle[hidden]{display:none;}',
     '.chat-sub-head{display:flex;align-items:center;gap:8px;margin-bottom:3px;font-size:11.5px;font-weight:800;letter-spacing:0.04em;text-transform:uppercase;color:var(--spk-color,#90cdf4);}',
@@ -104,6 +104,65 @@ function classifyMetaPill(meta) {
   if (low.includes('refus') || /\bno\b/.test(low) || low.includes('reject') || low.includes('failed')) return { text: `❌ ${m}`, tone: 'bad' };
   if (low.includes('gave') || low.includes('accept') || low.includes('yes') || low.includes('promis') || low.includes('saved')) return { text: `🤝 ${m}`, tone: 'good' };
   return { text: `⚡ ${m}`, tone: 'neutral' };
+}
+
+// v2.L3.20.7: push bubbles off HUD panels/banners (obstacles = [{x, y, w, h}] in the same px space).
+function avoidPass(placed, obstacles, { viewportW = 800, viewportH = 400, topSafe = 66, bottomSafe = 76, gap = 8 } = {}) {
+  if (!Array.isArray(obstacles) || !obstacles.length) return placed;
+  const rectOf = (p, cx = p.cx, bottom = p.bottom) => ({ l: cx - p.w / 2, t: bottom - p.h, r: cx + p.w / 2, b: bottom });
+  const hits = (a, o, g) => a.l < o.x + o.w + g && a.r > o.x - g && a.t < o.y + o.h + g && a.b > o.y - g;
+  const hitsObs = (a) => obstacles.some((o) => hits(a, o, 2));
+  const hitsBubbles = (cur, rc) => placed.some((p) => p !== cur && hits(rc, { x: p.cx - p.w / 2, y: p.bottom - p.h, w: p.w, h: p.h }, gap - 2));
+  for (let pass = 0; pass < 3; pass += 1) {
+    let movedAny = false;
+    for (const cur of placed) {
+      if (!hitsObs(rectOf(cur))) continue;
+      const cands = [];
+      for (const o of obstacles) {
+        cands.push([cur.cx, o.y - gap]);
+        cands.push([cur.cx, o.y + o.h + gap + cur.h]);
+        cands.push([o.x - gap - cur.w / 2, cur.bottom]);
+        cands.push([o.x + o.w + gap + cur.w / 2, cur.bottom]);
+      }
+      // Fallback grid: nearest free spot anywhere in the safe area
+      for (let y = topSafe + cur.h; y <= viewportH - bottomSafe; y += 12) for (let x = cur.w / 2 + 10; x <= viewportW - cur.w / 2 - 10; x += 16) cands.push([x, y]);
+      let best = null, bestD = Infinity;
+      for (const [cx0, b0] of cands) {
+        const cx = Math.max(cur.w / 2 + 10, Math.min(viewportW - cur.w / 2 - 10, cx0));
+        const bottom = Math.max(topSafe + cur.h, Math.min(viewportH - bottomSafe, b0));
+        const rc = rectOf(cur, cx, bottom);
+        if (hitsObs(rc) || hitsBubbles(cur, rc)) continue;
+        const d = Math.hypot(cx - cur.cx, bottom - cur.bottom);
+        if (d < bestD) { bestD = d; best = { cx, bottom }; }
+      }
+      if (best) { cur.cx = best.cx; cur.bottom = best.bottom; movedAny = true; }
+    }
+    if (!movedAny) break;
+  }
+  return placed;
+}
+
+// v2.L3.20.7: first avoid every HUD rect; if a bubble still sits on a key one (radio banner, subtitle,
+// top pills), retry against only those key rects, so on small screens bubbles may sit over debug panels
+// (bubbles are drawn on top) instead of covering the radio banner.
+function avoidHudRects(placed, obstacles, lay = {}) {
+  avoidPass(placed, obstacles, lay);
+  const hard = (obstacles || []).filter((o) => !o.soft);
+  if (hard.length && hard.length < obstacles.length) avoidPass(placed, hard, lay);
+  return placed;
+}
+
+const HUD_OBSTACLE_SEL = '.hud-tl-wrap, .hud-tr-tabs, .hud-drawer, .radio-banner, .strat-hud, .corner-mon, .bot-panel, .chat-panel, .chat-subtitle, .diary-card, .story-lt, .ev-toast-pill, .horde-banner, .ai-thought-card, .autoclip-pill, .dbg-readout';
+function collectHudObstacles() {
+  const out = [];
+  if (typeof document === 'undefined') return out;
+  for (const el of document.querySelectorAll(HUD_OBSTACLE_SEL)) {
+    const cs = getComputedStyle(el);
+    if (el.hidden || cs.display === 'none' || cs.visibility === 'hidden') continue;
+    const r = el.getBoundingClientRect();
+    if (r.width > 4 && r.height > 4 && r.bottom > 0 && r.top < window.innerHeight) out.push({ x: r.left, y: r.top, w: r.width, h: r.height, soft: Boolean(el.closest('.strat-hud, .bot-panel, .dbg-readout, .debug-panel')) });
+  }
+  return out;
 }
 
 // Pure 2D AABB de-overlap solver for projected speech bubbles (exported for World Checks)
@@ -324,7 +383,8 @@ export function createChatUi(rootElement, { scene = null, socialSystem = null, i
       domCandidates.push({ cur, x: (projVec.x * 0.5 + 0.5) * w, y: (-projVec.y * 0.5 + 0.5) * h, w: cur.el.offsetWidth || 190, h: cur.el.offsetHeight || 54 });
     }
     if (domCandidates.length) {
-      const solved = resolveBubblePositions(domCandidates, { viewportW: w, viewportH: h, topSafe: 66, bottomSafe: 76, gap: 8 });
+      const lay = { viewportW: w, viewportH: h, topSafe: 66, bottomSafe: 76, gap: 8 };
+      const solved = avoidHudRects(resolveBubblePositions(domCandidates, lay), collectHudObstacles(), lay);
       for (const s of solved) { s.cur.el.style.left = `${Math.round(s.cx)}px`; s.cur.el.style.top = `${Math.round(s.bottom)}px`; }
     }
 
