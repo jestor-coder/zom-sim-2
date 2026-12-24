@@ -22,6 +22,8 @@ function barColorFor(val, invert) {
   return '#68d391';
 }
 
+import { readFolded, writeFolded, makeFoldPill } from './panelFold.js';
+
 function ensureStyles() {
   if (document.getElementById('v2-bot-panel-style')) return;
   const style = document.createElement('style');
@@ -82,6 +84,7 @@ export function createBotPanel(rootElement, { botManager, zombieManager = null, 
   foldBtn.className = 'debug-hide-btn';
   foldBtn.textContent = 'Hide';
 
+  foldBtn.textContent = '▾ Hide';
   btns.append(dlBtn, foldBtn);
   head.append(titleEl, btns);
   panel.appendChild(head);
@@ -115,12 +118,11 @@ export function createBotPanel(rootElement, { botManager, zombieManager = null, 
   panel.appendChild(body);
   rootElement.appendChild(panel);
 
-  let collapsed = false;
-  foldBtn.addEventListener('click', () => {
-    collapsed = !collapsed;
-    panel.classList.toggle('is-collapsed', collapsed);
-    foldBtn.textContent = collapsed ? 'Show' : 'Hide';
-  });
+  let collapsed = readFolded('bots');
+  const foldPill = makeFoldPill(rootElement, 'fold-bots', '🤖 BOTS ▸', 'right:10px;top:128px;', () => setCollapsed(false));
+  function setCollapsed(v) { collapsed = Boolean(v); writeFolded('bots', collapsed); panel.classList.toggle('is-collapsed', collapsed); update(); }
+  panel.classList.toggle('is-collapsed', collapsed);
+  foldBtn.addEventListener('click', () => setCollapsed(!collapsed));
 
   function downloadLog() {
     const txt = botManager.botLog.formatDownloadLog({
@@ -336,7 +338,8 @@ export function createBotPanel(rootElement, { botManager, zombieManager = null, 
 
   function update() {
     const isSpawned = botManager.isSpawned();
-    panel.hidden = !isSpawned || !devVisible;
+    panel.hidden = !isSpawned || !devVisible || collapsed;
+    foldPill.hidden = !isSpawned || !devVisible || !collapsed;
     if (!isSpawned) {
       hideInspector();
       hideZombieInspector();

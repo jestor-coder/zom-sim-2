@@ -16,6 +16,8 @@ function ensureStyles() {
   document.head.appendChild(style);
 }
 
+import { readFolded, writeFolded, makeFoldPill } from './panelFold.js';
+
 export function createStrategyHud(rootElement, { botManager, isRecording = null } = {}) {
   ensureStyles();
   const box = document.createElement('div');
@@ -32,6 +34,13 @@ export function createStrategyHud(rootElement, { botManager, isRecording = null 
   rootElement.appendChild(box);
 
   let lastMinKey = '', devVisible = false;
+  let folded = readFolded('goals');
+  const foldPill = makeFoldPill(rootElement, 'fold-goals', '🎯 GOALS ▸', 'left:10px;top:128px;', () => setFolded(false));
+  const hideBtn = document.createElement('button'); hideBtn.type = 'button'; hideBtn.className = 'strat-hide'; hideBtn.textContent = '▾ Hide goals';
+  hideBtn.style.cssText = 'align-self:flex-start;pointer-events:auto;cursor:pointer;margin-bottom:2px;padding:1px 7px;border-radius:999px;border:1px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.08);color:#e2e8f0;font-size:10px;font-weight:800;';
+  box.insertBefore(hideBtn, box.firstChild);
+  function setFolded(v) { folded = Boolean(v); writeFolded('goals', folded); update(null, true); }
+  hideBtn.addEventListener('click', () => setFolded(true));
 
   function formatBotLine(bot) {
     if (!bot) return '';
@@ -54,9 +63,11 @@ export function createStrategyHud(rootElement, { botManager, isRecording = null 
     const cleanMode = typeof isRecording === 'function' && Boolean(isRecording());
     const spawned = Boolean(botManager && botManager.isSpawned());
     if (cleanMode || !spawned || !devVisible) {
-      box.hidden = true;
+      box.hidden = true; foldPill.hidden = true;
       return;
     }
+    foldPill.hidden = !folded;
+    if (folded) { box.hidden = true; return; }
     const minKey = timeInfo
       ? `${timeInfo.day ?? 1}|${timeInfo.hour ?? 8}|${timeInfo.minute ?? 0}`
       : 'static';
@@ -75,7 +86,7 @@ export function createStrategyHud(rootElement, { botManager, isRecording = null 
   return {
     element: box,
     update,
-    setDevVisible: (v) => { devVisible = Boolean(v); if (!devVisible) box.hidden = true; else update(null, true); },
+    setDevVisible: (v) => { devVisible = Boolean(v); if (!devVisible) { box.hidden = true; foldPill.hidden = true; } else update(null, true); },
     isDevVisible: () => devVisible,
     dispose: () => box.remove(),
   };

@@ -8,6 +8,8 @@
 
 import { redact } from '../ai/aiStats.js';
 
+import { readFolded, writeFolded, makeFoldPill } from './panelFold.js';
+
 export function computeCriticalBadgeIcons(bot, config = null) {
   if (!bot || bot.dead || bot.escaped) return '';
   const crit = Number(config?.needs?.criticalAt ?? 10);
@@ -224,11 +226,20 @@ export function createCastStrip(rootElement, {
 
   let lastKey = '';
   let lastMode = 'hidden';
+  // v2.L3.20.8: fold the cast strip to a small CAST pill (bottom-left)
+  let folded = readFolded('cast');
+  const foldPill = makeFoldPill(rootElement, 'fold-cast', '👥 CAST ▸', 'left:12px;bottom:12px;', () => setFolded(false));
+  const hideBtn = document.createElement('button'); hideBtn.type = 'button'; hideBtn.className = 'cm-hide'; hideBtn.textContent = '▾'; hideBtn.title = 'Hide cast strip';
+  hideBtn.style.cssText = 'position:absolute;top:-9px;right:-9px;width:22px;height:22px;border-radius:999px;border:1px solid rgba(255,255,255,0.25);background:rgba(12,18,26,0.95);color:#e2e8f0;font-size:11px;font-weight:800;cursor:pointer;padding:0;';
+  function setFolded(v) { folded = Boolean(v); writeFolded('cast', folded); lastKey = ''; update(true); }
+  hideBtn.addEventListener('click', (e) => { e.stopPropagation(); setFolded(true); });
 
   function update(force = false, currentDay = 1) {
     const recOn = Boolean(typeof isRecording === 'function' && isRecording());
     const spawned = Boolean(botManager && botManager.isSpawned());
-    if (recOn || !spawned) { box.hidden = true; lastMode = 'hidden'; return; }
+    if (recOn || !spawned) { box.hidden = true; foldPill.hidden = true; lastMode = 'hidden'; return; }
+    foldPill.hidden = !folded;
+    if (folded) { box.hidden = true; lastMode = 'folded'; return; }
 
     const bots = botManager.getBots();
     if (!bots.length) { box.hidden = true; lastMode = 'hidden'; return; }
@@ -248,6 +259,7 @@ export function createCastStrip(rootElement, {
       box.className = 'corner-mon cm-single';
       box.style.setProperty('--c-col', sd.color);
       box.innerHTML = '';
+      box.appendChild(hideBtn);
 
       const head = document.createElement('div'); head.className = 'cm-s-head';
       const nm = document.createElement('span'); nm.className = 'cm-s-name'; nm.textContent = sd.name.toUpperCase();
@@ -311,6 +323,7 @@ export function createCastStrip(rootElement, {
       row.append(info, meta);
       box.appendChild(row);
     }
+    box.appendChild(hideBtn);
   }
 
   return { element: box, update, getMode: () => lastMode, dispose: () => box.remove() };

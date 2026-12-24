@@ -1,4 +1,14 @@
-# Changelog — Zombie Sim v2 (`v2.L3.20.7`)
+# Changelog — Zombie Sim v2 (`v2.L3.20.8`)
+
+## v2.L3.20.8 — Fold Bulky Panels Behind Small Buttons
+- **Fold pills (`src/ui/panelFold.js` NEW):** small helper for the World Check-style Hide pattern: a labelled pill per panel, choice remembered per panel in `localStorage` (`zomFold_*`), phone-size screens (short side <= 500 px) start folded.
+- **BOTS dev panel (`src/ui/botPanel.js`):** `▾ Hide` folds it to a `🤖 BOTS ▸` pill at top-right (top 128); tap the pill to open.
+- **Strategy HUD goal lines (`src/ui/strategyHud.js`):** `▾ Hide goals` folds it to a `🎯 GOALS ▸` pill at left (top 128).
+- **Cast strip (`src/ui/castStrip.js`):** small `▾` button on the strip folds it to a `👥 CAST ▸` pill at bottom-left.
+- **World Check debug panel (`src/ui/debugPanel.js`, `index.html`):** Hide/badge choice is now remembered and starts folded on phones; the folded ALL PASS badge moves from behind the day/time pill to just under it (`left:10px; top:52px`).
+- **Chat feed:** unchanged; it is already closed by default and opened from the `📻 Drama Feed` button.
+- Recordings: folded pills follow their panels, which are hidden in clean/recording mode; recorded frames show no pills or debug clutter. Chat bubbles and subtitle stay always visible.
+- **Version:** synced to `v2.L3.20.8` in all 4 places. Protected files unchanged.
 
 ## v2.L3.20.7 — Cleaner UI & Recording Layout (Chats Never Hidden)
 - **Chat bubbles & subtitle on top (`src/ui/chatUi.js`):** `.chat-bubble-layer` and `.chat-subtitle` z-index `12`/`18` -> `27`, above the HUD panels, radio banner and drawers, so chats are never hidden behind other UI.

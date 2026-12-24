@@ -1,3 +1,4 @@
+import { readFolded, writeFolded } from './panelFold.js';
 // === DEBUG_PANEL ===
 // Displays FPS/draw-calls, map metadata, Scale Check, World Check rows, WC-17 recorder
 // self-test button, and Copy/Download report buttons. Collapses to ALL PASS/FAIL badge.
@@ -124,12 +125,14 @@ export function createDebugPanel(rootElement, options) {
   panel.appendChild(body);
   rootElement.appendChild(panel);
 
-  let collapsed = false;
+  let collapsed = readFolded('debug');
+  panel.classList.toggle('is-collapsed', collapsed);
   let lastRenderArgs = null;
   let wc17Result = null;
 
   function setCollapsed(nextCollapsed) {
     collapsed = Boolean(nextCollapsed);
+    writeFolded('debug', collapsed);
     panel.classList.toggle('is-collapsed', collapsed);
     statusBadge.setAttribute('aria-expanded', String(!collapsed));
     statusBadge.title = collapsed ? 'Tap to open debug panel' : 'Debug status';
