@@ -144,7 +144,7 @@ export function callProvider({
     : (typeof globalThis !== 'undefined' && typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null);
   if (typeof fetchFn !== 'function') return makeSyncThenable(makeResult({ ok: false, reason: 'network_error' }));
 
-  const useModel = String(model || provCfg.defaultModel || (provKey === 'deepseek' ? 'deepseek-chat' : (provKey === 'openrouter' ? 'anthropic/claude-3.5-haiku' : 'qwen/qwen3.8-27b')));
+  const useModel = String(model || provCfg.defaultModel || (provKey === 'deepseek' ? 'deepseek-chat' : (provKey === 'openrouter' ? 'anthropic/claude-haiku-5.5' : 'qwen/qwen3.8-27b')));
   const payload = {
     model: useModel,
     messages: [

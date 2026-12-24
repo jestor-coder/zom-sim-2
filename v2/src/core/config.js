@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.19.19.1',
+  version: 'v2.L3.19.19.2',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -236,7 +236,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     providers: {
       deepseek: { label: 'DeepSeek', defaultModel: 'deepseek-chat', endpoint: 'https://api.deepseek.com/chat/completions' },
       groq: { label: 'Groq', defaultModel: 'qwen/qwen3.8-27b', endpoint: 'https://api.groq.com/openai/v1/chat/completions' },
-      openrouter: { label: 'OpenRouter', defaultModel: 'anthropic/claude-3.5-haiku', endpoint: 'https://openrouter.ai/api/v1/chat/completions' },
+      openrouter: { label: 'OpenRouter', defaultModel: 'anthropic/claude-haiku-5.5', endpoint: 'https://openrouter.ai/api/v1/chat/completions' },
     },
     defaultBotId: 'bot1',
     maxRemembered: 20,

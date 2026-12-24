@@ -14,20 +14,21 @@ const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const DEFAULT_PROVIDERS = Object.freeze({
   deepseek: { label: 'DeepSeek', defaultModel: 'deepseek-chat', endpoint: 'https://api.deepseek.com/chat/completions' },
   groq: { label: 'Groq', defaultModel: 'qwen/qwen3.8-27b', endpoint: 'https://api.groq.com/openai/v1/chat/completions' },
-  openrouter: { label: 'OpenRouter', defaultModel: 'anthropic/claude-3.5-haiku', endpoint: 'https://openrouter.ai/api/v1/chat/completions' },
+  openrouter: { label: 'OpenRouter', defaultModel: 'anthropic/claude-haiku-5.5', endpoint: 'https://openrouter.ai/api/v1/chat/completions' },
 });
 
 export const OPENROUTER_MODEL_PRESETS = Object.freeze([
-  { label: 'Claude', model: 'anthropic/claude-3.5-haiku' },
-  { label: 'Gemini', model: 'google/gemini-2.5-flash' },
-  { label: 'Grok', model: 'x-ai/grok-3-mini' },
+  { label: 'Claude', model: 'anthropic/claude-haiku-5.5' },
+  { label: 'Gemini', model: 'google/gemini-3.8-flash' },
+  { label: 'Grok', model: 'x-ai/grok-4.3' },
   { label: 'DeepSeek', model: 'deepseek/deepseek-chat' },
+  { label: 'GPT', model: '~openai/gpt-mini-latest' },
 ]);
 
 export const AI_CAST_PRESET = Object.freeze({
-  bot1: { name: 'Claude', color: '#e08b67', provider: 'openrouter', model: 'anthropic/claude-3.5-haiku' },
-  bot2: { name: 'Gemini', color: '#63b3ed', provider: 'openrouter', model: 'google/gemini-2.5-flash' },
-  bot3: { name: 'Grok', color: '#cbd5e0', provider: 'openrouter', model: 'x-ai/grok-3-mini' },
+  bot1: { name: 'Claude', color: '#e08b67', provider: 'openrouter', model: 'anthropic/claude-haiku-5.5' },
+  bot2: { name: 'Gemini', color: '#63b3ed', provider: 'openrouter', model: 'google/gemini-3.8-flash' },
+  bot3: { name: 'Grok', color: '#cbd5e0', provider: 'openrouter', model: 'x-ai/grok-4.3' },
   bot4: { name: 'DeepSeek', color: '#4fd1c5', provider: 'deepseek', model: 'deepseek-chat' },
 });
 
