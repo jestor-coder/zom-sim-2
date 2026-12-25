@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.20.14",
+  "version": "v2.L3.20.15",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -3188,7 +3188,8 @@
     "departHour": 8,
     "escapeRadiusM": 6,
     "aiAllowHour": 4,
-    "backupAllowHour": 5
+    "backupAllowHour": 5,
+    "heliGun": { "radius": 18, "shotIntervalSec": 0.6, "damage": "lethal" }
   },
   "highlights": {
     "maxEntries": 300,

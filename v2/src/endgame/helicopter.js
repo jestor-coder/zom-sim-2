@@ -6,6 +6,7 @@
 import { TAGS } from '../world/worldIndex.js';
 import { formatClockStamp } from '../bots/botLog.js';
 import { createRadioScheduleState, restoreRadioScheduleState, pollRadioBroadcasts } from './radioBroadcasts.js';
+import { getZombiesForWorld } from '../bots/combat.js';
 
 export function resolveEndgameConfig(config = null) {
   const e = config?.endgame || {};
@@ -19,6 +20,11 @@ export function resolveEndgameConfig(config = null) {
     escapeRadiusM: Math.max(2, Number(e.escapeRadiusM ?? 6)),
     aiAllowHour: Number.isFinite(e.aiAllowHour) ? Number(e.aiAllowHour) : 4,
     backupAllowHour: Number.isFinite(e.backupAllowHour) ? Number(e.backupAllowHour) : 5,
+    heliGun: {
+      radius: Math.max(0, Number(e.heliGun?.radius ?? 18)),
+      shotIntervalSec: Math.max(0.05, Number(e.heliGun?.shotIntervalSec ?? 0.6)),
+      damage: e.heliGun?.damage ?? 'lethal',
+    },
     lengthM: Number(hSpec.length ?? 12.0),
     widthM: Number(hSpec.width ?? 3.2),
     heightM: Number(hSpec.height ?? 3.6),
@@ -83,6 +89,20 @@ export function isHelipadWindowActive(world, state, config = null) {
   return isBackupHelipadAllowed(t, config);
 }
 
+// === HELI_RUN_LOCK (L3.20.15) ===
+// Once an AI bot's own AI plan includes go_helipad inside the D30 AI helipad window, the bot stays locked
+// on the helicopter run until it dies or escapes. Fallback bots (planSource !== 'ai') are never locked.
+export function updateAiHeliRunLock(state, body, world, config = null) {
+  const ps = state?.projects;
+  if (!ps || !body) return false;
+  if (ps.heliRunLock) return true;
+  if (ps.planSource !== 'ai' || !Array.isArray(ps.dailyPlan)) return false;
+  if (!ps.dailyPlan.some((id) => String(id).split(':')[0] === 'go_helipad')) return false;
+  if (!isAiHelipadAllowed(world?.getTime?.(), config)) return false;
+  ps.heliRunLock = true;
+  return true;
+}
+
 // Picks a walkable tile on/near the helipad within escapeRadiusM of pad center (never inside fuselage collider)
 export function findHelipadWalkTarget(world, curTile, config = null) {
   const pad = resolveHelipad(world, config);
@@ -120,6 +140,8 @@ export function createHelicopterController({ world, config = null, botLog = null
   const radioState = createRadioScheduleState();
   let colliderId = null;
   const escapedBots = [];
+  // === HELI_GUN (L3.20.15) state ===
+  const gun = { lastShotGameSec: null, shots: 0, kills: 0, logged: 0, seq: 0, lastShot: null };
 
   function applyCollider(shouldExist) {
     if (!world || !pad) return;
@@ -147,6 +169,37 @@ export function createHelicopterController({ world, config = null, botLog = null
     endReason = reason;
     if (events && typeof events.emit === 'function') events.emit('endgame:ended', { reason, time: timeInfo, escaped: [...escapedBots] });
     if (typeof onRunEnded === 'function') onRunEnded({ reason, time: timeInfo, escaped: [...escapedBots] });
+  }
+
+  // === HELI_GUN (L3.20.15): while landed, shoot the nearest live zombie within radius, one per shot ===
+  function tickHeliGun(timeInfo, stamp) {
+    if (!pad || status !== 'landed' || cfg.heliGun.radius <= 0) return;
+    const dayReal = Number(config?.time?.dayRealSeconds) || 240;
+    const nowGameSec = ((Math.floor(Number(timeInfo.day ?? 1)) - 1) * 24 + (Number.isFinite(timeInfo.hourFloat) ? timeInfo.hourFloat : Number(timeInfo.hour ?? 0))) * 3600;
+    const intervalGameSec = cfg.heliGun.shotIntervalSec * (86400 / dayReal);
+    if (gun.lastShotGameSec !== null && nowGameSec - gun.lastShotGameSec < intervalGameSec) return;
+    let best = null, bestD = Infinity;
+    for (const z of getZombiesForWorld(world)) {
+      if (!z || z.dead || z.hp <= 0) continue;
+      const d = Math.hypot(z.x - pad.x, z.z - pad.z);
+      if (d <= cfg.heliGun.radius && d < bestD) { best = z; bestD = d; }
+    }
+    if (!best) return;
+    gun.lastShotGameSec = nowGameSec; gun.shots += 1; gun.seq += 1;
+    gun.lastShot = { seq: gun.seq, x: best.x, z: best.z };
+    const dmg = cfg.heliGun.damage === 'lethal' ? Infinity : Math.max(0, Number(cfg.heliGun.damage) || 0);
+    best.hp = Math.max(0, Number(best.hp) - dmg);
+    best.lastHitSeq = (Number(best.lastHitSeq) || 0) + 1;
+    if (botLog) botLog.record(timeInfo, 'heli', 'attack', best.id + ' rifle', { ok: true, reason: 'hit', weapon: 'rifle' });
+    if (best.hp <= 0) {
+      best.dead = true; best.deathCause = 'heli_gun'; best.state = 'DEAD';
+      best.killedAtSec = typeof world?.getGameTimeSec === 'function' ? world.getGameTimeSec() : null;
+      best.killedStamp = stamp; best.killedBy = 'heli gun';
+      if (typeof best.clearPath === 'function') best.clearPath();
+      gun.kills += 1;
+      if (botLog && gun.logged < 40) { gun.logged += 1; botLog.record(timeInfo, 'heli', 'heli_gun', 'heli gun killed ' + best.id, { ok: true, reason: 'killed' }); }
+      else if (botLog && gun.kills % 25 === 0) botLog.record(timeInfo, 'heli', 'heli_gun', 'heli gun killed ' + gun.kills + ' zombies so far', { ok: true, reason: 'killed' });
+    }
   }
 
   function update(timeInfo, bots = []) {
@@ -184,6 +237,7 @@ export function createHelicopterController({ world, config = null, botLog = null
         applyCollider(true);
         if (events && typeof events.emit === 'function') events.emit('endgame:helicopter_landed', { helipadId: pad?.id || null, time: timeInfo });
       }
+      tickHeliGun(timeInfo, stamp);
       if (pad) {
         for (const b of list) {
           if (!b || b.dead || b.escaped || b.hp <= 0) continue;
@@ -248,7 +302,7 @@ export function createHelicopterController({ world, config = null, botLog = null
   };
   return {
     update, resetForTimeJump, getState, serialize, restore,
-    isLanded: () => status === 'landed', isDeparted: () => status === 'departed', isRunEnded: () => runEnded,
+    isLanded: () => status === 'landed', getHeliGunState: () => ({ shots: gun.shots, kills: gun.kills, seq: gun.seq, lastShot: gun.lastShot ? { ...gun.lastShot } : null }), isDeparted: () => status === 'departed', isRunEnded: () => runEnded,
     getHelipad: () => pad, dispose: () => applyCollider(false),
   };
 }
@@ -301,6 +355,19 @@ export function createHelicopterVisual(THREE, scene, heliCtrl, config = null) {
   addMesh(new THREE.BoxGeometry(0.12, 1.4, 0.06), darkMat, 0, 0, 0, 0, 0, 0, tailRotor);
   addMesh(new THREE.BoxGeometry(1.4, 0.12, 0.06), darkMat, 0, 0, 0, 0, 0, 0, tailRotor);
   root.add(tailRotor);
+  // === HELI_GUN visual (L3.20.15): small door gun on the right side + short bright tracer per shot ===
+  addMesh(new THREE.BoxGeometry(0.35, 0.3, 0.3), darkMat, 1.2, 1.35, 1.4);
+  addMesh(new THREE.CylinderGeometry(0.05, 0.05, 0.9, 6), darkMat, 1.2, 1.3, 1.95, Math.PI * 0.5, 0, 0);
+  const tracerGeo = new THREE.BufferGeometry();
+  tracerGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 3));
+  const tracerMat = new THREE.LineBasicMaterial({ color: new THREE.Color('#fff59d'), transparent: true, opacity: 1 });
+  const tracer = new THREE.Line(tracerGeo, tracerMat);
+  tracer.visible = false; tracer.frustumCulled = false;
+  scene.add(tracer);
+  const flashMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff176') });
+  const flash = addMesh(new THREE.SphereGeometry(0.22, 6, 6), flashMat, 1.2, 1.3, 2.4);
+  flash.visible = false;
+  let seenShotSeq = 0, tracerLife = 0;
 
   if (pad) root.position.set(pad.x, 0, pad.z);
   scene.add(root);
@@ -308,16 +375,24 @@ export function createHelicopterVisual(THREE, scene, heliCtrl, config = null) {
   function update(dt) {
     const landed = Boolean(heliCtrl?.isLanded?.());
     root.visible = landed;
-    if (!landed) return;
+    if (!landed) { tracer.visible = false; return; }
     const safeDt = Math.max(0, Math.min(Number(dt) || 0, 0.1));
     mainRotor.rotation.y += safeDt * 18;
     tailRotor.rotation.z += safeDt * 24;
+    const shot = heliCtrl?.getHeliGunState?.();
+    if (shot && shot.seq !== seenShotSeq && shot.lastShot && pad) {
+      seenShotSeq = shot.seq; tracerLife = 0.12;
+      const p = tracerGeo.getAttribute('position');
+      p.setXYZ(0, pad.x + 1.2, 1.3, pad.z + 2.4); p.setXYZ(1, shot.lastShot.x, 1.0, shot.lastShot.z); p.needsUpdate = true;
+    }
+    tracerLife = Math.max(0, tracerLife - safeDt);
+    tracer.visible = tracerLife > 0; flash.visible = tracerLife > 0;
   }
 
   function dispose() {
     for (const g of geos) g.dispose();
     hullMat.dispose(); accentMat.dispose(); glassMat.dispose(); darkMat.dispose();
-    scene.remove(root);
+    scene.remove(root); scene.remove(tracer); tracerGeo.dispose(); tracerMat.dispose(); flashMat.dispose();
   }
 
   return { root, update, dispose };

@@ -1,5 +1,11 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.15 — Escape loop fix, helicopter run lock, helicopter door gun
+- **Escape loop fix (`src/bots/needsBrain.js`):** when danger ended, a tier-1 goal from an AI tactical escape/sprint/flee commitment was cleared every tick and restarted before movement ran, so the bot stood still and ping-ponged with shelter. Those AI commitment goals are now kept until the commitment ends.
+- **Helicopter run lock (`src/endgame/helicopter.js`, `src/bots/needsBrain.js`, `src/bots/botManager.js`, `src/bots/chatLock.js`, `src/bots/talk.js`):** once an AI bot's own AI plan includes go_helipad in the D30 window, it runs straight to the pad; needs, danger, tactical replies, new plans and chat do not stop it. Only death or reaching the pad ends it. Fallback bots unchanged.
+- **Helicopter door gun (`src/endgame/helicopter.js`, `src/bots/botLog.js`, settings/config `endgame.heliGun`):** while landed (D30 06:00-08:00), shoots the nearest zombie within 18 m every 0.6 s, lethal. Gun box + tracer visual, gunshot sound via the attack log. Logs `heli gun killed zombieN`.
+- **World Check:** WC-L3-176..178.
+
 ## v2.L3.20.14 — Saved AI main goal, choice moments, full house goal, concrete/steel fence looks
 - **Saved main goal (`src/bots/projects.js`, `src/bots/needsBrain.js`):** each AI bot keeps its AI main goal; water/food/weapon/gear side trips do not erase it, and the bot returns to it when the side trip ends. A new day keeps the saved main goal for AI bots. Fallback bots unchanged.
 - **Choice moments (`src/ai/aiController.js`):** fresh AI plan request after a side trip ends, when water or food drops under 1 day, or when unarmed within 2 h of dusk (18:00). Once per crossing; respects the 20 s min gap.

@@ -148,6 +148,8 @@ export function createBotLog(maxEntries = 1000, config = null) {
       line = `[escape] ${targetStr}`;
     } else if (action === 'difficulty') {
       line = targetStr;
+    } else if (action === 'heli_gun') {
+      line = '[' + stamp + '] ' + targetStr;
     } else if (action === 'door_wait') {
       line = `[${stamp}] door_wait ${botId} ${targetStr}`;
     } else if (action === 'moveTo' && !ok) {

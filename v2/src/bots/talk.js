@@ -70,7 +70,7 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
   }
 
   function isBotCalmForTalk(body, { zombies = [], gameTimeSec = 0, partnerIds = [], world = null, botManager = null, bots = [] } = {}) {
-    if (!body || body.dead || body.vault) return false;
+    if (!body || body.dead || body.vault || body.heliRunLock) return false; // L3.20.15: heli run lock keeps bot out of chat
     const chk = chatLock
       ? chatLock.shouldBreak(body, { world, zombies, gameTimeSec, partnerIds, botManager, bots })
       : shouldBreakChatLock(body, { world, zombies, gameTimeSec, config, partnerIds, botManager, bots });

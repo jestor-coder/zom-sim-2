@@ -123,6 +123,7 @@ export function createChatLockManager(config = null) {
     if (!body) return false;
     const lock = locks.get(body.id);
     if (!lock) return false;
+    if (body.heliRunLock) { releaseGroup([body.id, ...lock.partnerIds], 'heli_run', { ...ctx, world }); return false; } // L3.20.15
 
     const gameTimeSec = Number(ctx.gameTimeSec ?? 0);
     const zombies = Array.isArray(ctx.zombies) ? ctx.zombies : [];

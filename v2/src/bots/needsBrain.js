@@ -11,6 +11,7 @@ import { getTargetIp, isReachable, pickExploreTile, findIndoorsBuilding } from '
 import { isCommitted, canInterrupt, getHeldTicks } from './goalCommit.js';
 import { FALLBACK_PLAN, tryDepositHomeStash } from './fallbackPlan.js';
 import { resolveLadderConfig, isInShelterWindow, pickGoalFromLadder, isIndoorsDoorClosed } from './goalLadder.js';
+import { buildHelipadStep } from '../endgame/raidProjects.js'; import { updateAiHeliRunLock } from '../endgame/helicopter.js';
 import { executeArrivalStep, executeFightStep, executeChoppingStep, executeBuildingStep, executeHidingStep, executeMovingStep } from './needsSteps.js';
 import { executeLookAroundScan, cancelBuildingSweep } from './lookAround.js';
 import { createProjectState, normalizeProjectState, updateProjectPlanning, buildProjectsSummary, rememberAiMainGoal } from './projects.js';
@@ -203,6 +204,16 @@ export function createNeedsBrain(botIndex = 0) {
     const cur = body.getTile(world); markVisited(cur.tx, cur.tz);
     const tileKey = `${cur.tx},${cur.tz}`; const tileChanged = tileKey !== state.lastTileKey;
     if (tileChanged) { state.lastTileKey = tileKey; state.sameTileGameSec = 0; } else if (state.step === 'moving') state.sameTileGameSec += stepGameSec;
+    // === HELI_RUN_LOCK (L3.20.15): AI chose go_helipad -> run straight to the pad; only death or the pad ends it ===
+    if (updateAiHeliRunLock(state, body, world, config)) {
+      body.heliRunLock = true;
+      state.aiCommitment = null; state.aiPendingTactical = null; state.overrideTask = null; state.overrideMoving = false;
+      const hStep = buildHelipadStep(body, world, cur, state, config, { isBackup: false });
+      if (hStep && (!state.goal || state.goal.projectId !== 'go_helipad' || state.goal.plan !== hStep.plan || (state.step !== 'moving' && hStep.plan === 'go_helipad'))) startGoal(body, world, rng, botLog, config, cfg, { ...hStep, tier: 5 }, 'heli_lock');
+      if (state.step === 'moving' && state.goal?.plan === 'go_helipad') executeMovingStep(state, body, world, dt, stepGameSec, botLog, config, cfg, helpers);
+      else if (state.goal?.plan === 'helipad_wait') { body.running = false; body.currentAction = { type: 'idle', targetId: state.goal.targetId || null }; }
+      return;
+    }
     if (tickOverride(body, world, dt, botLog, config)) return;
     if (state.step !== 'chat_resume_walk' && state.goal?.targetId && body.memory && (!body.memory.knows(state.goal.targetId) || (state.goal.plan === 'chop' && body.memory.get(state.goal.targetId)?.state === 'chopped'))) clearGoal(body);
     if (state.step === 'moving' && state.sameTileGameSec >= 1800) {
@@ -232,7 +243,8 @@ export function createNeedsBrain(botIndex = 0) {
       if (danger.staleStop && state.step === 'moving' && (state.fleeSameTileRealSec >= 1.5 || state.sameTileGameSec >= 900)) { const aOpts = { config, botLog, botId: body.id, world }; if (state.goal?.doorId) avoid(state, state.goal.doorId, 'timeout', state.gameTimeSec, aOpts); if (state.goal?.targetId) avoid(state, state.goal.targetId, 'timeout', state.gameTimeSec, aOpts); }
       if (state.aiCommitment && (state.aiCommitment.action === 'stay_hidden' || state.aiCommitment.action === 'flee_away')) checkAiCommitmentExit(state, body, world, cur, danger, state.gameTimeSec, config, ctx.zombies);
       const keepHideForDrink = (state.step === 'hiding' || state.step === 'sheltering') && !state.aiPendingTactical && (!state.aiCommitment || state.aiCommitment.action === 'indoor_consume') && body.thirst <= cfg.criticalAt && body.hasItem('water_bottle', 1);
-      if (inferGoalTier(state.goal) === 1 && (!state.aiPendingTactical || danger.staleStop) && !keepHideForDrink) clearGoal(body);
+      const aiMoveCommit = Boolean(state.aiCommitment && state.goal?.fromAiCommitment && ['escape_exit', 'sprint_building', 'flee_away'].includes(state.aiCommitment.action)); // L3.20.15: keep AI escape/sprint goal so it is not restarted every tick
+      if (inferGoalTier(state.goal) === 1 && (!state.aiPendingTactical || danger.staleStop) && !keepHideForDrink && !aiMoveCommit) clearGoal(body);
     }
     if (!state.aiPendingTactical && (!state.aiCommitment || state.aiCommitment.action === 'indoor_consume')) {
       if (tryCriticalBottleDrink(state, body, world, cfg, botLog, config, ctx.zombies, { drinkFn: drink, onDrank: () => finishNeedCommitIfSatisfied(state, body, world, botLog, config) }) && (state.step === 'hiding' || state.step === 'sheltering')) { if (state.aiCommitment) checkAiCommitmentExit(state, body, world, cur, danger, state.gameTimeSec, config, ctx.zombies); return; }
@@ -383,6 +395,7 @@ export function createNeedsBrain(botIndex = 0) {
     getStep: () => state.step, getGoal, getLastPick: () => (state.lastPick ? { ...state.lastPick } : null), getNeedCommitState: () => JSON.parse(JSON.stringify(state.needCommit || createNeedCommitState())),
     setWaitFirstAiPlan, clearSideTripEnded,
     getProjectsState: () => JSON.parse(JSON.stringify(state.projects || createProjectState())),
+    syncHeliRunLock: (b, w, c) => { const on = updateAiHeliRunLock(state, b, w, c); if (on && b) b.heliRunLock = true; return on; },
     getProjectsSummary: (b, w, c) => buildProjectsSummary(b, w, state, c),
     getTierSwitches: () => ({ ...state.tierSwitches }), getSwitchJournal: () => state.switchJournal.map((j) => ({ ...j })),
     getLastDangerSeenSec: () => state.lastDangerSeenSec, getT1SinceSec: () => state.t1SinceGameSec,

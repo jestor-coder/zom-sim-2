@@ -365,6 +365,90 @@ export function checkL3NoArmyDay1(options = {}) {
   return { pass, details: pass ? 'day 1: raid_army not offered, army not in guns facts, raid_army reply rejected, wait logged once per bot; day 2: army offered and accepted' : 'd1=' + JSON.stringify(d1) + ' d2=' + JSON.stringify(d2) };
 }
 
+// === L3.20.15: FLEE/SHELTER LOOP FIX, HELI RUN LOCK, HELI GUN (WC-L3-176..178) ===
+import { createHelicopterController as createHeli215 } from '../endgame/helicopter.js';
+
+function l32015Place(world, body, tx, tz) { const c = world.tileToWorldCenter(tx, tz); body.x = c.x; body.z = c.z; body.clearPath(); }
+
+export function checkL3EscapeExitLoopFix(options = {}) {
+  const t = l32014Bot(options);
+  if (!t) return { pass: false, details: 'rawMap missing' };
+  const { body, brain, world, clock, config, bots } = t;
+  clock.setTime({ day: 30, hour: 1, minute: 0 });
+  l32015Place(world, body, 25, 70);
+  const start = { x: body.x, z: body.z };
+  brain.applyAiTacticalDecision(body, { action: 'escape_exit', target: null, triggerKind: 'shelter_cap_reached' }, 0, config, world);
+  let maxMove = 0, leftHouse = false, goalRestarts = 0, prevGoal = null;
+  for (let i = 0; i < 900; i += 1) {
+    clock.advance(0.05);
+    bots.update(0.05, []);
+    maxMove = Math.max(maxMove, Math.hypot(body.x - start.x, body.z - start.z));
+    const tl = body.getTile(world);
+    if (!(tl.tx >= 23 && tl.tx <= 26 && tl.tz >= 70 && tl.tz <= 72)) leftHouse = true;
+    const g = brain.getGoal(); const key = g ? g.name + '/' + g.plan : 'none';
+    if (key !== prevGoal && key.startsWith('flee/flee_escape')) goalRestarts += 1;
+    prevGoal = key;
+  }
+  const end = body.getTile(world);
+  const pass = maxMove > 1.5 && goalRestarts <= 3;
+  return { pass, details: 'maxMoveM=' + maxMove.toFixed(2) + ' leftHouse=' + leftHouse + ' escapeGoalStarts=' + goalRestarts + ' endTile=' + end.tx + ',' + end.tz + ' commit=' + JSON.stringify(brain.getAiCommitment()?.action || null) };
+}
+
+export function checkL3HeliRunLock(options = {}) {
+  const sb = makeL3Sandbox(options, 0, false);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { world, bots, clock, config } = sb;
+  const list = bots.spawn();
+  clock.setTime({ day: 30, hour: 6, minute: 30 });
+  const pad = world.getObject('helipad_hospital');
+  const ai = list[0], fb = list[1];
+  const run = (body, n) => { const d0 = Math.hypot(body.x - pad.pose.x, body.z - pad.pose.z); let minD = d0; const goals = new Set();
+    for (let i = 0; i < n; i += 1) { body.thirst = 5; body.hunger = 5; clock.advance(0.05); bots.update(0.05, zeds); const g = bots.getBotGoal(body.id); if (g) goals.add(g.name + '/' + g.plan); minD = Math.min(minD, Math.hypot(body.x - pad.pose.x, body.z - pad.pose.z)); if (body.escaped) break; }
+    return { d0, minD, goals: [...goals] }; };
+  // zombies near the bots, chasing them
+  const zeds = [createZombieBody({ id: 'z_lock_a', x: ai.x + 3, z: ai.z, state: 'CHASE', targetId: ai.id, config }), createZombieBody({ id: 'z_lock_b', x: fb.x + 3, z: fb.z, state: 'CHASE', targetId: fb.id, config })];
+  const aiBrain = bots.getBotBrain(ai.id);
+  aiBrain.setAiProjectPlan(['go_helipad'], 30, 'heli');
+  ai.thirst = 5; ai.hunger = 5;
+  const aiRes = run(ai, 6000);
+  const locked = Boolean(ai.heliRunLock);
+  const fbBrain = bots.getBotBrain(fb.id);
+  const fbLocked = Boolean(fbBrain.syncHeliRunLock(fb, world, config));
+  const fbRes = run(fb, 1500);
+  const aiWent = ai.escaped || aiRes.minD < aiRes.d0 - 10;
+  const aiStayed = !aiRes.goals.some((g) => /drink|eat|flee|hide|fight|shelter/.test(g));
+  const pass = locked && aiWent && aiStayed && !fbLocked && !fb.heliRunLock;
+  return { pass, details: 'aiLocked=' + locked + ' ai d0=' + aiRes.d0.toFixed(1) + ' minD=' + aiRes.minD.toFixed(1) + ' escaped=' + ai.escaped + ' aiGoals=' + aiRes.goals.join(',') + ' fbLocked=' + fbLocked + ' fbGoals=' + fbRes.goals.join(',') };
+}
+
+export function checkL3HeliGun(options = {}) {
+  const sb = makeL3Sandbox(options, 0, true);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { world, bots, clock, config, zombies } = sb;
+  const list = bots.spawn();
+  zombies.spawn(list);
+  const pad = world.getObject('helipad_hospital');
+  const heli = createHeli215({ world, config, botLog: bots.botLog });
+  const mk = (id, dx) => { const z = createZombieBody({ id, x: pad.pose.x + dx, z: pad.pose.z + 3, config }); return z; };
+  const live = zombies.getZombies().filter((z) => !z.dead);
+  const zin = live[0], zout = live[1];
+  if (!zin || !zout) return { pass: false, details: 'need 2 spawned zombies, got ' + live.length };
+  zin.x = pad.pose.x + 8; zin.z = pad.pose.z + 3; zout.x = pad.pose.x + 30; zout.z = pad.pose.z + 3;
+  for (const z of live.slice(2)) { z.x = pad.pose.x + 60; z.z = pad.pose.z + 60; }
+  // before landing (D30 05:00): nothing fires
+  clock.setTime({ day: 30, hour: 5, minute: 0 });
+  heli.update(clock.getTime(), list);
+  const beforeShots = heli.getHeliGunState().shots;
+  clock.setTime({ day: 30, hour: 6, minute: 30 });
+  heli.update(clock.getTime(), list);
+  const landed = heli.isLanded();
+  for (let i = 0; i < 40; i += 1) { clock.advance(0.05); heli.update(clock.getTime(), list); }
+  const gs = heli.getHeliGunState();
+  const lines = bots.botLog.getEntries().map((e) => e.line || '').filter((l) => l.includes('heli gun killed'));
+  const pass = beforeShots === 0 && landed && gs.shots >= 1 && zin.dead && !zout.dead && lines.some((l) => l.includes('heli gun killed ' + zin.id));
+  return { pass, details: 'beforeShots=' + beforeShots + ' landed=' + landed + ' shots=' + gs.shots + ' kills=' + gs.kills + ' inDead=' + zin.dead + ' outDead=' + zout.dead + ' in=' + zin.id + ' lines=' + lines.join(' | ') };
+}
+
 export function runL3AiDecidesChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-161', 'L3: real bites (biteSurvivor lastBiteSeq) vs passive starve/thirst/fever drain', () => checkL3RealBitesVsPassiveDrain(options)));
   results.push(runCheck('WC-L3-162', 'L3: honest swept status, searched/total container counts, infected medical recheck & tree->stump scan', () => checkL3HonestSweptAndStumpMemory(options)));
@@ -378,6 +462,9 @@ export function runL3AiDecidesChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-173', 'L3: AI main goal secureHome stays open past the fence target; fallback keeps its fence target and 0.65', () => checkL3AiFullSecureHome(options)));
   results.push(runCheck('WC-L3-174', 'L3: plan prompt has MAIN GOAL / STATUS facts, side trip done fact, no hint words, under 1900 chars', () => checkL3MainGoalPromptFacts(options)));
   results.push(runCheck('WC-L3-175', 'L3: concrete and steel fences draw their own box looks, wood unchanged', () => checkL3FenceLooks(options)));
+  results.push(runCheck('WC-L3-176', 'L3: AI escape_exit after shelter cap actually moves out instead of restarting flee every tick', () => checkL3EscapeExitLoopFix(options)));
+  results.push(runCheck('WC-L3-177', 'L3: AI-chosen go_helipad locks the bot on the run to the pad despite low needs and zombies; fallback not locked', () => checkL3HeliRunLock(options)));
+  results.push(runCheck('WC-L3-178', 'L3: heli gun kills a zombie inside its radius while landed, not outside, and does not fire before landing', () => checkL3HeliGun(options)));
 }
 
 // === L3.20.14: MAIN GOAL, CHOICE MOMENTS, FULL HOUSE GOAL, PROMPT FACTS, FENCE LOOKS (WC-L3-171..175) ===
