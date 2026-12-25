@@ -31,6 +31,7 @@ export function createAiController({
   const aiCfg = config?.ai || {};
   const decCfg = resolveAiDecisionConfig(config);
   const minGapMs = Math.max(0, Number(aiCfg.minGapRealSec ?? 20) * 1000);
+  const firstPlanRetryMinGapMs = Math.max(0, Number(aiCfg.firstPlanRetryMinGapSec ?? 5) * 1000); // L3.20.13
   const tacGapMs = Math.max(0, decCfg.tacticalMinGapRealSec * 1000);
   const backoffBaseSec = Math.max(1, Number(aiCfg.backoffBaseSec ?? 30));
   const backoffMaxSec = Math.max(backoffBaseSec, Number(aiCfg.backoffMaxSec ?? 300));
@@ -249,7 +250,8 @@ export function createAiController({
         const sk = `daycap|${curDay}|${trigger}`; if (sk !== bs.lastSkipKey) { bs.lastSkipKey = sk; stats.addLog('SKIPPED', stamp, body.id, `daily_cap=${callsPerBotPerDay} trigger=${trigger}`, apiKey); emitChange(); }
         lastReason = 'daily_cap'; continue;
       }
-      if ((now - bs.lastRequestRealMs) < minGapMs) {
+      const gapMs = (trigger === 'dawn_plan' && waitingFirstPlan(body.id)) ? firstPlanRetryMinGapMs : minGapMs; // L3.20.13: faster retry while waiting for the first plan
+      if ((now - bs.lastRequestRealMs) < gapMs) {
         const sk = `gap|${Math.floor(bs.lastRequestRealMs)}|${trigger}`; if (sk !== bs.lastSkipKey) { bs.lastSkipKey = sk; stats.addLog('SKIPPED', stamp, body.id, `min_gap trigger=${trigger}`, apiKey); emitChange(); }
         lastReason = 'min_gap'; continue;
       }

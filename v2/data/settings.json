@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.20.12",
+  "version": "v2.L3.20.13",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -2842,6 +2842,7 @@
     "maxTokens": 180,
     "jsonMode": true,
     "minGapRealSec": 20,
+    "firstPlanRetryMinGapSec": 5,
     "backoffBaseSec": 30,
     "backoffMaxSec": 300,
     "decisionLogMax": 200,

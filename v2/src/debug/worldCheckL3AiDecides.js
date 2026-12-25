@@ -280,15 +280,15 @@ export function checkL3WaitFirstAiPlan(options = {}) {
     const sb = makeL3Sandbox(options, 0);
     if (!sb) return null;
     const { world, bots, clock, config } = sb;
-    let planCalls = 0;
+    let planCalls = 0; const callTimes = {}; let fcRef = null; // L3.20.13
     const rig = createMockAiRig({ bots: ['bot1', 'bot2', 'bot3', 'bot4'], policy: (rec) => {
       if (/TOMORROW OPTIONS/.test(rec.userPrompt)) return JSON.stringify({ diary: 'ok', tomorrow: 'none' });
       if (rec.isTactical) return undefined;
-      if (rec.userPrompt.includes('PICK 1-3 from:')) { planCalls += 1; if (planCalls <= failFirst) return 'not json at all'; return '{"plan":["foodStock"],"note":"x"}'; }
+      if (rec.userPrompt.includes('PICK 1-3 from:')) { planCalls += 1; (callTimes[rec.botId] ||= []).push(fcRef ? fcRef.nowMs() : 0); if (planCalls <= failFirst) return 'not json at all'; return '{"plan":["foodStock"],"note":"x"}'; }
       return undefined;
     } });
     if (!aiOn) for (const k of Object.keys(rig.getSettings().bots)) rig.getSettings().bots[k].enabled = false;
-    const fc = makeFakeClockAndTimers();
+    const fc = makeFakeClockAndTimers(); fcRef = fc;
     const ctrl = createAiController({ config, getSettings: rig.getSettings, fetchImpl: rig.fetchImpl, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
     bots.getSocialSystem?.()?.setAiController(ctrl);
     const list = bots.spawn();
@@ -316,13 +316,15 @@ export function checkL3WaitFirstAiPlan(options = {}) {
       if (planAt !== null && movedAfterPlan) break;
       if (t.day > 1 || t.hour >= 18) break;
     }
-    return { movedBeforePlan, fallbackGoalBeforePlan, planAt, movedAfterPlan, planCalls };
+    const retryGapsMs = Object.values(callTimes).filter((a) => a.length >= 2).map((a) => a[1] - a[0]); // L3.20.13: first call -> retry
+    return { movedBeforePlan, fallbackGoalBeforePlan, planAt, movedAfterPlan, planCalls, retryGapsMs };
   };
   const delayed = run(true, 4);
   const off = run(false, 0);
   if (!delayed || !off) return { pass: false, details: 'rawMap missing' };
-  const pass = delayed.fallbackGoalBeforePlan === 0 && delayed.planCalls > 4 && delayed.planAt !== null && delayed.movedAfterPlan && off.movedAfterPlan;
-  return { pass, details: pass ? 'AI bots stood still with no fallback goal until the first valid plan (after failed replies were retried), then followed it; AI-off bots still use the fallback at start' : 'delayed=' + JSON.stringify(delayed) + ' off=' + JSON.stringify(off) };
+  const shortRetry = delayed.retryGapsMs.length > 0 && delayed.retryGapsMs.every((g) => g >= 5000 && g < 20000); // L3.20.13: waiting bots retry after ~5 s, not 20 s
+  const pass = delayed.fallbackGoalBeforePlan === 0 && delayed.planCalls > 4 && delayed.planAt !== null && delayed.movedAfterPlan && off.movedAfterPlan && shortRetry;
+  return { pass, details: pass ? 'AI bots stood still with no fallback goal until the first valid plan (after failed replies were retried within ~5 s), then followed it; AI-off bots still use the fallback at start' : 'delayed=' + JSON.stringify(delayed) + ' off=' + JSON.stringify(off) };
 }
 
 // v2.L3.20.12: no army base on day 1 (prompt PICK/FOCUS, reply validation, weapon resolvers); army back from day 2; wait goal logged once.
