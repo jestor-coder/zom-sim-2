@@ -284,6 +284,7 @@ export function createSocialSystem({
       },
     }),
     setAiController: (ctrl) => { linkedAi = ctrl || null; },
+    getAiController: () => linkedAi,
     setDecisionLog: (dl) => { linkedDecisionLog = dl || null; },
     setBotManager: (bm) => { linkedBotManager = bm || null; },
     getSubsystems: () => ({ memoryBook, promises, talk, meeting, shouts, diary, drama, chatLock, chatResume }),

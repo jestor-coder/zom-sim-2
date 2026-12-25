@@ -223,6 +223,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
         if (entry.body.dead || entry.body.escaped) continue;
         if (entry.body.vault) { entry.body.stepMovement(world, clampedDt, { botLog }); continue; }
         if (socialSystem && socialSystem.tickChatLock(entry.body, clampedDt, { zombies, gameTimeSec: elapsedGameSec, gameSec: subGameSec })) continue;
+        if (typeof entry.brain.setWaitFirstAiPlan === 'function') entry.brain.setWaitFirstAiPlan(Boolean(socialSystem?.getAiController?.()?.isBotAiActive?.(entry.body.id))); // L3.20.11
         entry.brain.tick(entry.body, world, clampedDt, {
           rng: botRng, botLog, config, gameTimeSec: elapsedGameSec, gameSec: subGameSec, zombies, survivors: getBots(), perc,
         });

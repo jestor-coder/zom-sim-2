@@ -150,9 +150,11 @@ export function createNeedsBrain(botIndex = 0) {
     if (!Array.isArray(ids) || !ids.length) return false;
     state.projects ||= createProjectState(); state.projects.dailyPlan = ids.map(String); state.projects.planSource = 'ai'; state.projects.aiSetDay = Number.isFinite(day) ? Math.floor(day) : null;
     state.projects.stepCursor = 0; state.projects.skippedToday = {}; state.projects.planVersion = (Number(state.projects.planVersion) || 0) + 1; state.resumableStep = null;
+    state.projects.everAiPlan = true; if (state.goal?.tier === 5 && state.step !== 'chat_hold') { state.goal = null; state.step = 'idle'; state.rethinkTimer = 0; } // L3.20.11: drop in-progress plan step so the new AI plan is picked
     if (typeof note === 'string') state.projects.aiNote = note.trim().split(/\s+/).filter(Boolean).slice(0, 15).join(' ');
     return true;
   }
+  function setWaitFirstAiPlan(on) { state.projects ||= createProjectState(); state.projects.waitFirstAi = Boolean(on); } // L3.20.11
   function recheckPlan() { state.projects ||= createProjectState(); if (!Array.isArray(state.projects.dailyPlan) || !state.projects.dailyPlan.length) state.projects.dailyPlan = [...FALLBACK_PLAN]; state.projects.planVersion = (Number(state.projects.planVersion) || 0) + 1; state.resumableStep = null; state.rethinkTimer = 0; }
   function notifyWave() { state.projects ||= createProjectState(); state.projects.recentWaveAtSec = state.gameTimeSec; state.projects.lastForecastHour = null; }
   function queueOverride(task) { state.overrideTask = task ? JSON.parse(JSON.stringify(task)) : null; state.overrideMoving = false; state.goal = null; state.step = 'idle'; state.nextVerb = null; }
@@ -367,7 +369,7 @@ export function createNeedsBrain(botIndex = 0) {
     const curVer = Number(state.projects?.planVersion ?? 0);
     const prevGoal = savedState?.goal; const prevRes = savedState?.resumableStep;
     const cand = (prevGoal && prevGoal.tier === 5 && prevGoal.plan !== 'shelter_wait' && prevGoal.plan !== 'chat_hold') ? prevGoal : prevRes;
-    if (cand && cand.tier === 5 && cand.plan !== 'shelter_wait' && cand.plan !== 'chat_hold') state.resumableStep = { ...cand, planVersion: curVer };
+    if (cand && cand.tier === 5 && cand.plan !== 'shelter_wait' && cand.plan !== 'chat_hold') state.resumableStep = { ...cand, planVersion: Number(cand.planVersion ?? curVer) }; // L3.20.11: keep old plan version so a step from a replaced plan is not resumed after chat
   }
   function setAiPendingTactical(meta) { state.aiPendingTactical = meta ? { ...meta } : null; }
   function applyAiTacticalDecision(body, decision, nowSec, config, world) { return applyAiCommitment(state, body, decision, nowSec, config, world); }
@@ -376,6 +378,7 @@ export function createNeedsBrain(botIndex = 0) {
     enterChatHold, enterChatResumeWalk, cancelChatResumeWalk, getResumeSnapshot, onChatLockReleased,
     recordWeaponChoice: (choice, placeId, gameSec) => { recordWeaponChoiceDecision(state, choice, placeId, gameSec); state.rethinkTimer = 0; }, getWeaponChoiceState: () => JSON.parse(JSON.stringify(state.weaponChoice || createWeaponChoiceState())),
     getStep: () => state.step, getGoal, getLastPick: () => (state.lastPick ? { ...state.lastPick } : null), getNeedCommitState: () => JSON.parse(JSON.stringify(state.needCommit || createNeedCommitState())),
+    setWaitFirstAiPlan,
     getProjectsState: () => JSON.parse(JSON.stringify(state.projects || createProjectState())),
     getProjectsSummary: (b, w, c) => buildProjectsSummary(b, w, state, c),
     getTierSwitches: () => ({ ...state.tierSwitches }), getSwitchJournal: () => state.switchJournal.map((j) => ({ ...j })),

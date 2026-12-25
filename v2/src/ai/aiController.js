@@ -180,8 +180,9 @@ export function createAiController({
     });
   }
 
-  function update({ bots = [], botManager = null, world = null, clock = null, gameTimeSec = null, forceProjectPlan = false, zombies = null } = {}) {
-    const botMap = normalizePerBotSettings(readSettings(), config);
+  let botManager = null; // L3.20.11
+  function update({ bots = [], botManager: botManagerArg = null, world = null, clock = null, gameTimeSec = null, forceProjectPlan = false, zombies = null } = {}) {
+    botManager = botManagerArg;    const botMap = normalizePerBotSettings(readSettings(), config);
     const list = Array.isArray(bots) ? bots : (botManager ? botManager.getBots() : []);
     const stamp = formatClockStamp(clock?.getTime?.() || world?.getTime?.()); lastStamp = stamp;
     const curGameSec = Number.isFinite(gameTimeSec) ? Number(gameTimeSec) : (typeof botManager?.getElapsedGameSec === 'function' ? botManager.getElapsedGameSec() : Number(clock?.getState?.()?.totalGameSeconds ?? 0));
@@ -282,6 +283,7 @@ export function createAiController({
           const reason = redact(res?.reason || 'network_error', req.apiKey);
           stats.recordPromptReply(promptRec, `ERROR: ${reason}`, req.apiKey); stats.recordFallback(replyStamp, body.id, reason, res, req.apiKey, needsCtx, trigger);
           pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: 'projectPlan', targetId: null, source: 'fallback', reason }, req.apiKey);
+          if (waitingFirstPlan(req.botId)) bs.lastDawnPlanDay = 0; // L3.20.11: retry first plan
           applyErrorState(bs, reason, res, replyStamp, body.id, req.apiKey); refreshAggregateStatus(normalizePerBotSettings(readSettings(), config)); emitChange(); return;
         }
         bs.consecutive429 = 0; bs.backoffUntilRealMs = 0; stats.recordPromptReply(promptRec, res.text || '', req.apiKey);
@@ -292,6 +294,7 @@ export function createAiController({
           if (isWcCall && typeof brain?.recordWeaponChoice === 'function') brain.recordWeaponChoice('flee', null, replyGameSec);
           stats.recordFallback(replyStamp, body.id, pChk.reason || 'bad_json', res, req.apiKey, needsCtx, trigger);
           pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: 'projectPlan', targetId: null, source: 'fallback', reason: pChk.reason || 'bad_json' }, req.apiKey);
+          if (waitingFirstPlan(req.botId)) bs.lastDawnPlanDay = 0; // L3.20.11: retry first plan
           refreshAggregateStatus(normalizePerBotSettings(readSettings(), config)); emitChange(); return;
         }
         const planStr = pChk.plan.join('>'); const safeNote = redact(pChk.note || '', req.apiKey);
@@ -366,7 +369,10 @@ export function createAiController({
   }
   const getBotCallsToday = (botId) => { const bs = getBotState(botId); return { day: bs.botCallsDay, count: bs.botCallsToday, cap: callsPerBotPerDay, socialCap: socialCapPerBot, reserve: survivalReserveCalls }; };
   const getTeamCallsToday = () => { let count = 0; let day = 0; for (const bs of botStates.values()) { count += bs.botCallsToday; day = Math.max(day, bs.botCallsDay); } return { day, count, cap: callsPerBotPerDay * Math.max(1, botStates.size) }; };
+  const isBotAiActive = (botId) => { const s = normalizePerBotSettings(readSettings(), config)[botId]; return Boolean(s && s.enabled && s.apiKey && typeof fetchImpl === 'function'); }; // L3.20.11
+  const waitingFirstPlan = (botId) => { const ps = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(botId)?.getProjectsState?.() : null; return Boolean(ps && !ps.everAiPlan); };
   return {
+    isBotAiActive,
     update, notifyBigEvent, requestSocialCall, runTestConnection, notifySettingsChanged, resetAfterLoad,
     getBotCallsToday, getTeamCallsToday, getStats: () => stats.getSnapshot(), getChangeSeq: () => stats.getChangeSeq(),
     getDecisionLog: () => decisions.map((d) => ({ ...d })), formatDebugText: () => stats.formatAiDebug(readSettings(), config),

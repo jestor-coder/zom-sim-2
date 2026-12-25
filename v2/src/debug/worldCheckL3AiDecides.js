@@ -274,10 +274,62 @@ export function checkL3PerBotBudgetAndReserve(options = {}) {
   return { pass, details: pass ? 'bot1: 32 social -> 33rd capped, 8 reserve survival -> 40 max; bot2 independent (0->1)' : `c32=${c32} cap33=${social33Capped} b1=${b1Final} b2=${b2Before}->${b2After}(${b2SocialOk})` };
 }
 
+// v2.L3.20.11: at start an AI-enabled bot stands (no fallback plan) until its first valid AI plan; a failed first reply is retried.
+export function checkL3WaitFirstAiPlan(options = {}) {
+  const run = (aiOn, failFirst) => {
+    const sb = makeL3Sandbox(options, 0);
+    if (!sb) return null;
+    const { world, bots, clock, config } = sb;
+    let planCalls = 0;
+    const rig = createMockAiRig({ bots: ['bot1', 'bot2', 'bot3', 'bot4'], policy: (rec) => {
+      if (/TOMORROW OPTIONS/.test(rec.userPrompt)) return JSON.stringify({ diary: 'ok', tomorrow: 'none' });
+      if (rec.isTactical) return undefined;
+      if (rec.userPrompt.includes('PICK 1-3 from:')) { planCalls += 1; if (planCalls <= failFirst) return 'not json at all'; return '{"plan":["foodStock"],"note":"x"}'; }
+      return undefined;
+    } });
+    if (!aiOn) for (const k of Object.keys(rig.getSettings().bots)) rig.getSettings().bots[k].enabled = false;
+    const fc = makeFakeClockAndTimers();
+    const ctrl = createAiController({ config, getSettings: rig.getSettings, fetchImpl: rig.fetchImpl, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
+    bots.getSocialSystem?.()?.setAiController(ctrl);
+    const list = bots.spawn();
+    const start = list.map((b) => ({ x: b.x, z: b.z }));
+    const stepDt = 0.05; clock.setSpeed(4); clock.setHour?.(8);
+    let movedBeforePlan = 0; let fallbackGoalBeforePlan = 0; let planAt = null; let movedAfterPlan = false;
+    for (let i = 0; i < 6000; i += 1) {
+      clock.advance(stepDt); fc.advance(stepDt * 1000);
+      bots.update(stepDt, []);
+      ctrl.update({ bots: list, botManager: bots, world, clock });
+      const anyPlan = list.some((b) => bots.getBotBrain(b.id).getProjectsState().planSource === 'ai');
+      const t = clock.getTime();
+      list.forEach((b, k) => {
+        const ps = bots.getBotBrain(b.id).getProjectsState();
+        if (aiOn && ps.planSource !== 'ai') {
+          const g0 = bots.getBotGoal?.(b.id); const survival = g0 && (g0.tier !== 5 || /drink|eat|chat/i.test(String(g0.name)));
+          if (!survival && Math.hypot(b.x - start[k].x, b.z - start[k].z) > 0.6) movedBeforePlan += 1; // survival needs may move a waiting bot
+          const g = bots.getBotGoal?.(b.id);
+          if (g && g.tier === 5 && g.name !== 'waitAiPlan' && g.name !== 'chat_hold') fallbackGoalBeforePlan += 1;
+        }
+      });
+      if (anyPlan && planAt === null) planAt = t.hour + t.minute / 60;
+      if (planAt !== null && list.some((b, k) => Math.hypot(b.x - start[k].x, b.z - start[k].z) > 0.6)) movedAfterPlan = true;
+      if (!aiOn && list.some((b, k) => Math.hypot(b.x - start[k].x, b.z - start[k].z) > 0.6)) { movedAfterPlan = true; break; }
+      if (planAt !== null && movedAfterPlan) break;
+      if (t.day > 1 || t.hour >= 18) break;
+    }
+    return { movedBeforePlan, fallbackGoalBeforePlan, planAt, movedAfterPlan, planCalls };
+  };
+  const delayed = run(true, 4);
+  const off = run(false, 0);
+  if (!delayed || !off) return { pass: false, details: 'rawMap missing' };
+  const pass = delayed.fallbackGoalBeforePlan === 0 && delayed.planCalls > 4 && delayed.planAt !== null && delayed.movedAfterPlan && off.movedAfterPlan;
+  return { pass, details: pass ? 'AI bots stood still with no fallback goal until the first valid plan (after failed replies were retried), then followed it; AI-off bots still use the fallback at start' : 'delayed=' + JSON.stringify(delayed) + ' off=' + JSON.stringify(off) };
+}
+
 export function runL3AiDecidesChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-161', 'L3: real bites (biteSurvivor lastBiteSeq) vs passive starve/thirst/fever drain', () => checkL3RealBitesVsPassiveDrain(options)));
   results.push(runCheck('WC-L3-162', 'L3: honest swept status, searched/total container counts, infected medical recheck & tree->stump scan', () => checkL3HonestSweptAndStumpMemory(options)));
   results.push(runCheck('WC-L3-163', 'L3: dawn & tactical prompts carry true facts and 0 banned hint/command words', () => checkL3PromptFactsAndNeutrality(options)));
   results.push(runCheck('WC-L3-164', 'L3: AI execution fidelity (incl. reckless), aiCommitment hold, staleness & snapshot round-trip', () => checkL3AiExecutionAndHold(options)));
   results.push(runCheck('WC-L3-165', 'L3: independent per-bot 40/day AI budget + 8-call survival reserve (no shared team pool)', () => checkL3PerBotBudgetAndReserve(options)));
+  results.push(runCheck('WC-L3-169', 'L3: AI bot idles at start until its first AI plan (failed first replies retried, no fallback); AI-off bots keep fallback', () => checkL3WaitFirstAiPlan(options)));
 }

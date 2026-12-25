@@ -40,7 +40,7 @@ export function createProjectState() {
   return {
     activeId: null, dailyPlan: [...FALLBACK_PLAN], planSource: 'fallback', planVersion: 0,
     stepCursor: 0, aiSetDay: null, aiNote: '', stepIndex: 1, stepTotal: FALLBACK_PLAN.length,
-    skippedToday: {}, planDay: null, reviewDay: null, startProgress: {}, lastForecastHour: null,
+    skippedToday: {}, everAiPlan: false, waitFirstAi: false, planDay: null, reviewDay: null, startProgress: {}, lastForecastHour: null,
     forecast: null, snapshot: {}, recentWaveAtSec: null, buildingFenceBatch: false,
   };
 }
@@ -337,6 +337,7 @@ export function pickProjectGoal(ctx) {
   const ps = state.projects;
   if (!ps.skippedToday || typeof ps.skippedToday !== 'object') ps.skippedToday = {};
   const planVer = Number(ps.planVersion || 0);
+  if (ps.waitFirstAi && !ps.everAiPlan && ps.planSource !== 'ai') return { tier: 5, name: 'waitAiPlan', score: 1, need: 'wait', needVal: 0, targetId: null, ip: null, plan: 'helipad_wait', planVersion: planVer }; // L3.20.11: stand until the first AI plan
   if (state.shelterCapPending && indoors) { const capStep = pickShelterCapResolution(ctx, planVer, { getBuildingDoors, isReachable }); if (capStep) return capStep; }
   const capBlocked = Boolean(indoors && (state.shelterStayCapped || (ctx.isDaytime && Number(state.dayWaitSec || 0) >= Number(ctx.dCfg?.chaseWaitDayCapSec ?? 6900))));
   const isAiPlan = ps.planSource === 'ai';
