@@ -219,7 +219,7 @@ export function checkL3AiDropGuards(options = {}) {
 export function checkL3ThirstGuardAndArmouryBreach(options = {}) {
   const sb = makeL3Sandbox({ ...options, seed: 1337 }, 0, false);
   if (!sb) return { pass: false, details: 'rawMap missing' };
-  const { world, config } = sb;
+  const { world, config } = sb; sb.clock?.setTime?.({ day: 2, hour: 8, minute: 0 }); // L3.20.12: army raids start day 2
   const b = createBotBody({ id: 'b_th', x: 30, z: 30, hp: 50, thirst: 3, hunger: 60, config });
   const zFar = createZombieBody({ id: 'zf', x: 38, z: 30, state: 'CHASE', targetId: 'b_th', config });
   const zNear = createZombieBody({ id: 'zn', x: 31.8, z: 30, state: 'CHASE', targetId: 'b_th', config });

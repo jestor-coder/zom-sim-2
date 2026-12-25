@@ -334,10 +334,12 @@ export function resolveWeaponPlaceBuilding(world, body, place, s0 = null) {
   const direct = world.getObject(key);
   const typeRe = WEAPON_TYPE_RE[key.toLowerCase()] || null;
   if (direct && direct.kind === 'building' && !typeRe) return direct;
+  const noArmyD1 = Math.floor(Number(world?.getTime?.()?.day ?? 1)) === 1; // L3.20.12
   if (!typeRe && FOCUS_TYPES[key.toLowerCase()]) {
     let fb = null; let fd = Infinity;
     for (const b of world.objectsWith(TAGS.BUILDING)) {
       if (!b || !FOCUS_TYPES[key.toLowerCase()].test(b.id) || b.props?.locked === true || isBuildingSwept(body, s0, b.id)) continue;
+      if (noArmyD1 && /army/i.test(b.id)) continue;
       const d = Math.hypot((Number(b.pose?.x) || 0) - (body?.x || 0), (Number(b.pose?.z) || 0) - (body?.z || 0));
       if (d < fd) { fd = d; fb = b; }
     }
@@ -348,6 +350,7 @@ export function resolveWeaponPlaceBuilding(world, body, place, s0 = null) {
   let best = null; let bestD = Infinity;
   for (const b of world.objectsWith(TAGS.BUILDING)) {
     if (!b || !re.test(b.id + ' ' + (b.props?.category || ''))) continue;
+    if (noArmyD1 && /army/i.test(b.id)) continue;
     const d = Math.hypot((Number(b.pose?.x) || 0) - (body?.x || 0), (Number(b.pose?.z) || 0) - (body?.z || 0));
     if (d < bestD) { bestD = d; best = b; }
   }
@@ -356,6 +359,7 @@ export function resolveWeaponPlaceBuilding(world, body, place, s0 = null) {
 export function buildChosenWeaponPlaceStep(body, world, curTile, state, config, isBlk, indoorsBldgId, place, projectId) {
   const obj = resolveWeaponPlaceBuilding(world, body, place, state);
   if (!obj || !body) return null;
+  if (/army/i.test(obj.id) && Math.floor(Number(world?.getTime?.()?.day ?? 1)) === 1) return null; // L3.20.12: no army weapon trips on day 1
   const placeId = obj.id;
   const nowSec = Number(state?.gameTimeSec ?? 0);
   if (isBuildingSwept(body, state, placeId) || isAvoided(state, placeId, nowSec) || (typeof isBlk === 'function' && isBlk(placeId))) return null;

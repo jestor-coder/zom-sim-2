@@ -288,8 +288,8 @@ export function createAiController({
         }
         bs.consecutive429 = 0; bs.backoffUntilRealMs = 0; stats.recordPromptReply(promptRec, res.text || '', req.apiKey);
         const allowHeli = isAiHelipadAllowed(clock?.getTime?.() || world.getTime?.() || tNow, config);
-        const allowedPlanIds = (isWcCall || allowHeli) ? [...PROJECT_IDS, ...(isWcCall ? ['get_weapon'] : []), ...(allowHeli ? ['go_helipad'] : [])] : null;
-        const pChk = validateProjectPlanReply(stripJsonFence(res.text), maxPlanLen, allowedPlanIds);
+        let allowedPlanIds = (isWcCall || allowHeli) ? [...PROJECT_IDS, ...(isWcCall ? ['get_weapon'] : []), ...(allowHeli ? ['go_helipad'] : [])] : null; if (curDay === 1) allowedPlanIds = (allowedPlanIds || [...PROJECT_IDS]).filter((x) => x !== 'raid_army'); // L3.20.12
+        const pChk = validateProjectPlanReply(stripJsonFence(res.text), maxPlanLen, allowedPlanIds, curDay);
         if (!pChk.ok) {
           if (isWcCall && typeof brain?.recordWeaponChoice === 'function') brain.recordWeaponChoice('flee', null, replyGameSec);
           stats.recordFallback(replyStamp, body.id, pChk.reason || 'bad_json', res, req.apiKey, needsCtx, trigger);

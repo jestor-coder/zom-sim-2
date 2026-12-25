@@ -137,13 +137,14 @@ function buildWhereThingsAre(body, world, homeSec, config, brainState = null) {
 const FOCUS_FACTS = [
   { label: 'foodStock/waterStock=scavenge nearby (food and water in close houses)', type: 'house', odds: 'food 80% water 62% weapon 7%' },
   { label: 'weapon=find gear (axe at hardware store, garage or warehouse)', type: 'gear', odds: 'axe hardware 71% garage 57% warehouse 82%' },
-  { label: 'raid_police/raid_army=find guns (police station or army base)', type: 'guns', odds: 'police 100% army armoury 100%' },
+  { label: 'raid_police/raid_army=find guns (police station or army base)', type: 'guns', odds: 'police 100% army armoury 100%', day1: { label: 'raid_police=find guns (police station)', odds: 'police 100%' } },
   { label: 'gearUpgrade=upgrade (search anywhere for better stuff)', type: null, odds: '' },
 ];
-function buildFocusFactsLine(body, world, brainState) {
+function buildFocusFactsLine(body, world, brainState, day = 2) {
   const seenZ = body.memory ? body.memory.recall('zombie', body).filter((z) => z && z.state !== 'DEAD') : [];
   const houses = world.objectsWith(TAGS.BUILDING).filter((b) => /house/i.test(b.id));
-  const parts = FOCUS_FACTS.map((f) => {
+  const parts = FOCUS_FACTS.map((f0) => {
+    const f = (day === 1 && f0.day1) ? { ...f0, ...f0.day1 } : f0;
     if (!f.type) return f.label;
     const pool = f.type === 'house' ? houses : [];
     const b = f.type === 'house' ? pool.sort((x, y) => Math.hypot(x.pose.x - body.x, x.pose.z - body.z) - Math.hypot(y.pose.x - body.x, y.pose.z - body.z))[0] : resolveWeaponPlaceBuilding(world, body, f.type, brainState);
@@ -251,7 +252,8 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
     else if (p.impossible) impossibleItems.push(`${id} (${p.impossibleReason || 'unavailable'})`);
     else pickIds.push(id);
   }
-  const baseMenu = pickIds.length ? pickIds : ids;
+  const baseMenu0 = pickIds.length ? pickIds : ids;
+  const baseMenu = day === 1 ? baseMenu0.filter((x) => x !== 'raid_army') : baseMenu0; // L3.20.12: no army on day 1
   const withHeli = isAiHelipadAllowed(tInfo, config) && !baseMenu.includes('go_helipad') ? [...baseMenu, 'go_helipad'] : baseMenu;
   const menuIds = (ctxOrObs?.weaponChoiceFact
     ? [...withHeli, ctxOrObs.weaponChoicePlace ? `get_weapon:${ctxOrObs.weaponChoicePlace}` : 'get_weapon']
@@ -285,7 +287,7 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
     `DAILY NEEDS: ${waterPart}; ${foodPart}; hunger=${hunger} thirst=${thirst} energy=${energy}`,
     ...(bagLine ? [bagLine] : []),
     ...(whereLine ? [whereLine] : []),
-    ...(world && body ? [buildFocusFactsLine(body, world, brainState)] : []),
+    ...(world && body ? [buildFocusFactsLine(body, world, brainState, day)] : []),
     ...(statusParts.length ? [statusParts.join(' | ')] : []),
     `YESTERDAY: ${yesterdayLine}${lastNote ? ` | last_note: "${lastNote}"` : ''}`,
     ...(brainState?.aiHistory?.recentEvents?.length ? [`RECENT EVENTS: ${brainState.aiHistory.recentEvents.slice(-3).join('; ')}`] : []),

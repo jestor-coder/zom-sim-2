@@ -325,6 +325,44 @@ export function checkL3WaitFirstAiPlan(options = {}) {
   return { pass, details: pass ? 'AI bots stood still with no fallback goal until the first valid plan (after failed replies were retried), then followed it; AI-off bots still use the fallback at start' : 'delayed=' + JSON.stringify(delayed) + ' off=' + JSON.stringify(off) };
 }
 
+// v2.L3.20.12: no army base on day 1 (prompt PICK/FOCUS, reply validation, weapon resolvers); army back from day 2; wait goal logged once.
+export function checkL3NoArmyDay1(options = {}) {
+  const run = (day) => {
+    const sb = makeL3Sandbox(options, 0);
+    if (!sb) return null;
+    const { world, bots, clock, config } = sb;
+    const prompts = [];
+    const rig = createMockAiRig({ bots: ['bot1', 'bot2', 'bot3', 'bot4'], policy: (rec) => {
+      if (/TOMORROW OPTIONS/.test(rec.userPrompt)) return JSON.stringify({ diary: 'ok', tomorrow: 'none' });
+      if (rec.isTactical) return undefined;
+      if (rec.userPrompt.includes('PICK 1-3 from:')) { prompts.push(rec.userPrompt); return '{"plan":["raid_army","weapon"],"note":"x"}'; }
+      return undefined;
+    } });
+    const fc = makeFakeClockAndTimers();
+    const ctrl = createAiController({ config, getSettings: rig.getSettings, fetchImpl: rig.fetchImpl, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
+    bots.getSocialSystem?.()?.setAiController(ctrl);
+    const list = bots.spawn();
+    clock.setSpeed(4); clock.setTime({ day, hour: 8, minute: 0 });
+    let armyGoal = false;
+    for (let i = 0; i < 3000; i += 1) {
+      clock.advance(0.05); fc.advance(50);
+      bots.update(0.05, []);
+      ctrl.update({ bots: list, botManager: bots, world, clock });
+      for (const b of list) { const ps = bots.getBotBrain(b.id).getProjectsState(); if ((ps.dailyPlan || []).some((x) => String(x).startsWith('raid_army'))) armyGoal = true; }
+      if (clock.getTime().day !== day) break;
+      if (prompts.length >= 4 && i > 1500) break;
+    }
+    const pick = prompts.map((p) => (p.split('PICK 1-3 from:')[1] || '').split('\n')[0]);
+    const focus = prompts.map((p) => (p.split('\n').find((l) => l.startsWith('FOCUS FACTS')) || ''));
+    const waitLogs = bots.botLog.getEntries().map((e) => e.line || JSON.stringify(e)).filter((l) => /waitAiPlan/.test(l)).length;
+    return { prompts: prompts.length, pickHasArmy: pick.some((p) => /raid_army/.test(p)), focusMentionsArmy: focus.some((f) => /army/i.test(f)), planHasArmy: armyGoal, waitLogs };
+  };
+  const d1 = run(1); const d2 = run(2);
+  if (!d1 || !d2) return { pass: false, details: 'rawMap missing' };
+  const pass = d1.prompts > 0 && !d1.pickHasArmy && !d1.focusMentionsArmy && !d1.planHasArmy && d1.waitLogs <= 4 && d2.prompts > 0 && d2.pickHasArmy && d2.focusMentionsArmy && d2.planHasArmy;
+  return { pass, details: pass ? 'day 1: raid_army not offered, army not in guns facts, raid_army reply rejected, wait logged once per bot; day 2: army offered and accepted' : 'd1=' + JSON.stringify(d1) + ' d2=' + JSON.stringify(d2) };
+}
+
 export function runL3AiDecidesChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-161', 'L3: real bites (biteSurvivor lastBiteSeq) vs passive starve/thirst/fever drain', () => checkL3RealBitesVsPassiveDrain(options)));
   results.push(runCheck('WC-L3-162', 'L3: honest swept status, searched/total container counts, infected medical recheck & tree->stump scan', () => checkL3HonestSweptAndStumpMemory(options)));
@@ -332,4 +370,5 @@ export function runL3AiDecidesChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-164', 'L3: AI execution fidelity (incl. reckless), aiCommitment hold, staleness & snapshot round-trip', () => checkL3AiExecutionAndHold(options)));
   results.push(runCheck('WC-L3-165', 'L3: independent per-bot 40/day AI budget + 8-call survival reserve (no shared team pool)', () => checkL3PerBotBudgetAndReserve(options)));
   results.push(runCheck('WC-L3-169', 'L3: AI bot idles at start until its first AI plan (failed first replies retried, no fallback); AI-off bots keep fallback', () => checkL3WaitFirstAiPlan(options)));
+  results.push(runCheck('WC-L3-170', 'L3: no army base on day 1 (prompt, validation, plans), army back on day 2, wait goal logged once', () => checkL3NoArmyDay1(options)));
 }

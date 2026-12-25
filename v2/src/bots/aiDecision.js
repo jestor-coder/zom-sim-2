@@ -122,6 +122,7 @@ function listOtherKnownBuildings(body, world, indoorsBldgId, state = null, isBlk
   const out = [];
   for (const b of body.memory.recall('building', body)) {
     if (!b?.id || b.id === indoorsBldgId || skip(b.id)) continue;
+    if (/army/i.test(b.id) && Math.floor(Number(world.getTime?.()?.day ?? 1)) === 1) continue; // L3.20.12
     const obj = world.getObject(b.id);
     if (!obj || obj.props?.locked === true) continue;
     const doors = getBuildingDoors(world, obj).filter((d) => !d.props?.locked && d.props?.state !== 'barricaded' && !d.props?.boarded && !skip(d.id));

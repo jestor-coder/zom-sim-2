@@ -268,7 +268,7 @@ export function pickTier5Progress(ctx) {
     return { tier: 5, name: 'shelter', score: 1, need: 'night', needVal: Math.round(Number(world.getTime?.()?.hourFloat ?? lc.shelterHour)), targetId: indoors.id, ip: null, plan: 'shelter_wait', planVersion: Number(state?.projects?.planVersion ?? 0) };
   }
   const curPlanVer = Number(state?.projects?.planVersion ?? 0);
-  if (state.goal?.tier === 5 && state.step !== 'idle' && state.goal.plan !== 'shelter_wait' && state.goal.planVersion === curPlanVer) {
+  if (state.goal?.tier === 5 && (state.step !== 'idle' || state.goal.name === 'waitAiPlan') && state.goal.plan !== 'shelter_wait' && state.goal.planVersion === curPlanVer) {
     return state.goal;
   }
   return pickProjectGoal(ctx);

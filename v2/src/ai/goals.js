@@ -15,7 +15,7 @@ export function truncateNoteWords(note, maxWords = 15) {
 }
 
 // === VALIDATE_PROJECT_PLAN_REPLY ===
-export function validateProjectPlanReply(reply, maxLen = 4, allowedIds = null) {
+export function validateProjectPlanReply(reply, maxLen = 4, allowedIds = null, curDay = null) {
   try {
     let parsed = null;
     if (typeof reply === 'string') {
@@ -46,6 +46,7 @@ export function validateProjectPlanReply(reply, maxLen = 4, allowedIds = null) {
         continue;
       }
       const wp = id.match(/^(weapon|localWeapon):([a-z0-9_]+)$/i);
+      if (wp && curDay === 1 && /army/i.test(wp[2])) return { ok: false, plan: null, note: '', weaponPlaceId: null, reason: 'unknown_project:' + id }; // L3.20.12
       if (wp && validSet.has(wp[1].toLowerCase() === 'localweapon' ? 'localWeapon' : 'weapon')) { if (!clean.includes(id)) clean.push(id); continue; }
       if (!validSet.has(id)) return { ok: false, plan: null, note: '', weaponPlaceId: null, reason: `unknown_project:${id}` };
       if (!clean.includes(id)) clean.push(id);

@@ -36,6 +36,7 @@ export function buildRaidStep(body, world, curTile, state, config, isBlk, indoor
   if (!body || !world || !curTile) return null;
   const nowSec = Number(state?.gameTimeSec ?? 0);
   const projectId = kind === 'army' ? 'raid_army' : 'raid_police';
+  if (kind === 'army' && Math.floor(Number(world?.getTime?.()?.day ?? 1)) === 1) return null; // L3.20.12
   const skipped = (id) => Boolean(!id || isAvoided(state, id, nowSec) || (typeof isBlk === 'function' && isBlk(id)));
   const bldgs = getRaidBuildings(world, kind);
 

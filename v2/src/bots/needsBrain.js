@@ -101,7 +101,7 @@ export function createNeedsBrain(botIndex = 0) {
     if (!picked) return;
     const tier = inferGoalTier(picked);
     state.lastPick = { tier, name: picked.name, plan: picked.plan || null, targetId: picked.targetId || null };
-    if (state.goal && state.goal.name === picked.name && state.goal.targetId === picked.targetId && state.goal.plan === picked.plan && state.step !== 'idle') {
+    if (state.goal && state.goal.name === picked.name && state.goal.targetId === picked.targetId && state.goal.plan === picked.plan && (state.step !== 'idle' || state.goal.name === 'waitAiPlan')) {
       state.goal.tier = tier; state.goal.score = picked.score; state.goal.needVal = picked.needVal;
       if (tier === 2 && !state.needCommit?.active) startNeedCommit(state, body, state.goal, world, botLog, config);
       return;
@@ -116,7 +116,8 @@ export function createNeedsBrain(botIndex = 0) {
     const inPlace = INSTANT_PLANS.has(picked.plan) || picked.plan === 'fight' || picked.plan === 'rest_here' || picked.plan === 'hide_here' || picked.plan === 'shelter_wait' || picked.plan === 'helipad_wait';
     const destIp = inPlace ? null : (picked.plan === 'explore' ? (picked.ip || pickExploreTile(body, world, rng, cfg, visitedSet, isBlacklisted, Boolean(picked.preferBuildings), state, config)) : picked.ip);
     clearGoal(body, { keepDanger: tier === 1 });
-    if (botLog) botLog.record(world.getTime(), body.id, 'goal', `${picked.name} [T${tier}] (${picked.need} ${picked.needVal})`, { ok: true, reason: picked.name });
+    if (picked.name === 'waitAiPlan' && state.projects?.waitLogged) { /* L3.20.12: log the wait once */ } else { if (picked.name === 'waitAiPlan') { state.projects ||= createProjectState(); state.projects.waitLogged = true; }
+    if (botLog) botLog.record(world.getTime(), body.id, 'goal', `${picked.name} [T${tier}] (${picked.need} ${picked.needVal})`, { ok: true, reason: picked.name }); }
     if (!inPlace && !destIp) { if (picked.targetId) recordFailure(body, world, picked.targetId, 'unreachable', cfg, config, true, tier); return; }
     state.goal = { ...picked, tier, ip: destIp }; state.goalStartTick = state.tickCount; state.commitLogTick = -1;
     if (tier === 1 && !Number.isFinite(state.t1SinceGameSec)) state.t1SinceGameSec = state.gameTimeSec;
@@ -148,6 +149,7 @@ export function createNeedsBrain(botIndex = 0) {
   }
   function setAiProjectPlan(ids, day = null, note = null) {
     if (!Array.isArray(ids) || !ids.length) return false;
+    if (Math.floor(Number(day)) === 1) { ids = ids.filter((x) => String(x).split(':')[0] !== 'raid_army' && !/army/i.test(String(x).split(':')[1] || '')); if (!ids.length) return false; } // L3.20.12: no army on day 1
     state.projects ||= createProjectState(); state.projects.dailyPlan = ids.map(String); state.projects.planSource = 'ai'; state.projects.aiSetDay = Number.isFinite(day) ? Math.floor(day) : null;
     state.projects.stepCursor = 0; state.projects.skippedToday = {}; state.projects.planVersion = (Number(state.projects.planVersion) || 0) + 1; state.resumableStep = null;
     state.projects.everAiPlan = true; if (state.goal?.tier === 5 && state.step !== 'chat_hold') { state.goal = null; state.step = 'idle'; state.rethinkTimer = 0; } // L3.20.11: drop in-progress plan step so the new AI plan is picked

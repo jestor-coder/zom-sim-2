@@ -142,6 +142,8 @@ export function findGearContainerTarget(body, world, curTile, isBlacklisted, vis
     if (isEntryAvoided(state, e.id, nowSec, isBlacklisted) || hasNoWeaponInMemory(e) || e.state === 'empty' || e.state === 'broken' || e.state === 'locked') continue;
     const obj = world.getObject(e.id);
     if (!obj || !obj.tags.includes(TAGS.LOOTABLE) || obj.props?.locked === true || (localOnly && isPoliceOrArmyRef(e.id, obj))) continue;
+    if (Math.floor(Number(world?.getTime?.()?.day ?? 1)) === 1 && /(?:army|armoury|barracks|watchtower)/i.test(e.id + ' ' + (obj.props?.buildingId || ''))) continue; // L3.20.12
+    if (Math.floor(Number(world?.getTime?.()?.day ?? 1)) === 1 && /(?:army|armoury|barracks|watchtower)/i.test(e.id + ' ' + (obj.props?.buildingId || ''))) continue; // L3.20.12
     const ip = getTargetIp(world, e.id, ['search']);
     if (ip && !isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) {
       containers.push({ id: e.id, ip, plan: 'gear_search', prio: (isPriorityGearRef(e.id, obj) || hasKnownWeaponInMemory(e)) ? 0 : 1, dist: Math.hypot(e.x - body.x, e.z - body.z) });
@@ -156,6 +158,8 @@ export function findGearContainerTarget(body, world, curTile, isBlacklisted, vis
     if ((indoorsBuildingId && bE.id === indoorsBuildingId) || isEntryAvoided(state, bE.id, nowSec, isBlacklisted) || bE.swept || bE.state === 'swept' || state?.sweptBuildings?.[bE.id]) continue;
     const bObj = world.getObject(bE.id);
     if (!bObj || bObj.props?.locked === true || !isPriorityGearRef(bE.id, bObj) || (localOnly && isPoliceOrArmyRef(bE.id, bObj))) continue;
+    if (Math.floor(Number(world?.getTime?.()?.day ?? 1)) === 1 && /army/i.test(bE.id)) continue; // L3.20.12
+    if (Math.floor(Number(world?.getTime?.()?.day ?? 1)) === 1 && /army/i.test(bE.id)) continue; // L3.20.12
     for (const d of (bObj.props?.doors || [])) {
       if (d.locked || !d.insideTile || (visitedSet && visitedSet.has(`${d.insideTile.tx},${d.insideTile.tz}`))) continue;
       const ip = { tx: d.insideTile.tx, tz: d.insideTile.tz };

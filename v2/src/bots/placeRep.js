@@ -94,6 +94,7 @@ export function findBestUpgradeTarget(body, world, curTile, config, isBlackliste
     if (isDropped(entry.id) || entry.state === 'empty' || entry.state === 'broken' || entry.state === 'locked') continue;
     const obj = world.getObject(entry.id);
     if (!obj || !obj.tags.includes(TAGS.LOOTABLE) || obj.props?.locked === true) continue;
+    if (Math.floor(Number(world?.getTime?.()?.day ?? 1)) === 1 && /(?:army|armoury|barracks|watchtower)/i.test(entry.id + ' ' + (obj.props?.buildingId || ''))) continue; // L3.20.12
     const ip = getTargetIp(world, entry.id, ['search']);
     if (!ip || checkGuarded(ip) || !isReachable(world, curTile, ip)) continue;
 
@@ -114,6 +115,7 @@ export function findBestUpgradeTarget(body, world, curTile, config, isBlackliste
     if (isDropped(bEntry.id)) continue;
     const bObj = world.getObject(bEntry.id);
     if (!bObj || bObj.props?.locked === true) continue;
+    if (Math.floor(Number(world?.getTime?.()?.day ?? 1)) === 1 && /army/i.test(bEntry.id)) continue; // L3.20.12
     const rep = bEntry.rep || getPlaceRep(bEntry.id, config, bObj);
     if (!rep || !rep.bestWeapon || !(Number(rep.weapons) > 0)) continue;
     const rawGap = upgradeGap(body, rep.bestWeapon, config, { assumeAmmo: true });
