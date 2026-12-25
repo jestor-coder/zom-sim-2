@@ -10,7 +10,7 @@ import { eat, drink, pickUp } from './botActions.js';
 import { resolveDangerConfig, getFreshZombies } from './dangerModel.js';
 import { isAvoided } from './avoidList.js';
 import { getTargetIp, isReachable } from './targetFinders.js';
-import { makeRoomFor } from './needsSteps.js';
+import { makeRoomFor, consumeFromContainer } from './needsSteps.js';
 import { notifyHighlightPickup } from '../record/highlights.js';
 
 const CHASE_STATES = new Set(['CHASE', 'ATTACK', 'BREAK_BARRICADE', 'ENTER_OPENING']);
@@ -306,7 +306,10 @@ export function findSameBuildingSupply(body, world, curTile, buildingId, itemId,
 
 function consumeAdjacentSupply(state, body, world, sup, itemId, verb, botLog, config) {
   if (!sup || !sup.adjacent) return false;
-  if (!makeRoomFor(body, world, itemId, config, {}, botLog)) return false;
+  if (!makeRoomFor(body, world, itemId, config, {}, botLog)) { // L3.20.18: full bag and nothing droppable -> eat/drink straight from the container
+    if (!consumeFromContainer(body, world, sup.id, itemId, botLog, config)) return false;
+    state.lastEatDrinkHarvestSec = state.gameTimeSec; return true;
+  }
   const pRes = pickUp(body, world, itemId, sup.id);
   if (botLog) botLog.record(world.getTime(), body.id, 'pickUp', sup.id, pRes);
   if (!pRes.ok) return false; notifyHighlightPickup(body.id, pRes.itemId, pRes.fromId, world);

@@ -161,7 +161,9 @@ export function callProvider({
     payload.reasoning_effort = 'none';
   }
   if (provKey === 'openrouter' || endpoint === OFFICIAL_ENDPOINTS.openrouter) {
-    payload.reasoning = { effort: 'minimal', exclude: true }; // newer models think first; keep it short so the answer fits
+    // L3.20.18: 'minimal' is not a supported effort for Claude/GPT mini, so they thought at default effort and used the whole
+    // max_tokens budget on hidden reasoning (content null, finish_reason length). Models that can turn thinking off get 'none'.
+    payload.reasoning = { effort: /claude|openai|gpt/i.test(useModel) ? 'none' : 'minimal', exclude: true };
   }
 
   const abortCtrl = makeAbortPair();
@@ -178,7 +180,8 @@ export function callProvider({
   function parseJsonBody(data, status) {
     if (!data || typeof data !== 'object') return makeResult({ ok: false, status, reason: 'empty_reply', latencyMs: latency() });
     const content = data?.choices?.[0]?.message?.content;
-    const text = typeof content === 'string' ? content.trim() : '';
+    // L3.20.18: some providers return content as an array of text parts
+    const text = typeof content === 'string' ? content.trim() : (Array.isArray(content) ? content.map((p) => (typeof p === 'string' ? p : (typeof p?.text === 'string' ? p.text : ''))).join('').trim() : '');
     const promptTokens = Number(data?.usage?.prompt_tokens ?? 0);
     const completionTokens = Number(data?.usage?.completion_tokens ?? 0);
     if (!text) return makeResult({ ok: false, status, promptTokens, completionTokens, reason: 'empty_reply', latencyMs: latency() });

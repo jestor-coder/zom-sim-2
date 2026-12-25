@@ -8,7 +8,7 @@ import { TAGS } from '../world/worldIndex.js';
 import { moveTo, searchContainer, pickUp } from './botActions.js';
 import { equipBest, WEAPON_ITEM_IDS, ARMOUR_ITEM_IDS } from './equip.js';
 import { resolveValuesConfig, valueNow } from './itemValue.js';
-import { makeRoomFor } from './needsSteps.js';
+import { makeRoomFor, floorPileSnapshot, noteDropsIntoFloorPile } from './needsSteps.js';
 import { scoreContainerForSweep } from './placeRep.js';
 import { resolveDangerConfig } from './dangerModel.js';
 import { avoid, isAvoided } from './avoidList.js';
@@ -245,12 +245,16 @@ export function executeLookAroundArrival(state, body, world, botLog, config, cfg
   );
 
   let tookAny = false;
+  const droppedBack = new Set(); // L3.20.18
   for (const rec of ranked) {
     const isAmmo = rec.item === 'pistol_ammo' || rec.item === 'shotgun_ammo' || rec.item === 'rifle_ammo'; const maxTake = SINGLE_COPY_ITEMS.has(rec.item) ? (body.hasItem(rec.item, 1) ? 0 : 1) : (rec.item === 'antibiotics' ? Math.max(0, Math.min(rec.qty, 2 - body.countItem('antibiotics'))) : Math.min(rec.qty, isAmmo ? 30 : 10));
     for (let n = 0; n < maxTake; n += 1) {
       const liveCont = world.getObject(g.targetId)?.props?.contents || [];
-      if (!liveCont.some((c) => c.item === rec.item && c.qty > 0)) break;
+      if (droppedBack.has(rec.item) || !liveCont.some((c) => c.item === rec.item && c.qty > 0)) break;
+      const snap = floorPileSnapshot(body, g.targetId);
       if (!makeRoomFor(body, world, rec.item, config, { containerContents: liveCont }, botLog)) break;
+      noteDropsIntoFloorPile(body, g.targetId, snap, droppedBack);
+      if (droppedBack.has(rec.item)) break;
       const pRes = pickUp(body, world, rec.item, g.targetId);
       if (botLog) botLog.record(world.getTime(), body.id, 'pickUp', g.targetId, pRes);
       if (!pRes.ok) break; else notifyHighlightPickup(body.id, pRes.itemId, pRes.fromId, world);

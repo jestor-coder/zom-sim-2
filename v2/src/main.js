@@ -9,6 +9,7 @@ import { createEventBus } from './core/events.js'; import { createLogger } from 
 import { initDifficulty, setLevel, tickDifficultyHours, formatStartLine, formatChangeLine } from './core/difficulty.js';
 import { formatClockStamp } from './bots/botLog.js';
 import { createGameClock } from './clock/gameClock.js';
+import { createStartDayControl } from './ui/startDay.js'; // v2.L3.20.18
 import { parseMap, createWorld, TAGS } from './world/worldIndex.js';
 import { runWorldCheck } from './debug/worldCheck.js';
 import { runHeavyChecksMerged } from './debug/heavyChecks.js';
@@ -283,10 +284,11 @@ async function boot() {
   }
 
   const applyGfxQuality = (q) => { const next = worldRenderer.setQuality(q); lighting.setQuality(next); grassPass.setEnabled(next === 'high'); showNoticeToast(hudRoot, `✨ Graphics: ${next.toUpperCase()}`); syncDebugUi(); };
+  let startDayCtl = null; // v2.L3.20.18
   hud = createHud(hudRoot, {
     version: V2_VERSION, config,
     speeds: config.time.speeds,
-    onSpeedChange: (spd) => { clock.setSpeed(spd); hud.update(clock.getTime()); },
+    onSpeedChange: (spd) => { clock.setSpeed(spd); startDayCtl?.holdClock(); hud.update(clock.getTime()); }, // L3.20.18: speed taps do not start a waiting day
     onHome: () => { if (storyCam) storyCam.setEnabled(false); followCam.setOverview(); cameraRig.home(); },
     onRecordToggle: () => recorder.toggle(),
     onBroadcastRecToggle: () => { if (broadcastRec) { broadcastRec.toggle(clock.getTime()); syncDebugUi(); } },
@@ -342,6 +344,7 @@ async function boot() {
   rivModal = createRivalryModal(hudRoot, { getBots: () => botManager.getBots(), socialSystem: socialSys, clock, onToggleChange: (open) => { if (hud) hud.setToggleStates({ rivalriesOpen: open }); } });
   hlPanel = urlParams.highlights ? createHighlightsPanel(hudRoot, { highlights, autoClip, clipVault, slowMo: cinemaHub.slowMo, onToggleOverlayMode: () => { const m = autoClip?.toggleOverlayMode?.(); if (broadcastRec && m) broadcastRec.setOverlayMode(m); if (hud && m) hud.setToggleStates({ overlayMode: m }); }, onOpen: () => { pollHighlightsNow(); }, onToggleChange: (open) => { if (hud) hud.setToggleStates({ highlightsOpen: open }); } }) : null;
   if (socialSys) socialSys.onSpotlight((m) => { const now = performance.now(); if (storyCam.isEnabled()) { storyCam.notifySpotlight(m, now); return; } const dr = socialSys.getSubsystems().drama; if (m.botIds?.[0] && dr.shouldAutoFollow({ lastUserInputMs: followCam.getLastUserInputMs(), nowMs: now, isRecording: recorder.isRecording() })) { dr.triggerLiveSpotlight(m, now); followCam.follow('bot', m.botIds[0]); } });
+  startDayCtl = createStartDayControl({ hud, clock, hudRoot, urlParams, search: window.location.search, replay: Boolean(replayDriver), onStart: () => { if (!botManager.isSpawned()) { botManager.spawn(); zombieManager.spawn(botManager.getBots()); } hud.update(clock.getTime()); syncDebugUi(); } }); // v2.L3.20.18
   lighting.update(clock.getTime()); lampMood.update(clock.getTime()); hud.update(clock.getTime()); strategyHud.update(clock.getTime(), true); syncAiHud(); syncDebugUi(); if (replayNotice) showNoticeToast(hudRoot, replayNotice); if (!replayDriver) runSaveStore.hasSave().then((has) => { if (has && !botManager.isSpawned()) hud.setResumeAvailable(true); });
   setProgress(100, 'Ready'); if (loadEl) loadEl.classList.add('is-done');
   window.addEventListener('resize', () => { worldRenderer.resize(); cameraRig.resize(); followCam.resize(); });
@@ -354,7 +357,7 @@ async function boot() {
     for (let s = 0; s < subSteps && clock.getSpeed() > 0; s += 1) { botManager.update(pacedDt, zombieManager.getZombies(), { steps: 1 }); zombieManager.update(pacedDt, botManager.getBots(), { steps: 1 }); }
     const liveZombies = zombieManager.getZombies();
     if (botManager.isSpawned() && clock.getSpeed() > 0) { if (replayDriver) { if (replayDriver.step({ bots: botManager.getBots(), botManager, world, config, gameTimeSec: botManager.getElapsedGameSec() }) > 0) syncAiHud(); } else { aiController.update({ bots: botManager.getBots(), botManager, world, clock, zombies: liveZombies }); saveCtrl.tick(rawDt, false); } }
-    if (botManager.isSpawned()) helicopter.update(timeInfo, botManager.getBots()); heliVisual.update(simDt || rawDt, botManager.isSpawned() ? botManager.getBots() : null);
+    if (botManager.isSpawned() && !startDayCtl?.isWaiting()) helicopter.update(timeInfo, botManager.getBots()); // L3.20.18: radio waits for Start Day heliVisual.update(simDt || rawDt, botManager.isSpawned() ? botManager.getBots() : null);
     botRenderer.sync(botManager.getBots(), simDt, timeInfo); fxPopups.update(rawDt); if (cinemaHub) cinemaHub.update(rawDt, { bots: botManager.getBots(), zombies: liveZombies });
     zombieRenderer.sync(zombieManager.getZombies(), simDt); overlays.syncZombiePaths(zombieManager.getZombies());
     const selT = botPanel.getSelectedTarget(), folT = followCam.getFollowed();

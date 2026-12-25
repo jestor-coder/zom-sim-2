@@ -531,6 +531,10 @@ export function runL3AiDecidesChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-177', 'L3: AI-chosen go_helipad locks the bot on the run to the pad despite low needs and zombies; fallback not locked', () => checkL3HeliRunLock(options)));
   results.push(runCheck('WC-L3-178', 'L3: heli gun kills a zombie inside its radius while landed, not outside, and does not fire before landing', () => checkL3HeliGun(options)));
   results.push(runCheck('WC-L3-179', 'L3: bots that board the helicopter are shown sitting on their own cabin seats while it is landed, hidden after departure', () => checkL3HeliSeats(options)));
+  results.push(runCheck('WC-L3-181', 'L3: bots whose AI is paused by auth failure stop waiting for the first AI plan and use backup moves; working AI still waits', () => checkL3AuthPausedLeavesWait(options)));
+  results.push(runCheck('WC-L3-182', 'L3: go_outside_need goes to the building the AI named and a critical eat walk keeps its valid target (no motel/grocery oscillation)', () => checkL3AiNamedNeedBuilding(options)));
+  results.push(runCheck('WC-L3-183', 'L3: hungry bot with a full bag drops a spare item to make room for food', () => checkL3FullBagHungryDrop(options)));
+  results.push(runCheck('WC-L3-184', 'L3: Start Day waits by default, auto-starts with autostart=1, ?day=, replay, or setting OFF', () => checkL3StartDayWaits()));
   results.push(runCheck('WC-L3-180', 'L3: Download Log keeps every bot log line and AI call/event line from D1 past the old 1000/500 caps, with a Log coverage line', () => checkL3FullDownloadLog(options)));
 }
 
@@ -643,4 +647,123 @@ export function checkL3FenceLooks(options = {}) {
   const wood = mk('wood'); const conc = mk('concrete'); const steel = mk('steel');
   const pass = wood.length === 1 && conc.length >= 2 && steel.length >= 3 && JSON.stringify(conc) !== JSON.stringify(steel);
   return { pass, details: `existingSegs=${segs.length} wood=${wood.length} concrete=${conc.length} steel=${steel.length}` };
+}
+
+// === L3.20.18: AUTH-PAUSED WAIT, AI-NAMED NEED BUILDING, FULL BAG, START DAY (WC-L3-181..184) ===
+import { makeRoomFor as makeRoomFor218 } from '../bots/needsSteps.js';
+import { findAiNamedNeedSource } from '../bots/aiDecision.js';
+import { shouldWaitForStartDay } from '../ui/startDay.js';
+
+export function checkL3AuthPausedLeavesWait(options = {}) {
+  const run = (status) => {
+    const sb = makeL3Sandbox(options, 0);
+    if (!sb) return null;
+    const { world, bots, clock, config } = sb;
+    const rig = createMockAiRig({ bots: ['bot1', 'bot2', 'bot3', 'bot4'], policy: (rec) => {
+      if (status) return { ok: false, status, content: '{}' };
+      if (/TOMORROW OPTIONS/.test(rec.userPrompt)) return JSON.stringify({ diary: 'ok', tomorrow: 'none' });
+      if (rec.isTactical) return undefined;
+      if (rec.userPrompt.includes('PICK 1-3 from:')) return 'not json at all';
+      return undefined;
+    } });
+    const fc = makeFakeClockAndTimers();
+    const ctrl = createAiController({ config, getSettings: rig.getSettings, fetchImpl: rig.fetchImpl, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
+    bots.getSocialSystem?.()?.setAiController(ctrl);
+    const list = bots.spawn();
+    const start = list.map((b) => ({ x: b.x, z: b.z }));
+    clock.setSpeed(4); clock.setHour?.(8);
+    let fallbackGoal = 0; let moved = false;
+    for (let i = 0; i < 4000; i += 1) {
+      clock.advance(0.05); fc.advance(50);
+      bots.update(0.05, []);
+      ctrl.update({ bots: list, botManager: bots, world, clock });
+      for (const b of list) { const g = bots.getBotGoal?.(b.id); if (g && g.tier === 5 && g.name !== 'waitAiPlan' && g.name !== 'chat_hold') fallbackGoal += 1; }
+      if (list.some((b, k) => Math.hypot(b.x - start[k].x, b.z - start[k].z) > 0.6)) moved = true;
+      const t = clock.getTime();
+      if (t.day > 1 || t.hour >= 17) break;
+    }
+    const waiting = list.filter((b) => { const ps = bots.getBotBrain(b.id).getProjectsState(); return ps.waitFirstAi && !ps.everAiPlan; }).length;
+    const active = list.filter((b) => ctrl.isBotAiActive(b.id)).length;
+    return { fallbackGoal, moved, waiting, active };
+  };
+  const auth = run(401); const bad = run(0);
+  if (!auth || !bad) return { pass: false, details: 'rawMap missing' };
+  const pass = auth.active === 0 && auth.waiting === 0 && (auth.fallbackGoal > 0 || auth.moved) && bad.active === 4 && bad.waiting === 4 && bad.fallbackGoal === 0;
+  return { pass, details: 'auth=' + JSON.stringify(auth) + ' workingButFailingReplies=' + JSON.stringify(bad) };
+}
+
+export function checkL3AiNamedNeedBuilding(options = {}) {
+  const sb = makeL3Sandbox(options, 0);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { world, bots, clock, config } = sb;
+  const list = bots.spawn();
+  const b = list[1];
+  clock.setSpeed(4);
+  for (let i = 0; i < 40; i += 1) { clock.advance(0.05); bots.update(0.05, []); }
+  b.memory.scan(b, world, world, 0, config, { force: true });
+  // make sure grocery + motel furnishings are remembered
+  for (const o of world.objectsWith(TAGS.LOOTABLE)) b.memory.update(o.id, { seenAt: 0 }, 0);
+  const named = findAiNamedNeedSource(b, world, b.getTile(world), 'grocery', null, null, config);
+  const namedObj = named ? world.getObject(named.targetId) : null;
+  const namedOk = Boolean(named && (namedObj?.props?.buildingId === 'grocery' || named.targetId === 'grocery'));
+  const none = findAiNamedNeedSource(b, world, b.getTile(world), 'no_such_place', null, null, config);
+  // oscillation: starving bot2 with AI commitment go_outside_need:grocery
+  b.hunger = 0; b.thirst = 60;
+  for (const it of ['food', 'water_bottle']) { const q = b.countItem(it); if (q > 0) b.removeItem(it, q); }
+  const brain = bots.getBotBrain(b.id);
+  brain.setAiProjectPlan?.(['foodStock'], 1, 'x');
+  const targets = [];
+  let ate = false; const h0 = b.hunger;
+  for (let i = 0; i < 9000; i += 1) {
+    clock.advance(0.05);
+    if (i % 200 === 0) brain.applyAiTacticalDecision(b, { action: 'go_outside_need', target: 'grocery', note: '' }, bots.getElapsedGameSec(), config, world);
+    bots.update(0.05, []);
+    const g = bots.getBotGoal?.(b.id);
+    if (g && g.tier === 2 && (g.name === 'eatFood' || g.name === 'drinkWater') && g.targetId && targets[targets.length - 1] !== g.targetId) targets.push(g.targetId);
+    if (b.hunger > h0 + 5) { ate = true; break; }
+    if (b.dead) break;
+  }
+  const bldgs = targets.map((id) => { const o = world.getObject(id); return o ? (o.kind === 'building' ? o.id : o.props?.buildingId || id) : id; });
+  const switches = bldgs.filter((x, i) => i > 0 && x !== bldgs[i - 1]).length;
+  const pass = namedOk && none === null && switches <= 1 && (ate || bldgs.every((x) => x === 'grocery'));
+  return { pass, details: 'named=' + JSON.stringify(named && { id: named.targetId, plan: named.plan }) + ' targets=' + targets.join('>') + ' bldgs=' + bldgs.join('>') + ' switches=' + switches + ' ate=' + ate + ' hunger=' + Math.round(b.hunger) };
+}
+
+export function checkL3FullBagHungryDrop(options = {}) {
+  const sb = makeL3Sandbox(options, 0);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { world, bots, config } = sb;
+  const list = bots.spawn();
+  const b = list[2];
+  const fill = () => { let guard = 0; while (b.canAddItem('wood', 1) && guard < 200) { b.addItem('wood', 1); guard += 1; } guard = 0; while (b.inventory.length < b.maxSlots && guard < 50) { b.addItem('concrete', 1); guard += 1; } };
+  // make every slot its own item so no stack room
+  for (const s of [...b.inventory]) b.removeItem(s.item, s.qty);
+  const items = ['wood', 'concrete', 'steel', 'rifle_ammo', 'pistol_ammo', 'shotgun_ammo', 'bandage', 'medkit', 'grenade', 'antibiotics', 'empty_bottle', 'backpack'];
+  for (const it of items) { if (b.inventory.length >= b.maxSlots) break; if (b.canAddItem(it, 1)) b.addItem(it, 1); }
+  void fill;
+  const full = !b.canAddItem('food', 1);
+  b.hunger = 5;
+  const room = makeRoomFor218(b, world, 'food', config, {}, bots.botLog);
+  const canFood = b.canAddItem('food', 1);
+  const drops = bots.botLog.getEntries().filter((e) => (e.action || e.verb) === 'drop').length;
+  const pass = full && room && canFood && drops <= 12;
+  return { pass, details: 'full=' + full + ' room=' + room + ' canFood=' + canFood + ' drops=' + drops + ' slots=' + b.inventory.length + '/' + b.maxSlots + ' bag=' + b.getInventory().map((s) => s.item + 'x' + s.qty).join(',') };
+}
+
+export function checkL3StartDayWaits() {
+  const store = {};
+  const hadLs = typeof globalThis.localStorage !== 'undefined';
+  const fake = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
+  let prev;
+  try { prev = globalThis.localStorage; if (!hadLs) globalThis.localStorage = fake; } catch { /* ignore */ }
+  const def = shouldWaitForStartDay({ urlParams: {}, search: '?debug=1' });
+  const auto = shouldWaitForStartDay({ urlParams: {}, search: '?autostart=1' });
+  const day = shouldWaitForStartDay({ urlParams: { day: 3 }, search: '?day=3' });
+  const rep = shouldWaitForStartDay({ urlParams: {}, search: '', replay: true });
+  try { (hadLs ? prev : fake).setItem('zombieSim_waitStartDay_v1', '0'); } catch { /* ignore */ }
+  const off = shouldWaitForStartDay({ urlParams: {}, search: '' });
+  try { (hadLs ? prev : fake).setItem('zombieSim_waitStartDay_v1', '1'); } catch { /* ignore */ }
+  if (!hadLs) { try { delete globalThis.localStorage; } catch { /* ignore */ } }
+  const pass = def === true && auto === false && day === false && rep === false && off === false;
+  return { pass, details: JSON.stringify({ def, auto, day, rep, off, hadLs }) };
 }

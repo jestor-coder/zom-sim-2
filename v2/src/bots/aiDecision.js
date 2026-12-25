@@ -2,7 +2,8 @@
 // Pure per-bot tactical AI trigger detection, aiCommitment hold/execution/exit,
 // staleness checks, passive-drain math, and bounded factual history. Zero Three/DOM/window.
 
-import { isClosedDoor } from '../world/worldIndex.js';
+import { TAGS, isClosedDoor } from '../world/worldIndex.js';
+import { resolveValuesConfig } from './itemValue.js';
 import { hasUsableWeapon, hasGunWithAmmo } from './equip.js';
 import { resolveDangerConfig, getFreshZombies } from './dangerModel.js';
 import {
@@ -320,6 +321,61 @@ function findBuildingEntry(world, curTile, bldgObj, state = null, isBlk = null) 
   return best;
 }
 
+// === L3.20.18: AI-NAMED NEED BUILDING ===
+// go_outside_need with a named building/source: pick a usable food/water source in THAT building (from the bot's memory).
+// Returns null when the AI named nothing usable, so the normal critical picker is used.
+export function findAiNamedNeedSource(body, world, curTile, targetId, state = null, isBlacklisted = null, config = null) {
+  if (!body?.memory || !world || !targetId) return null;
+  const tObj = world.getObject(String(targetId));
+  if (!tObj) return null;
+  const bldgId = tObj.kind === 'building' ? tObj.id : (tObj.props?.buildingId || null);
+  if (!bldgId) return null;
+  const nowSec = Number(state?.gameTimeSec ?? 0);
+  const vc = resolveValuesConfig(config);
+  const wantWaterFirst = body.thirst <= body.hunger;
+  const order = wantWaterFirst ? ['water', 'food'] : ['food', 'water'];
+  const blocked = (id) => Boolean(isAvoided(state, id, nowSec) || isBlacklisted?.(id));
+  // containers/sources inside the named building (the bot knows the town's buildings; unknown contents are fine unless remembered empty)
+  const memById = new Map(body.memory.recall(null, body).map((e) => [e.id, e]));
+  const inBldgObjs = (world.objectsWith?.(TAGS.LOOTABLE) || []).concat(world.objectsWith?.(TAGS.WATER_SOURCE) || []).filter((o) => o && (o.props?.buildingId === bldgId || o.id === String(targetId)));
+  const mem = [...new Map(inBldgObjs.map((o) => [o.id, { id: o.id, ...(memById.get(o.id) || {}) }])).values()];
+  for (const kind of order) {
+    if (kind === 'food' && body.hasItem('food', 1)) continue;
+    if (kind === 'water' && body.hasItem('water_bottle', 1)) continue;
+    let best = null;
+    for (const e of mem) {
+      const o = world.getObject(e.id);
+      if (!o || blocked(o.id)) continue;
+      const inBldg = o.props?.buildingId === bldgId || o.id === String(targetId);
+      if (!inBldg) continue;
+      if (e.state === 'empty' || e.state === 'broken' || e.state === 'locked' || o.props?.locked === true || o.props?.state === 'broken') continue;
+      let plan = null;
+      if (kind === 'food') {
+        if (!o.tags?.includes(TAGS.LOOTABLE) || e.state === 'nofood') continue;
+        if (e.searched && Array.isArray(e.contents) && !e.contents.some((x) => x.item === 'food' && x.qty > 0)) continue;
+        plan = 'search_eat';
+      } else if (o.tags?.includes(TAGS.WATER_SOURCE)) {
+        const hasBottle = body.hasItem('empty_bottle', 1);
+        if (!hasBottle && !vc.drinkDirectFromSource) continue;
+        plan = hasBottle ? 'fill_drink' : 'drink_source';
+      } else {
+        if (!o.tags?.includes(TAGS.LOOTABLE)) continue;
+        if (e.searched && Array.isArray(e.contents) && !e.contents.some((x) => (x.item === 'water_bottle' || x.item === 'empty_bottle') && x.qty > 0)) continue;
+        plan = 'search_drink';
+      }
+      const ip = plan === 'fill_drink' || plan === 'drink_source' ? getTargetIp(world, o.id, ['use', 'access']) : getTargetIp(world, o.id, ['search']);
+      if (!ip || !isReachable(world, curTile, ip)) continue;
+      const dist = Math.hypot((Number(o.pose?.x) || 0) - body.x, (Number(o.pose?.z) || 0) - body.z);
+      if (!best || dist < best.dist) best = { id: o.id, ip, dist, plan };
+    }
+    if (best) {
+      const water = kind === 'water';
+      return { tier: 2, name: water ? 'drinkWater' : 'eatFood', score: water ? 96 : 95, need: water ? 'thirst' : 'hunger', needVal: Math.round(water ? body.thirst : body.hunger), targetId: best.id, buildingId: bldgId, ip: best.ip, plan: best.plan, aiNamedBuilding: bldgId };
+    }
+  }
+  return null;
+}
+
 export function buildGoalFromAiCommitment(ctx, callbacks = {}) {
   const { body, world, curTile, state, config, indoors, indoorsBldgId, isBlacklisted } = ctx;
   const c = state?.aiCommitment;
@@ -388,6 +444,8 @@ export function buildGoalFromAiCommitment(ctx, callbacks = {}) {
     return null;
   }
   if (c.action === 'go_outside_need' && typeof callbacks.pickTier2Critical === 'function') {
+    const named = findAiNamedNeedSource(body, world, curTile, c.targetId, state, isBlacklisted, config); // L3.20.18: go to the building the AI named
+    if (named) return { ...base, ...named };
     const g = callbacks.pickTier2Critical({ ...ctx, indoorsClosed: false });
     return g ? { ...base, ...g } : null;
   }

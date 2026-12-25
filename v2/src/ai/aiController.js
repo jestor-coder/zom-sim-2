@@ -411,7 +411,8 @@ export function createAiController({
   }
   const getBotCallsToday = (botId) => { const bs = getBotState(botId); return { day: bs.botCallsDay, count: bs.botCallsToday, cap: callsPerBotPerDay, socialCap: socialCapPerBot, reserve: survivalReserveCalls }; };
   const getTeamCallsToday = () => { let count = 0; let day = 0; for (const bs of botStates.values()) { count += bs.botCallsToday; day = Math.max(day, bs.botCallsDay); } return { day, count, cap: callsPerBotPerDay * Math.max(1, botStates.size) }; };
-  const isBotAiActive = (botId) => { const s = normalizePerBotSettings(readSettings(), config)[botId]; return Boolean(s && s.enabled && s.apiKey && typeof fetchImpl === 'function'); }; // L3.20.11
+  // L3.20.11; L3.20.18: a bot whose AI is paused (auth/credits) is not active, so it stops waiting for its first AI plan and uses the backup moves
+  const isBotAiActive = (botId) => { const s = normalizePerBotSettings(readSettings(), config)[botId]; if (!(s && s.enabled && s.apiKey && typeof fetchImpl === 'function')) return false; const bs = getBotState(botId); syncBotSig(bs, s); return !bs.pausedStatus; };
   const waitingFirstPlan = (botId) => { const ps = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(botId)?.getProjectsState?.() : null; return Boolean(ps && !ps.everAiPlan); };
   return {
     isBotAiActive,

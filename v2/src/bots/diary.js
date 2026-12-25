@@ -69,7 +69,7 @@ export function createDiarySystem({ config = null, memoryBook = null, promises =
     }
     const prompt = buildDiaryPrompt(bot, summary, { validPlaces });
     return aiController.requestSocialCall({
-      botId: bot.id, kind: 'diary', prompt, systemPrompt: DIARY_SYS_PROMPT, maxTokens: 130, clock, world,
+      botId: bot.id, kind: 'diary', prompt, systemPrompt: DIARY_SYS_PROMPT, maxTokens: 320, clock, world,
     }).then((res) => {
       if (!res || !res.ok) return fallbackSave();
       const chk = validateDiaryReply(res.text, { validPlaces, maxWords: cfg.diaryMaxWords, apiKeys: res.apiKey });

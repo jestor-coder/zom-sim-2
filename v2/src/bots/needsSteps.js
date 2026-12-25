@@ -3,7 +3,7 @@ import { isClosedDoor } from '../world/worldIndex.js';
 import { moveTo, breakDoor, closeDoor, barricadeDoor, barricadeWindow, breakWindow, climbWindow, chopTree, fillWater, fillAllBottles, drinkFromSource, searchContainer, pickUp, drop, eat, drink, harvestGarden, tendGarden } from './botActions.js';
 import { buildFenceSegment, upgradeFenceSegment, resolveFenceConfig } from './buildFence.js';
 import { equipBest, hasGunWithAmmo, WEAPON_ITEM_IDS, ARMOUR_ITEM_IDS, COMBAT_LOOT_ITEMS } from './equip.js';
-import { resolveValuesConfig, pickLowestValueDrop } from './itemValue.js';
+import { resolveValuesConfig, pickLowestValueDrop, valueNow } from './itemValue.js';
 import { executeLookAroundArrival, executeLookAroundScan, executeBuildingEnterArrival } from './lookAround.js';
 import { getTargetIp, canCloseDoor, isHideSafeToBreak } from './targetFinders.js';
 import { resolveDangerConfig } from './dangerModel.js';
@@ -62,6 +62,56 @@ export function dropExcessEmptyBottles(body, world, config = null, botLog = null
   }
   return n;
 }
+// === L3.20.18: FULL BAG WHILE HUNGRY/THIRSTY ===
+const AMMO_FOR_GUN = { rifle_ammo: 'rifle', shotgun_ammo: 'shotgun', pistol_ammo: 'pistol' };
+function isNeedUrgent(body, itemId, config) {
+  const lowAt = Number(config?.needs?.lowAt ?? 30);
+  if (itemId === 'food') return Number(body.hunger ?? 100) <= lowAt;
+  if (itemId === 'water_bottle') return Number(body.thirst ?? 100) <= lowAt;
+  return false;
+}
+// Lowest-value carried item that may be dropped to make room for food/water: never the held weapon, a gun's last ammo, a backpack, or the last empty bottle.
+function pickUrgentNeedDrop(body, itemId) {
+  const inv = body.getInventory();
+  let best = null;
+  for (const s of inv) {
+    if (!s?.item || s.qty <= 0 || s.item === itemId || s.item === 'backpack') continue;
+    if (WEAPON_ITEM_IDS.includes(s.item) && s.item === body.heldItem && body.countItem(s.item) <= 1) continue; // never drop the equipped weapon
+    if (WEAPON_ITEM_IDS.includes(s.item) && body.countItem(s.item) <= 1 && WEAPON_ITEM_IDS.filter((w) => body.hasItem(w, 1)).length <= 1) continue;
+    const gun = AMMO_FOR_GUN[s.item];
+    if (gun && body.hasItem(gun, 1) && body.countItem(s.item) <= 1) continue;
+    if (s.item === 'empty_bottle' && body.countItem('empty_bottle') <= 1 && !body.hasItem('water_bottle', 1) && itemId !== 'water_bottle') continue;
+    if (s.item === 'food' && itemId !== 'food') continue;
+    if (s.item === 'water_bottle' && itemId !== 'water_bottle') continue;
+    const v = valueNow(body, s.item, { evaluatingCarried: true });
+    const spare = ['wood', 'concrete', 'steel', 'empty_bottle'].includes(s.item) ? -1 : 0; // spare materials go first
+    if (!best || spare < best.spare || (spare === best.spare && v < best.v)) best = { item: s.item, v, spare };
+  }
+  return best ? best.item : null;
+}
+// Drop from one stack until that stack is gone (a slot frees) — avoids dropping one unit at a time over many visits.
+function dropStackForSlot(body, world, itemId, botLog, keep = 0) {
+  let n = 0;
+  for (let i = 0; i < 40 && body.countItem(itemId) > keep; i += 1) {
+    const before = body.inventory.length;
+    const r = drop(body, world, itemId, null);
+    if (botLog) botLog.record(world.getTime(), body.id, 'drop', itemId, r);
+    if (!r.ok) break;
+    n += 1;
+    if (body.inventory.length < before) break;
+  }
+  return n;
+}
+// Eat/drink straight from a container when the bag is full and nothing can be dropped.
+export function consumeFromContainer(body, world, targetId, itemId, botLog, config) {
+  const obj = world.getObject(targetId);
+  if (!obj || !Array.isArray(obj.props?.contents) || !obj.props.contents.some((c) => c.item === itemId && c.qty > 0)) return false;
+  if (world.takeFromContainer(targetId, itemId, 1) < 1) return false;
+  if (itemId === 'food') { body.hp = Math.min(body.maxHp, body.hp + Number(config?.bots?.eatHealHp ?? 15)); body.hunger = Math.min(100, body.hunger + 35); }
+  else { body.hp = Math.min(body.maxHp, body.hp + Number(config?.bots?.drinkHealHp ?? 5)); body.thirst = Math.min(100, body.thirst + 40); }
+  if (botLog) botLog.record(world.getTime(), body.id, itemId === 'food' ? 'eat' : 'drink', targetId, { ok: true, reason: 'from_container' });
+  return true;
+}
 export function makeRoomFor(body, world, itemId, config, ctx = {}, botLog = null) {
   if (!body || !world || !itemId) return false;
   if (body.canAddItem(itemId, 1)) return true;
@@ -71,8 +121,10 @@ export function makeRoomFor(body, world, itemId, config, ctx = {}, botLog = null
   const simCanAdd = (id) => { const cp = (id === 'pistol_ammo' || id === 'shotgun_ammo' || id === 'rifle_ammo') ? (body.ammoMaxStack || 30) : body.maxStack; return simInv.some((s) => s.item === id && s.qty < cp) || simInv.length < body.maxSlots; };
   const simBody = { ...body, inventory: simInv, getInventory: () => simInv, countItem: simCount, hasItem: (id, q = 1) => simCount(id) >= q, canAddItem: simCanAdd };
   const plan = [];
+  const urgent = isNeedUrgent(body, itemId, config); // L3.20.18
   for (let guard = 0; guard < 20 && !simCanAdd(itemId); guard += 1) {
-    const swap = pickLowestValueDrop(simBody, itemId, config, ctx);
+    let swap = pickLowestValueDrop(simBody, itemId, config, ctx);
+    if (!swap && urgent) { const u = pickUrgentNeedDrop(simBody, itemId); if (u) swap = { dropItem: u }; }
     if (!swap || (ctx.keepLastEmptyBottle && swap.dropItem === 'empty_bottle' && simCount('empty_bottle') <= 1)) return false;
     const idx = simInv.findLastIndex ? simInv.findLastIndex((s) => s.item === swap.dropItem) : simInv.findIndex((s) => s.item === swap.dropItem);
     if (idx < 0) return false;
@@ -88,14 +140,27 @@ export function makeRoomFor(body, world, itemId, config, ctx = {}, botLog = null
   }
   return body.canAddItem(itemId, 1);
 }
+// L3.20.18: looting a floor pile, items dropped to make room land back in that same pile; remember them so they are not picked straight back up (drop/pickUp churn).
+function invCounts(body) { const m = {}; for (const s of body.getInventory() || []) if (s?.item) m[s.item] = (m[s.item] || 0) + s.qty; return m; }
+function isFloorDropId(targetId) { return String(targetId || '').startsWith('drop_floor'); }
+export function floorPileSnapshot(body, targetId) { return isFloorDropId(targetId) ? invCounts(body) : null; }
+export function noteDropsIntoFloorPile(body, targetId, before, droppedSet) {
+  if (!before || !droppedSet || !isFloorDropId(targetId)) return;
+  const after = invCounts(body);
+  for (const k of Object.keys(before)) if ((after[k] || 0) < before[k]) droppedSet.add(k);
+}
 export function stockUpContainer(body, world, targetId, itemOrder, botLog, config, gameTimeSec) {
   let tookAny = false;
+  const droppedBack = new Set(); // L3.20.18
   for (const item of itemOrder) {
     const keepEmpty = Math.max(1, Math.floor(Number(config?.brain?.keepEmptyBottles ?? 3))); const isAmmo = item === 'pistol_ammo' || item === 'shotgun_ammo' || item === 'rifle_ammo'; const maxTake = SINGLE_COPY_SET.has(item) ? (body.hasItem(item, 1) ? 0 : 1) : (item === 'empty_bottle' ? Math.max(0, keepEmpty - body.countItem('empty_bottle')) : (isAmmo ? 30 : 10));
     for (let n = 0; n < maxTake; n += 1) {
       const contents = world.getObject(targetId)?.props?.contents || [];
-      if (!contents.some((c) => c.item === item && c.qty > 0)) break;
+      if (droppedBack.has(item) || !contents.some((c) => c.item === item && c.qty > 0)) break;
+      const snap = floorPileSnapshot(body, targetId);
       if (!makeRoomFor(body, world, item, config, { containerContents: contents }, botLog)) break;
+      noteDropsIntoFloorPile(body, targetId, snap, droppedBack);
+      if (droppedBack.has(item)) break;
       const r = pickUp(body, world, item, targetId);
       if (botLog) botLog.record(world.getTime(), body.id, 'pickUp', targetId, r);
       if (!r.ok) break; else notifyHighlightPickup(body.id, r.itemId, r.fromId, world);
@@ -114,8 +179,10 @@ function ensureWaterSlot(body, world, botLog, config) {
   if (body.canAddItem('water_bottle', 1) || body.countItem('empty_bottle') <= 1) return;
   // dropping 1 from a stack frees no slot: keep dropping until water fits (keep 1 empty bottle)
   for (let guard = 0; guard < 20 && !body.canAddItem('water_bottle', 1); guard += 1) {
-    const swap = pickLowestValueDrop(body, 'water_bottle', config, {});
+    let swap = pickLowestValueDrop(body, 'water_bottle', config, {});
+    if (!swap && isNeedUrgent(body, 'water_bottle', config)) { const u = pickUrgentNeedDrop(body, 'water_bottle'); if (u) swap = { dropItem: u }; } // L3.20.18
     if (!swap || (swap.dropItem === 'empty_bottle' && body.countItem('empty_bottle') <= 1)) return;
+    if (swap.dropItem !== 'empty_bottle' && body.countItem(swap.dropItem) > 1) { dropStackForSlot(body, world, swap.dropItem, botLog, AMMO_FOR_GUN[swap.dropItem] && body.hasItem(AMMO_FOR_GUN[swap.dropItem], 1) ? 1 : 0); continue; } // L3.20.18: clear the stack once
     const dRes = drop(body, world, swap.dropItem, null);
     if (botLog) botLog.record(world.getTime(), body.id, 'drop', swap.dropItem, dRes);
     if (!dRes.ok) return;
@@ -239,6 +306,7 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     if (!sRes.ok) { recordFailure(body, world, g.targetId, sRes.reason, cfg, config, sRes.reason === 'container_locked', g.tier); clearGoal(body); return; }
     stockUpContainer(body, world, g.targetId, ['water_bottle', 'empty_bottle', 'food', ...COMBAT_LOOT_ITEMS], botLog, config, state.gameTimeSec);
     if (body.hasItem('water_bottle', 1)) { if (recordSuccess) recordSuccess(g.targetId); state.step = 'post_action'; state.nextVerb = 'drink'; return; }
+    if (!body.canAddItem('water_bottle', 1) && consumeFromContainer(body, world, g.targetId, 'water_bottle', botLog, config)) { state.lastEatDrinkHarvestSec = state.gameTimeSec; if (recordSuccess) recordSuccess(g.targetId); clearGoal(body); return; } // L3.20.18
     avoid(state, g.targetId, 'failed', state.gameTimeSec, avoidOpts); clearGoal(body); return;
   }
   if (g.plan === 'harvest_garden') { const nowSec = Math.max(typeof world.getGameTimeSec === 'function' ? world.getGameTimeSec() : 0, Number(state.gameTimeSec ?? 0));
@@ -271,8 +339,9 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
       avoid(state, g.targetId, 'failed', state.gameTimeSec, avoidOpts); clearGoal(body); return;
     }
     makeRoomFor(body, world, 'food', config, { containerContents: sRes.items }, botLog);
+    if (!body.canAddItem('food', 1) && consumeFromContainer(body, world, g.targetId, 'food', botLog, config)) { state.lastEatDrinkHarvestSec = state.gameTimeSec; if (recordSuccess) recordSuccess(g.targetId); clearGoal(body); return; } // L3.20.18
     const pRes = pickUp(body, world, 'food', g.targetId); if (botLog) botLog.record(world.getTime(), body.id, 'pickUp', g.targetId, pRes);
-    if (!pRes.ok) { if (pRes.reason !== 'inventory_full') recordFailure(body, world, g.targetId, pRes.reason, cfg, config, false, g.tier); clearGoal(body); return; }
+    if (!pRes.ok) { recordFailure(body, world, g.targetId, pRes.reason, cfg, config, pRes.reason === 'inventory_full', g.tier); clearGoal(body); return; } // L3.20.18: full bag is recorded so the same fridge is not retried forever
     if (recordSuccess) recordSuccess(g.targetId);
     stockUpContainer(body, world, g.targetId, ['food', 'water_bottle', 'empty_bottle', ...COMBAT_LOOT_ITEMS], botLog, config, state.gameTimeSec);
     if (body.hunger < cfg.lowAt || g.tier <= 2) { state.step = 'post_action'; state.nextVerb = 'eat'; } else clearGoal(body);

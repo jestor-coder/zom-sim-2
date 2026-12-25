@@ -8,7 +8,7 @@ import { executeBotAction } from './testScript.js';
 import { rest } from './rest.js';
 import { equipBest, hasUsableWeapon, hasGunWithAmmo, getBestWeaponId, getWeaponsTable } from './equip.js';
 import { getTargetIp, isReachable, pickExploreTile, findIndoorsBuilding } from './targetFinders.js';
-import { isCommitted, canInterrupt, getHeldTicks } from './goalCommit.js';
+import { isCommitted, canInterrupt, getHeldTicks, shouldKeepCriticalNeedTarget } from './goalCommit.js';
 import { FALLBACK_PLAN, tryDepositHomeStash } from './fallbackPlan.js';
 import { resolveLadderConfig, isInShelterWindow, pickGoalFromLadder, isIndoorsDoorClosed } from './goalLadder.js';
 import { buildHelipadStep } from '../endgame/raidProjects.js'; import { updateAiHeliRunLock } from '../endgame/helicopter.js';
@@ -292,7 +292,8 @@ export function createNeedsBrain(botIndex = 0) {
       const picked = pickGoalFromLadder(body, world, rng, cfg, state, isBlacklisted, config, visitedSet, botLog, danger, nc, ctx.zombies);
       const pickedTier = inferGoalTier(picked); const activeTier = inferGoalTier(state.goal);
       const wantsSwitch = !state.goal || state.step === 'idle' || pickedTier !== activeTier || picked.name !== state.goal.name || picked.plan !== state.goal.plan || (picked.targetId && picked.targetId !== state.goal.targetId);
-      const blockedByCommit = Boolean(!picked?.fromAiCommitment && wantsSwitch && isCommitted(state, body, cfg) && !canInterrupt(state.goal, picked));
+      const keepNeedTarget = Boolean(wantsSwitch && picked && shouldKeepCriticalNeedTarget(state, body, world, picked, cur)); // L3.20.18
+      const blockedByCommit = keepNeedTarget || Boolean(!picked?.fromAiCommitment && wantsSwitch && isCommitted(state, body, cfg) && !canInterrupt(state.goal, picked));
       if (blockedByCommit && state.commitLogTick !== state.goalStartTick) {
         state.commitLogTick = state.goalStartTick;
         if (botLog) botLog.record(world.getTime(), body.id, 'commit', `hold ${state.goal.name} blocked ${picked.name} ticks=${getHeldTicks(state)}/${lc.commitMinTicks}`, { ok: true, reason: 'commit_hold' });
