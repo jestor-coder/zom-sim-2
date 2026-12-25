@@ -70,6 +70,10 @@ export function createFenceRenderer(parent, world, config, gltfCache = null, eve
     const boxBuckets = new Map();
     const gatePosts = [];
     const gatePanels = [];
+    // === L3.20.14 CONCRETE / STEEL LOOKS (plain boxes) ===
+    const concreteSlabs = []; const concreteCaps = []; const concreteDmgSlabs = []; const concreteDmgCaps = [];
+    const steelPanels = []; const steelRibs = []; const steelRails = [];
+    const steelDmgPanels = []; const steelDmgRibs = []; const steelDmgRails = [];
     const brokenDebris = [];
     const dummyDisposables = [];
 
@@ -113,6 +117,24 @@ export function createFenceRenderer(parent, world, config, gltfCache = null, eve
         continue;
       }
 
+      if (mat === 'concrete' || mat === 'steel') {
+        const hNow = fenceH * syScale;
+        const along = (off) => ({ x: seg.pose.x + (isEW ? 0 : off), z: seg.pose.z + (isEW ? off : 0) });
+        if (mat === 'concrete') {
+          const slabH = hNow * 0.9;
+          (damaged ? concreteDmgSlabs : concreteSlabs).push({ x: seg.pose.x, y: slabH * 0.5, z: seg.pose.z, rotY, rotZ: damaged ? 0.04 : 0, sx: fenceW, sy: slabH, sz: Math.max(0.16, fenceD * 1.1) });
+          (damaged ? concreteDmgCaps : concreteCaps).push({ x: seg.pose.x, y: slabH + hNow * 0.05, z: seg.pose.z, rotY, sx: fenceW * 1.02, sy: hNow * 0.1, sz: Math.max(0.22, fenceD * 1.5) });
+        } else {
+          const panelH = hNow * 0.92;
+          (damaged ? steelDmgPanels : steelPanels).push({ x: seg.pose.x, y: panelH * 0.5, z: seg.pose.z, rotY, rotZ: damaged ? 0.04 : 0, sx: fenceW, sy: panelH, sz: Math.max(0.06, fenceD * 0.45) });
+          for (const off of [-fenceW * 0.46, -fenceW * 0.16, fenceW * 0.16, fenceW * 0.46]) {
+            const a = along(off);
+            (damaged ? steelDmgRibs : steelRibs).push({ x: a.x, y: hNow * 0.5, z: a.z, rotY, sx: 0.08, sy: hNow, sz: Math.max(0.1, fenceD * 0.8) });
+          }
+          (damaged ? steelDmgRails : steelRails).push({ x: seg.pose.x, y: hNow * 0.96, z: seg.pose.z, rotY, sx: fenceW * 1.02, sy: hNow * 0.08, sz: Math.max(0.12, fenceD * 0.9) });
+        }
+        continue;
+      }
       const tintHex = damaged ? colors.damaged : (colors[mat] || colors.wood);
       if (hasGlb) {
         if (!glbBuckets.has(tintHex)) glbBuckets.set(tintHex, []);
@@ -132,6 +154,16 @@ export function createFenceRenderer(parent, world, config, gltfCache = null, eve
       gltfCache.addInstancedAsset(group, 'fence_segment', list, dummyDisposables, { tintHex: hex });
     }
     for (const [hex, list] of boxBuckets.entries()) addBoxes(group, list, hex);
+    addBoxes(group, concreteSlabs, colors.concrete);
+    addBoxes(group, concreteCaps, '#b8c2cf');
+    addBoxes(group, concreteDmgSlabs, '#6f7b8a');
+    addBoxes(group, concreteDmgCaps, '#7d8996');
+    addBoxes(group, steelPanels, colors.steel);
+    addBoxes(group, steelRibs, '#2d3748');
+    addBoxes(group, steelRails, '#718096');
+    addBoxes(group, steelDmgPanels, '#2f3844');
+    addBoxes(group, steelDmgRibs, '#232b36');
+    addBoxes(group, steelDmgRails, '#4a5568');
     addBoxes(group, gatePosts, colors.gatePost);
     addBoxes(group, gatePanels, colors.gate);
     addBoxes(group, brokenDebris, colors.damaged);

@@ -12,6 +12,7 @@ import { buildObservation } from './observe.js';
 import { validateProjectPlanReply } from './goals.js';
 import { buildProjectPlanPrompt, buildTacticalPrompt } from './prompt.js';
 import { PROJECT_IDS, computeForecast, evaluateProjects } from '../bots/projects.js';
+import { hasUsableWeapon } from '../bots/equip.js';
 import { callProvider, testConnection } from './providers.js';
 import { createAiStats, redact, summarizeObservationNeeds } from './aiStats.js';
 import { createReplanTracker, pollReplanTriggers, computeNightInfo, isBarricadeThrottled } from './replanTriggers.js';
@@ -57,6 +58,7 @@ export function createAiController({
         pendingBigEvent: null, pendingBigFact: '', pendingBigMeta: null,
         lastBarricadeBrokenSec: -Infinity, lastBarricadeBrokenNightKey: null, barricadeThrottleLoggedKey: null,
         lastMiddayReplanSec: -Infinity, triggerLastFiredSec: {}, replanTracker: createReplanTracker(),
+        lineCross: { water: false, food: false, unarmedNight: false }, // L3.20.14
         trackDay: 0, dayStartHp: 100, dayStartKills: 0, bittenToday: false, bittenYesterday: false, seenBiteSeq: 0, yesterdaySummary: 'none',
       };
       botStates.set(botId, bs);
@@ -181,6 +183,40 @@ export function createAiController({
     });
   }
 
+
+  // === L3.20.14 CHOICE MOMENTS ===
+  // Fresh AI choice when a side trip ends, or when water/food drops under 1 day, or unarmed within 2 h of dusk.
+  // Each line crossing fires once; flags reset when the line is crossed back.
+  function peekChoiceMoment(bs, body, brain, world, brainState, tNow, curDay) {
+    const ps = brainState?.projects || (typeof brain?.getProjectsState === 'function' ? brain.getProjectsState() : null);
+    const fc = computeForecast(body, world, brainState, config);
+    const lc = bs.lineCross;
+    const waterLow = Number(fc.waterDays) < 1.0; const foodLow = Number(fc.foodDays) < 1.0;
+    if (!waterLow) lc.water = false;
+    if (!foodLow) lc.food = false;
+    const hr = Number.isFinite(tNow?.hourFloat) ? tNow.hourFloat : Number(tNow?.hour ?? 8);
+    const duskH = Number(config?.time?.dusk ?? 18);
+    const nearNight = hr >= duskH - 2 && hr < duskH;
+    const unarmed = !hasUsableWeaponSafe(body);
+    if (!nearNight || !unarmed) lc.unarmedNight = false;
+    if (ps?.sideTripEndedPending) return { id: 'side_trip_done', fact: String(ps.sideTripDoneFact || 'side trip done') };
+    if (waterLow && !lc.water) return { id: 'water_low', fact: `water ${Number(fc.waterDays).toFixed(1)} days left` };
+    if (foodLow && !lc.food) return { id: 'food_low', fact: `food ${Number(fc.foodDays).toFixed(1)} days left` };
+    if (nearNight && unarmed && !lc.unarmedNight) return { id: 'unarmed_night_near', fact: `unarmed, ${Math.max(0, duskH - hr).toFixed(1)} h to dusk` };
+    return null;
+  }
+  function hasUsableWeaponSafe(body) { try { return hasUsableWeapon(body, config); } catch { return false; } }
+  function commitChoiceMoment(bs, body, brain, trigger, sentFact = '') {
+    if (trigger === 'water_low') bs.lineCross.water = true;
+    else if (trigger === 'food_low') bs.lineCross.food = true;
+    else if (trigger === 'unarmed_night_near') bs.lineCross.unarmedNight = true;
+    else if (trigger === 'need_low') { const f = String(sentFact || bs.pendingBigFact || ''); if (/^water /.test(f)) bs.lineCross.water = true; if (/^food /.test(f)) bs.lineCross.food = true; }
+    else if (trigger === 'side_trip_done') {
+      const ps = typeof brain?.getProjectsState === 'function' ? brain.getProjectsState() : null;
+      if (ps && typeof brain.clearSideTripEnded === 'function') brain.clearSideTripEnded();
+    }
+  }
+
   let botManager = null; // L3.20.11
   function update({ bots = [], botManager: botManagerArg = null, world = null, clock = null, gameTimeSec = null, forceProjectPlan = false, zombies = null } = {}) {
     botManager = botManagerArg;    const botMap = normalizePerBotSettings(readSettings(), config);
@@ -242,7 +278,10 @@ export function createAiController({
         bs.pendingBigEvent = null; bs.pendingBigFact = ''; bs.pendingBigMeta = null; logBarricadeThrottledOnce(bs, body.id, stamp, lastNightInfo, apiKey);
       }
       const isDawnPlanDue = curHour >= dawnH && bs.lastDawnPlanDay !== curDay;
-      const trigger = forceProjectPlan ? 'dawn_plan' : (isHeliWakeDue ? 'helipad_window' : (isWeaponChoicePending ? 'chased_unarmed' : (isDawnPlanDue ? 'dawn_plan' : bs.pendingBigEvent)));
+      if (bs.pendingBigEvent === 'need_low' && ((bs.lineCross.water && /^water /.test(bs.pendingBigFact)) || (bs.lineCross.food && /^food /.test(bs.pendingBigFact)))) { bs.pendingBigEvent = null; bs.pendingBigFact = ''; bs.pendingBigMeta = null; } // L3.20.14: one ask per line crossing
+      let trigger = forceProjectPlan ? 'dawn_plan' : (isHeliWakeDue ? 'helipad_window' : (isWeaponChoicePending ? 'chased_unarmed' : (isDawnPlanDue ? 'dawn_plan' : bs.pendingBigEvent)));
+      let choiceFact = '';
+      if (!trigger) { const ch = peekChoiceMoment(bs, body, brain, world, brainState, tNow, curDay); if (ch) { trigger = ch.id; choiceFact = ch.fact; } } // L3.20.14
       if (!trigger) continue;
       const isReservedDawn = (trigger === 'dawn_plan' && bs.lastDawnPlanDay !== curDay) || trigger === 'helipad_window';
       if (bs.botCallsToday >= callsPerBotPerDay) {
@@ -263,7 +302,7 @@ export function createAiController({
       const isWcCall = trigger === 'chased_unarmed';
       const wcPlace = isWcCall ? (bs.pendingBigMeta?.weaponChoicePlace || null) : null;
       const wcFact = isWcCall ? String(bs.pendingBigFact || '') : '';
-      const changedFact = trigger === 'helipad_window' ? `Day ${resolveEndgameConfig(config).day} extraction window open` : ((trigger === 'dawn_plan' || isWcCall) ? '' : String(bs.pendingBigFact || ''));
+      const changedFact = choiceFact || (trigger === 'helipad_window' ? `Day ${resolveEndgameConfig(config).day} extraction window open` : ((trigger === 'dawn_plan' || isWcCall) ? '' : String(bs.pendingBigFact || '')));
       const extras = typeof botManager?.getSocialSystem?.()?.getPromptExtras === 'function' ? botManager.getSocialSystem().getPromptExtras(body.id, curDay) : {};
       const prompt = buildProjectPlanPrompt({ body, world, clock, brainState, config, forecast: fc, projectsEval: ev, bots: list, bittenToday: bs.bittenToday, bittenYesterday: bs.bittenYesterday, yesterday: bs.yesterdaySummary, lastNote: brainState?.projects?.aiNote || '', ...extras, ...(changedFact ? { changedFact } : {}), ...(wcFact ? { weaponChoiceFact: wcFact, weaponChoicePlace: wcPlace } : {}) }, PROJECT_IDS);
       const needsCtx = summarizeObservationNeeds(buildObservation(body, world, clock, config, { currentGoal: curGoal }));
@@ -272,6 +311,7 @@ export function createAiController({
       if (trigger === 'barricade_broken') { bs.lastBarricadeBrokenSec = curGameSec; if (lastNightInfo.isNightWin) bs.lastBarricadeBrokenNightKey = lastNightInfo.nightKey; }
       if (bs.pendingBigEvent === trigger) { bs.pendingBigEvent = null; bs.pendingBigFact = ''; bs.pendingBigMeta = null; }
       bs.inFlight = true; bs.lastRequestRealMs = now; bs.lastSkipKey = '';
+      commitChoiceMoment(bs, body, brain, trigger, changedFact); // L3.20.14
       stats.recordSent(stamp, body.id, trigger, apiKey, needsCtx);
       const promptRec = stats.recordPromptSent(stamp, body.id, trigger, prompt, apiKey);
       askedAny = true; lastTrigger = trigger;

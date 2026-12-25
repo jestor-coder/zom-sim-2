@@ -42,6 +42,7 @@ export function createProjectState() {
     stepCursor: 0, aiSetDay: null, aiNote: '', stepIndex: 1, stepTotal: FALLBACK_PLAN.length,
     skippedToday: {}, everAiPlan: false, waitFirstAi: false, planDay: null, reviewDay: null, startProgress: {}, lastForecastHour: null,
     forecast: null, snapshot: {}, recentWaveAtSec: null, buildingFenceBatch: false,
+    mainGoal: null, sideTripId: null, sideTripActive: false, sideTripEndedPending: false, sideTripDoneFact: '', // L3.20.14 saved AI main goal
   };
 }
 export function normalizeProjectState(raw) {
@@ -179,9 +180,35 @@ function nextStepSecureHome(ctx, homeSec, pc, isBlk, isGuarded) {
   }
   return null;
 }
+// === L3.20.14 SAVED MAIN GOAL (AI path only) ===
+// The AI's main goal stays saved on the bot; side trips (water/food/weapon/gear) do not erase it.
+export const SIDE_TRIP_IDS = Object.freeze(['waterStock', 'foodStock', 'localWeapon', 'weapon', 'gearUpgrade', 'get_weapon']);
+export function isAiFullHomeGoal(state) {
+  const ps = state?.projects;
+  return Boolean(ps && ps.planSource === 'ai' && ps.mainGoal === 'secureHome');
+}
+export function rememberAiMainGoal(ps, ids) {
+  if (!ps || !Array.isArray(ids) || !ids.length) return;
+  const bases = ids.map((x) => planBaseId(x));
+  const mainPick = bases.find((id) => !SIDE_TRIP_IDS.includes(id));
+  if (mainPick) ps.mainGoal = mainPick; else if (!ps.mainGoal) ps.mainGoal = bases[0];
+}
+function makeAiFullHomeSec(world, hs, config) {
+  if (!hs?.homeChosen) return hs;
+  const fCfg = resolveFenceConfig(config); const counts = {};
+  const { fences, gates } = computePerimeterLayout(world, hs.homeId);
+  for (const pt of [...fences, ...gates]) for (const o of world.objectAt(pt.tx, pt.tz)) {
+    if (o.kind === 'fence_segment' && !o.props?.broken && o.props?.state !== 'broken') { const m = String(o.props?.material || 'wood'); counts[m] = (counts[m] || 0) + 1; }
+  }
+  const upgradeLeft = (counts.wood || 0) + (counts.concrete || 0);
+  const fenceMaterial = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] || 'none';
+  return { ...hs, woodNeeded: hs.missingFence * fCfg.woodPerSegment + hs.missingBar, fenceTargetMet: hs.missingFence === 0, upgradeLeft, fenceMaterial, fenceCounts: counts };
+}
 export function evaluateProjects(body, world, state, config = null, opts = {}) {
   const pc = resolveProjectsConfig(config); const fc = opts.forecast || computeForecast(body, world, state, config);
-  const { homeSec, nowSec } = fc; const curTile = body.getTile(world);
+  const nowSec = fc.nowSec; const curTile = body.getTile(world);
+  const aiFullHome = isAiFullHomeGoal(state); // L3.20.14
+  const homeSec = aiFullHome ? makeAiFullHomeSec(world, fc.homeSec, config) : fc.homeSec;
   const isBlk = opts.isBlacklisted || ((id) => isAvoided(state, id, nowSec));
   const vc = resolveValuesConfig(config); const gCfg = resolveGardenConfig(config);
   const isGuarded = (ip) => isGuardedByZombie(body, world, ip, nowSec, config).guarded;
@@ -201,7 +228,7 @@ export function evaluateProjects(body, world, state, config = null, opts = {}) {
   const totalBatches = Math.max(1, Math.ceil(Math.max(woodNeed, totalHomeWood) / pc.woodBatchTarget));
   const curBatch = Math.min(totalBatches, Math.floor(Math.max(0, totalHomeWood - woodNeed) / pc.woodBatchTarget) + 1);
   const hasUpgMat = homeSec.fenceBuilt > 0 && (body.hasItem('concrete', fCfg.upgradeCost) || body.hasItem('steel', fCfg.upgradeCost));
-  const cwDone = woodNeed <= 0 || woodCarried >= batchTarget; const secDone = homeSec.homeChosen && homeSec.safeRoomBarricaded && homeSec.fenceTargetMet && !hasUpgMat;
+  const cwDone = woodNeed <= 0 || woodCarried >= batchTarget; const secDone = homeSec.homeChosen && homeSec.safeRoomBarricaded && homeSec.fenceTargetMet && !hasUpgMat && !(aiFullHome && homeSec.upgradeLeft > 0);
   const secWoodShort = !secDone && homeSec.homeChosen && woodNeed > 0 && woodCarried < Math.min(woodNeed, fCfg.woodPerSegment);
   const list = [
     {
@@ -311,7 +338,11 @@ export function updateProjectPlanning(body, world, state, botLog, config = null,
   if (needDawnReset) {
     ps.planDay = day; ps.skippedToday = {};
     const keepTodayAi = ps.planSource === 'ai' && ps.aiSetDay === day && Array.isArray(ps.dailyPlan) && ps.dailyPlan.length > 0;
-    if (!keepTodayAi) {
+    if (!keepTodayAi && ps.everAiPlan && ps.mainGoal) { // L3.20.14: new day keeps the saved AI main goal
+      ps.dailyPlan = [ps.mainGoal]; ps.planSource = 'ai'; ps.stepCursor = 0;
+      ps.planVersion = (Number(ps.planVersion) || 0) + 1;
+      if (state) state.resumableStep = null;
+    } else if (!keepTodayAi) {
       ps.dailyPlan = [...FALLBACK_PLAN]; ps.planSource = 'fallback'; ps.stepCursor = 0;
       ps.planVersion = (Number(ps.planVersion) || 0) + 1;
       if (state) state.resumableStep = null;
@@ -331,7 +362,7 @@ export function updateProjectPlanning(body, world, state, botLog, config = null,
     if (botLog && parts.length) botLog.record(t, body.id, 'review', `D${day}: ${parts.slice(0, 2).join(', ')}`, { ok: true, reason: 'dusk_review' });
   } return ev;
 }
-export function pickProjectGoal(ctx) {
+function pickProjectGoalInner(ctx) {
   const { body, world, curTile, state, config, isBlacklisted, botLog, indoors } = ctx;
   if (!state.projects) state.projects = createProjectState();
   const ps = state.projects;
@@ -359,6 +390,7 @@ export function pickProjectGoal(ctx) {
     if (goHome) return { ...goHome, planVersion: planVer };
   }
   const planList = (Array.isArray(ps.dailyPlan) && ps.dailyPlan.length ? ps.dailyPlan : FALLBACK_PLAN).filter((id) => ev.byId.has(planBaseId(id)));
+  if (ps.planSource === 'ai' && ps.mainGoal && ev.byId.has(ps.mainGoal) && !planList.some((id) => planBaseId(id) === ps.mainGoal)) planList.push(ps.mainGoal); // L3.20.14: back to main goal after side trips
   const startIdx = isFallback && Number.isFinite(ps.stepCursor) ? Math.min(planList.length, Math.max(0, ps.stepCursor)) : 0;
   const tryList = (list, fromIdx, source) => {
     const useEv = source === 'fallback' && isBackupEvening(world, config);
@@ -396,3 +428,23 @@ export function buildProjectsSummary(body, world, state, config = null) {
   return { plan: [...activePlan], planSource: ps.planSource || 'fallback', activeId: ps.activeId, aiNote: ps.aiNote || '', stepIndex: ps.stepIndex || 1, stepTotal: ps.stepTotal || activePlan.length, forecast: ev.forecast, rows, logLines, aiLine };
 }
 
+
+// === L3.20.14 SIDE TRIP TRACKING ===
+// Marks when an AI bot leaves its saved main goal for a side trip (plan side step, or a drink/eat/gear need),
+// and flags the end of that side trip so the AI gets one fresh choice.
+export function pickProjectGoal(ctx) {
+  const picked = pickProjectGoalInner(ctx);
+  const ps = ctx?.state?.projects;
+  if (!ps || !ps.mainGoal || !ps.everAiPlan || !picked) return picked;
+  const tier = Number(picked.tier ?? 5);
+  const pid = picked.projectId ? planBaseId(picked.projectId) : null;
+  const needTrip = tier >= 2 && tier <= 4 && /drink|eat|water|food|weapon|gear/i.test(String(picked.name || ''));
+  const onSide = needTrip || (tier === 5 && pid && pid !== ps.mainGoal && SIDE_TRIP_IDS.includes(pid));
+  const onMain = tier === 5 && pid === ps.mainGoal;
+  if (onSide) { ps.sideTripActive = true; ps.sideTripId = needTrip ? String(picked.name) : pid; }
+  else if (onMain && ps.sideTripActive) {
+    ps.sideTripActive = false; ps.sideTripEndedPending = true;
+    ps.sideTripDoneFact = `side trip ${ps.sideTripId || ''} done, back on main goal`.replace('  ', ' ');
+  }
+  return picked;
+}

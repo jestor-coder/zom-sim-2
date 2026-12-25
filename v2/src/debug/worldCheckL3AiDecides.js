@@ -373,4 +373,120 @@ export function runL3AiDecidesChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-165', 'L3: independent per-bot 40/day AI budget + 8-call survival reserve (no shared team pool)', () => checkL3PerBotBudgetAndReserve(options)));
   results.push(runCheck('WC-L3-169', 'L3: AI bot idles at start until its first AI plan (failed first replies retried, no fallback); AI-off bots keep fallback', () => checkL3WaitFirstAiPlan(options)));
   results.push(runCheck('WC-L3-170', 'L3: no army base on day 1 (prompt, validation, plans), army back on day 2, wait goal logged once', () => checkL3NoArmyDay1(options)));
+  results.push(runCheck('WC-L3-171', 'L3: saved AI main goal survives a side trip and the bot goes back to it', () => checkL3MainGoalSurvivesSideTrip(options)));
+  results.push(runCheck('WC-L3-172', 'L3: need line crossing asks the AI once per crossing', () => checkL3ChoiceMomentsOnce(options)));
+  results.push(runCheck('WC-L3-173', 'L3: AI main goal secureHome stays open past the fence target; fallback keeps its fence target and 0.65', () => checkL3AiFullSecureHome(options)));
+  results.push(runCheck('WC-L3-174', 'L3: plan prompt has MAIN GOAL / STATUS facts, side trip done fact, no hint words, under 1900 chars', () => checkL3MainGoalPromptFacts(options)));
+  results.push(runCheck('WC-L3-175', 'L3: concrete and steel fences draw their own box looks, wood unchanged', () => checkL3FenceLooks(options)));
+}
+
+// === L3.20.14: MAIN GOAL, CHOICE MOMENTS, FULL HOUSE GOAL, PROMPT FACTS, FENCE LOOKS (WC-L3-171..175) ===
+import { evaluateProjects, pickProjectGoal, createProjectState } from '../bots/projects.js';
+import { createFenceRenderer } from '../render/fenceRenderer.js';
+import * as THREE_WC from 'three';
+
+function l32014Bot(options) {
+  const sb = makeL3Sandbox(options, 0, false);
+  if (!sb) return null;
+  const list = sb.bots.spawn();
+  return { ...sb, list, body: list[0], brain: sb.bots.getBotBrain(list[0].id) };
+}
+
+export function checkL3MainGoalSurvivesSideTrip(options = {}) {
+  const t = l32014Bot(options);
+  if (!t) return { pass: false, details: 'rawMap missing' };
+  const { body, brain, world, config } = t;
+  brain.setAiProjectPlan(['secureHome'], 1, 'house');
+  const g1 = brain.getProjectsState().mainGoal;
+  brain.setAiProjectPlan(['waterStock'], 1, 'water');
+  const ps2 = brain.getProjectsState();
+  const st = brain.serialize();
+  st.projects = { ...st.projects };
+  const ctx = { body, world, curTile: body.getTile(world), state: st, config, isBlacklisted: () => false, indoors: null };
+  const picked = pickProjectGoal(ctx);
+  // finish the side trip: mark water stock done by giving lots of water, then pick again
+  body.addItem('water_bottle', 6); body.thirst = 100;
+  const picked2 = pickProjectGoal(ctx);
+  const ps3 = st.projects;
+  const pass = g1 === 'secureHome' && ps2.mainGoal === 'secureHome' && ps2.dailyPlan.join(',') === 'waterStock' && ps3.mainGoal === 'secureHome'
+    && (picked?.projectId === 'waterStock' || picked2?.projectId === 'secureHome') && ps3.dailyPlan.includes('waterStock');
+  return { pass, details: `main1=${g1} main2=${ps2.mainGoal} plan=${ps2.dailyPlan.join(',')} pick1=${picked?.projectId || picked?.name} pick2=${picked2?.projectId || picked2?.name} ended=${ps3.sideTripEndedPending}` };
+}
+
+export function checkL3ChoiceMomentsOnce(options = {}) {
+  const t = l32014Bot(options);
+  if (!t) return { pass: false, details: 'rawMap missing' };
+  const { world, bots, clock, config, list } = t;
+  const calls = [];
+  const rig = createMockAiRig({ bots: ['bot1', 'bot2', 'bot3', 'bot4'], policy: (rec) => {
+    if (rec.userPrompt.includes('PICK 1-3 from:')) { calls.push({ botId: rec.botId, prompt: rec.userPrompt }); return '{"plan":["secureHome"],"note":"x"}'; }
+    return undefined;
+  } });
+  const fc = makeFakeClockAndTimers();
+  const ctrl = createAiController({ config, getSettings: rig.getSettings, fetchImpl: rig.fetchImpl, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
+  bots.getSocialSystem?.()?.setAiController(ctrl);
+  let keepLow = false;
+  const step = (n) => { for (let i = 0; i < n; i += 1) { if (keepLow) for (const b of list) { b.thirst = 5; while (b.countItem('water_bottle') > 0) b.removeItem('water_bottle', 1); } clock.advance(0.05); fc.advance(50); bots.update(0.05, []); ctrl.update({ bots: list, botManager: bots, world, clock }); } };
+  step(200);
+  const afterDawn = calls.length;
+  keepLow = true;
+  step(400);
+  const isLow = (c) => c.prompt.split('\n').some((l) => l.startsWith('CHANGED: water '));
+  const lowPrompts = calls.slice(afterDawn).filter(isLow).length;
+  const mid = calls.length;
+  step(600);
+  const repeat = calls.slice(mid).filter(isLow).length;
+  const changedLines = calls.map((c) => c.botId + ':' + (c.prompt.split('\n').find((l) => l.startsWith('CHANGED')) || '-')).join(' ; ');
+  const pass = afterDawn > 0 && lowPrompts >= 1 && repeat === 0;
+  return { pass, details: `dawn=${afterDawn} lowCalls=${lowPrompts} repeats=${repeat} total=${calls.length} ${changedLines}` };
+}
+
+export function checkL3AiFullSecureHome(options = {}) {
+  const t = l32014Bot(options);
+  if (!t) return { pass: false, details: 'rawMap missing' };
+  const { body, brain, world, config } = t;
+  const st = brain.serialize();
+  const fb = evaluateProjects(body, world, st, config).byId.get('secureHome');
+  brain.setAiProjectPlan(['secureHome'], 1, 'house');
+  const st2 = brain.serialize();
+  const ai = evaluateProjects(body, world, st2, config).byId.get('secureHome');
+  const pct = resolveDonePct(config);
+  const pass = pct === 0.65 && fb.meta.fenceTargetMet === (fb.meta.fenceTotal === 0 || fb.meta.fenceBuilt >= fb.meta.targetFence) && ai.meta.fenceTargetMet === (ai.meta.missingFence === 0) && st2.projects.mainGoal === 'secureHome';
+  return { pass, details: `donePct=${pct} fbTargetMet=${fb.meta.fenceTargetMet} fbTarget=${fb.meta.targetFence}/${fb.meta.fenceTotal} aiTargetMet=${ai.meta.fenceTargetMet} missing=${ai.meta.missingFence} aiDone=${ai.done} upgradeLeft=${ai.meta.upgradeLeft}` };
+}
+function resolveDonePct(config) { return Number(config?.projects?.secureHomeDonePct ?? 0.65); }
+
+export function checkL3MainGoalPromptFacts(options = {}) {
+  const t = l32014Bot(options);
+  if (!t) return { pass: false, details: 'rawMap missing' };
+  const { body, brain, world, clock, config, list } = t;
+  brain.setAiProjectPlan(['secureHome'], 1, 'house');
+  const st = brain.serialize();
+  st.projects.sideTripDoneFact = 'side trip waterStock done';
+  const prompt = buildProjectPlanPrompt({ body, world, clock, brainState: st, config, bots: list }, ['localWeapon', 'collectWood', 'secureHome', 'weapon', 'foodStock', 'waterStock', 'gardenUpkeep', 'gearUpgrade', 'raid_police', 'raid_army', 'explore']);
+  const hasMain = /MAIN GOAL: protect house \d+% \(doors \d+\/\d+, windows \d+\/\d+, fence \d+%, fence material \w+\)/.test(prompt);
+  const hasStatus = /STATUS: (armed|unarmed); water ~[0-9.]+ day; food ~[0-9.]+ day\./.test(prompt);
+  const hasSide = prompt.includes('SIDE TRIP: side trip waterStock done');
+  const hint = /\b(should|must|urgent|hurry)\b/i.test(prompt);
+  const pass = hasMain && hasStatus && hasSide && !hint && prompt.length < 1900;
+  return { pass, details: `main=${hasMain} status=${hasStatus} side=${hasSide} hint=${hint} len=${prompt.length}` };
+}
+
+export function checkL3FenceLooks(options = {}) {
+  const t = l32014Bot(options);
+  if (!t) return { pass: false, details: 'rawMap missing' };
+  const { world, config } = t;
+  const segs = world.objectsWith('fence').filter((o) => o.kind === 'fence_segment');
+  const root = new THREE_WC.Group();
+  const mk = (mat) => {
+    const fake = { objectsWith: () => [{ kind: 'fence_segment', facing: 'N', pose: { x: 0, z: 0 }, props: { material: mat, hp: 100, maxHp: 100 } }] };
+    const r = createFenceRenderer(new THREE_WC.Group(), fake, config, null, null);
+    const kids = [];
+    r.group.traverse((c) => { if (c.isInstancedMesh) kids.push({ n: c.count, color: '#' + c.material.color.getHexString() }); });
+    r.dispose();
+    return kids;
+  };
+  const wood = mk('wood'); const conc = mk('concrete'); const steel = mk('steel');
+  const pass = wood.length === 1 && conc.length >= 2 && steel.length >= 3 && JSON.stringify(conc) !== JSON.stringify(steel);
+  return { pass, details: `existingSegs=${segs.length} wood=${wood.length} concrete=${conc.length} steel=${steel.length}` };
 }

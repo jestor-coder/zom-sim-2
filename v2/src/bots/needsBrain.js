@@ -13,7 +13,7 @@ import { FALLBACK_PLAN, tryDepositHomeStash } from './fallbackPlan.js';
 import { resolveLadderConfig, isInShelterWindow, pickGoalFromLadder, isIndoorsDoorClosed } from './goalLadder.js';
 import { executeArrivalStep, executeFightStep, executeChoppingStep, executeBuildingStep, executeHidingStep, executeMovingStep } from './needsSteps.js';
 import { executeLookAroundScan, cancelBuildingSweep } from './lookAround.js';
-import { createProjectState, normalizeProjectState, updateProjectPlanning, buildProjectsSummary } from './projects.js';
+import { createProjectState, normalizeProjectState, updateProjectPlanning, buildProjectsSummary, rememberAiMainGoal } from './projects.js';
 import { evaluateDanger, checkFleeProgress, isDangerClockRunning, isIndoorChaseWaitActive, updateShelterStay } from './dangerModel.js';
 import { createAvoidState, pruneAvoid, avoid, recordFail, isAvoided, clear as clearAvoid, serializeAvoidState, restoreAvoidState } from './avoidList.js';
 import { createNeedCommitState, restoreNeedCommitState, updateNeedCommit, startNeedCommit, finishNeedCommitIfSatisfied, tryShelterIndoorConsume, getCriticalNeedKind } from './needCommit.js';
@@ -152,10 +152,11 @@ export function createNeedsBrain(botIndex = 0) {
     if (Math.floor(Number(day)) === 1) { ids = ids.filter((x) => String(x).split(':')[0] !== 'raid_army' && !/army/i.test(String(x).split(':')[1] || '')); if (!ids.length) return false; } // L3.20.12: no army on day 1
     state.projects ||= createProjectState(); state.projects.dailyPlan = ids.map(String); state.projects.planSource = 'ai'; state.projects.aiSetDay = Number.isFinite(day) ? Math.floor(day) : null;
     state.projects.stepCursor = 0; state.projects.skippedToday = {}; state.projects.planVersion = (Number(state.projects.planVersion) || 0) + 1; state.resumableStep = null;
-    state.projects.everAiPlan = true; if (state.goal?.tier === 5 && state.step !== 'chat_hold') { state.goal = null; state.step = 'idle'; state.rethinkTimer = 0; } // L3.20.11: drop in-progress plan step so the new AI plan is picked
+    state.projects.everAiPlan = true; rememberAiMainGoal(state.projects, state.projects.dailyPlan); // L3.20.14 if (state.goal?.tier === 5 && state.step !== 'chat_hold') { state.goal = null; state.step = 'idle'; state.rethinkTimer = 0; } // L3.20.11: drop in-progress plan step so the new AI plan is picked
     if (typeof note === 'string') state.projects.aiNote = note.trim().split(/\s+/).filter(Boolean).slice(0, 15).join(' ');
     return true;
   }
+  function clearSideTripEnded() { if (state.projects) { state.projects.sideTripEndedPending = false; state.projects.sideTripDoneFact = ''; } } // L3.20.14
   function setWaitFirstAiPlan(on) { state.projects ||= createProjectState(); state.projects.waitFirstAi = Boolean(on); } // L3.20.11
   function recheckPlan() { state.projects ||= createProjectState(); if (!Array.isArray(state.projects.dailyPlan) || !state.projects.dailyPlan.length) state.projects.dailyPlan = [...FALLBACK_PLAN]; state.projects.planVersion = (Number(state.projects.planVersion) || 0) + 1; state.resumableStep = null; state.rethinkTimer = 0; }
   function notifyWave() { state.projects ||= createProjectState(); state.projects.recentWaveAtSec = state.gameTimeSec; state.projects.lastForecastHour = null; }
@@ -380,7 +381,7 @@ export function createNeedsBrain(botIndex = 0) {
     enterChatHold, enterChatResumeWalk, cancelChatResumeWalk, getResumeSnapshot, onChatLockReleased,
     recordWeaponChoice: (choice, placeId, gameSec) => { recordWeaponChoiceDecision(state, choice, placeId, gameSec); state.rethinkTimer = 0; }, getWeaponChoiceState: () => JSON.parse(JSON.stringify(state.weaponChoice || createWeaponChoiceState())),
     getStep: () => state.step, getGoal, getLastPick: () => (state.lastPick ? { ...state.lastPick } : null), getNeedCommitState: () => JSON.parse(JSON.stringify(state.needCommit || createNeedCommitState())),
-    setWaitFirstAiPlan,
+    setWaitFirstAiPlan, clearSideTripEnded,
     getProjectsState: () => JSON.parse(JSON.stringify(state.projects || createProjectState())),
     getProjectsSummary: (b, w, c) => buildProjectsSummary(b, w, state, c),
     getTierSwitches: () => ({ ...state.tierSwitches }), getSwitchJournal: () => state.switchJournal.map((j) => ({ ...j })),

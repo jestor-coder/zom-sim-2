@@ -1,5 +1,13 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.14 — Saved AI main goal, choice moments, full house goal, concrete/steel fence looks
+- **Saved main goal (`src/bots/projects.js`, `src/bots/needsBrain.js`):** each AI bot keeps its AI main goal; water/food/weapon/gear side trips do not erase it, and the bot returns to it when the side trip ends. A new day keeps the saved main goal for AI bots. Fallback bots unchanged.
+- **Choice moments (`src/ai/aiController.js`):** fresh AI plan request after a side trip ends, when water or food drops under 1 day, or when unarmed within 2 h of dusk (18:00). Once per crossing; respects the 20 s min gap.
+- **Prompt facts (`src/ai/prompt.js`):** `MAIN GOAL: ... STATUS: ...` line plus a side trip done fact.
+- **Full house goal (AI path only):** while the AI main goal is secureHome, it stays open until the full fence is built and upgraded to steel. Fallback keeps its fence target.
+- **Fence looks (`src/render/fenceRenderer.js`):** concrete slab + top cap, steel panel + ribs + lighter top rail. Wood unchanged.
+- **World Check:** WC-L3-171..175.
+
 ## v2.L3.20.8 — Fold Bulky Panels Behind Small Buttons
 - **Fold pills (`src/ui/panelFold.js` NEW):** small helper for the World Check-style Hide pattern: a labelled pill per panel, choice remembered per panel in `localStorage` (`zomFold_*`), phone-size screens (short side <= 500 px) start folded.
 - **BOTS dev panel (`src/ui/botPanel.js`):** `▾ Hide` folds it to a `🤖 BOTS ▸` pill at top-right (top 128); tap the pill to open.

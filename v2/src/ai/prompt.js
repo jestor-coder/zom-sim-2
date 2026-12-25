@@ -21,7 +21,7 @@ import { getBuildingSearchStats } from '../bots/lookAround.js';
 import { resolveWeaponPlaceBuilding } from '../bots/weaponChoice.js';
 import { resolveAiDecisionConfig, collectNearbyZombies } from '../bots/aiDecision.js';
 import { findIndoorsBuilding, getBuildingDoors } from '../bots/targetFinders.js';
-import { TAGS, isClosedDoor } from '../world/worldIndex.js';
+import { TAGS, isClosedDoor, computePerimeterLayout } from '../world/worldIndex.js';
 import { findSameBuildingSupply } from '../bots/needCommit.js';
 
 const WOOD_BLDG_RE = /(?:house|maple_house|hardware|garage|warehouse)/i;
@@ -155,6 +155,42 @@ function buildFocusFactsLine(body, world, brainState, day = 2) {
   });
   return 'FOCUS FACTS: ' + parts.join('; ');
 }
+// === L3.20.14 MAIN GOAL + STATUS FACTS (facts only) ===
+function buildMainGoalLines(body, world, brainState, fc, config, armed) {
+  const ps = brainState?.projects;
+  if (!ps || !ps.mainGoal || !body) return [];
+  const mg = String(ps.mainGoal);
+  let goalTxt = mg;
+  if (mg === 'secureHome') {
+    const full = makeHomeFactsForPrompt(world, fc, config);
+    goalTxt = `protect house ${full.pct}% (doors ${full.doors}, windows ${full.wins}, fence ${full.fencePct}%, fence material ${full.mat})`;
+  }
+  const water = round1(Number(fc?.waterDays || 0)); const food = round1(Number(fc?.foodDays || 0));
+  const out = [`MAIN GOAL: ${goalTxt}. STATUS: ${armed ? 'armed' : 'unarmed'}; water ~${water} day; food ~${food} day.`];
+  if (ps.sideTripDoneFact) out.push(`SIDE TRIP: ${String(ps.sideTripDoneFact)}.`);
+  return out;
+}
+function makeHomeFactsForPrompt(world, fc, config) {
+  const hs = fc?.homeSec || {};
+  const doors = `${Number(hs.doorBarricaded || 0)}/${Number(hs.doorTotal || 0)}`; const wins = `${Number(hs.winBarricaded || 0)}/${Number(hs.winTotal || 0)}`;
+  const fencePct = Math.round(Number(hs.fencePct || 0));
+  const counts = { wood: 0, concrete: 0, steel: 0 };
+  if (world && hs.homeId && typeof world.objectAt === 'function') {
+    try {
+      const { fences, gates } = computePerimeterLayout(world, hs.homeId);
+      for (const pt of [...fences, ...gates]) for (const o of world.objectAt(pt.tx, pt.tz)) {
+        if (o.kind === 'fence_segment' && !o.props?.broken) { const m = String(o.props?.material || 'wood'); if (m in counts) counts[m] += 1; }
+      }
+    } catch { /* ignore */ }
+  }
+  const built = counts.wood + counts.concrete + counts.steel;
+  const mat = built ? Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] : 'none';
+  const barTotal = Number(hs.barricadeTotal || 0); const barDone = Number(hs.barricadedCount || 0);
+  const upg = built ? (counts.concrete + 2 * counts.steel) / (2 * built) : 0;
+  const pct = Math.round(Number(hs.progress || 0) * 100);
+  return { pct, doors, wins, fencePct, mat };
+}
+
 // === BUILD_PROJECT_PLAN_PROMPT (Task 1: fixed ordered factual sections) ===
 export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
   const isRich = Boolean(ctxOrObs && typeof ctxOrObs === 'object' && ctxOrObs.body && ctxOrObs.world);
@@ -295,6 +331,7 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
     ...(diaryIntentionLine ? [diaryIntentionLine] : []),
     ...(promiseLine ? [promiseLine] : []),
     ...(changedFact ? [`CHANGED: ${changedFact}`] : []),
+    ...buildMainGoalLines(body, world, brainState, fc, config, armed), // L3.20.14
     `PICK 1-3 from: ${menuIds.join(', ')}`,
   ];
   return lines.join('\n');
