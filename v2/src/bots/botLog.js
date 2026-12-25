@@ -44,6 +44,9 @@ export function formatClockStamp(timeInfo) {
 
 export function createBotLog(maxEntries = 1000, config = null) {
   const entries = [];
+  const archivedLines = []; // v2.L3.20.17: lines pushed out of the 1000-entry ring, kept for the Download Log
+  let skippedMoveFails = 0;
+  let skippedPinDiag = 0;
   const counts = {};
   const latestByBot = new Map();
   const latestActionByBot = new Map();
@@ -215,11 +218,13 @@ export function createBotLog(maxEntries = 1000, config = null) {
     if (!ok) lastFailKeyByBot.set(entry.botId, failSig);
     else if (action !== 'need' && action !== 'goal' && action !== 'noise') lastFailKeyByBot.delete(entry.botId);
     if (!skipDupLine) { if (action === 'moveTo' && !ok) moveFailLogged += 1; entries.push(entry); }
+    else if (overMoveCap && action === 'moveTo') skippedMoveFails += 1;
+    else if (overMoveCap && action === 'pinDiag') skippedPinDiag += 1;
     latestByBot.set(entry.botId, entry);
     if (entry.action !== 'moveTo' && entry.action !== 'vault' && entry.action !== 'need' && entry.action !== 'goal' && entry.action !== 'rest' && entry.action !== 'zombie' && entry.action !== 'bite' && entry.action !== 'death' && entry.action !== 'noise' && entry.action !== 'kill' && entry.action !== 'equip' && entry.action !== 'cam' && entry.action !== 'attack' && entry.action !== 'plan' && entry.action !== 'plan_skip' && entry.action !== 'commit' && entry.action !== 'replan' && entry.action !== 'review' && entry.action !== 'wave' && entry.action !== 'chat_lock' && entry.action !== 'chat_resume' && entry.action !== 'need_commit' && entry.action !== 'escape' && entry.action !== 'difficulty' && entry.action !== 'door_wait') {
       latestActionByBot.set(entry.botId, entry);
     }
-    if (entries.length > maxEntries) entries.shift();
+    if (entries.length > maxEntries) archivedLines.push(entries.shift().line);
     return entry;
   }
 
@@ -267,8 +272,17 @@ export function createBotLog(maxEntries = 1000, config = null) {
     const date = meta.date || new Date().toISOString();
     const totals = getTotals();
 
+    const allLogLines = archivedLines.concat(entries.map((e) => e.line));
+    const stampOf = (ln) => { const m = /\bD(\d+) (\d{2}:\d{2})\b/.exec(ln); return m ? `D${m[1]} ${m[2]}` : null; };
+    let firstStamp = null; let lastStamp = null;
+    for (const ln of allLogLines) { const st = stampOf(ln); if (st) { if (!firstStamp) firstStamp = st; lastStamp = st; } }
+    const droppedParts = [];
+    if (skippedPinDiag) droppedParts.push(`${skippedPinDiag} pinDiag lines after the pinDiagMax=${pinDiagMax} cap`);
+    if (skippedMoveFails) droppedParts.push(`${skippedMoveFails} repeated moveTo FAIL lines after the moveFailLogMax=${moveFailLogMax} cap`);
+    const coverageLine = `Log coverage: ${firstStamp || '-'} → ${lastStamp || '-'} (${allLogLines.length} lines, ${droppedParts.length ? 'dropped: ' + droppedParts.join('; ') : 'nothing dropped'})`;
     const lines = [
       `Zombie Sim Bot Test Log — ${version}`,
+      coverageLine,
       `Map: ${mapId} | Seed: ${seed} | Date: ${date}`,
       `Totals: ${totals.pass} ok / ${totals.fail} FAIL (${totals.total} attempts)`,
       meta.difficultySummaryLine || formatSummaryLine(),
@@ -323,7 +337,7 @@ export function createBotLog(maxEntries = 1000, config = null) {
     const failTraceLines = formatFailTracesFromReport(meta.worldCheckReport, meta.config);
     if (failTraceLines.length) lines.push('', ...failTraceLines);
     lines.push('', '--- Log Lines ---');
-    for (const e of entries) lines.push(e.line);
+    for (const ln of allLogLines) lines.push(ln);
     return lines.join('\n') + '\n';
   }
 
@@ -343,6 +357,9 @@ export function createBotLog(maxEntries = 1000, config = null) {
 
   function clear() {
     entries.length = 0;
+    archivedLines.length = 0;
+    skippedMoveFails = 0;
+    skippedPinDiag = 0;
     lastFailKeyByBot.clear();
     moveFailLogged = 0;
     pinDiagCount = 0;

@@ -51,6 +51,7 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
   let chatsDay = 0;
   let chatsToday = 0;
   const chatLog = [];
+  const archivedChatLines = [];
   let droppedLines = 0;
   const listeners = new Set();
 
@@ -62,7 +63,7 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
     const entry = { stamp, gameTimeSec: Math.round(Number(gameTimeSec) || 0), speaker: String(speaker), listener: String(listener), kind: String(kind), text: cleanText, meta: String(meta || ''), line };
     chatLog.push(entry);
     if (chatLog.length > cfg.chatLogMaxLines) {
-      chatLog.shift();
+      archivedChatLines.push(chatLog.shift().line); // v2.L3.20.17: keep for the Download Log
       droppedLines += 1;
     }
     for (const fn of [...listeners]) { try { fn(entry); } catch { /* ignore */ } }
@@ -351,7 +352,8 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
 
   function formatChatSection() {
     const lines = ['== CHAT =='];
-    if (droppedLines > 0) lines.push(`  (older ${droppedLines} lines dropped)`);
+    if (droppedLines > 0) lines.push(archivedChatLines.length ? `  (older ${droppedLines} lines kept below from the full archive)` : `  (older ${droppedLines} lines dropped)`);
+    for (const ln of archivedChatLines) lines.push(`  ${ln}`);
     if (!chatLog.length) { lines.push('  (no chat lines)'); return lines; }
     for (const e of chatLog) lines.push(`  ${e.line}`);
     if (chatLock) lines.push(`  ${chatLock.formatLockFooter()}`);
@@ -370,6 +372,7 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
     activeConv = null;
     lastTalkByPair.clear();
     chatLog.length = 0;
+    archivedChatLines.length = 0;
     if (!data || typeof data !== 'object') return;
     chatsDay = Number(data.chatsDay || 0);
     chatsToday = Number(data.chatsToday || 0);

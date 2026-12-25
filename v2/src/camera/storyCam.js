@@ -51,14 +51,14 @@ export function createStoryCam({ config = null, followCam = null, clock = null, 
   const cfg = resolveStoryConfig(config);
   let enabled = false, usedEver = false, currentShot = null;
   let lastEvalRealMs = -Infinity, idleIndex = 0, lastIdleRotateMs = -Infinity, nextEventSeq = 1;
-  const queuedEvents = [], prevBotSnap = new Map(), shotLog = [];
+  const queuedEvents = [], prevBotSnap = new Map(), shotLog = [], archivedShots = [];
   const latestFrame = { nowMs: 0, bots: [], zombies: [], botManager: null, socialSystem: null, volumes: [], buildings: [], tileSizeM: 2, world: null, helicopter: null, timeInfo: null };
   let captionState = { title: 'STORY MODE', sub: '', thought: '', speakerId: null, kind: 'idle' };
 
   const realNow = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now());
   function logShot(subjectId, shotType, reason, timeInfo = null) {
     shotLog.push(`[${formatClockStamp(timeInfo || clock?.getTime?.())}] subject=${subjectId} shot=${shotType} reason=${reason}`);
-    if (shotLog.length > cfg.logMaxLines) shotLog.shift();
+    if (shotLog.length > cfg.logMaxLines) archivedShots.push(shotLog.shift()); // v2.L3.20.17: keep for the Download Log
   }
 
   function pushEvent({ priority = 4, kind = 'event', subjectId = null, shotType = 'wide', reason = 'event', holdMs = 8000, isDeath = false, captionTitle = '', captionSub = '' }, nowMs = realNow()) {
@@ -322,7 +322,7 @@ export function createStoryCam({ config = null, followCam = null, clock = null, 
     if (!usedEver) return '';
     const lines = ['== STORY CAM =='];
     if (!shotLog.length) lines.push('  (no shots logged)');
-    else for (const ln of shotLog) lines.push(`  ${ln}`);
+    else for (const ln of archivedShots.concat(shotLog)) lines.push(`  ${ln}`);
     return lines.join('\n');
   }
 

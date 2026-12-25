@@ -113,6 +113,7 @@ export function createHighlights({ config = null, world = null, botManager = nul
   const cfg = resolveHighlightsConfig(config);
   let active = Boolean(enabled), nextId = 1, lastBotLogSeq = 0;
   const entries = [];
+  const archivedLines = [];
   const seenDramaKeys = new Set();
   const listeners = new Set();
   const emitChange = () => { for (const fn of [...listeners]) { try { fn(); } catch { /* ignore */ } } };
@@ -169,7 +170,7 @@ export function createHighlights({ config = null, world = null, botManager = nul
 
     const rec = { id: `hl_${nextId++}`, day, gameTime, gameTimeSec, kind, subKind, itemId, icon, botIds, x, z, place, label, count: 1 };
     entries.push(rec);
-    while (entries.length > cfg.maxEntries) entries.shift();
+    while (entries.length > cfg.maxEntries) { const d = entries.shift(); archivedLines.push(`  [${d.gameTime}] [${d.kind}] ${d.label}${d.place ? ` @ ${d.place}` : ''}`); } // v2.L3.20.17
     if (typeof onNewEntry === 'function') { try { onNewEntry({ ...rec, botIds: [...rec.botIds] }); } catch { /* ignore */ } }
     emitChange();
     return { ...rec, botIds: [...rec.botIds] };
@@ -306,7 +307,7 @@ export function createHighlights({ config = null, world = null, botManager = nul
   function formatLogSection(apiKeys = '') {
     const lines = ['== HIGHLIGHTS =='];
     if (!entries.length) lines.push('  (no highlights recorded)');
-    else for (const e of entries) lines.push(`  [${e.gameTime}] [${e.kind}] ${e.label}${e.place ? ` @ ${e.place}` : ''}`);
+    else { for (const ln of archivedLines) lines.push(ln); for (const e of entries) lines.push(`  [${e.gameTime}] [${e.kind}] ${e.label}${e.place ? ` @ ${e.place}` : ''}`); }
     return redactAllKeys(lines.join('\n'), apiKeys);
   }
 

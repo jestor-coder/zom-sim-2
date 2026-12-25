@@ -83,11 +83,17 @@ export function createAiStats(config = null) {
   const logs = [];
   const callLines = [];
   const promptHistory = [];
+  // v2.L3.20.17: full-run copies for the Download Log (logs/callLines above stay capped for the UI/snapshot)
+  const allLogs = [];
+  const allCallLines = [];
+  const dayFirstPrompts = [];
+  const dayFirstSeen = new Set();
   const touch = () => { state.changeSeq += 1; };
 
   function addLog(kind, stamp, botId, detail, apiKey = '') {
     const line = `[${stamp || 'D1 08:00'}] ${kind} ${botId || '-'} ${redact(detail, apiKey)}`.trim();
     logs.push(redact(line, apiKey));
+    allLogs.push(logs[logs.length - 1]);
     if (logs.length > logMax) logs.shift();
     touch();
   }
@@ -95,6 +101,7 @@ export function createAiStats(config = null) {
   function pushCallLine(stamp, botId, trigger, planStr, pt, ct, lat, statusText, apiKey = '') {
     const line = `[${stamp || 'D1 08:00'}] ${botId || '-'} ${trigger || 'plan'} plan=${redact(planStr || '-', apiKey)} tok=${pt}/${ct} ${lat}ms ${redact(statusText, apiKey)}`;
     callLines.push(redact(line, apiKey));
+    allCallLines.push(callLines[callLines.length - 1]);
     if (callLines.length > CALL_LOG_HARD_CAP) callLines.shift();
   }
 
@@ -123,6 +130,8 @@ export function createAiStats(config = null) {
     };
     promptHistory.push(rec);
     if (promptHistory.length > promptHistoryMax) promptHistory.shift();
+    const dayBotKey = (rec.stamp.match(/^D\d+/) || ['D1'])[0] + '|' + rec.botId;
+    if (!dayFirstSeen.has(dayBotKey)) { dayFirstSeen.add(dayBotKey); dayFirstPrompts.push(rec); }
     touch();
     return rec;
   }
@@ -223,13 +232,12 @@ export function createAiStats(config = null) {
       headerLine,
       `status: ${snap.status} | calls: ${snap.calls} | ok: ${snap.ok} | fallbacks: ${snap.fallbacks} | testCalls: ${snap.testCalls} | tokens: ${snap.promptTokens}+${snap.completionTokens}=${snap.totalTokens} | lastLatencyMs: ${snap.lastLatencyMs} | lastReason: ${snap.lastReason || '-'}`,
       `errors: ${errParts.join(' ')}`,
-      ...(snap.callLines.length ? [`== AI CALLS (${snap.callLines.length}) ==`, ...snap.callLines.map((ln) => `  ${ln}`)] : []),
-      ...snap.logs.map((ln) => `  ${ln}`),
+      ...(allCallLines.length ? [`== AI CALLS (${allCallLines.length}) ==`, ...allCallLines.map((ln) => `  ${ln}`)] : []),
+      ...(allLogs.length ? [`== AI EVENTS (${allLogs.length}) ==`] : []),
+      ...allLogs.map((ln) => `  ${ln}`),
     ];
-    const maxTotal = Math.max(cap, snap.callLines.length + 60);
-    const cappedDebug = debugLines.length > maxTotal
-      ? [...debugLines.slice(0, maxTotal - 1), `... (truncated to ${maxTotal} lines)`]
-      : debugLines;
+    void cap;
+    const cappedDebug = debugLines;
 
     const promptLines = [];
     if (!snap.promptHistory.length) {
@@ -240,6 +248,16 @@ export function createAiStats(config = null) {
         promptLines.push(`--- Prompt #${i + 1} [${rec.stamp}] ${rec.botId} (${rec.trigger}) ---`);
         promptLines.push(capChars(rec.prompt, charCap));
         promptLines.push(`--- Reply #${i + 1} ---`);
+        promptLines.push(capChars(rec.reply, charCap));
+      });
+    }
+
+    if (dayFirstPrompts.length) {
+      promptLines.push('', `== FIRST FULL PROMPT PER BOT PER DAY (${dayFirstPrompts.length}) ==`);
+      dayFirstPrompts.forEach((rec) => {
+        promptLines.push(`--- [${rec.stamp}] ${rec.botId} (${rec.trigger}) ---`);
+        promptLines.push(capChars(rec.prompt, charCap));
+        promptLines.push('--- Reply ---');
         promptLines.push(capChars(rec.reply, charCap));
       });
     }

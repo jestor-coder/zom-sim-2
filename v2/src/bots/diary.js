@@ -13,6 +13,7 @@ const DIARY_SYS_PROMPT = 'Write a brief emotional survivor diary entry and tomor
 export function createDiarySystem({ config = null, memoryBook = null, promises = null, drama = null } = {}) {
   const cfg = resolveSocialConfig(config);
   const entries = []; // [{ day, botId, diary, tomorrow, source }]
+  const archivedLines = []; // v2.L3.20.17: diary lines pushed out of the 200 cap, kept for the Download Log
   const writtenDayByBot = new Map(); // botId -> lastDayWritten
   const dawnIntentionByBot = new Map(); // botId -> { forDay, tomorrow }
   const goSoloByBot = new Map(); // botId -> { forDay, placeId }
@@ -25,7 +26,7 @@ export function createDiarySystem({ config = null, memoryBook = null, promises =
   function saveDiaryRecord(bot, day, { diary, tomorrow, source }, { gameTimeSec = 0, timeInfo = null } = {}) {
     const rec = { day, botId: bot.id, diary, tomorrow: tomorrow || 'none', source: source || 'template' };
     entries.push(rec);
-    if (entries.length > 200) entries.shift();
+    if (entries.length > 200) { const d = entries.shift(); archivedLines.push(`  [D${d.day}] ${d.botId} (${d.source}) tomorrow=${d.tomorrow}: "${d.diary}"`); }
     const nextDay = day + 1;
     if (rec.tomorrow && rec.tomorrow !== 'none') {
       dawnIntentionByBot.set(bot.id, { forDay: nextDay, tomorrow: rec.tomorrow });
@@ -114,7 +115,8 @@ export function createDiarySystem({ config = null, memoryBook = null, promises =
 
   function formatDiarySection() {
     const lines = ['== DIARY =='];
-    if (!entries.length) { lines.push('  (no diary entries yet)'); return lines; }
+    for (const ln of archivedLines) lines.push(ln);
+    if (!entries.length && !archivedLines.length) { lines.push('  (no diary entries yet)'); return lines; }
     for (const e of entries) {
       lines.push(`  [D${e.day}] ${e.botId} (${e.source}) tomorrow=${e.tomorrow}: "${e.diary}"`);
     }

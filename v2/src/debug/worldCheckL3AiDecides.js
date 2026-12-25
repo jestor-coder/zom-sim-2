@@ -484,6 +484,36 @@ export function checkL3HeliSeats(options = {}) {
   return { pass, details: 'before=' + before + ' escaped=' + escaped.join(',') + ' seated=' + rep.map((r) => r.botId + '@' + r.seat).join(',') + ' attached=' + allAttached + ' hiddenAfterDepart=' + hiddenAfter + ' heliMeshes=' + meshes };
 }
 
+// === L3.20.17: DOWNLOAD LOG KEEPS THE WHOLE RUN FROM D1 (WC-L3-180) ===
+import { createBotLog as createBotLog217 } from '../bots/botLog.js';
+import { createAiStats as createAiStats217 } from '../ai/aiStats.js';
+
+export function checkL3FullDownloadLog(options = {}) {
+  const log = createBotLog217(1000, options.config || null);
+  const N = 5000;
+  for (let i = 0; i < N; i += 1) {
+    const day = 1 + Math.floor(i / 170);
+    log.record({ day, hour: 8 + Math.floor((i % 170) / 12), minute: (i % 12) * 5 }, 'bot1', 'goal', 'probe' + i, { ok: true });
+  }
+  const dl = log.formatDownloadLog({ version: 'test', seed: 1 });
+  const body = dl.split('--- Log Lines ---')[1] || '';
+  const logLines = body.split('\n').filter((l) => l.trim());
+  const ringKept = log.getEntries().length === 1000;
+  const firstKept = /probe0$/.test(logLines[0] || '') && logLines.length === N && logLines[N - 1].endsWith('probe' + (N - 1));
+  const cov = dl.split('\n')[1] || '';
+  const covOk = /^Log coverage: D1 08:00 → D\d+ \d{2}:\d{2} \(5000 lines, nothing dropped\)$/.test(cov);
+  const st = createAiStats217(options.config || null);
+  for (let i = 0; i < 1500; i += 1) {
+    const stamp = 'D' + (1 + Math.floor(i / 50)) + ' 09:00';
+    st.addLog('SENT', stamp, 'bot2', 'probe' + i);
+    st.recordOk(stamp, 'bot2', 'projectPlan', 'p' + i, { usage: { promptTokens: 1, completionTokens: 1 }, latencyMs: 1 }, '', '', 'plan');
+  }
+  const dbg = st.formatAiDebug({}, options.config || null);
+  const aiOk = dbg.includes('== AI CALLS (1500) ==') && dbg.includes('] SENT bot2 probe0') && dbg.includes('plan=p0 ') && dbg.includes('probe1499') && !dbg.includes('truncated to') && st.getSnapshot().logs.length <= 500;
+  const pass = ringKept && firstKept && covOk && aiOk;
+  return { pass, details: 'ring=' + log.getEntries().length + ' dlLines=' + logLines.length + ' first=' + (logLines[0] || '') + ' cov=' + cov + ' aiOk=' + aiOk };
+}
+
 export function runL3AiDecidesChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-161', 'L3: real bites (biteSurvivor lastBiteSeq) vs passive starve/thirst/fever drain', () => checkL3RealBitesVsPassiveDrain(options)));
   results.push(runCheck('WC-L3-162', 'L3: honest swept status, searched/total container counts, infected medical recheck & tree->stump scan', () => checkL3HonestSweptAndStumpMemory(options)));
@@ -501,6 +531,7 @@ export function runL3AiDecidesChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-177', 'L3: AI-chosen go_helipad locks the bot on the run to the pad despite low needs and zombies; fallback not locked', () => checkL3HeliRunLock(options)));
   results.push(runCheck('WC-L3-178', 'L3: heli gun kills a zombie inside its radius while landed, not outside, and does not fire before landing', () => checkL3HeliGun(options)));
   results.push(runCheck('WC-L3-179', 'L3: bots that board the helicopter are shown sitting on their own cabin seats while it is landed, hidden after departure', () => checkL3HeliSeats(options)));
+  results.push(runCheck('WC-L3-180', 'L3: Download Log keeps every bot log line and AI call/event line from D1 past the old 1000/500 caps, with a Log coverage line', () => checkL3FullDownloadLog(options)));
 }
 
 // === L3.20.14: MAIN GOAL, CHOICE MOMENTS, FULL HOUSE GOAL, PROMPT FACTS, FENCE LOOKS (WC-L3-171..175) ===
