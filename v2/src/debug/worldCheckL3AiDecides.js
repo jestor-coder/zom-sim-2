@@ -449,6 +449,41 @@ export function checkL3HeliGun(options = {}) {
   return { pass, details: 'beforeShots=' + beforeShots + ' landed=' + landed + ' shots=' + gs.shots + ' kills=' + gs.kills + ' inDead=' + zin.dead + ' outDead=' + zout.dead + ' in=' + zin.id + ' lines=' + lines.join(' | ') };
 }
 
+// === L3.20.16: BOARDED BOTS SIT IN THE HELICOPTER (WC-L3-179) ===
+import { createHelicopterVisual as createHeliVisual216 } from '../endgame/helicopter.js';
+
+export function checkL3HeliSeats(options = {}) {
+  const sb = makeL3Sandbox(options, 0, false);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { world, bots, clock, config } = sb;
+  const list = bots.spawn();
+  const pad = world.getObject('helipad_hospital');
+  const heli = createHeli215({ world, config, botLog: bots.botLog });
+  clock.setTime({ day: 30, hour: 6, minute: 30 });
+  heli.update(clock.getTime(), list);
+  const scene = new THREE_WC.Scene();
+  const vis = createHeliVisual216(THREE_WC, scene, heli, config);
+  vis.update(0.016, list);
+  const before = vis.getSeatReport().length;
+  // real boarding path: 3 bots stand within the escape radius, the controller marks them escaped
+  list.slice(0, 3).forEach((b, i) => { b.x = pad.pose.x + 2 + i * 0.5; b.z = pad.pose.z + 2; });
+  heli.update(clock.getTime(), list);
+  vis.update(0.016, list);
+  const rep = vis.getSeatReport();
+  const escaped = list.filter((b) => b.escaped).map((b) => b.id);
+  const seats = new Set(rep.map((r) => r.seat));
+  const allAttached = rep.every((r) => r.attached && r.visible);
+  // departure hides the seated bots with the helicopter
+  clock.setTime({ day: 30, hour: 8, minute: 5 });
+  heli.update(clock.getTime(), list);
+  vis.update(0.016, list);
+  const hiddenAfter = vis.getSeatReport().every((r) => !r.visible) && !vis.root.visible;
+  let meshes = 0; vis.root.traverse((c) => { if (c.isMesh) meshes += 1; });
+  vis.dispose();
+  const pass = before === 0 && escaped.length === 3 && rep.length === 3 && seats.size === 3 && allAttached && hiddenAfter;
+  return { pass, details: 'before=' + before + ' escaped=' + escaped.join(',') + ' seated=' + rep.map((r) => r.botId + '@' + r.seat).join(',') + ' attached=' + allAttached + ' hiddenAfterDepart=' + hiddenAfter + ' heliMeshes=' + meshes };
+}
+
 export function runL3AiDecidesChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-161', 'L3: real bites (biteSurvivor lastBiteSeq) vs passive starve/thirst/fever drain', () => checkL3RealBitesVsPassiveDrain(options)));
   results.push(runCheck('WC-L3-162', 'L3: honest swept status, searched/total container counts, infected medical recheck & tree->stump scan', () => checkL3HonestSweptAndStumpMemory(options)));
@@ -465,6 +500,7 @@ export function runL3AiDecidesChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-176', 'L3: AI escape_exit after shelter cap actually moves out instead of restarting flee every tick', () => checkL3EscapeExitLoopFix(options)));
   results.push(runCheck('WC-L3-177', 'L3: AI-chosen go_helipad locks the bot on the run to the pad despite low needs and zombies; fallback not locked', () => checkL3HeliRunLock(options)));
   results.push(runCheck('WC-L3-178', 'L3: heli gun kills a zombie inside its radius while landed, not outside, and does not fire before landing', () => checkL3HeliGun(options)));
+  results.push(runCheck('WC-L3-179', 'L3: bots that board the helicopter are shown sitting on their own cabin seats while it is landed, hidden after departure', () => checkL3HeliSeats(options)));
 }
 
 // === L3.20.14: MAIN GOAL, CHOICE MOMENTS, FULL HOUSE GOAL, PROMPT FACTS, FENCE LOOKS (WC-L3-171..175) ===

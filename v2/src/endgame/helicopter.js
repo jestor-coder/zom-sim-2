@@ -7,6 +7,8 @@ import { TAGS } from '../world/worldIndex.js';
 import { formatClockStamp } from '../bots/botLog.js';
 import { createRadioScheduleState, restoreRadioScheduleState, pollRadioBroadcasts } from './radioBroadcasts.js';
 import { getZombiesForWorld } from '../bots/combat.js';
+import { buildHeliModel } from './heliModel.js';
+import { createHeliSeats } from './heliSeats.js';
 
 export function resolveEndgameConfig(config = null) {
   const e = config?.endgame || {};
@@ -308,56 +310,15 @@ export function createHelicopterController({ world, config = null, botLog = null
 }
 
 // === CREATE_HELICOPTER_VISUAL (browser-only display mesh; THREE passed by main.js) ===
-export function createHelicopterVisual(THREE, scene, heliCtrl, config = null) {
-  const cfg = resolveEndgameConfig(config);
+// L3.20.16: detailed procedural model from heliModel.js + seated boarded bots from heliSeats.js.
+export function createHelicopterVisual(THREE, scene, heliCtrl, config = null, opts = {}) {
   const pad = heliCtrl?.getHelipad?.();
   const root = new THREE.Group();
   root.name = 'endgame_helicopter_mesh';
   root.visible = false;
+  const model = buildHeliModel(THREE, root);
+  const seats = createHeliSeats(THREE, model.seatSlots, opts.gltfCache || null);
 
-  const hullMat = new THREE.MeshLambertMaterial({ color: new THREE.Color('#3b4d3b') });
-  const accentMat = new THREE.MeshLambertMaterial({ color: new THREE.Color('#d69e2e') });
-  const glassMat = new THREE.MeshLambertMaterial({ color: new THREE.Color('#63b3ed'), transparent: true, opacity: 0.72 });
-  const darkMat = new THREE.MeshLambertMaterial({ color: new THREE.Color('#1f2937') });
-  const geos = [];
-  const addMesh = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, parent = root) => {
-    geos.push(geo);
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(x, y, z);
-    m.rotation.set(rx, ry, rz);
-    parent.add(m);
-    return m;
-  };
-
-  // Sized to settings.scale.targets.helicopter (12.0 x 3.2 x 3.6 m)
-  addMesh(new THREE.BoxGeometry(5.8, 1.85, 2.5), hullMat, 0.8, 1.45, 0);
-  addMesh(new THREE.BoxGeometry(1.5, 1.35, 2.1), hullMat, 4.3, 1.25, 0);
-  addMesh(new THREE.BoxGeometry(1.2, 0.85, 2.25), glassMat, 3.6, 1.65, 0);
-  addMesh(new THREE.BoxGeometry(5.6, 0.22, 2.56), accentMat, 0.8, 1.15, 0);
-  addMesh(new THREE.CylinderGeometry(0.28, 0.45, 5.2, 8), hullMat, -4.4, 1.65, 0, 0, 0, Math.PI * 0.5);
-  addMesh(new THREE.BoxGeometry(1.1, 1.5, 0.22), hullMat, -6.7, 2.2, 0);
-  // Landing skids
-  addMesh(new THREE.CylinderGeometry(0.08, 0.08, 5.4, 6), darkMat, 0.8, 0.12, 1.25, 0, 0, Math.PI * 0.5);
-  addMesh(new THREE.CylinderGeometry(0.08, 0.08, 5.4, 6), darkMat, 0.8, 0.12, -1.25, 0, 0, Math.PI * 0.5);
-  for (const sx of [-0.6, 2.2]) {
-    for (const sz of [-1.1, 1.1]) addMesh(new THREE.CylinderGeometry(0.06, 0.06, 0.6, 6), darkMat, sx, 0.36, sz);
-  }
-  // Main rotor mast + spinning blades (height ~3.6m, diameter ~11.4m)
-  addMesh(new THREE.CylinderGeometry(0.18, 0.22, 1.1, 8), darkMat, 0.6, 2.85, 0);
-  const mainRotor = new THREE.Group();
-  mainRotor.position.set(0.6, 3.45, 0);
-  addMesh(new THREE.BoxGeometry(11.4, 0.07, 0.28), darkMat, 0, 0, 0, 0, 0, 0, mainRotor);
-  addMesh(new THREE.BoxGeometry(0.28, 0.07, 11.4), darkMat, 0, 0, 0, 0, 0, 0, mainRotor);
-  root.add(mainRotor);
-  // Tail rotor
-  const tailRotor = new THREE.Group();
-  tailRotor.position.set(-6.9, 2.45, 0.24);
-  addMesh(new THREE.BoxGeometry(0.12, 1.4, 0.06), darkMat, 0, 0, 0, 0, 0, 0, tailRotor);
-  addMesh(new THREE.BoxGeometry(1.4, 0.12, 0.06), darkMat, 0, 0, 0, 0, 0, 0, tailRotor);
-  root.add(tailRotor);
-  // === HELI_GUN visual (L3.20.15): small door gun on the right side + short bright tracer per shot ===
-  addMesh(new THREE.BoxGeometry(0.35, 0.3, 0.3), darkMat, 1.2, 1.35, 1.4);
-  addMesh(new THREE.CylinderGeometry(0.05, 0.05, 0.9, 6), darkMat, 1.2, 1.3, 1.95, Math.PI * 0.5, 0, 0);
   const tracerGeo = new THREE.BufferGeometry();
   tracerGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 3));
   const tracerMat = new THREE.LineBasicMaterial({ color: new THREE.Color('#fff59d'), transparent: true, opacity: 1 });
@@ -365,35 +326,41 @@ export function createHelicopterVisual(THREE, scene, heliCtrl, config = null) {
   tracer.visible = false; tracer.frustumCulled = false;
   scene.add(tracer);
   const flashMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff176') });
-  const flash = addMesh(new THREE.SphereGeometry(0.22, 6, 6), flashMat, 1.2, 1.3, 2.4);
+  const flashGeo = new THREE.SphereGeometry(0.22, 6, 6);
+  const flash = new THREE.Mesh(flashGeo, flashMat);
+  const mz = model.gunMuzzle;
+  flash.position.set(mz.x, mz.y, mz.z + 0.5);
   flash.visible = false;
+  root.add(flash);
   let seenShotSeq = 0, tracerLife = 0;
 
   if (pad) root.position.set(pad.x, 0, pad.z);
   scene.add(root);
 
-  function update(dt) {
+  function update(dt, bots = null) {
     const landed = Boolean(heliCtrl?.isLanded?.());
     root.visible = landed;
+    seats.update(bots, landed);
     if (!landed) { tracer.visible = false; return; }
     const safeDt = Math.max(0, Math.min(Number(dt) || 0, 0.1));
-    mainRotor.rotation.y += safeDt * 18;
-    tailRotor.rotation.z += safeDt * 24;
+    model.mainRotor.rotation.y += safeDt * 18;
+    model.tailRotor.rotation.z += safeDt * 24;
     const shot = heliCtrl?.getHeliGunState?.();
     if (shot && shot.seq !== seenShotSeq && shot.lastShot && pad) {
       seenShotSeq = shot.seq; tracerLife = 0.12;
       const p = tracerGeo.getAttribute('position');
-      p.setXYZ(0, pad.x + 1.2, 1.3, pad.z + 2.4); p.setXYZ(1, shot.lastShot.x, 1.0, shot.lastShot.z); p.needsUpdate = true;
+      p.setXYZ(0, pad.x + mz.x, mz.y, pad.z + mz.z + 0.5); p.setXYZ(1, shot.lastShot.x, 1.0, shot.lastShot.z); p.needsUpdate = true;
     }
     tracerLife = Math.max(0, tracerLife - safeDt);
     tracer.visible = tracerLife > 0; flash.visible = tracerLife > 0;
   }
 
   function dispose() {
-    for (const g of geos) g.dispose();
-    hullMat.dispose(); accentMat.dispose(); glassMat.dispose(); darkMat.dispose();
-    scene.remove(root); scene.remove(tracer); tracerGeo.dispose(); tracerMat.dispose(); flashMat.dispose();
+    seats.dispose();
+    for (const g of model.geos) g.dispose();
+    for (const m of model.mats) m.dispose();
+    scene.remove(root); scene.remove(tracer); tracerGeo.dispose(); tracerMat.dispose(); flashGeo.dispose(); flashMat.dispose();
   }
 
-  return { root, update, dispose };
+  return { root, update, dispose, getSeatReport: () => seats.getReport() };
 }

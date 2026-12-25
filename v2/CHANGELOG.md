@@ -1,5 +1,10 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.16 — Detailed helicopter model, boarded bots sit inside
+- **Helicopter model (`src/endgame/heliModel.js` NEW, `src/endgame/helicopter.js`):** procedural rescue helicopter replaces the box shape: rounded lathe fuselage with tapered rear, curved blue tinted cockpit canopy and chin glass, side windows, open right-side cabin door with yellow rim and parked sliding door, cabin interior with a bench for 4 facing out the door, engine deck with exhausts, tapered tail boom, tail fin and horizontal stabilizer, tail rotor, 4-blade main rotor, skids with struts, red/green/white nav lights. Same footprint (~12 m, rotor ~11.4 m). Door gun kept at the open door; tracer and flash start at the gun muzzle. Visible only while landed; same exports and heliCtrl API.
+- **Seated boarded bots (`src/endgame/heliSeats.js` NEW, `src/main.js`):** when a bot boards (bot.escaped) while the helicopter is landed, a copy of its own survivor model is placed on the next free bench seat (up to 4), legs bent into a sitting pose, facing out the open door. Seated bots leave with the helicopter at departure. Visual only: escape rules, timing, AI, heli run lock and gun unchanged.
+- **World Check:** WC-L3-179.
+
 ## v2.L3.20.15 — Escape loop fix, helicopter run lock, helicopter door gun
 - **Escape loop fix (`src/bots/needsBrain.js`):** when danger ended, a tier-1 goal from an AI tactical escape/sprint/flee commitment was cleared every tick and restarted before movement ran, so the bot stood still and ping-ponged with shelter. Those AI commitment goals are now kept until the commitment ends.
 - **Helicopter run lock (`src/endgame/helicopter.js`, `src/bots/needsBrain.js`, `src/bots/botManager.js`, `src/bots/chatLock.js`, `src/bots/talk.js`):** once an AI bot's own AI plan includes go_helipad in the D30 window, it runs straight to the pad; needs, danger, tactical replies, new plans and chat do not stop it. Only death or reaching the pad ends it. Fallback bots unchanged.
