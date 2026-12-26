@@ -1,5 +1,11 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.19 — Food/water spot lock, empty buildings remembered, no wood ping-pong
+- **Spot lock (`src/bots/goalCommit.js`, `src/bots/needsBrain.js`):** once a bot picks a spot for food or water, a pick for the same need cannot switch it to another spot during that walk; a running food/water sweep cannot be cancelled by a same-need pick, and an AI commitment ending no longer clears the walk. The lock is released when the spot is forgotten, unreachable, stuck, or the first move to it fails.
+- **Empty spots (`src/bots/needsSteps.js`, `src/bots/lookAround.js`, `src/bots/targetFinders.js`, `src/bots/placeRep.js`):** a fully searched building is remembered as empty for the rest of the game; gardens, containers and water keep the 6-hour memory. Failed arrivals and sweep ends mark the spot.
+- **Wood search (`src/bots/fallbackPlan.js`):** the tree area search skips areas with no live trees or already seen empty and walks to a farther area instead.
+- **World Check:** WC-L3-185, WC-L3-186.
+
 ## v2.L3.20.18 — Start Day button, auth-paused bots use backup moves, AI-named need building, full-bag food/water, empty AI replies
 - **Start Day (`src/ui/startDay.js` NEW, `src/main.js`):** with the setting "⏳ Wait for Start: ON" (default ON, saved in localStorage `zombieSim_waitStartDay_v1`), the game loads paused at the dawn start: clock stopped, bots idle, no AI calls, no radio. Tapping "▶ Start Day" in the ⚙️ Sim drawer starts the clock, bots, the first AI calls and the radio together; a small "⏸ Waiting" prompt shows only while waiting and hides after start. OFF = behaves as before. World Check, headless runners, `?autostart=1`, `?worldcheck=1`, replay and URL `?day=`/`?hour=` start automatically.
 - **Auth/credits pause (`src/ai/aiController.js`):** a bot whose AI is paused (auth or credits) now counts as AI-inactive, so it stops waiting for its first AI plan and uses the normal backup moves right away. When the AI works again (new key), it resumes as usual. Unchanged while the AI works normally.

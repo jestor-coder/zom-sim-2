@@ -535,6 +535,8 @@ export function runL3AiDecidesChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-182', 'L3: go_outside_need goes to the building the AI named and a critical eat walk keeps its valid target (no motel/grocery oscillation)', () => checkL3AiNamedNeedBuilding(options)));
   results.push(runCheck('WC-L3-183', 'L3: hungry bot with a full bag drops a spare item to make room for food', () => checkL3FullBagHungryDrop(options)));
   results.push(runCheck('WC-L3-184', 'L3: Start Day waits by default, auto-starts with autostart=1, ?day=, replay, or setting OFF', () => checkL3StartDayWaits()));
+  results.push(runCheck('WC-L3-185', 'L3: food/water spot lock keeps the same spot for the same need during a walk; another need or danger may interrupt', () => checkL3NeedSpotLock()));
+  results.push(runCheck('WC-L3-186', 'L3: wood search skips treeless areas (playground, garden) and areas seen empty, and does not ping-pong inside them', () => checkL3EmptyTreeAreaMemory(options)));
   results.push(runCheck('WC-L3-180', 'L3: Download Log keeps every bot log line and AI call/event line from D1 past the old 1000/500 caps, with a Log coverage line', () => checkL3FullDownloadLog(options)));
 }
 
@@ -766,4 +768,45 @@ export function checkL3StartDayWaits() {
   if (!hadLs) { try { delete globalThis.localStorage; } catch { /* ignore */ } }
   const pass = def === true && auto === false && day === false && rep === false && off === false;
   return { pass, details: JSON.stringify({ def, auto, day, rep, off, hadLs }) };
+}
+
+// === L3.20.19: FOOD/WATER SPOT LOCK + EMPTY TREE AREA MEMORY (WC-L3-185..186) ===
+import { shouldKeepCriticalNeedTarget as spotLock219 } from '../bots/goalCommit.js';
+import { findNearestTreeAreaTile as treeArea219 } from '../bots/fallbackPlan.js';
+
+export function checkL3NeedSpotLock() {
+  const world = { getObject: (id) => ({ id }) };
+  const body = { hasItem: () => false };
+  const walk = (name, tier, targetId) => ({ step: 'moving', goal: { name, tier, targetId, ip: { tx: 1, tz: 1 } } });
+  const r = {
+    sameNeedOtherSpot: spotLock219(walk('drinkWater', 2, 'grocery'), body, world, { name: 'drinkWater', tier: 2, targetId: 'pond' }, null),
+    lowNeedOtherSpot: spotLock219(walk('eatFood', 4, 'cafe'), body, world, { name: 'eatFood', tier: 4, targetId: 'diner' }, null),
+    otherNeed: spotLock219(walk('drinkWater', 2, 'grocery'), body, world, { name: 'eatFood', tier: 2, targetId: 'self' }, null),
+    danger: spotLock219(walk('drinkWater', 2, 'grocery'), body, world, { name: 'flee', tier: 1 }, null),
+    sameSpot: spotLock219(walk('drinkWater', 2, 'grocery'), body, world, { name: 'drinkWater', tier: 2, targetId: 'grocery' }, null),
+    aiNamedOther: spotLock219(walk('eatFood', 2, 'furn_grocery_1'), body, world, { name: 'eatFood', tier: 2, targetId: 'furn_maple_house_7', fromAiCommitment: true, aiNamedBuilding: 'maple_house' }, null),
+  };
+  const pass = r.sameNeedOtherSpot === true && r.lowNeedOtherSpot === true && r.otherNeed === false && r.danger === false && r.sameSpot === false && r.aiNamedOther === true;
+  return { pass, details: JSON.stringify(r) };
+}
+
+export function checkL3EmptyTreeAreaMemory(options = {}) {
+  const sb = makeL3Sandbox(options, 0);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { world, bots, config } = sb;
+  const b = bots.spawn()[2];
+  const places = world.getPlaces();
+  const inPlace = (t, id) => { const p = places.find((x) => x.id === id); const q = p.bounds; return t.tx >= q.tx && t.tx < q.tx + q.w && t.tz >= q.tz && t.tz < q.tz + q.d; };
+  const state = { gameTimeSec: 0 };
+  const picks = [];
+  let tile = { tx: 29, tz: 62 };
+  for (let k = 0; k < 4; k += 1) {
+    const g = treeArea219(b, world, tile, state, config);
+    picks.push(g ? g.treeArea + '@' + g.ip.tx + ',' + g.ip.tz : 'none');
+    if (!g) break;
+    tile = { tx: g.ip.tx, tz: g.ip.tz };
+  }
+  const treeless = picks.filter((p) => /^(playground|garden|hospital_parking|police_parking|church_lot|main_street|elm_street)@/.test(p)).length;
+  const pass = treeless === 0 && picks[0] !== 'none' && Boolean(state.emptyTreeAreas?.playground) && Boolean(state.emptyTreeAreas?.garden);
+  return { pass, details: 'picks=' + picks.join('>') + ' empty=' + Object.keys(state.emptyTreeAreas || {}).join(',') + ' treeless=' + treeless };
 }

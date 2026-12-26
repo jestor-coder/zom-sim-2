@@ -5,6 +5,7 @@ import { resolveValuesConfig } from './itemValue.js';
 import { getFoodRepForObject, findFoodPlaceTarget } from './placeRep.js';
 import { resolveDangerConfig, getFreshZombies, getFreshZombieNoises } from './dangerModel.js';
 import { isAvoided, isGuardedByZombie } from './avoidList.js';
+import { isEmptyNeedSpot } from './goalCommit.js';
 
 const GEAR_PRIORITY_HINTS = ['weapon_locker', 'weapon_rack', 'ammo_crate', 'police', 'army', 'armoury', 'barracks', 'hardware', 'garage', 'warehouse', 'locker'];
 const COMBAT_LOOT_SET = new Set(COMBAT_LOOT_ITEMS);
@@ -32,11 +33,12 @@ export const isTargetGuarded = (body, world, ip, nowSec, config = null) => isGua
 const isEntryAvoided = (state, id, nowSec, isBlk) => Boolean(isAvoided(state, id, nowSec) || (typeof isBlk === 'function' && isBlk(id)));
 
 // Shared N2 filter: skips guarded & avoided; T2 critical falls back to avoided if not guarded
-function collectValidTargets(cands, state, body, world, curTile, nowSec, config, { isCritical = false, isBlacklisted = null, limit = 12 } = {}) {
+function collectValidTargets(cands, state, body, world, curTile, nowSec, config, { isCritical = false, isBlacklisted = null, limit = 12, emptyNeed = null } = {}) {
   const normal = []; const avoidedOk = [];
   for (const c of cands) {
     if (normal.length >= limit) break;
     if (isGuardedByZombie(body, world, c.ip, nowSec, config).guarded) continue;
+    if (emptyNeed && (isEmptyNeedSpot(state, emptyNeed, c.id, c.ip, nowSec) || isEmptyNeedSpot(state, emptyNeed, world.getObject(c.id)?.props?.buildingId, null, nowSec))) continue; // L3.20.19: spot or its building seen empty
     if (isEntryAvoided(state, c.id, nowSec, isBlacklisted)) {
       if (isCritical && avoidedOk.length < limit && isReachable(world, curTile, c.ip)) avoidedOk.push(c);
       continue;
@@ -55,7 +57,7 @@ export function findWaterTarget(body, world, curTile, isBlacklisted, config = nu
     if (ip) cands.push({ id: e.id, ip, dist: Math.hypot(e.x - body.x, e.z - body.z) });
   }
   cands.sort((a, b) => a.dist - b.dist);
-  const valid = collectValidTargets(cands, state, body, world, curTile, state?.gameTimeSec, config, { isCritical: Boolean(opts?.isCritical), isBlacklisted, limit: 4 });
+  const valid = collectValidTargets(cands, state, body, world, curTile, state?.gameTimeSec, config, { isCritical: Boolean(opts?.isCritical), isBlacklisted, limit: 4, emptyNeed: 'drinkWater' });
   return valid.length ? { id: valid[0].id, ip: valid[0].ip } : null;
 }
 
@@ -76,9 +78,9 @@ function findLootContainerForNeed(body, world, curTile, isBlacklisted, config, s
     cands.push({ id: entry.id, ip, plan: isFood ? 'search_eat' : 'search_drink', dist, searched: Boolean(entry.searched), rank: (getFoodRepForObject(obj, config) * (isFood ? vc.foodRepWeight : 1) + (entry.searched ? 0 : 1)) / (dist + 6) });
   }
   cands.sort((a, b) => b.rank - a.rank);
-  const picked = pickForBot(collectValidTargets(cands.slice(0, 18), state, body, world, curTile, nowSec, config, { isCritical, isBlacklisted, limit: 8 }), body);
+  const picked = pickForBot(collectValidTargets(cands.slice(0, 18), state, body, world, curTile, nowSec, config, { isCritical, isBlacklisted, limit: 8, emptyNeed: isFood ? 'eatFood' : 'drinkWater' }), body);
   if (picked) return { id: picked.id, ip: picked.ip, plan: picked.plan, dist: picked.dist, searched: picked.searched };
-  return findFoodPlaceTarget(body, world, curTile, config, isBlacklisted, state, { isReachable, indoorsBuildingId, isCritical, isGuarded: (ip) => isGuardedByZombie(body, world, ip, nowSec, config).guarded });
+  return findFoodPlaceTarget(body, world, curTile, config, isBlacklisted, state, { isReachable, indoorsBuildingId, isCritical, emptyNeed: isFood ? 'eatFood' : 'drinkWater', isGuarded: (ip) => isGuardedByZombie(body, world, ip, nowSec, config).guarded });
 }
 export const findFoodContainerTarget = (b, w, ct, bl, cfg = null, st = null, ind = null, opts = null) => findLootContainerForNeed(b, w, ct, bl, cfg, st, ind, opts, true);
 export const findWaterContainerTarget = (b, w, ct, bl, cfg = null, st = null, ind = null, opts = null) => findLootContainerForNeed(b, w, ct, bl, cfg, st, ind, opts, false);
@@ -94,7 +96,7 @@ export function findGardenTarget(body, world, curTile, isBlacklisted, nowSec, co
     if (ip) cands.push({ id: e.id, ip, plan: 'harvest_garden', dist: Math.hypot(e.x - body.x, e.z - body.z) });
   }
   cands.sort((a, b) => a.dist - b.dist);
-  const valid = collectValidTargets(cands, state, body, world, curTile, clockNow, config, { isCritical: Boolean(opts?.isCritical), isBlacklisted, limit: 4 });
+  const valid = collectValidTargets(cands, state, body, world, curTile, clockNow, config, { isCritical: Boolean(opts?.isCritical), isBlacklisted, limit: 4, emptyNeed: 'eatFood' });
   return valid.length ? { id: valid[0].id, ip: valid[0].ip, plan: 'harvest_garden', dist: valid[0].dist } : null;
 }
 

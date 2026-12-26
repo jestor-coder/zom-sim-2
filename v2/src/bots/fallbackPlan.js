@@ -140,15 +140,23 @@ function getWoodGuessesToday(state, world) {
 }
 
 // Step 4: nearest walkable tile in a tree area (forest_edge / park_and_pond / any map place with trees)
+// L3.20.19: skip areas with no live choppable trees in the map and areas this bot already saw empty; if the bot is already
+// inside such an area, remember the whole area as empty and walk to a farther area that has trees (no same-area tile ping-pong).
+function areaHasLiveTrees(world, b) {
+  const trees = typeof world.objectsWith === 'function' ? world.objectsWith(TAGS.CHOPPABLE) : [];
+  return trees.some((t) => t && t.kind === 'tree' && t.tags?.includes(TAGS.CHOPPABLE) && t.props?.alive !== false && Number.isFinite(t.tx) && t.tx >= b.tx && t.tx < b.tx + b.w && t.tz >= b.tz && t.tz < b.tz + b.d);
+}
+function tileInBounds(tile, b) { return Boolean(tile && b && tile.tx >= b.tx && tile.tx < b.tx + b.w && tile.tz >= b.tz && tile.tz < b.tz + b.d); }
 export function findNearestTreeAreaTile(body, world, curTile, state = null, config = null) {
   if (!body || !world || !curTile) return null;
   const nowSec = Number(state?.gameTimeSec ?? 0);
   const { size, tileSizeM } = world.getMapInfo();
+  const emptyAreas = state ? (state.emptyTreeAreas ||= {}) : {};
   const cands = [];
   for (const pl of (world.getPlaces?.() || [])) {
     if (!pl?.bounds) continue;
     const tagStr = Array.isArray(pl.tags) ? pl.tags.join(' ') : '';
-    if (!TREE_PLACE_RE.test(`${pl.id || ''} ${pl.name || ''} ${tagStr}`)) continue;
+    if (!TREE_PLACE_RE.test(pl.id || '') && !TREE_PLACE_RE.test(pl.name || '') && !TREE_PLACE_RE.test(tagStr)) continue;
     const { tx, tz, w, d } = pl.bounds;
     const cx = (tx + w * 0.5) * tileSizeM;
     const cz = (tz + d * 0.5) * tileSizeM;
@@ -156,6 +164,23 @@ export function findNearestTreeAreaTile(body, world, curTile, state = null, conf
   }
   cands.sort((a, b) => a.dist - b.dist);
   for (const pl of cands) {
+    if (emptyAreas[pl.id]) continue;
+    if (!areaHasLiveTrees(world, pl.bounds)) { emptyAreas[pl.id] = true; continue; } // no trees in the map data (playground, garden)
+    const inside = tileInBounds(curTile, pl.bounds);
+    if (inside) {
+      // already inside: walk to the nearest live choppable tree of this area (seen or not); none reachable -> area seen empty
+      const treeSpots = [];
+      for (const t of (world.objectsWith?.(TAGS.CHOPPABLE) || [])) {
+        if (!t || t.kind !== 'tree' || t.props?.alive === false || !tileInBounds({ tx: t.tx, tz: t.tz }, pl.bounds)) continue;
+        const ip = getTargetIp(world, t.id, ['chop']);
+        if (!ip || (ip.tx === curTile.tx && ip.tz === curTile.tz)) continue;
+        treeSpots.push({ ip, dist: Math.hypot(ip.tx - curTile.tx, ip.tz - curTile.tz) });
+      }
+      treeSpots.sort((a, b) => a.dist - b.dist);
+      const spot = treeSpots.find((c) => !isGuardedByZombie(body, world, c.ip, nowSec, config).guarded && isReachable(world, curTile, c.ip));
+      if (spot) return { id: null, ip: { tx: spot.ip.tx, tz: spot.ip.tz }, plan: 'explore', treeArea: pl.id };
+      emptyAreas[pl.id] = true; continue;
+    }
     const { tx, tz, w, d } = pl.bounds;
     const samples = [];
     const stepX = Math.max(1, Math.floor(w / 4));
@@ -177,11 +202,13 @@ export function findNearestTreeAreaTile(body, world, curTile, state = null, conf
   }
   const grid = world.getTerrainGrid?.();
   if (Array.isArray(grid)) {
+    const places = (world.getPlaces?.() || []).filter((pl) => pl?.bounds);
     const tCands = [];
     for (let z = 2; z < size - 2; z += 3) {
       for (let x = 2; x < size - 2; x += 3) {
         if ((grid[z][x] !== 'forest_edge' && grid[z][x] !== 'park') || !world.isWalkable(x, z)) continue;
         if (x === curTile.tx && z === curTile.tz) continue;
+        if (places.some((pl) => emptyAreas[pl.id] && tileInBounds({ tx: x, tz: z }, pl.bounds))) continue; // L3.20.19
         const c = world.tileToWorldCenter(x, z);
         tCands.push({ tx: x, tz: z, dist: Math.hypot(c.x - body.x, c.z - body.z) });
       }

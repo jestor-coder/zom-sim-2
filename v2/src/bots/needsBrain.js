@@ -8,7 +8,7 @@ import { executeBotAction } from './testScript.js';
 import { rest } from './rest.js';
 import { equipBest, hasUsableWeapon, hasGunWithAmmo, getBestWeaponId, getWeaponsTable } from './equip.js';
 import { getTargetIp, isReachable, pickExploreTile, findIndoorsBuilding } from './targetFinders.js';
-import { isCommitted, canInterrupt, getHeldTicks, shouldKeepCriticalNeedTarget } from './goalCommit.js';
+import { isCommitted, canInterrupt, getHeldTicks, shouldKeepCriticalNeedTarget, noteNeedSpotStart, releaseNeedSpot, lockedNeedSpotGoal, rememberEmptyNeedSpot, getNeedSpotLock } from './goalCommit.js';
 import { FALLBACK_PLAN, tryDepositHomeStash } from './fallbackPlan.js';
 import { resolveLadderConfig, isInShelterWindow, pickGoalFromLadder, isIndoorsDoorClosed } from './goalLadder.js';
 import { buildHelipadStep } from '../endgame/raidProjects.js'; import { updateAiHeliRunLock } from '../endgame/helicopter.js';
@@ -119,8 +119,9 @@ export function createNeedsBrain(botIndex = 0) {
     clearGoal(body, { keepDanger: tier === 1 });
     if (picked.name === 'waitAiPlan' && state.projects?.waitLogged) { /* L3.20.12: log the wait once */ } else { if (picked.name === 'waitAiPlan') { state.projects ||= createProjectState(); state.projects.waitLogged = true; }
     if (botLog) botLog.record(world.getTime(), body.id, 'goal', `${picked.name} [T${tier}] (${picked.need} ${picked.needVal})`, { ok: true, reason: picked.name }); }
-    if (!inPlace && !destIp) { if (picked.targetId) recordFailure(body, world, picked.targetId, 'unreachable', cfg, config, true, tier); return; }
+    if (!inPlace && !destIp) { if (picked.targetId) recordFailure(body, world, picked.targetId, 'unreachable', cfg, config, true, tier); if (picked.name === 'eatFood' || picked.name === 'drinkWater') releaseNeedSpot(state, picked.name); return; }
     state.goal = { ...picked, tier, ip: destIp }; state.goalStartTick = state.tickCount; state.commitLogTick = -1;
+    noteNeedSpotStart(state, state.goal); // L3.20.19
     if (tier === 1 && !Number.isFinite(state.t1SinceGameSec)) state.t1SinceGameSec = state.gameTimeSec;
     if (picked.name === 'flee') { state.lastFleeGameSec = state.gameTimeSec; recordFleeStart(state, state.gameTimeSec, config); state.fleeMoveRealSec = 0; state.fleeSameTileRealSec = 0; state.fleeBestDist = null; state.fleeBestGoalDist = null; }
     if (picked.isWoodGuess) { const d = Math.max(1, Math.floor(Number(world.getTime?.()?.day ?? 1))); if (state.woodGuessDay !== d) { state.woodGuessDay = d; state.woodGuessCount = 0; } state.woodGuessCount += 1; }
@@ -140,12 +141,17 @@ export function createNeedsBrain(botIndex = 0) {
     if (picked.plan === 'look_around_scan') { executeLookAroundScan(state, body, world, config, picked.buildingId || picked.targetId); clearGoal(body); return; }
     body.running = picked.name === 'flee' || picked.plan === 'go_helipad' || picked.projectId === 'raid_army' || picked.projectId === 'raid_police';
     const cur = body.getTile(world);
-    if (cur.tx === destIp.tx && cur.tz === destIp.tz) { recordTierSwitch(tier, world, picked, switchWhy); executeArrivalStep(state, body, world, botLog, config, cfg, helpers); return; }
+    if (cur.tx === destIp.tx && cur.tz === destIp.tz) {
+      recordTierSwitch(tier, world, picked, switchWhy); executeArrivalStep(state, body, world, botLog, config, cfg, helpers);
+      // L3.20.19: arrived, but the spot ended without a search or a sweep. Drop the lock and skip this spot for a while so it is not restarted every tick.
+      if ((picked.name === 'eatFood' || picked.name === 'drinkWater') && Boolean(getNeedSpotLock(state, picked.name)) && !state.sweep && (!state.goal || state.step === 'idle')) rememberEmptyNeedSpot(state, picked.name, picked.targetId, destIp, state.gameTimeSec);
+      return;
+    }
     const mv = moveTo(body, world, destIp, { targetId: picked.targetId });
     const mvTarget = picked.targetId || `${destIp.tx},${destIp.tz}`;
     if (!mv.ok) state.lastPathFailGameSec = state.gameTimeSec;
     if (botLog) botLog.record(world.getTime(), body.id, 'moveTo', `${destIp.tx},${destIp.tz}`, mv.ok ? mv : { ...mv, targetId: mvTarget, fromTile: cur, toTile: destIp, goal: picked.name, tier, step: 'moving', gameTimeSec: state.gameTimeSec });
-    if (!mv.ok) { recordFailure(body, world, picked.targetId, mv.reason, cfg, config, true, tier); state.lastActiveTier = prevActiveTier; clearGoal(body, { keepDanger: tier === 1 }); return; }
+    if (!mv.ok) { recordFailure(body, world, picked.targetId, mv.reason, cfg, config, true, tier); if (picked.name === 'eatFood' || picked.name === 'drinkWater') releaseNeedSpot(state, picked.name); state.lastActiveTier = prevActiveTier; clearGoal(body, { keepDanger: tier === 1 }); return; }
     recordTierSwitch(tier, world, picked, switchWhy); state.step = 'moving'; startNeedCommit(state, body, picked, world, botLog, config);
   }
   function setAiProjectPlan(ids, day = null, note = null) {
@@ -215,12 +221,13 @@ export function createNeedsBrain(botIndex = 0) {
       return;
     }
     if (tickOverride(body, world, dt, botLog, config)) return;
-    if (state.step !== 'chat_resume_walk' && state.goal?.targetId && body.memory && (!body.memory.knows(state.goal.targetId) || (state.goal.plan === 'chop' && body.memory.get(state.goal.targetId)?.state === 'chopped'))) clearGoal(body);
+    if (state.step !== 'chat_resume_walk' && state.goal?.targetId && body.memory && (!body.memory.knows(state.goal.targetId) || (state.goal.plan === 'chop' && body.memory.get(state.goal.targetId)?.state === 'chopped'))) { if (state.goal.name === 'eatFood' || state.goal.name === 'drinkWater') releaseNeedSpot(state, state.goal.name); clearGoal(body); }
     if (state.step === 'moving' && state.sameTileGameSec >= 1800) {
       if (botLog) botLog.record(world.getTime(), body.id, 'stuck', `${cur.tx},${cur.tz}`, { ok: false, reason: 'stuck_30m', goal: state.goal?.name || 'idle', tier: state.goal?.tier ?? null, step: state.step, gameTimeSec: state.gameTimeSec });
       const sOpts = { config, botLog, botId: body.id, world };
       if (state.goal?.targetId) avoid(state, state.goal.targetId, 'stuck', state.gameTimeSec, sOpts);
       if (state.goal?.doorId) avoid(state, state.goal.doorId, 'stuck', state.gameTimeSec, sOpts);
+      if (state.goal?.name === 'eatFood' || state.goal?.name === 'drinkWater') releaseNeedSpot(state, state.goal.name);
       clearGoal(body);
     }
     const prevHp = state.lastHp, hpDrop = prevHp !== null ? (prevHp - body.hp) : 0; state.lastHp = body.hp;
@@ -253,7 +260,10 @@ export function createNeedsBrain(botIndex = 0) {
     if (state.step === 'moving' && state.goal?.tier === 2 && !state.needCommit?.active && getCriticalNeedKind(state.goal)) startNeedCommit(state, body, state.goal, world, botLog, config);
     const nc = updateNeedCommit(state, body, world, cur, { nowSec: state.gameTimeSec, stepGameSec, prevHp, justBitten, zombies: ctx.zombies, botLog }, config);
     const stay = updateShelterStay(state, state.gameTimeSec, stepGameSec, indoorsBldgId, indoorsClosed, world.getTime?.(), config);
-    if (state.aiCommitment && checkAiCommitmentExit(state, body, world, cur, danger, state.gameTimeSec, config, ctx.zombies)) clearGoal(body, { keepDanger: danger.inDanger });
+    if (state.aiCommitment && checkAiCommitmentExit(state, body, world, cur, danger, state.gameTimeSec, config, ctx.zombies)) {
+      const keepNeedWalk = state.goal?.name === 'eatFood' || state.goal?.name === 'drinkWater' || (state.goal?.name === 'lookAround' && state.sweep && (state.sweep.mode === 'food' || state.sweep.needName === 'eatFood' || state.sweep.needName === 'drinkWater'));
+      if (!keepNeedWalk) clearGoal(body, { keepDanger: danger.inDanger }); // L3.20.19: AI commitment end must not wipe a food/water walk or sweep
+    }
     if (stay.capJustHit && !state.aiCommitment && !state.aiPendingTactical && (state.step === 'sheltering' || state.step === 'hiding' || state.step === 'idle')) { if (state.step === 'sheltering' || state.step === 'hiding') clearGoal(body); state.rethinkTimer = 0; }
     if (checkFleeProgress(state, body, safeDt, tileChanged, danger.threat, world).stuck) {
       const aOpts = { config, botLog, botId: body.id, world };
@@ -264,7 +274,7 @@ export function createNeedsBrain(botIndex = 0) {
     const curTier = inferGoalTier(state.goal);
     if ((danger.inDanger && !nc.suppressDanger && (curTier === null || curTier > 1 || (state.goal?.name === 'flee' && hasUsableWeapon(body, config)))) || nc.broke || nc.unblocked) state.rethinkTimer = 0;
     else if ((curTier === 5 || state.step === 'hiding') && (body.hunger <= cfg.criticalAt || body.thirst <= cfg.criticalAt || (body.infected && state.goal?.name !== 'cureInfection') || (body.hp <= lc.hpCriticalAt && (body.hasItem('bandage', 1) || body.hasItem('medkit', 1))))) state.rethinkTimer = 0;
-    else if ((curTier === 2 || curTier === 4) && (((state.goal?.name === 'drinkWater' || state.goal?.need === 'thirst') && body.thirst > cfg.lowAt) || ((state.goal?.name === 'eatFood' || state.goal?.need === 'hunger') && body.hunger > cfg.lowAt) || ((state.goal?.name === 'heal' || state.goal?.need === 'hp') && body.hp >= lc.hpLowAt))) clearGoal(body);
+    else if ((curTier === 2 || curTier === 4) && (((state.goal?.name === 'drinkWater' || state.goal?.need === 'thirst') && state.goal?.need !== 'water_bottle' && body.thirst > cfg.lowAt) || ((state.goal?.name === 'eatFood' || state.goal?.need === 'hunger') && body.hunger > cfg.lowAt) || ((state.goal?.name === 'heal' || state.goal?.need === 'hp') && body.hp >= lc.hpLowAt))) { releaseNeedSpot(state, state.goal?.name); clearGoal(body); }
     if (state.step === 'chat_resume_walk' && state.goal?.plan === 'chat_resume_walk') {
       if (danger.inDanger || body.hunger <= cfg.criticalAt || body.thirst <= cfg.criticalAt || (body.hp <= lc.hpCriticalAt && (body.hasItem('bandage', 1) || body.hasItem('medkit', 1)))) { clearGoal(body); }
       else { body.running = false; const stWalk = body.stepMovement(world, dt, { botLog }); if (stWalk.arrived || stWalk.blocked) clearGoal(body); return; }
@@ -289,14 +299,18 @@ export function createNeedsBrain(botIndex = 0) {
     const holdNc = Boolean(!state.aiCommitment && ((nc.needSuppress && curTier === 2) || (nc.weaponTripSuppress && !hasCritNeedNow)) && state.step === 'moving' && state.goal?.ip && isReachable(world, cur, state.goal.ip));
     if (!state.aiPendingTactical && !holdNc && (!state.goal || state.step === 'idle' || state.rethinkTimer <= 0 || shouldRethinkAiCommitment(state, body, world, state.gameTimeSec, ctx.zombies, config))) {
       state.rethinkTimer = cfg.rethinkEveryGameSec;
-      const picked = pickGoalFromLadder(body, world, rng, cfg, state, isBlacklisted, config, visitedSet, botLog, danger, nc, ctx.zombies);
+      let picked = pickGoalFromLadder(body, world, rng, cfg, state, isBlacklisted, config, visitedSet, botLog, danger, nc, ctx.zombies);
+      const lockedSpot = lockedNeedSpotGoal(state, body, world, picked); // L3.20.19: same need keeps the spot chosen for this trip, even after a clear
+      if (lockedSpot) picked = lockedSpot;
       const pickedTier = inferGoalTier(picked); const activeTier = inferGoalTier(state.goal);
       const wantsSwitch = !state.goal || state.step === 'idle' || pickedTier !== activeTier || picked.name !== state.goal.name || picked.plan !== state.goal.plan || (picked.targetId && picked.targetId !== state.goal.targetId);
       const keepNeedTarget = Boolean(wantsSwitch && picked && shouldKeepCriticalNeedTarget(state, body, world, picked, cur)); // L3.20.18
-      const blockedByCommit = keepNeedTarget || Boolean(!picked?.fromAiCommitment && wantsSwitch && isCommitted(state, body, cfg) && !canInterrupt(state.goal, picked));
+      const sweepNeed = !state.sweep ? null : (state.sweep.needName || (state.sweep.mode === 'food' ? (state.needSweepName === 'drinkWater' ? 'drinkWater' : 'eatFood') : null));
+      const keepNeedSweep = Boolean(sweepNeed && picked && state.goal?.name === 'lookAround' && state.step !== 'idle' && picked.name === sweepNeed && Number(picked.tier) !== 1 && picked.plan !== 'eat' && picked.plan !== 'drink'); // L3.20.19: same-need pick must not cancel a running food/water sweep
+      const blockedByCommit = keepNeedSweep || keepNeedTarget || Boolean(!picked?.fromAiCommitment && wantsSwitch && isCommitted(state, body, cfg) && !canInterrupt(state.goal, picked));
       if (blockedByCommit && state.commitLogTick !== state.goalStartTick) {
         state.commitLogTick = state.goalStartTick;
-        if (botLog) botLog.record(world.getTime(), body.id, 'commit', `hold ${state.goal.name} blocked ${picked.name} ticks=${getHeldTicks(state)}/${lc.commitMinTicks}`, { ok: true, reason: 'commit_hold' });
+        if (botLog) botLog.record(world.getTime(), body.id, 'commit', `hold ${state.goal?.name || 'sweep'} blocked ${picked.name} ticks=${getHeldTicks(state)}/${lc.commitMinTicks}`, { ok: true, reason: 'commit_hold' });
       }
       if (wantsSwitch && !blockedByCommit) {
         const why = `${danger.inDanger ? 'dng ' : ''}${justBitten ? 'bit ' : ''}H=${Math.round(body.hunger)} T=${Math.round(body.thirst)} E=${Math.round(body.energy)} HP=${Math.round(body.hp)} st=${state.step}`;

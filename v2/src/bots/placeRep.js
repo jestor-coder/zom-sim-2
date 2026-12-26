@@ -6,6 +6,7 @@
 import { TAGS } from '../world/worldIndex.js';
 import { resolveValuesConfig, bestWeaponInfo, upgradeGap, mostValuableCarried } from './itemValue.js';
 import { isAvoided, isGuardedByZombie } from './avoidList.js';
+import { isEmptyNeedSpot } from './goalCommit.js';
 import { pickForBot } from './targetFinders.js';
 
 const DEFAULT_CAT_REP = Object.freeze({
@@ -145,7 +146,7 @@ export function findBestUpgradeTarget(body, world, curTile, config, isBlackliste
 }
 
 // === FIND_FOOD_PLACE_TARGET (A9: per-bot pick N4 + avoidList N2 + T2 critical grace) ===
-export function findFoodPlaceTarget(body, world, curTile, config, isBlacklisted, state, { isReachable, indoorsBuildingId = null, isGuarded = null, isCritical = false } = {}) {
+export function findFoodPlaceTarget(body, world, curTile, config, isBlacklisted, state, { isReachable, indoorsBuildingId = null, isGuarded = null, isCritical = false, emptyNeed = 'eatFood' } = {}) {
   if (!body?.memory || !world) return null;
   const tileSizeM = Math.max(1, Number(world.getMapInfo?.()?.tileSizeM ?? 2));
   const nowSec = Number(state?.gameTimeSec ?? 0);
@@ -156,6 +157,8 @@ export function findFoodPlaceTarget(body, world, curTile, config, isBlacklisted,
   for (const bEntry of body.memory.recall('building', body)) {
     if (indoorsBuildingId && bEntry.id === indoorsBuildingId) continue;
     if (bEntry.swept || bEntry.state === 'swept' || state?.sweptBuildings?.[bEntry.id]) continue;
+    const doorIp = ((world.getObject(bEntry.id)?.props?.doors) || []).find((d) => d && d.insideTile)?.insideTile || null;
+    if (emptyNeed && (isEmptyNeedSpot(state, emptyNeed, bEntry.id, null, nowSec) || (doorIp && isEmptyNeedSpot(state, emptyNeed, null, doorIp, nowSec)))) continue; // L3.20.19: building seen empty
     const avoided = checkAvoid(bEntry.id);
     if (avoided && !isCritical) continue;
     const bObj = world.getObject(bEntry.id);

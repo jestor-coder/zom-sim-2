@@ -1,3 +1,4 @@
+import { releaseNeedSpot, rememberEmptyNeedSpot } from './goalCommit.js';
 // === LOOK_AROUND ===
 // Arrival-only indoor sweep for food_enter & gear_enter plan steps (P23 / N3 / KEEP fix 3).
 // T5 override (A15) and look-around-while-hiding (P25) are deleted.
@@ -48,6 +49,19 @@ export function markBuildingSwept(body, state, buildingId, gameTimeSec) {
   }
 }
 
+
+// L3.20.19: a food/water sweep that ends without the item marks that building (and its door tile) empty and releases the lock.
+function finishNeedSweepSpot(state, body, world, bldgId, mode) {
+  const tagged = state?.needSweepName;
+  const need = (mode === 'food' || mode === 'water' || mode === 'drink') ? ((tagged === 'drinkWater' || tagged === 'eatFood') ? tagged : (mode === 'food' ? 'eatFood' : 'drinkWater')) : null;
+  if (!need || !state || !bldgId) return;
+  const got = need === 'eatFood' ? body.hasItem('food', 1) : body.hasItem('water_bottle', 1);
+  if (got) { releaseNeedSpot(state, need); return; }
+  const doors = world?.getObject?.(bldgId)?.props?.doors || [];
+  const door = doors.find((d) => d && d.insideTile);
+  rememberEmptyNeedSpot(state, need, bldgId, door ? { tx: door.insideTile.tx, tz: door.insideTile.tz } : null, state.gameTimeSec);
+}
+
 export function cancelBuildingSweep(body, state) {
   if (!state?.sweep?.buildingId) return;
   state.sweep = null;
@@ -66,14 +80,15 @@ export function hasZombieWithinSafeM(body, safeM, gameTimeSec, configOrClockSec 
   return false;
 }
 
-function isSweepCancelled(body, state, config, cfg) {
+function isSweepCancelled(body, state, config, cfg, sweepMode = null) {
   const vc = resolveValuesConfig(config);
   const dCfg = resolveDangerConfig(config);
   if (hasZombieWithinSafeM(body, Math.max(vc.lookAroundSafeM, dCfg.enterM), state.gameTimeSec, dCfg.clockSec)) return true;
   const critAt = Number(cfg?.criticalAt ?? config?.needs?.criticalAt ?? 10);
   const hpCrit = Number(cfg?.ladder?.hpCriticalAt ?? config?.brain?.ladder?.hpCriticalAt ?? 25);
   const hasHeal = body.countItem('bandage') > 0 || body.countItem('medkit') > 0;
-  return body.hunger <= critAt || body.thirst <= critAt || (body.hp <= hpCrit && hasHeal);
+  // L3.20.19: a starving bot that came for food must search, not cancel on arrival (food-spot bounce)
+  return (body.hunger <= critAt && sweepMode !== 'food') || body.thirst <= critAt || (body.hp <= hpCrit && hasHeal);
 }
 
 export function scanRoomDirections(body, world, config, buildingId, gameTimeSec) {
@@ -130,9 +145,11 @@ export function advanceBuildingSweep(state, body, world, botLog, config, cfg, he
   const maxSec = sw.maxGameSec || vc.lookAroundMaxGameSec;
   const elapsed = (state.gameTimeSec || 0) - Number(sw.startedGameSec || 0);
 
-  if (isSweepCancelled(body, state, config, cfg) || sw.count >= maxCont || elapsed >= maxSec) {
+  if (isSweepCancelled(body, state, config, cfg, sw.mode) || sw.count >= maxCont || elapsed >= maxSec) {
+    const endMode = sw.mode; // L3.20.19: capture before markBuildingSwept clears state.sweep
     if (getBuildingSearchStats(body, world, bldgId, state).allSearched) markBuildingSwept(body, state, bldgId, state.gameTimeSec);
     else state.sweep = null;
+    finishNeedSweepSpot(state, body, world, bldgId, endMode);
     clearGoal(body);
     return;
   }
@@ -140,8 +157,10 @@ export function advanceBuildingSweep(state, body, world, botLog, config, cfg, he
   const cur = body.getTile(world);
   const nextCont = findNextBuildingContainer(body, world, cur, bldgId, isBlacklisted, state, config, { getTargetIp, isReachable });
   if (!nextCont) {
+    const endMode = sw.mode; // L3.20.19: capture before markBuildingSwept clears state.sweep
     if (getBuildingSearchStats(body, world, bldgId, state).allSearched) markBuildingSwept(body, state, bldgId, state.gameTimeSec);
     else state.sweep = null;
+    finishNeedSweepSpot(state, body, world, bldgId, endMode);
     clearGoal(body);
     return;
   }
@@ -187,8 +206,11 @@ export function executeBuildingEnterArrival(state, body, world, botLog, config, 
   scanRoomDirections(body, world, config, bldgId, state.gameTimeSec);
 
   const effMode = mode || (isGearTrip ? 'gear' : 'food');
-  if (isSweepCancelled(body, state, config, cfg)) {
+  if (g.name === 'drinkWater' || g.name === 'eatFood') state.needSweepName = g.name; // L3.20.19: drink also enters via food_enter
+  if (isSweepCancelled(body, state, config, cfg, effMode)) {
     if (getBuildingSearchStats(body, world, bldgId, state).allSearched) markBuildingSwept(body, state, bldgId, state.gameTimeSec);
+    else if (state.sweep && state.sweep.buildingId === bldgId) state.sweep = null;
+    finishNeedSweepSpot(state, body, world, bldgId, effMode); // L3.20.19: cancelled arrival ends the spot without the item
     clearGoal(body);
     return;
   }
@@ -201,6 +223,7 @@ export function executeBuildingEnterArrival(state, body, world, botLog, config, 
     maxContainers: effMode === 'medical' ? Math.max(8, vc.gearTripMaxContainers) : (isGearTrip ? vc.gearTripMaxContainers : vc.lookAroundMaxContainers),
     maxGameSec: effMode === 'medical' ? vc.gearTripMaxGameSec : (isGearTrip ? vc.gearTripMaxGameSec : vc.lookAroundMaxGameSec),
     mode: effMode,
+    needName: (g.name === 'drinkWater' || g.name === 'eatFood') ? g.name : null,
     projectId: g.projectId || null,
   };
   advanceBuildingSweep(state, body, world, botLog, config, cfg, helpers);
@@ -214,9 +237,11 @@ export function executeLookAroundArrival(state, body, world, botLog, config, cfg
   const bldgId = g.buildingId || world.getObject(g.targetId)?.props?.buildingId || null;
   const vc = resolveValuesConfig(config);
 
-  if (isSweepCancelled(body, state, config, cfg)) {
+  if (isSweepCancelled(body, state, config, cfg, state.sweep?.mode)) {
+    const endMode = state.sweep?.mode || null; // L3.20.19: capture before markBuildingSwept clears state.sweep
     if (getBuildingSearchStats(body, world, bldgId, state).allSearched) markBuildingSwept(body, state, bldgId, state.gameTimeSec);
     else state.sweep = null;
+    finishNeedSweepSpot(state, body, world, bldgId, endMode);
     clearGoal(body);
     return;
   }

@@ -39,27 +39,75 @@ export function canInterrupt(currentGoal, pickedGoal) {
 }
 
 
-// === L3.20.18: STABLE CRITICAL EAT/DRINK WALK ===
-// While a critical (T2) eat/drink walk is moving and its target is still valid (exists, not known empty/avoided, reachable),
-// keep that target instead of switching to another T2 target. Danger (T1), an invalid target, arrival or failure still release it.
+// === L3.20.19: FOOD/WATER SPOT LOCK (replaces the L3.20.18 goal-level hold) ===
+// Once a bot starts a walk to a spot (building, container or tile) for eat or drink (T2 or T4), it keeps that exact spot
+// until the walk ends (arrival, failure, need met). During the walk no pick for the SAME need may switch it to another spot.
+// A different need (e.g. eat carried food while walking for water), danger (T1) and other goals may still interrupt.
 export function shouldKeepCriticalNeedTarget(state, body, world, picked, curTile) {
   const g = state?.goal;
-  if (!g || g.tier !== 2 || state.step !== 'moving' || !g.targetId || !picked) return false;
+  if (!g || state.step !== 'moving' || !picked) return false;
   if (g.name !== 'eatFood' && g.name !== 'drinkWater') return false;
-  if (Number(picked.tier) === 1 || picked.targetId === g.targetId) return false;
-  if (g.name === 'eatFood' ? body.hasItem('food', 1) : body.hasItem('water_bottle', 1)) return false;
-  if (picked.fromAiCommitment && picked.aiNamedBuilding) {
-    const cur = world.getObject(g.targetId);
-    const curBldg = cur ? (cur.kind === 'building' ? cur.id : cur.props?.buildingId || null) : null;
-    if (curBldg !== picked.aiNamedBuilding) return false; // the AI named a different building
-  }
-  const obj = world.getObject(g.targetId);
-  if (!obj || obj.props?.locked === true) return false;
-  const al = state.avoidList?.entries?.[String(g.targetId)];
-  if (al && Number(state.gameTimeSec || 0) < Number(al.until || 0)) return false;
-  const e = body.memory?.recall ? body.memory.recall(null, body).find((m) => m.id === g.targetId) : null;
-  if (e && (e.state === 'empty' || e.state === 'broken' || (g.name === 'eatFood' && e.state === 'nofood'))) return false;
-  if (!g.ip || !world.isWalkable(g.ip.tx, g.ip.tz)) return false;
-  if (curTile && !(curTile.tx === g.ip.tx && curTile.tz === g.ip.tz)) { const path = world.findPath(curTile, g.ip); if (!path || !path.length) return false; }
+  if (g.tier !== 2 && g.tier !== 4) return false;
+  if (!g.targetId && !g.ip) return false;
+  if (Number(picked.tier) === 1 || picked.name !== g.name) return false;
+  if (g.name === 'eatFood' ? body.hasItem('food', 1) : body.hasItem('water_bottle', 1)) return false; // already carrying it: let it eat/drink
+  const sameSpot = g.targetId ? picked.targetId === g.targetId : Boolean(picked.ip && g.ip && picked.ip.tx === g.ip.tx && picked.ip.tz === g.ip.tz);
+  if (sameSpot) return false;
+  if (g.targetId && !world.getObject(g.targetId)) return false;
   return true;
+}
+
+// === L3.20.19: SPOT LOCK SURVIVES A MID-TRIP CLEAR ===
+// The chosen food/water spot stays on the bot after the goal is cleared, until the bot arrives, the spot is empty, or the need is met.
+// A new goal for the same need then goes back to that spot instead of picking a different one.
+const EMPTY_SPOT_SEC = 6 * 3600;
+function needLocks(state) { return (state.needSpotLocks ||= {}); }
+export function getNeedSpotLock(state, name) {
+  if (!state || !name) return null;
+  return state.needSpotLocks?.[name] || (state.needSpotLock?.name === name ? state.needSpotLock : null);
+}
+export function noteNeedSpotStart(state, goal) {
+  if (!state || !goal || (goal.name !== 'eatFood' && goal.name !== 'drinkWater')) return;
+  if (goal.plan === 'eat' || goal.plan === 'drink' || (!goal.ip && !goal.targetId)) return;
+  // L3.20.19: one lock per need, and it follows the spot this walk actually starts
+  needLocks(state)[goal.name] = { name: goal.name, targetId: goal.targetId || null, ip: goal.ip ? { tx: goal.ip.tx, tz: goal.ip.tz } : null, goal: { ...goal, ip: goal.ip ? { tx: goal.ip.tx, tz: goal.ip.tz } : null } };
+  state.needSpotLock = needLocks(state)[goal.name];
+}
+export function releaseNeedSpot(state, name = null) {
+  if (!state) return;
+  if (!name) { state.needSpotLocks = {}; state.needSpotLock = null; return; }
+  if (state.needSpotLocks) delete state.needSpotLocks[name];
+  if (state.needSpotLock?.name === name) state.needSpotLock = null;
+}
+export function rememberEmptyNeedSpot(state, name, targetId, ip, nowSec) {
+  if (!state) return;
+  releaseNeedSpot(state, name);
+  const tiles = (state.emptyNeedTiles ||= {});
+  const id = targetId ? String(targetId) : '';
+  const building = /^(army_watchtower|army_barracks|army_armoury|st_jude_hospital|hardware_store|town_hall|police_station|pharmacy|diner|house_[1-8]|grocery|cafe|gas_station|pineview_motel|auto_garage|warehouse|church|maple_house)$/.test(id); // not water sources, gardens or containers
+  const until = building ? Number.POSITIVE_INFINITY : Number(nowSec || 0) + EMPTY_SPOT_SEC; // L3.20.19: cleared buildings do not restock; gardens regrow
+  if (targetId) tiles[`${name}:id:${targetId}`] = until;
+  if (ip && Number.isFinite(ip.tx)) tiles[`${name}:tile:${ip.tx},${ip.tz}`] = building ? Number.POSITIVE_INFINITY : Number(nowSec || 0) + EMPTY_SPOT_SEC;
+}
+export function isEmptyNeedSpot(state, name, targetId, ip, nowSec) {
+  const tiles = state?.emptyNeedTiles;
+  if (!tiles) return false;
+  const now = Number(nowSec || 0);
+  if (targetId && Number(tiles[`${name}:id:${targetId}`] || 0) > now) return true;
+  if (ip && Number.isFinite(ip.tx) && Number(tiles[`${name}:tile:${ip.tx},${ip.tz}`] || 0) > now) return true;
+  return false;
+}
+export function lockedNeedSpotGoal(state, body, world, picked) {
+  const lock = picked ? getNeedSpotLock(state, picked.name) : null;
+  if (!lock || !picked || picked.name !== lock.name) return null;
+  if (state.sweep || state.goal?.name === 'lookAround') return null; // L3.20.19: let an active building search finish
+  if (Number(picked.tier) === 1) return null;
+  if (picked.plan === 'eat' || picked.plan === 'drink') return null;
+  if (lock.name === 'eatFood' ? body.hasItem('food', 1) : body.hasItem('water_bottle', 1)) { releaseNeedSpot(state, lock.name); return null; }
+  const same = lock.targetId ? picked.targetId === lock.targetId : Boolean(picked.ip && lock.ip && picked.ip.tx === lock.ip.tx && picked.ip.tz === lock.ip.tz);
+  if (same) return null;
+  if (lock.targetId && !world.getObject(lock.targetId)) { releaseNeedSpot(state, lock.name); return null; }
+  if (lock.targetId && body.memory && !body.memory.knows(lock.targetId)) { releaseNeedSpot(state, lock.name); return null; } // forgotten spot cannot be walked to
+  if (isEmptyNeedSpot(state, lock.name, lock.targetId, lock.ip, state.gameTimeSec)) { releaseNeedSpot(state, lock.name); return null; }
+  return { ...lock.goal, tier: picked.tier ?? lock.goal.tier, score: picked.score ?? lock.goal.score, needVal: picked.needVal ?? lock.goal.needVal, need: picked.need ?? lock.goal.need };
 }

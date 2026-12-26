@@ -8,6 +8,7 @@ import { executeLookAroundArrival, executeLookAroundScan, executeBuildingEnterAr
 import { getTargetIp, canCloseDoor, isHideSafeToBreak } from './targetFinders.js';
 import { resolveDangerConfig } from './dangerModel.js';
 import { avoid } from './avoidList.js';
+import { releaseNeedSpot, rememberEmptyNeedSpot } from './goalCommit.js';
 import { attack, shouldThrowGrenade, throwGrenade, getZombiesForWorld } from './combat.js';
 import { notifyHighlightPickup } from '../record/highlights.js'; import { executeSearchAntibioticsArrival, clearDoorwayTile } from './infection.js';
 import { checkDoorClearForClose, stepAwayFromDoorIfBlocking } from './doorClearance.js'; import { topUpWaterAtSource } from './thirstHelper.js';
@@ -268,6 +269,7 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     const res = topUpWaterAtSource(state, body, world, g.targetId, config, botLog, { plan: g.plan, ensureWaterSlot, dropExcessEmptyBottles, drinkFn: drink, drinkFromSourceFn: drinkFromSource, fillWaterFn: fillWater, fillAllBottlesFn: fillAllBottles });
     if (!res.ok) recordFailure(body, world, g.targetId, res.reason, cfg, config, false, g.tier);
     else if (recordSuccess) recordSuccess(g.targetId);
+    if (res.ok) releaseNeedSpot(state, 'drinkWater'); else rememberEmptyNeedSpot(state, 'drinkWater', g.targetId, g.ip, state.gameTimeSec);
     clearGoal(body); return;
   }
   if (g.plan === 'chop') {
@@ -303,22 +305,26 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     avoid(state, g.targetId, 'failed', state.gameTimeSec, avoidOpts); clearGoal(body); return;
   }
   if (g.plan === 'search_drink') { const sRes = searchContainer(body, world, g.targetId); if (botLog) botLog.record(world.getTime(), body.id, 'searchContainer', g.targetId, sRes);
-    if (!sRes.ok) { recordFailure(body, world, g.targetId, sRes.reason, cfg, config, sRes.reason === 'container_locked', g.tier); clearGoal(body); return; }
+    if (!sRes.ok) { recordFailure(body, world, g.targetId, sRes.reason, cfg, config, sRes.reason === 'container_locked', g.tier); rememberEmptyNeedSpot(state, 'drinkWater', g.targetId, g.ip, state.gameTimeSec); clearGoal(body); return; }
     stockUpContainer(body, world, g.targetId, ['water_bottle', 'empty_bottle', 'food', ...COMBAT_LOOT_ITEMS], botLog, config, state.gameTimeSec);
-    if (body.hasItem('water_bottle', 1)) { if (recordSuccess) recordSuccess(g.targetId); state.step = 'post_action'; state.nextVerb = 'drink'; return; }
-    if (!body.canAddItem('water_bottle', 1) && consumeFromContainer(body, world, g.targetId, 'water_bottle', botLog, config)) { state.lastEatDrinkHarvestSec = state.gameTimeSec; if (recordSuccess) recordSuccess(g.targetId); clearGoal(body); return; } // L3.20.18
+    if (body.hasItem('water_bottle', 1)) { if (recordSuccess) recordSuccess(g.targetId); releaseNeedSpot(state, 'drinkWater'); state.step = 'post_action'; state.nextVerb = 'drink'; return; }
+    if (!body.canAddItem('water_bottle', 1) && consumeFromContainer(body, world, g.targetId, 'water_bottle', botLog, config)) { state.lastEatDrinkHarvestSec = state.gameTimeSec; if (recordSuccess) recordSuccess(g.targetId); releaseNeedSpot(state, 'drinkWater'); clearGoal(body); return; } // L3.20.18
+    if (body.memory && (!sRes.items || sRes.items.length === 0)) body.memory.update(g.targetId, { state: 'empty' }, state.gameTimeSec); // L3.20.19: remember a searched spot that is empty
+    rememberEmptyNeedSpot(state, 'drinkWater', g.targetId, g.ip, state.gameTimeSec);
     avoid(state, g.targetId, 'failed', state.gameTimeSec, avoidOpts); clearGoal(body); return;
   }
   if (g.plan === 'harvest_garden') { const nowSec = Math.max(typeof world.getGameTimeSec === 'function' ? world.getGameTimeSec() : 0, Number(state.gameTimeSec ?? 0));
     const res = harvestGarden(body, world, g.targetId, config, { nowGameSec: nowSec, makeRoom: () => makeRoomFor(body, world, 'food', config, {}, botLog) });
-    if (res.reason === 'not_ripe') { if (body.memory) body.memory.update(g.targetId, { state: 'growing', readyAtGameSec: res.readyAtGameSec }, state.gameTimeSec); clearGoal(body); return; }
+    if (res.reason === 'not_ripe') { if (body.memory) body.memory.update(g.targetId, { state: 'growing', readyAtGameSec: res.readyAtGameSec }, state.gameTimeSec); rememberEmptyNeedSpot(state, 'eatFood', g.targetId, g.ip, state.gameTimeSec); clearGoal(body); return; }
     if (botLog) botLog.record(world.getTime(), body.id, 'harvestGarden', g.targetId, res);
     if (res.ok) {
+      releaseNeedSpot(state, 'eatFood');
       state.lastEatDrinkHarvestSec = state.gameTimeSec;
       if (recordSuccess) recordSuccess(g.targetId);
       if (body.memory) body.memory.update(g.targetId, { state: 'growing', readyAtGameSec: res.readyAtGameSec }, state.gameTimeSec);
       if (body.hunger < cfg.lowAt && body.hasItem('food', 1)) { state.step = 'post_action'; state.nextVerb = 'eat'; return; }
     } else if (res.reason !== 'inventory_full') recordFailure(body, world, g.targetId, res.reason, cfg, config, false, g.tier);
+    if (!res.ok) rememberEmptyNeedSpot(state, 'eatFood', g.targetId, g.ip, state.gameTimeSec); // L3.20.19: harvest ended without food
     clearGoal(body); return;
   }
   if (g.plan === 'tend_garden') { const nowSec = Math.max(typeof world.getGameTimeSec === 'function' ? world.getGameTimeSec() : 0, Number(state.gameTimeSec ?? 0));
@@ -331,18 +337,20 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
     clearGoal(body); return;
   }
   if (g.plan === 'search_eat') { const sRes = searchContainer(body, world, g.targetId); if (botLog) botLog.record(world.getTime(), body.id, 'searchContainer', g.targetId, sRes);
-    if (!sRes.ok) { recordFailure(body, world, g.targetId, sRes.reason, cfg, config, sRes.reason === 'container_locked', g.tier); clearGoal(body); return; }
+    if (!sRes.ok) { recordFailure(body, world, g.targetId, sRes.reason, cfg, config, sRes.reason === 'container_locked', g.tier); rememberEmptyNeedSpot(state, 'eatFood', g.targetId, g.ip, state.gameTimeSec); clearGoal(body); return; }
     const hasFood = Array.isArray(sRes.items) && sRes.items.some((it) => it.item === 'food' && it.qty > 0);
     if (!hasFood) {
       stockUpContainer(body, world, g.targetId, [...COMBAT_LOOT_ITEMS, 'water_bottle', 'empty_bottle'], botLog, config, state.gameTimeSec);
       if (body.memory) body.memory.update(g.targetId, { state: (!sRes.items || sRes.items.length === 0) ? 'empty' : 'nofood' }, state.gameTimeSec);
+      rememberEmptyNeedSpot(state, 'eatFood', g.targetId, g.ip, state.gameTimeSec);
       avoid(state, g.targetId, 'failed', state.gameTimeSec, avoidOpts); clearGoal(body); return;
     }
     makeRoomFor(body, world, 'food', config, { containerContents: sRes.items }, botLog);
-    if (!body.canAddItem('food', 1) && consumeFromContainer(body, world, g.targetId, 'food', botLog, config)) { state.lastEatDrinkHarvestSec = state.gameTimeSec; if (recordSuccess) recordSuccess(g.targetId); clearGoal(body); return; } // L3.20.18
+    if (!body.canAddItem('food', 1) && consumeFromContainer(body, world, g.targetId, 'food', botLog, config)) { state.lastEatDrinkHarvestSec = state.gameTimeSec; if (recordSuccess) recordSuccess(g.targetId); releaseNeedSpot(state, 'eatFood'); clearGoal(body); return; } // L3.20.18
     const pRes = pickUp(body, world, 'food', g.targetId); if (botLog) botLog.record(world.getTime(), body.id, 'pickUp', g.targetId, pRes);
-    if (!pRes.ok) { recordFailure(body, world, g.targetId, pRes.reason, cfg, config, pRes.reason === 'inventory_full', g.tier); clearGoal(body); return; } // L3.20.18: full bag is recorded so the same fridge is not retried forever
+    if (!pRes.ok) { recordFailure(body, world, g.targetId, pRes.reason, cfg, config, pRes.reason === 'inventory_full', g.tier); rememberEmptyNeedSpot(state, 'eatFood', g.targetId, g.ip, state.gameTimeSec); clearGoal(body); return; } // L3.20.18: full bag is recorded so the same fridge is not retried forever
     if (recordSuccess) recordSuccess(g.targetId);
+    releaseNeedSpot(state, 'eatFood');
     stockUpContainer(body, world, g.targetId, ['food', 'water_bottle', 'empty_bottle', ...COMBAT_LOOT_ITEMS], botLog, config, state.gameTimeSec);
     if (body.hunger < cfg.lowAt || g.tier <= 2) { state.step = 'post_action'; state.nextVerb = 'eat'; } else clearGoal(body);
   }
@@ -461,6 +469,7 @@ export function executeMovingStep(state, body, world, dt, stepGameSec, botLog, c
       if (state.sweep && !state.sweep.searchedIds.includes(state.goal.targetId)) state.sweep.searchedIds.push(state.goal.targetId);
       avoid(state, state.goal.targetId, 'failed', state.gameTimeSec, { config, botLog, botId: body.id, world });
     } else recordFailure(body, world, state.goal?.targetId, 'path_blocked', cfg, config, false, state.goal?.tier);
+    if (state.goal?.name === 'eatFood' || state.goal?.name === 'drinkWater') releaseNeedSpot(state, state.goal.name); // L3.20.19: path blocked ends this spot
     clearGoal(body);
   }
 }
