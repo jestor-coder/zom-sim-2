@@ -224,9 +224,6 @@ export function stepFollowCamState(st, body, dt, { config = null, volumes = [], 
     desX = body.x - fwdX * horiz;
     desY = Math.max(cfg.minY, dh.heightM);
     desZ = body.z - fwdZ * horiz;
-    const inObs = volumes.filter((v) => v.objectId !== indoors.id && isObstacleVolume(v, true));
-    const inPull = rayPullAgainstVolumes(body.x, 1.2, body.z, desX, desY, desZ, inObs, rayMargin, cfg.minY);
-    if (inPull.pulled) { desX = inPull.x; desY = inPull.y; desZ = inPull.z; }
   } else {
     const anchorY = preset && Number.isFinite(preset.heightM) ? Number(preset.heightM) : cfg.upM;
     const sideOffset = preset && Number.isFinite(preset.sideM) ? Number(preset.sideM) : cfg.sideM;
@@ -286,7 +283,7 @@ export function stepFollowCamState(st, body, dt, { config = null, volumes = [], 
   }
 
   // Keep camera clear of nearby teammates' and zombies' bodies
-  const nearBodies = [...(Array.isArray(bots) ? bots : []), ...(Array.isArray(zombies) ? zombies : [])];
+  const nearBodies = [...(Array.isArray(bots) ? bots : []), ...(!indoors && Array.isArray(zombies) ? zombies : [])];
   if (nearBodies.length && st.y < cfg.headLiftYM) {
     for (let i = 0; i < nearBodies.length; i += 1) {
       const ob = nearBodies[i];

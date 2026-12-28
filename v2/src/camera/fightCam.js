@@ -335,7 +335,7 @@ export function createFightCam(config = null, { rng = null } = {}) {
     if (postSafe.pulled) pulled = true;
     let moved = postSafe.pulled;
     // Keep camera clear of zombies standing between it and the bot (low camera only)
-    if (st.y < 2.15 && Array.isArray(zombies)) {
+    if (!st.lockedIndoor && st.y < 2.15 && Array.isArray(zombies)) {
       for (const z of zombies) {
         if (!z || z.dead || z.hp <= 0 || !Number.isFinite(z.x) || !Number.isFinite(z.z)) continue;
         const bx = st.x - z.x, bz = st.z - z.z, d = Math.hypot(bx, bz);
