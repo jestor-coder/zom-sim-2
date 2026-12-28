@@ -121,6 +121,7 @@ export function createStoryShots(config = null) {
       const post = enforceWallSafePose({ x: st.x, y: st.y, z: st.z }, { x: st.lookX, y: st.lookY, z: st.lookZ }, obsVols, cfg.margin, effMinY);
       st.x = post.pos.x; st.y = post.pos.y; st.z = post.pos.z;
       pulled = post.pulled;
+      if (pulled) { st.xVel = 0; st.yVel = 0; st.zVel = 0; } // don't let the spring fight the wall clamp
     }
     return pulled;
   }

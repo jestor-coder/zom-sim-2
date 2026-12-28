@@ -1,5 +1,14 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.22 — Step 2: Camera clipping & shake fixes
+- **Vehicles block the camera (`src/world/collision.js`):** `vehicle` volumes now set `blocksCamera: true` (only camera code reads this flag).
+- **Near-plane pull-in (`src/camera/followCamMath.js`, `src/camera/fightCam.js`):** wall ray pulls back off a fixed ~0.45 m toward the bot instead of a fraction of the ray, so the near plane no longer slices into walls.
+- **Wrong-side push:** after the wall clamp, the bot→camera line is re-checked; if the camera was pushed to the far side of a thin wall it is pulled back to just in front of the wall.
+- **Corner shake:** any post-smooth correction (clamp, clearance pushes) now zeroes the spring velocities; the indoor follow target is wall-pulled before smoothing.
+- **Zombies blocking the view:** follow camera gets nearby zombies (`followCam.js`) and keeps 0.75 m clear of them like teammates; fight camera does the same light push.
+- **Doorway pop-up (`fightCam.js`):** indoor/outdoor lock uses the followed bot's position (not the bot–zombie midpoint) with a 1.0 s switch delay.
+- **Framing (`src/core/config.js`):** follow `backM` 2.6 → 3.2, `upM` 1.7 → 2.1.
+
 ## v2.L3.20.21 — Step 1: Lag & hard-cut fixes
 - **Zero-copy volumes & building cache (`src/world/query.js`, `src/main.js`, `src/camera/followCam.js`):** exposed `getRuleVolumesRaw()` on the world facade and used it for `cameraRig`, `followCam`, and per-frame `frameVols`, passing `frameVols` into `followCam.update` to avoid re-fetching; cached `world.objectsWith(TAGS.BUILDING)` once and rebuild it only on `world:changed` `rebuildAll`.
 - **`indoorView` throttle & hysteresis (`src/camera/indoorView.js`):** wired `scanIntervalRealSec` (0.2 s) with a `rawDt` timer (scanning immediately on followed-bot, indoor-building, or large camera-jump changes) and added hysteresis to `findAllObstructingWalls` (0.25 m pad to fade on, 0.45 m to stay faded).

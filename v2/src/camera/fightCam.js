@@ -9,7 +9,7 @@
 // - Holds 2 s real time after combat ends. Reuses v2 3D wall/roof checks EVERY frame AFTER smoothing.
 
 import { stepCriticallyDamped, clampCameraPosition, findCollidingVolumes } from './cameraClamp.js';
-import { isObstacleVolume, segmentHitsBox3D, findContainingBuilding } from './followCamMath.js';
+import { isObstacleVolume, segmentHitsBox3D, findContainingBuilding, backoffT } from './followCamMath.js';
 
 export const DIAGONAL_YAWS = Object.freeze([Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75]);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -152,7 +152,7 @@ export function enforceWallSafePose(pos, lookAt, obsVols, margin, effMinY) {
   const hitT = segLen > 0.05 ? rayMinHitT(lookAt.x, lookAt.y, lookAt.z, x, y, z, obsVols, margin) : 1.0;
   let curT = 1.0;
   if (hitT < 0.999) {
-    curT = Math.max(0.12, hitT - Math.min(0.12, (margin + 0.12) / Math.max(segLen, 0.5)));
+    curT = backoffT(hitT, segLen);
     x = lookAt.x + dx * curT; y = Math.max(effMinY, lookAt.y + dy * curT); z = lookAt.z + dz * curT;
     pulled = true;
   }
@@ -169,6 +169,16 @@ export function enforceWallSafePose(pos, lookAt, obsVols, margin, effMinY) {
   if (findCollidingVolumes({ x, y, z }, obsVols, 0).length > 0) {
     const safe2 = clampCameraPosition({ x, y, z }, lookAt, obsVols, { margin: margin + 0.05, minY: effMinY });
     x = safe2.x; y = safe2.y; z = safe2.z; pulled = true;
+  }
+  // Wrong-side push: if a clamp put the camera past a thin wall, pull back toward the look target
+  if (pulled && segLen > 0.05) {
+    const reT = rayMinHitT(lookAt.x, lookAt.y, lookAt.z, x, y, z, obsVols, margin);
+    if (reT < 0.999) {
+      const t = backoffT(reT, Math.hypot(x - lookAt.x, y - lookAt.y, z - lookAt.z));
+      const rx = lookAt.x + (x - lookAt.x) * t, ry = Math.max(effMinY, lookAt.y + (y - lookAt.y) * t), rz = lookAt.z + (z - lookAt.z) * t;
+      // Only accept if the pulled spot is itself clear (don't undo a lift above a roof)
+      if (findCollidingVolumes({ x: rx, y: ry, z: rz }, obsVols, margin).length === 0) { x = rx; y = ry; z = rz; }
+    }
   }
   return { pos: { x, y, z }, pulled };
 }
@@ -224,9 +234,9 @@ export function createFightCam(config = null, { rng = null } = {}) {
       st.subjectCount = cluster.subjects.length; st.phase = pair.phase;
       st.lastFightActiveMs = nowMs; st.holding = false; st.botId = activeBot.id; st.zombieId = zmb.id;
 
-      const liveIndoorBldg = findContainingBuilding(mid, buildings, tileSizeM);
+      const liveIndoorBldg = findContainingBuilding(activeBot, buildings, tileSizeM);
       const liveIsIndoor = Boolean(liveIndoorBldg);
-      const indoorChanged = !isNewFight && liveIsIndoor !== st.lockedIndoor && (nowMs - (st.indoorSwitchMs || 0)) >= 600;
+      const indoorChanged = !isNewFight && liveIsIndoor !== st.lockedIndoor && (nowMs - (st.indoorSwitchMs || 0)) >= 1000;
       if (isNewFight || indoorChanged) {
         if (isNewFight) { st.active = true; st.initialized = false; st.fightStartMs = nowMs; }
         st.indoorSwitchMs = nowMs;
@@ -323,6 +333,20 @@ export function createFightCam(config = null, { rng = null } = {}) {
     const postSafe = enforceWallSafePose({ x: st.x, y: st.y, z: st.z }, { x: st.lookX, y: st.lookY, z: st.lookZ }, obsVols, cfg.margin, effMinY);
     st.x = postSafe.pos.x; st.y = postSafe.pos.y; st.z = postSafe.pos.z;
     if (postSafe.pulled) pulled = true;
+    let moved = postSafe.pulled;
+    // Keep camera clear of zombies standing between it and the bot (low camera only)
+    if (st.y < 2.15 && Array.isArray(zombies)) {
+      for (const z of zombies) {
+        if (!z || z.dead || z.hp <= 0 || !Number.isFinite(z.x) || !Number.isFinite(z.z)) continue;
+        const bx = st.x - z.x, bz = st.z - z.z, d = Math.hypot(bx, bz);
+        if (d < 0.75) {
+          const ux = d > 0.02 ? bx / d : 1, uz = d > 0.02 ? bz / d : 0;
+          const cand = enforceWallSafePose({ x: z.x + ux * 0.75, y: st.y, z: z.z + uz * 0.75 }, { x: st.lookX, y: st.lookY, z: st.lookZ }, obsVols, cfg.margin, effMinY);
+          st.x = cand.pos.x; st.y = cand.pos.y; st.z = cand.pos.z; moved = true;
+        }
+      }
+    }
+    if (moved) { st.xVel = 0; st.yVel = 0; st.zVel = 0; }
 
     const holdLeftSec = st.holding ? Math.max(0, cfg.holdAfterRealSec - (nowMs - st.lastFightActiveMs) / 1000) : 0;
     const dbg = {

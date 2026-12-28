@@ -6,6 +6,7 @@ import {
   stepCriticallyDamped,
   clampCameraPosition,
   isCameraBlockingVolume,
+  findCollidingVolumes,
 } from './cameraClamp.js';
 import { resolveIndoorDollhouseCfg } from './indoorView.js';
 
@@ -131,7 +132,16 @@ export function createFollowCamState(config) {
 
 // === STEP_FOLLOW_CAM_STATE ===
 // Pure per-frame update returning safe camera { pos, lookAt, indoors, buildingId }.
-function rayPullAgainstVolumes(ax, ay, az, px, py, pz, obsVols, margin, minY) {
+// Back off a fixed ~0.45 m (margin + near plane 0.2) along the ray toward the anchor,
+// never closer than 0.35 m to the anchor unless the hit itself is nearer.
+export function backoffT(bestT, segLen, backM = 0.45, minDistM = 0.35) {
+  if (!(segLen > 1e-6)) return 0;
+  const hitDist = bestT * segLen;
+  const safeDist = Math.max(Math.min(minDistM, hitDist), hitDist - backM);
+  return Math.max(0, Math.min(1, safeDist / segLen));
+}
+
+export function rayPullAgainstVolumes(ax, ay, az, px, py, pz, obsVols, margin, minY) {
   const dx = px - ax, dy = py - ay, dz = pz - az;
   let bestT = 1.0;
   for (let i = 0; i < obsVols.length; i += 1) {
@@ -139,13 +149,13 @@ function rayPullAgainstVolumes(ax, ay, az, px, py, pz, obsVols, margin, minY) {
     if (hitT !== null && hitT < bestT) bestT = hitT;
   }
   if (bestT < 1.0) {
-    const safeT = Math.max(0.08, bestT - 0.05);
+    const safeT = backoffT(bestT, Math.hypot(dx, dy, dz));
     return { x: ax + dx * safeT, y: Math.max(minY, ay + dy * safeT), z: az + dz * safeT, pulled: true };
   }
   return { x: px, y: py, z: pz, pulled: false };
 }
 
-export function stepFollowCamState(st, body, dt, { config = null, volumes = [], buildings = [], tileSizeM = 2, bots = [] } = {}) {
+export function stepFollowCamState(st, body, dt, { config = null, volumes = [], buildings = [], tileSizeM = 2, bots = [], zombies = [] } = {}) {
   const cfg = resolveFollowCfg(config);
   const safeDt = Math.max(0, Math.min(Number(dt) || 0, 0.1));
   const bodyFacing = Number(body?.facing) || 0;
@@ -214,6 +224,9 @@ export function stepFollowCamState(st, body, dt, { config = null, volumes = [], 
     desX = body.x - fwdX * horiz;
     desY = Math.max(cfg.minY, dh.heightM);
     desZ = body.z - fwdZ * horiz;
+    const inObs = volumes.filter((v) => v.objectId !== indoors.id && isObstacleVolume(v, true));
+    const inPull = rayPullAgainstVolumes(body.x, 1.2, body.z, desX, desY, desZ, inObs, rayMargin, cfg.minY);
+    if (inPull.pulled) { desX = inPull.x; desY = inPull.y; desZ = inPull.z; }
   } else {
     const anchorY = preset && Number.isFinite(preset.heightM) ? Number(preset.heightM) : cfg.upM;
     const sideOffset = preset && Number.isFinite(preset.sideM) ? Number(preset.sideM) : cfg.sideM;
@@ -233,7 +246,7 @@ export function stepFollowCamState(st, body, dt, { config = null, volumes = [], 
       if (hitT !== null && hitT < bestT) bestT = hitT;
     }
     if (bestT < 1.0) {
-      const safeT = Math.max(0.05, bestT - 0.05);
+      const safeT = backoffT(bestT, Math.hypot(dx, dy, dz));
       desX = ax + dx * safeT;
       desY = Math.max(cfg.minY, ay + dy * safeT);
       desZ = az + dz * safeT;
@@ -259,21 +272,30 @@ export function stepFollowCamState(st, body, dt, { config = null, volumes = [], 
   });
   // Post-smooth ray pull-in against obstacle volumes (outdoor walls + indoor neighbour buildings)
   const anchorYPost = indoors ? 1.2 : Math.min(cfg.upM, 1.7);
+  let moved = false;
   const pulled = rayPullAgainstVolumes(body.x, anchorYPost, body.z, st.x, st.y, st.z, obsVols, rayMargin, cfg.minY);
-  if (pulled.pulled) { st.x = pulled.x; st.y = pulled.y; st.z = pulled.z; st.xVel = 0; st.yVel = 0; st.zVel = 0; }
+  if (pulled.pulled) { st.x = pulled.x; st.y = pulled.y; st.z = pulled.z; moved = true; }
   const safe = clampCameraPosition({ x: st.x, y: st.y, z: st.z }, body, obsVols, { margin: rayMargin, minY: cfg.minY });
   st.x = safe.x; st.y = safe.y; st.z = safe.z;
+  if (safe.clamped) {
+    moved = true;
+    // Wrong-side push: if the clamp put the camera on the far side of a thin wall, pull back toward the bot
+    const re = rayPullAgainstVolumes(body.x, anchorYPost, body.z, st.x, st.y, st.z, obsVols, rayMargin, cfg.minY);
+    // Only accept if the pulled spot is itself clear (don't undo a lift above a roof)
+    if (re.pulled && findCollidingVolumes({ x: re.x, y: re.y, z: re.z }, obsVols, rayMargin).length === 0) { st.x = re.x; st.y = re.y; st.z = re.z; }
+  }
 
-  // Keep camera clear of nearby teammates' bodies
-  if (Array.isArray(bots) && bots.length && st.y < cfg.headLiftYM) {
-    for (let i = 0; i < bots.length; i += 1) {
-      const ob = bots[i];
-      if (!ob || ob.dead || ob.escaped || ob.id === body.id) continue;
+  // Keep camera clear of nearby teammates' and zombies' bodies
+  const nearBodies = [...(Array.isArray(bots) ? bots : []), ...(Array.isArray(zombies) ? zombies : [])];
+  if (nearBodies.length && st.y < cfg.headLiftYM) {
+    for (let i = 0; i < nearBodies.length; i += 1) {
+      const ob = nearBodies[i];
+      if (!ob || ob.dead || ob.escaped || ob.hp <= 0 || ob.id === body.id || !Number.isFinite(ob.x) || !Number.isFinite(ob.z)) continue;
       const bx = st.x - ob.x, bz = st.z - ob.z, d = Math.hypot(bx, bz);
       if (d < cfg.otherBotClearanceM) {
         const ux = d > 0.02 ? bx / d : rightX, uz = d > 0.02 ? bz / d : rightZ;
         const cand = clampCameraPosition({ x: ob.x + ux * cfg.otherBotClearanceM, y: st.y, z: ob.z + uz * cfg.otherBotClearanceM }, body, obsVols, { margin: rayMargin, minY: cfg.minY });
-        st.x = cand.x; st.y = cand.y; st.z = cand.z;
+        st.x = cand.x; st.y = cand.y; st.z = cand.z; moved = true;
       }
     }
   }
@@ -283,12 +305,14 @@ export function stepFollowCamState(st, body, dt, { config = null, volumes = [], 
     const ux = selfDist > 0.02 ? selfDx / selfDist : -fwdX, uz = selfDist > 0.02 ? selfDz / selfDist : -fwdZ;
     const pushX = body.x + ux * cfg.minBotClearanceM, pushZ = body.z + uz * cfg.minBotClearanceM;
     const pushRay = rayPullAgainstVolumes(body.x, anchorYPost, body.z, pushX, st.y, pushZ, obsVols, rayMargin, cfg.minY);
-    if (!pushRay.pulled) { st.x = pushX; st.z = pushZ; }
+    if (!pushRay.pulled) { st.x = pushX; st.z = pushZ; moved = true; }
     else {
       const lifted = clampCameraPosition({ x: st.x, y: Math.max(st.y, cfg.headLiftYM), z: st.z }, body, obsVols, { margin: rayMargin, minY: cfg.minY });
-      st.x = lifted.x; st.y = lifted.y; st.z = lifted.z;
+      st.x = lifted.x; st.y = lifted.y; st.z = lifted.z; moved = true;
     }
   }
+  // Any post-smooth correction: drop spring velocity so the spring can't fight it (corner shake)
+  if (moved) { st.xVel = 0; st.yVel = 0; st.zVel = 0; }
 
   if (indoors) {
     st.lookX = body.x;
