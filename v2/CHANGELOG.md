@@ -1,5 +1,8 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.20 — World Check no longer runs at game start
+- **`src/main.js`:** the game no longer loads or runs World Check while starting, which could freeze the load on phones. World Check runs in `check.html`; the in-game "Run heavy checks" button still works and loads the checks only when pressed.
+
 ## v2.L3.20.19 — Food/water spot lock, empty buildings remembered, no wood ping-pong
 - **Spot lock (`src/bots/goalCommit.js`, `src/bots/needsBrain.js`):** once a bot picks a spot for food or water, a pick for the same need cannot switch it to another spot during that walk; a running food/water sweep cannot be cancelled by a same-need pick, and an AI commitment ending no longer clears the walk. The lock is released when the spot is forgotten, unreachable, stuck, or the first move to it fails.
 - **Empty spots (`src/bots/needsSteps.js`, `src/bots/lookAround.js`, `src/bots/targetFinders.js`, `src/bots/placeRep.js`):** a fully searched building is remembered as empty for the rest of the game; gardens, containers and water keep the 6-hour memory. Failed arrivals and sweep ends mark the spot.

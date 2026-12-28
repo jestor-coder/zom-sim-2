@@ -11,8 +11,7 @@ import { formatClockStamp } from './bots/botLog.js';
 import { createGameClock } from './clock/gameClock.js';
 import { createStartDayControl } from './ui/startDay.js'; // v2.L3.20.18
 import { parseMap, createWorld, TAGS } from './world/worldIndex.js';
-import { runWorldCheck } from './debug/worldCheck.js';
-import { runHeavyChecksMerged } from './debug/heavyChecks.js';
+// World Check is not loaded at game start (L3.20.20); it runs in check.html or via the heavy button.
 import { createAutoScale } from './assets/autoScale.js';
 import { createGltfCache } from './assets/gltfCache.js';
 import { createWorldRenderer } from './render/worldRenderer.js';
@@ -156,7 +155,7 @@ async function boot() {
     version: V2_VERSION, seed: rng.getSeed(), config, rawMap, lootTables,
     renderedBounds, scaleReport: scaleCheck.getReport(), l2Step1Probe, l2Step4Probe, l2Step5Probe, l3ValueAnimProbe, groundInfo: mapRenderer.getGroundInfo(), lampMoodProbe: lampMood.getProbe(), clutterProbe: clutterPass.getProbe(),
   };
-  let worldCheckReport = runWorldCheck(world, { ...worldCheckOptions, skipHeavy: true });
+  let worldCheckReport = null; // no World Check at game start (L3.20.20)
   const cameraRig = createCameraRig(worldRenderer.domElement, config, { worldBoundsM: mapInfo.worldSizeM, homeTarget: world.getHomeFocus(), getRuleVolumes: () => world.getRuleVolumes() });
   const overlays = createOverlays(worldRenderer.scene, config, { world, events, worldSizeM: mapInfo.worldSizeM, debugMode: urlParams.debug, gridVisible: false, navVisible: false, volumesVisible: false, ipVisible: false });
   const debugAgentOverlay = createDebugAgentOverlay(worldRenderer.scene, hudRoot, world, config, { enabled: urlParams.debug });
@@ -265,7 +264,7 @@ async function boot() {
     version: V2_VERSION, seed: rng.getSeed(), mapInfo,
     counts: { buildings: world.objectsWith(TAGS.BUILDING).length, furnishings: world.objectsWith(TAGS.FURNITURE).length, volumes: world.getRuleVolumes().length, litLamps: lampMood.getLitCount() },
     onRunWc17: () => recorder.runSelfTest(3000),
-    onRunHeavyChecks: async () => { worldCheckReport = await runHeavyChecksMerged(worldCheckReport, world, worldCheckOptions); return worldCheckReport; },
+    onRunHeavyChecks: async () => { const { runWorldCheck } = await import('./debug/worldCheck.js'); const { runHeavyChecksMerged } = await import('./debug/heavyChecks.js'); if (!worldCheckReport) worldCheckReport = runWorldCheck(world, { ...worldCheckOptions, skipHeavy: true }); worldCheckReport = await runHeavyChecksMerged(worldCheckReport, world, worldCheckOptions); return worldCheckReport; },
     onTimeJump: urlParams.debug ? (j) => { lastEndData = null; if (endScreen) endScreen.hide(); applyDebugTimeJump(j, { clock, world, botManager, zombieManager, helicopter, config }); lastClockGameSec = clock.getState().totalGameSeconds; lighting.update(clock.getTime()); lampMood.update(clock.getTime()); hud.update(clock.getTime()); syncDebugUi(); } : null,
     onToggleAgentLines: () => { const on = debugAgentOverlay.setVisible(!debugAgentOverlay.isVisible()); syncDebugUi(); return on; },
   });
