@@ -150,5 +150,6 @@ export function createWorldQueries(state, { navGrid, pathfinder, collision }) {
     isSegmentClear: (a, b, radius, opts) => collision.isSegmentClear(a, b, radius, opts),
     isCircleClear: (x, z, radius, opts) => collision.isCircleClear(x, z, radius, opts),
     getRuleVolumes: () => collision.getRuleVolumes(),
+    getRuleVolumesRaw: () => collision.getRuleVolumesRaw(),
   };
 }

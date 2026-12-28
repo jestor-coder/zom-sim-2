@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.20.20',
+  version: 'v2.L3.20.21',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -391,5 +391,3 @@ function deepMerge(base, override) {
 export function createConfig(rawSettings = {}) {
   return deepMerge(DEFAULT_SETTINGS, rawSettings);
 }
-
-

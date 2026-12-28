@@ -40,7 +40,9 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
   const { tileSizeM, worldSizeM } = info;
   const colors = config.mapColors;
   const targets = config.scale.targets;
-  const cullDistM = Number(config.render?.furnitureCullDistanceM) || 30;
+  const baseCullDistM = Number(config.render?.furnitureCullDistanceM) || 30;
+  const lowCullDistM = Math.min(baseCullDistM, 18);
+  let cullDistM = config.graphics?.defaultQuality === 'low' ? lowCullDistM : baseCullDistM;
   const disposables = [];
 
   const root = new THREE.Group();
@@ -309,6 +311,47 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
       }
     }
   }
+  const defaultFadeOpacity = Math.max(0.05, Math.min(0.6, Number(config.camera?.follow?.indoorDollhouse?.fadeOpacity ?? 0.13)));
+  let fadedPrewarmed = false;
+  function prewarmFadedMaterials(renderer, camera, opacity = defaultFadeOpacity) {
+    if (fadedPrewarmed) return;
+    fadedPrewarmed = true;
+    const swapped = [];
+    const swapGroup = (grp) => {
+      if (!grp) return;
+      grp.traverse((c) => {
+        if (!c.isMesh && !c.isInstancedMesh) return;
+        if (!c.userData.origMat) c.userData.origMat = c.material;
+        const faded = getFadedMat(c.userData.origMat, opacity);
+        if (c.material !== faded) {
+          swapped.push({ mesh: c, prev: c.material });
+          c.material = faded;
+        }
+      });
+    };
+    for (const rec of buildingRecords) {
+      for (const sKey of ['N', 'S', 'E', 'W']) {
+        swapGroup(rec.sideGroups?.[sKey]);
+        swapGroup(rec.sideOpeningsGroups?.[sKey]);
+      }
+      if (rec.cornerGroups) {
+        for (const cKey of Object.keys(CORNER_ADJ)) swapGroup(rec.cornerGroups[cKey]);
+      }
+    }
+    try {
+      if (renderer && camera && typeof renderer.compile === 'function') {
+        renderer.compile(scene, camera);
+      }
+    } finally {
+      for (let i = 0; i < swapped.length; i += 1) {
+        swapped[i].mesh.material = swapped[i].prev;
+      }
+    }
+  }
+  function setQuality(next) {
+    cullDistM = next === 'low' ? lowCullDistM : baseCullDistM;
+    return next === 'low' ? 'low' : 'high';
+  }
   function setCutawayRoofs(enabled) { forceCutaway = Boolean(enabled); return forceCutaway; }
   function update(cameraTarget) {
     if (!cameraTarget) return;
@@ -335,6 +378,8 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
     root,
     update,
     setDollhouseState,
+    prewarmFadedMaterials,
+    setQuality,
     setCutawayRoofs,
     isCutawayRoofs: () => forceCutaway,
     getGroundInfo: () => ({ y: groundMesh.position.y, polygonOffset: Boolean(groundMat.polygonOffset) }),
@@ -350,4 +395,3 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
     dispose,
   };
 }
-

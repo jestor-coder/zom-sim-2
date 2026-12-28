@@ -7,6 +7,17 @@
 
 import * as THREE from 'three';
 
+function isCoarseTouchDevice() {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (typeof window.matchMedia === 'function') {
+      const mq = window.matchMedia('(pointer: coarse)');
+      if (mq && mq.media !== 'not all') return Boolean(mq.matches);
+    }
+  } catch { /* ignore */ }
+  return Boolean('ontouchstart' in window || (typeof navigator !== 'undefined' && Number(navigator.maxTouchPoints || 0) > 0));
+}
+
 function smoothstep(t) {
   const c = Math.max(0, Math.min(1, t));
   return c * c * (3 - 2 * c);
@@ -79,7 +90,10 @@ export function createLighting(scene, config, options = {}) {
   sun.position.set(sx, sy, sz);
   sun.target.position.set(center, 0, center);
 
-  const shadowSize = Math.max(512, Math.min(2048, Math.floor(Number(gfxCfg.shadowMapSize ?? 1536))));
+  const rawShadowSize = isCoarseTouchDevice()
+    ? Math.min(Number(gfxCfg.shadowMapSize ?? 1536), 1024)
+    : Number(gfxCfg.shadowMapSize ?? 1536);
+  const shadowSize = Math.max(512, Math.min(2048, Math.floor(rawShadowSize)));
   const shadowHalf = Number(gfxCfg.shadowFrustumM ?? 46);
   sun.castShadow = gfxCfg.defaultQuality !== 'low';
   sun.shadow.mapSize.set(shadowSize, shadowSize);

@@ -1,5 +1,13 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.21 — Step 1: Lag & hard-cut fixes
+- **Zero-copy volumes & building cache (`src/world/query.js`, `src/main.js`, `src/camera/followCam.js`):** exposed `getRuleVolumesRaw()` on the world facade and used it for `cameraRig`, `followCam`, and per-frame `frameVols`, passing `frameVols` into `followCam.update` to avoid re-fetching; cached `world.objectsWith(TAGS.BUILDING)` once and rebuild it only on `world:changed` `rebuildAll`.
+- **`indoorView` throttle & hysteresis (`src/camera/indoorView.js`):** wired `scanIntervalRealSec` (0.2 s) with a `rawDt` timer (scanning immediately on followed-bot, indoor-building, or large camera-jump changes) and added hysteresis to `findAllObstructingWalls` (0.25 m pad to fade on, 0.45 m to stay faded).
+- **Shader pre-warm (`src/render/mapRenderer.js`, `src/main.js`):** added `prewarmFadedMaterials` to pre-warm `getFadedMat` for all building wall, opening, and corner materials via `renderer.compile` once after map build so no first-fade shader stall occurs mid-run (no shadow/material `castShadow` changes).
+- **Mobile defaults & Low-preset culling (`src/render/worldRenderer.js`, `src/render/lighting.js`, `src/render/mapRenderer.js`, `src/main.js`):** touch / coarse-pointer devices default to `maxPixelRatio` 1.5 and `shadowMapSize` 1024 (desktop unchanged); Low preset also caps `furnitureCullDistanceM` to 18 m.
+- **Clock & substep spiral clamp (`src/main.js`):** clamped `pacedDt` to 0.1 s before `clock.advance` and the substep loop so a frame stall cannot cause clock jumps or feed huge dt into 2–4 substeps.
+- **Hard cuts (`src/camera/followCam.js`, `src/main.js`):** paused `followCam`'s death auto-switch while `storyCam` is enabled via an `isStoryOwned` callback so Story Mode alone picks the next shot after the death hold; changed `followCam.follow` from `if (hardCut || !sameTarget)` to `if (hardCut)` so Story Mode's `hardCut: false` transitions (< 25 m) blend smoothly while > 25 m hard cuts stay.
+
 ## v2.L3.20.20 — World Check no longer runs at game start
 - **`src/main.js`:** the game no longer loads or runs World Check while starting, which could freeze the load on phones. World Check runs in `check.html`; the in-game "Run heavy checks" button still works and loads the checks only when pressed.
 
@@ -827,5 +835,3 @@
 | `v2/src/world/worldIndex.js` | `52c4a3149bcebf46` |
 
 - v2.L2.10 fixes: an unarmed survivor near zombies indoors now hides instead of fist-fighting; flee also tries sideways angles near walls; WC-L2-33 now runs headless.
-
-

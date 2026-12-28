@@ -16,6 +16,7 @@ export function createFollowCam(domElement, config, options = {}) {
   const getSurvivors = typeof options.getSurvivors === 'function' ? options.getSurvivors : () => [];
   const getZombies = typeof options.getZombies === 'function' ? options.getZombies : () => [];
   const onModeChange = typeof options.onModeChange === 'function' ? options.onModeChange : null;
+  const isStoryOwned = typeof options.isStoryOwned === 'function' ? options.isStoryOwned : () => false;
 
   const tileSizeM = Number(world?.getMapInfo?.()?.tileSizeM) || Number(config.tileSizeM) || 2;
   const buildings = world ? world.objectsWith(TAGS.BUILDING) : [];
@@ -52,7 +53,6 @@ export function createFollowCam(domElement, config, options = {}) {
 
   function follow(kind, id, { silent = false, hardCut = true } = {}) {
     if (!id) return false;
-    const sameTarget = active && targetKind === (kind === 'zombie' ? 'zombie' : 'bot') && targetId === String(id);
     targetKind = kind === 'zombie' ? 'zombie' : 'bot';
     targetId = String(id);
     const body = resolveBody();
@@ -60,7 +60,7 @@ export function createFollowCam(domElement, config, options = {}) {
     active = true;
     deathTimer = 0;
     if (!silent) externalPoseProvider = null;
-    if (hardCut || !sameTarget) state.initialized = false;
+    if (hardCut) state.initialized = false;
     state.dragging = false;
     state.idleSec = 0;
     update(0);
@@ -222,7 +222,7 @@ export function createFollowCam(domElement, config, options = {}) {
   domElement.addEventListener('pointercancel', onPointerUp);
   domElement.addEventListener('wheel', onWheel, { passive: false });
 
-  function update(dt) {
+  function update(dt, volumesOverride = null) {
     if (!active) return null;
     const body = resolveBody();
     if (!body) {
@@ -231,7 +231,7 @@ export function createFollowCam(domElement, config, options = {}) {
     }
 
     const safeDt = Math.max(0, Math.min(Number(dt) || 0, 0.1));
-    if (!externalPoseProvider && (body.dead || body.hp <= 0)) {
+    if (!externalPoseProvider && !isStoryOwned() && (body.dead || body.hp <= 0)) {
       deathTimer += safeDt;
       if (deathTimer >= cfg.deathHoldSec) {
         const nextSurv = findNextLivingSurvivor(targetKind === 'bot' ? targetId : null);
@@ -255,7 +255,7 @@ export function createFollowCam(domElement, config, options = {}) {
 
     const res = stepFollowCamState(state, body, safeDt, {
       config,
-      volumes: getRuleVolumes(),
+      volumes: Array.isArray(volumesOverride) ? volumesOverride : getRuleVolumes(),
       buildings,
       tileSizeM,
       bots: getSurvivors(),
@@ -303,4 +303,3 @@ export function createFollowCam(domElement, config, options = {}) {
     },
   };
 }
-

@@ -4,6 +4,17 @@
 
 import * as THREE from 'three';
 
+function isCoarseTouchDevice() {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (typeof window.matchMedia === 'function') {
+      const mq = window.matchMedia('(pointer: coarse)');
+      if (mq && mq.media !== 'not all') return Boolean(mq.matches);
+    }
+  } catch { /* ignore */ }
+  return Boolean('ontouchstart' in window || (typeof navigator !== 'undefined' && Number(navigator.maxTouchPoints || 0) > 0));
+}
+
 export function createWorldRenderer(container, config) {
   const renderCfg = config.render || {};
   const gfxCfg = config.graphics || {};
@@ -21,8 +32,12 @@ export function createWorldRenderer(container, config) {
   renderer.shadowMap.enabled = quality === 'high';
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
+  const baseMaxPixelRatio = isCoarseTouchDevice()
+    ? Math.min(Number(renderCfg.maxPixelRatio ?? 2), 1.5)
+    : Number(renderCfg.maxPixelRatio ?? 2);
+
   function applyPixelRatio() {
-    const cap = quality === 'high' ? Number(renderCfg.maxPixelRatio ?? 2) : Math.min(1.25, Number(renderCfg.maxPixelRatio ?? 2));
+    const cap = quality === 'high' ? baseMaxPixelRatio : Math.min(1.25, baseMaxPixelRatio);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
   }
 
