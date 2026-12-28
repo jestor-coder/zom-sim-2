@@ -261,7 +261,7 @@ export function createManualBroadcastRecorder(sourceCanvas, { config = null, get
           const fixed = await fixRecordedVideoBlob(rawBlob, elapsedMs, mime || rawBlob.type);
           const blob = fixed.blob, finalMime = fixed.mimeType || mime || blob.type;
           const ext = String(finalMime).toLowerCase().includes('mp4') ? 'mp4' : 'webm';
-          const fname = buildManualRecFilename({ day: tInfo?.day, hour: tInfo?.hour, minute: tInfo?.minute, tag: overlayMode === 'raw' ? 'raw' : 'broadcast', ext });
+          const fname = buildManualRecFilename({ day: tInfo?.day, hour: tInfo?.hour, minute: tInfo?.minute, tag: `${overlayMode === 'raw' ? 'raw' : 'broadcast'}-${new Date().toTimeString().slice(0, 8).replace(/:/g, '')}`, ext }); // L3.20.23: unique name so Chrome doesn't ask 'download again?'
           if (onClipSaved) onClipSaved({ filename: fname, source: 'manual', kind: 'broadcast', tier: 'REC', day: tInfo?.day || 1, stamp: `D${tInfo?.day || 1}`, durationSec: durSec, blob });
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a'); a.href = url; a.download = fname; a.style.display = 'none';

@@ -1,5 +1,9 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.23 — Recording name + fullscreen re-entry
+- **Unique broadcast filenames (`src/record/broadcastCanvas.js`):** real-time HHMMSS added to the tag so Chrome no longer asks "download again?".
+- **Fullscreen re-entry (`src/ui/hud.js`):** if the fullscreen flag is stale (browser left fullscreen on a download), the button exits and re-enters instead of doing nothing.
+
 ## v2.L3.20.22 — Step 2: Camera clipping & shake fixes
 - **Vehicles block the camera (`src/world/collision.js`):** `vehicle` volumes now set `blocksCamera: true` (only camera code reads this flag).
 - **Near-plane pull-in (`src/camera/followCamMath.js`, `src/camera/fightCam.js`):** wall ray pulls back off a fixed ~0.45 m toward the bot instead of a fraction of the ray, so the near plane no longer slices into walls.

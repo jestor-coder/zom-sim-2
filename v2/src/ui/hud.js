@@ -132,6 +132,8 @@ export function createHud(rootElement, options) {
   const isFsOn = () => Boolean(document.fullscreenElement || document.webkitFullscreenElement);
   const fullBtn = mkBtn('⛶ Fullscreen', () => {
     const el = document.documentElement;
+    const staleFs = isFsOn() && window.innerHeight < (window.screen?.height || 0) * 0.92; // L3.20.23: browser left fullscreen (e.g. download bar) but the flag stuck
+    if (staleFs) { const ex = document.exitFullscreen || document.webkitExitFullscreen; Promise.resolve(ex ? ex.call(document) : null).catch(() => {}).finally(() => { const rq = el.requestFullscreen || el.webkitRequestFullscreen; if (rq) Promise.resolve(rq.call(el)).catch(() => {}); }); return; }
     if (isFsOn()) { const ex = document.exitFullscreen || document.webkitExitFullscreen; if (ex) Promise.resolve(ex.call(document)).catch(() => {}); }
     else { const rq = el.requestFullscreen || el.webkitRequestFullscreen; if (rq) Promise.resolve(rq.call(el)).catch(() => { if (onFullscreenUnsupported) onFullscreenUnsupported(); }); else if (onFullscreenUnsupported) onFullscreenUnsupported(); }
   });
