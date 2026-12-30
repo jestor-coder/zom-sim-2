@@ -230,9 +230,9 @@ export function checkL3ThirstGuardAndArmouryBreach(options = {}) {
   const curT = outT ? { tx: outT.tx + 1, tz: outT.tz } : { tx: 84, tz: 12 };
   const st = { gameTimeSec: 0, sweptBuildings: { army_barracks: true, army_watchtower: true } };
   const step = buildRaidStep(b, world, curT, st, config, () => false, null, 'army', { ignoreGuarded: true });
-  const breachOk = Boolean(step && step.doorId === 'door_army_armoury' && step.plan === 'break_out');
-  const ok = farIgnored && nearBreaks && breachOk;
-  return { pass: ok, details: ok ? 'thirst<=5 ignores 8m chase, breaks <=2.5m; raid_army breaches locked door_army_armoury' : `far=${farIgnored} near=${nearBreaks} breach=${breachOk} step=${step?.plan}/${step?.doorId}` };
+  const enterOk = Boolean(step && step.targetId === 'army_armoury' && step.plan === 'gear_enter');
+  const ok = farIgnored && nearBreaks && enterOk;
+  return { pass: ok, details: ok ? 'thirst<=5 ignores 8m chase, breaks <=2.5m; raid_army enters unlocked army_armoury' : `far=${farIgnored} near=${nearBreaks} enter=${enterOk} step=${step?.plan}/${step?.targetId}` };
 }
 
 export function checkL3InfectionAndTurning(options = {}) {
@@ -372,7 +372,7 @@ export function checkL3RaidArmouryAndCorpseLoot(options = {}) {
   const dropped = dropCorpseLoot(b, world, null);
   const hasFloor = world.getObjects().some((o) => o.kind === 'floor_drop' && o.props?.contents?.some((c) => c.item === 'shotgun'));
   const ok = raidOpen && dropped >= 2 && hasFloor && b.countItem('shotgun') === 0;
-  return { pass: ok, details: ok ? `raid_army stays open while army_armoury locked; corpse dropped ${dropped} items` : `open=${raidOpen} drop=${dropped} floor=${hasFloor}` };
+  return { pass: ok, details: ok ? `raid_army stays open while army_armoury unswept; corpse dropped ${dropped} items` : `open=${raidOpen} drop=${dropped} floor=${hasFloor}` };
 }
 
 export function runL3FinaleChecks(results, runCheck, options) {
@@ -387,12 +387,12 @@ export function runL3FinaleChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-134', 'L3: Army Armoury guarantees 4 rifles, 4 grenades, >=40 rifle_ammo & 30-round ammo stack cap', () => checkL3ArmyLoadoutAndAmmoCap(options)));
   results.push(runCheck('WC-L3-135', 'L3: story radio broadcasts (D1 shortage, D19-22 army base, D29-30 exact countdowns)', () => checkL3RadioSchedule(options)));
   results.push(runCheck('WC-L3-136', 'L3: AI inventory drop JSON validated & safe guards protect weapon/water/backpack', () => checkL3AiDropGuards(options)));
-  results.push(runCheck('WC-L3-137', 'L3: critical thirst ignores distant chases & raid_army breaches locked door_army_armoury', () => checkL3ThirstGuardAndArmouryBreach(options)));
+  results.push(runCheck('WC-L3-137', 'L3: critical thirst ignores distant chases & raid_army enters unlocked army_armoury', () => checkL3ThirstGuardAndArmouryBreach(options)));
   results.push(runCheck('WC-L3-138', 'L3: bite-damage infection threshold (40 dmg / 5 bites), antibiotics cure & 18h turning', () => checkL3InfectionAndTurning(options)));
   results.push(runCheck('WC-L3-139', 'L3: infected survivor seeks medical antibiotics, asks teammates & shows ☣️ HUD bar', () => checkL3InfectedSeekAndAsk(options)));
   results.push(runCheck('WC-L3-140', 'L3: throwable AoE grenades clear clusters, gun bots fight hordes at range & fire_axe=50', () => checkL3GrenadesAndHordeCombat(options)));
   results.push(runCheck('WC-L3-141', 'L3: concrete/steel fence upgrade wired, indoor rest +3 HP/h (0 when infected), garden=4, tough walls', () => checkL3FenceUpgradeAndRestHeal(options)));
   results.push(runCheck('WC-L3-142', 'L3: backpack expands bag 8->12 slots, aiDrop parses itemxN & infected boosts antibiotics value', () => checkL3BackpackDropAndInfectedValue(options)));
   results.push(runCheck('WC-L3-143', 'L3: D30 04:00 helipad_window AI wake, radio state save/restore & first-person diary summary', () => checkL3Day30WakeAndSaveRadio(options)));
-  results.push(runCheck('WC-L3-144', 'L3: raid_army stays open for locked army_armoury & fallen survivor drops recoverable corpse loot', () => checkL3RaidArmouryAndCorpseLoot(options)));
+  results.push(runCheck('WC-L3-144', 'L3: raid_army stays open for unswept army_armoury & fallen survivor drops recoverable corpse loot', () => checkL3RaidArmouryAndCorpseLoot(options)));
 }

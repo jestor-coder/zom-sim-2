@@ -333,7 +333,7 @@ export function findAiNamedNeedSource(body, world, curTile, targetId, state = nu
   const nowSec = Number(state?.gameTimeSec ?? 0);
   const vc = resolveValuesConfig(config);
   const wantWaterFirst = body.thirst <= body.hunger;
-  const order = wantWaterFirst ? ['water', 'food'] : ['food', 'water'];
+  const order = wantWaterFirst ? (body.hunger <= 30 ? ['water', 'food'] : ['water']) : (body.thirst <= 30 ? ['food', 'water'] : ['food']);
   const blocked = (id) => Boolean(isAvoided(state, id, nowSec) || isBlacklisted?.(id));
   // containers/sources inside the named building (the bot knows the town's buildings; unknown contents are fine unless remembered empty)
   const memById = new Map(body.memory.recall(null, body).map((e) => [e.id, e]));

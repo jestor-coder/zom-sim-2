@@ -173,6 +173,35 @@ export function createZombieManager(
     firstThreat = null;
     const startCount = Math.max(1, Math.round(Number(scaled('zombies.count', config) ?? defaultCount)));
     spawnBatch(startCount, survivors, { wave: 0, preferEdge: false });
+    const armyBaseCount = Math.max(0, Math.floor(Number(zCfg.armyBaseCount ?? 5)));
+    if (armyBaseCount > 0) {
+      const bldgs = world.objectsWith(TAGS.BUILDING);
+      const ab = world.getPlaces?.()?.find((p) => p && p.id === 'army_base')?.bounds || { tx: 76, tz: 3, w: 17, d: 17 };
+      const armyPool = [];
+      for (let tz = ab.tz + 1; tz < ab.tz + ab.d - 1; tz += 1) {
+        for (let tx = ab.tx + 1; tx < ab.tx + ab.w - 1; tx += 1) {
+          if (!world.isWalkable(tx, tz, { mode: 'zombie' }) || isInsideAnyBuilding(bldgs, tx, tz)) continue;
+          const wPos = world.tileToWorldCenter(tx, tz);
+          armyPool.push({ tx, tz, x: wPos.x, z: wPos.z });
+        }
+      }
+      const nowSec = typeof world.getGameTimeSec === 'function' ? world.getGameTimeSec() : 0;
+      const stamp = formatClockStamp(clock?.getTime?.() || world.getTime?.());
+      const used = new Set(zombies.filter((e) => !e.body.dead).map((e) => { const t = e.body.getTile(world); return `${t.tx},${t.tz}`; }));
+      for (let i = 0; i < armyBaseCount && armyPool.length > 0; i += 1) {
+        let chosen = null;
+        for (let a = 0; a < 30; a += 1) {
+          const cand = zRng.pick(armyPool);
+          const key = `${cand.tx},${cand.tz}`;
+          if (!used.has(key)) { used.add(key); chosen = cand; break; }
+        }
+        if (!chosen) break;
+        const num = nextZombieNum++;
+        const modelKey = ZOMBIE_MODEL_KEYS[(num - 1) % ZOMBIE_MODEL_KEYS.length];
+        const body = createZombieBody({ id: `zombie${num}`, modelKey, x: chosen.x, z: chosen.z, facing: zRng.next() * Math.PI * 2, config, wave: 0, spawnedAtSec: nowSec, spawnedStamp: stamp });
+        zombies.push({ body, brain: createZombieBrain() });
+      }
+    }
     spawned = true;
     if (log) log.info('ZOMBIES', `Spawned ${zombies.length} zombies (minDist=${minSpawnDistM}m)`);
     return getZombies();

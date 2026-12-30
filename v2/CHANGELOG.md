@@ -1,5 +1,13 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.26 — Open army armoury, full army sweep, army zombies & empty-building loop fix
+- **Armoury unlocked (`data/maps/town.json`):** `army_armoury` and `door_army_armoury` now start unlocked so bots can enter directly without breaching.
+- **Empty-building sweep loop fixed (`src/bots/lookAround.js`):** `getBuildingSearchStats` now counts containers remembered as `state: 'empty'` as searched, fixing the infinite `gearUp (raid 0)` loop when another bot already emptied a building (like `army_watchtower` or `police_station`).
+- **Full army raid (`src/endgame/raidProjects.js`):** `isRaidDone('army')` now stays open until all 3 army buildings (`army_watchtower`, `army_barracks`, `army_armoury`) are swept and all military trucks are searched/empty.
+- **Army base zombies (`src/core/config.js`, `src/zombies/zombieManager.js`):** spawns 5 normal zombies inside the army base compound at game start (`zombies.armyBaseCount: 5`).
+- **Named-need water hijack fixed (`src/bots/aiDecision.js`):** `findAiNamedNeedSource` no longer falls through to `drinkWater` when `thirst > 40` (or `eatFood` when `hunger > 40`), fixing the D17 `moveTo 47,63` spam loop.
+- **World Check (`src/debug/worldCheckL3Finale.js`):** updated WC-L3-137 assertion for unlocked `army_armoury` (`gear_enter`).
+
 ## v2.L3.20.25 — Unique auto-clip names
 - **Auto clips get real-time HHMMSS (`src/record/autoClipRecorder.js`):** EPIC/DRAMA/CLIP files now end in `-HHMMSS`, so two clips at the same game time (or from an earlier run) never share a name and Chrome stops asking "download again?".
 

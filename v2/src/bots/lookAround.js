@@ -24,7 +24,7 @@ export function getBuildingSearchStats(body, world, buildingId) {
     if (!obj || obj.props?.buildingId !== buildingId || obj.props?.locked === true || obj.props?.state === 'broken' || obj.props?.broken === true) continue;
     total += 1;
     const mem = body?.memory ? body.memory.get(obj.id) : null;
-    if (mem?.searched) searched += 1;
+    if (mem?.searched || mem?.state === 'empty') searched += 1;
     if (Array.isArray(mem?.contents) && mem.contents.some((c) => c && c.item === 'antibiotics' && c.qty > 0)) hasAntibiotics = true;
   }
   return { total, searched, unsearched: Math.max(0, total - searched), allSearched: total > 0 ? searched >= total : true, hasAntibiotics };

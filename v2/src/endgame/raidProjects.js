@@ -29,7 +29,15 @@ export function isRaidDone(body, world, state, kind) {
   if (!bldgs.length) return true;
   const unlocked = bldgs.filter((b) => b.props?.locked !== true);
   const pool = kind === 'army' ? bldgs : (unlocked.length ? unlocked : bldgs);
-  return pool.every((b) => isBuildingSwept(body, state, b.id));
+  if (!pool.every((b) => isBuildingSwept(body, state, b.id))) return false;
+  if (kind === 'army') {
+    for (const o of world.objectsWith(TAGS.LOOTABLE)) {
+      if (o.kind !== 'vehicle' || !o.tags?.includes('military')) continue;
+      const mem = body.memory?.get(o.id);
+      if (!mem || (!mem.searched && mem.state !== 'empty')) return false;
+    }
+  }
+  return true;
 }
 
 export function buildRaidStep(body, world, curTile, state, config, isBlk, indoorsBldgId, kind, opts = null) {
