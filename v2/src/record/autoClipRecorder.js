@@ -260,7 +260,8 @@ export function createAutoClipRecorder(sourceCanvas, { config = null, isManualRe
     if (!blob || !blob.size || typeof document === 'undefined') return;
     const ext = String(mime || blob.type || '').toLowerCase().includes('mp4') ? 'mp4' : 'webm';
     const tier = tierForClipKind(meta?.kind);
-    const fname = buildClipFilename({ day: meta?.day, hour: meta?.hour, minute: meta?.minute, kind: meta?.kind, tag: meta?.tag, tier, ext });
+    const _n = new Date(), _hms = [_n.getHours(), _n.getMinutes(), _n.getSeconds()].map((v) => String(v).padStart(2, '0')).join('');
+    const fname = buildClipFilename({ day: meta?.day, hour: meta?.hour, minute: meta?.minute, kind: meta?.kind, tag: meta?.tag, tier, ext }).replace(/\.(\w+)$/, `-${_hms}.$1`);
     if (onClipSaved) onClipSaved({ filename: fname, source: 'auto', kind: meta?.kind || 'clip', tier, day: meta?.day || 1, stamp: `D${meta?.day || 1}`, durationSec: Math.round(meta?.durationSec || 1), blob });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = fname; a.style.display = 'none';

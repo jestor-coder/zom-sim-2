@@ -1,5 +1,8 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.25 — Unique auto-clip names
+- **Auto clips get real-time HHMMSS (`src/record/autoClipRecorder.js`):** EPIC/DRAMA/CLIP files now end in `-HHMMSS`, so two clips at the same game time (or from an earlier run) never share a name and Chrome stops asking "download again?".
+
 ## v2.L3.20.24 — Indoor camera snapping fix
 - **No indoor ray pull (`src/camera/followCamMath.js`):** removed the 20.22 bot-to-camera ray pull on the indoor dollhouse pose; it hit the bot's own house walls and yanked the camera into close-ups, snapping in and out.
 - **Zombie clearance outdoors only (`followCamMath.js`, `fightCam.js`):** zombies outside a house no longer push an indoor camera around.
