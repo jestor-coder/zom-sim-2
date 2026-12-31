@@ -1,5 +1,12 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.27 — Camera fix (Gemini)
+- **Indoor walls:** own building's doors/windows excluded indoors (`belongsToBuilding`), better wall fading (`indoorView.js`), fast vertical lift on entry.
+- **Less dancing/shake:** outdoor yaw follows smoothed movement with deadzone + speed cap; doorway hysteresis; pre-smooth clamp; asymmetric arm smoothing (`followCamMath.js`).
+- **Story wide double-lift fixed** (was ~6.7 m, inside roofs/trees); hard cut across buildings/indoor-outdoor (`storyCam.js`, `storyShots.js`).
+- **Fight cam:** close-range axis lock, smoothed span (`fightCam.js`).
+- **Camera blockers:** trees and streetlamp poles block the camera only (`collision.js`, `cameraClamp.js`); no gameplay change.
+
 ## v2.L3.20.26 — Open army armoury, full army sweep, army zombies & empty-building loop fix
 - **Armoury unlocked (`data/maps/town.json`):** `army_armoury` and `door_army_armoury` now start unlocked so bots can enter directly without breaching.
 - **Empty-building sweep loop fixed (`src/bots/lookAround.js`):** `getBuildingSearchStats` now counts containers remembered as `state: 'empty'` as searched, fixing the infinite `gearUp (raid 0)` loop when another bot already emptied a building (like `army_watchtower` or `police_station`).

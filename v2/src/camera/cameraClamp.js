@@ -16,8 +16,10 @@ export function isCameraBlockingVolume(vol) {
     vol.blocksCamera ||
     vol.kind === 'roof' ||
     vol.kind === 'building_wall' ||
+    vol.kind === 'building_upper_wall' ||
     vol.kind === 'building_footprint' ||
-    vol.kind === 'army_wall'
+    vol.kind === 'army_wall' ||
+    vol.kind === 'tree'
   );
 }
 
@@ -213,3 +215,4 @@ export function stepCriticallyDamped(current, velocity, target, smoothTime, dt) 
   }
   return { value: nextVal, velocity: nextVel };
 }
+

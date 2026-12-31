@@ -3,16 +3,23 @@
 // - Starts early on incoming zombie chases (<= 14 m) so clips catch the zombie running BEFORE the first shot,
 //   then smoothly flows into the dynamic multi-fighter shot without cutting away.
 // - Frames 2+ subjects (fighting bot + all nearby engaged zombies + allied bots) using bounding midpoint & span.
-// - Outdoors: perpendicular side-on angle with rotating heights [0.7, 1.3, 2.4] (locked per fight) + gentle
-//   horizontal cinematic arc after initial framing.
-// - Indoors (decided from fight midpoint ONLY): 5.8 m dollhouse height + locked clearest of 4 diagonal yaws.
-// - Holds 2 s real time after combat ends. Reuses v2 3D wall/roof checks EVERY frame AFTER smoothing.
+// - Outdoors: perpendicular side-on angle with rotating heights [0.7, 1.3, 2.4] (locked per fight),
+//   close-range axis lock + damped axis/span so melee circling never swings the camera.
+// - Indoors: 5.8 m dollhouse height + locked clearest of 4 diagonal yaws + doorway hysteresis.
+// - Holds 2 s real time after combat ends. Reuses v2 3D wall/roof checks BEFORE & AFTER smoothing.
 
-import { stepCriticallyDamped, clampCameraPosition, findCollidingVolumes } from './cameraClamp.js';
-import { isObstacleVolume, segmentHitsBox3D, findContainingBuilding, backoffT } from './followCamMath.js';
+import { stepCriticallyDamped, clampCameraPosition, isPointInsideVolume, findCollidingVolumes } from './cameraClamp.js';
+import { isObstacleVolume, belongsToBuilding, segmentHitsBox3D, findContainingBuilding, backoffT } from './followCamMath.js';
 
 export const DIAGONAL_YAWS = Object.freeze([Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75]);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+function wrapAngleDelta(delta) {
+  let d = delta;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
 
 export function resolveFightCamConfig(config = null) {
   const f = config?.camera?.fight || {};
@@ -27,8 +34,13 @@ export function resolveFightCamConfig(config = null) {
     chaseEngageM: Math.max(6.0, Number(f.chaseEngageM ?? 14.0)),
     orbitAmpRad: Math.max(0, Math.min(0.28, Number(f.orbitAmpRad ?? 0.14))),
     orbitSpeedRad: Math.max(0.05, Number(f.orbitSpeedRad ?? 0.26)),
+    axisLockDistM: Math.max(1.0, Number(f.axisLockDistM ?? 2.0)),
+    axisDampDistM: Math.max(2.0, Number(f.axisDampDistM ?? 3.0)),
+    axisSmoothTime: Math.max(0.25, Number(f.axisSmoothTime ?? 0.75)),
+    spanSmoothTime: Math.max(0.15, Number(f.spanSmoothTime ?? 0.35)),
+    sideFlipCooldownMs: Math.max(1500, Number(f.sideFlipCooldownMs ?? 4000)),
     minDistM: 4.8, maxDistM: 13.5, gapMult: 1.75, gapAdd: 2.4, lookY: 0.95,
-    smoothTime: Math.max(0.18, Number(fol.smoothTime ?? 0.22)),
+    smoothTime: Math.max(0.22, Number(f.smoothTime ?? 0.26)),
     margin: Math.min(Math.max(0.15, Number(config?.camera?.clampMarginM ?? 0.3)), 0.25),
     fov: Math.max(30, Math.min(90, Number(fol.fov ?? 60))),
   };
@@ -101,6 +113,7 @@ function rayMinHitT(ax, ay, az, bx, by, bz, volumes, margin) {
   const dx = bx - ax, dy = by - ay, dz = bz - az;
   let bestT = 1.0;
   for (let i = 0; i < volumes.length; i += 1) {
+    if (volumes[i]?.kind === 'streetlamp') continue;
     const hitT = segmentHitsBox3D(ax, ay, az, dx, dy, dz, volumes[i], margin);
     if (hitT !== null && hitT < bestT) bestT = hitT;
   }
@@ -183,15 +196,40 @@ export function enforceWallSafePose(pos, lookAt, obsVols, margin, effMinY) {
   return { pos: { x, y, z }, pulled };
 }
 
+function pushClearOfZombies(pos, lookAt, zombies, lockedIndoor, obsVols, margin, effMinY) {
+  let x = pos.x, y = pos.y, z = pos.z, moved = false;
+  if (!lockedIndoor && y < 2.15 && Array.isArray(zombies)) {
+    for (const zm of zombies) {
+      if (!zm || zm.dead || zm.hp <= 0 || !Number.isFinite(zm.x) || !Number.isFinite(zm.z)) continue;
+      const bx = x - zm.x, bz = z - zm.z, d = Math.hypot(bx, bz);
+      if (d < 0.75) {
+        const ux = d > 0.02 ? bx / d : 1, uz = d > 0.02 ? bz / d : 0;
+        const cand = enforceWallSafePose({ x: zm.x + ux * 0.75, y, z: zm.z + uz * 0.75 }, lookAt, obsVols, margin, effMinY);
+        x = cand.pos.x; y = cand.pos.y; z = cand.pos.z; moved = true;
+      }
+    }
+  }
+  return { pos: { x, y, z }, moved };
+}
+
+function buildingOutsideDist(pt, b) {
+  if (!pt || !b) return Infinity;
+  const dx = pt.x < b.minX ? (b.minX - pt.x) : (pt.x > b.maxX ? (pt.x - b.maxX) : 0);
+  const dz = pt.z < b.minZ ? (b.minZ - pt.z) : (pt.z > b.maxZ ? (pt.z - b.maxZ) : 0);
+  return Math.hypot(dx, dz);
+}
+
 // === CREATE_FIGHT_CAM ===
 export function createFightCam(config = null, { rng = null } = {}) {
   const cfg = resolveFightCamConfig(config);
   const st = {
     active: false, holding: false, botId: null, zombieId: null, phase: 'fight',
     side: 1, heightRotateIdx: 0, lockedHeight: cfg.heightsM[0],
-    lockedIndoor: false, lockedBuildingId: null, lockedIndoorYaw: null,
-    fightStartMs: 0, lastFightActiveMs: -Infinity, lastSideFlipMs: -Infinity, lastLineUx: 1, lastLineUz: 0,
-    lastZombieX: 0, lastZombieZ: 0, lastSpan: 3.0, subjectCount: 2, initialized: false,
+    lockedIndoor: false, lockedBuildingId: null, lockedBuildingBounds: null, lockedIndoorYaw: null,
+    fightStartMs: 0, lastFightActiveMs: -Infinity, lastSideFlipMs: -Infinity, indoorSwitchMs: 0,
+    lineAngle: Math.PI * 0.5, lineAngleVel: 0, lastLineUx: 1, lastLineUz: 0,
+    lastZombieX: 0, lastZombieZ: 0, lastSpan: 3.0, smoothSpan: 3.0, smoothSpanVel: 0,
+    subjectCount: 2, initialized: false,
     x: 0, xVel: 0, y: cfg.heightsM[0], yVel: 0, z: 0, zVel: 0,
     lookX: 0, lookXVel: 0, lookY: cfg.lookY, lookYVel: 0, lookZ: 0, lookZVel: 0,
     lastDebug: null,
@@ -204,6 +242,7 @@ export function createFightCam(config = null, { rng = null } = {}) {
 
   function stop() {
     st.active = false; st.holding = false; st.botId = null; st.zombieId = null;
+    st.lockedBuildingBounds = null;
     st.initialized = false; st.lastDebug = null;
   }
 
@@ -228,29 +267,66 @@ export function createFightCam(config = null, { rng = null } = {}) {
       const isNewFight = !st.active || st.botId !== activeBot.id;
       const mid = { x: cluster.cx, y: cfg.lookY, z: cluster.cz };
       const dx = zmb.x - activeBot.x, dz = zmb.z - activeBot.z, dLen = Math.hypot(dx, dz);
-      if (dLen > 0.05) { st.lastLineUx = dx / dLen; st.lastLineUz = dz / dLen; }
-      else { const f = Number(activeBot.facing) || 0; st.lastLineUx = Math.sin(f); st.lastLineUz = Math.cos(f); }
-      st.lastZombieX = zmb.x; st.lastZombieZ = zmb.z; st.lastSpan = cluster.span;
+      const rawAngle = dLen > 0.05 ? Math.atan2(dx, dz) : (Number(activeBot.facing) || 0);
+
+      if (isNewFight) {
+        st.lineAngle = rawAngle;
+        st.lineAngleVel = 0;
+        st.smoothSpan = cluster.span;
+        st.smoothSpanVel = 0;
+      } else {
+        // Close-range melee axis lock: freeze below axisLockDistM so circling zombies never spin the camera
+        if (dLen >= cfg.axisLockDistM) {
+          const isMidBand = dLen < cfg.axisDampDistM;
+          const aSmooth = isMidBand ? cfg.axisSmoothTime * 2.0 : cfg.axisSmoothTime;
+          const maxRate = isMidBand ? 0.45 : 0.9;
+          const targetAng = st.lineAngle + wrapAngleDelta(rawAngle - st.lineAngle);
+          const na = stepCriticallyDamped(st.lineAngle, st.lineAngleVel, targetAng, aSmooth, safeDt);
+          const delta = na.value - st.lineAngle;
+          const cap = maxRate * safeDt;
+          if (safeDt > 0 && Math.abs(delta) > cap) {
+            st.lineAngle += Math.sign(delta) * cap;
+            st.lineAngleVel = Math.sign(delta) * maxRate;
+          } else {
+            st.lineAngle = na.value;
+            st.lineAngleVel = na.velocity;
+          }
+        } else {
+          st.lineAngleVel = 0;
+        }
+        const ns = stepCriticallyDamped(st.smoothSpan, st.smoothSpanVel, cluster.span, cfg.spanSmoothTime, safeDt);
+        st.smoothSpan = ns.value;
+        st.smoothSpanVel = ns.velocity;
+      }
+
+      st.lastLineUx = Math.sin(st.lineAngle);
+      st.lastLineUz = Math.cos(st.lineAngle);
+      st.lastZombieX = zmb.x; st.lastZombieZ = zmb.z; st.lastSpan = st.smoothSpan;
       st.subjectCount = cluster.subjects.length; st.phase = pair.phase;
       st.lastFightActiveMs = nowMs; st.holding = false; st.botId = activeBot.id; st.zombieId = zmb.id;
 
       const liveIndoorBldg = findContainingBuilding(activeBot, buildings, tileSizeM);
-      const liveIsIndoor = Boolean(liveIndoorBldg);
+      let liveIsIndoor = Boolean(liveIndoorBldg);
+      // Doorway spatial hysteresis: keep indoor mode if bot is barely on the threshold (< 0.45 m outside)
+      if (!isNewFight && st.lockedIndoor && !liveIsIndoor && st.lockedBuildingBounds) {
+        if (buildingOutsideDist(activeBot, st.lockedBuildingBounds) < 0.45) liveIsIndoor = true;
+      }
       const indoorChanged = !isNewFight && liveIsIndoor !== st.lockedIndoor && (nowMs - (st.indoorSwitchMs || 0)) >= 1000;
       if (isNewFight || indoorChanged) {
         if (isNewFight) { st.active = true; st.initialized = false; st.fightStartMs = nowMs; }
         st.indoorSwitchMs = nowMs;
         st.lockedIndoor = liveIsIndoor;
-        st.lockedBuildingId = liveIndoorBldg ? liveIndoorBldg.id : null;
-        const obsVols = volumes.filter((v) => !(st.lockedIndoor && st.lockedBuildingId && v.objectId === st.lockedBuildingId) && isObstacleVolume(v, true));
+        st.lockedBuildingId = liveIsIndoor ? (liveIndoorBldg?.id || st.lockedBuildingId) : null;
+        st.lockedBuildingBounds = liveIsIndoor ? (liveIndoorBldg || st.lockedBuildingBounds) : null;
+        const obsVols = volumes.filter((v) => !(st.lockedIndoor && belongsToBuilding(v, st.lockedBuildingId)) && isObstacleVolume(v, true));
         if (st.lockedIndoor) {
           st.lockedHeight = cfg.indoorHeightM;
-          const indR = clamp(cluster.span * 1.15 + 3.2, 4.2, Math.max(cfg.indoorBackM, 7.6));
+          const indR = clamp(st.smoothSpan * 1.15 + 3.2, 4.2, Math.max(cfg.indoorBackM, 7.6));
           st.lockedIndoorYaw = pickIndoorDiagonalYaw(mid, cluster.subjects, indR, st.lockedHeight, volumes, obsVols, cfg.margin);
         } else {
           st.lockedIndoorYaw = null;
           st.side = pickRandomSide(preferredSide);
-          const dist = clamp(cluster.span * cfg.gapMult + cfg.gapAdd, cfg.minDistM, cfg.maxDistM);
+          const dist = clamp(st.smoothSpan * cfg.gapMult + cfg.gapAdd, cfg.minDistM, cfg.maxDistM);
           const baseIdx = st.heightRotateIdx % cfg.heightsM.length;
           st.heightRotateIdx = (baseIdx + 1) % cfg.heightsM.length;
           let chosenH = cfg.heightsM[baseIdx];
@@ -282,7 +358,10 @@ export function createFightCam(config = null, { rng = null } = {}) {
       targetMidZ = deadMidZ + (activeBot.z - deadMidZ) * heldFrac;
     }
     const mid = { x: targetMidX, y: cfg.lookY, z: targetMidZ };
-    const obsVols = volumes.filter((v) => !(st.lockedIndoor && st.lockedBuildingId && v.objectId === st.lockedBuildingId) && isObstacleVolume(v, true));
+    const obsVols = volumes.filter((v) => !(st.lockedIndoor && belongsToBuilding(v, st.lockedBuildingId)) && isObstacleVolume(v, true));
+    const ownGroundWalls = (st.lockedIndoor && st.lockedBuildingId)
+      ? volumes.filter((v) => v && v.kind === 'building_wall' && v.objectId === st.lockedBuildingId)
+      : [];
     const effMinY = Math.min(0.55, st.lockedHeight);
     let desiredPos, pulled = false;
 
@@ -301,7 +380,7 @@ export function createFightCam(config = null, { rng = null } = {}) {
       const px = basePx * cosA - basePz * sinA, pz = basePx * sinA + basePz * cosA;
       const checkSubj = cluster ? cluster.subjects : [activeBot];
       const curEval = evaluateOutdoorCandidate(mid, checkSubj, px, pz, dist, st.lockedHeight, obsVols, cfg.margin);
-      const canFlip = !st.initialized || (nowMs - st.lastSideFlipMs) >= 2500;
+      const canFlip = !st.initialized || (nowMs - st.lastSideFlipMs) >= cfg.sideFlipCooldownMs;
       if (!curEval.clear) {
         const oppEval = canFlip ? evaluateOutdoorCandidate(mid, checkSubj, -basePx, -basePz, dist, st.lockedHeight, obsVols, cfg.margin) : null;
         if (oppEval && oppEval.clear) { st.side = -st.side; st.lastSideFlipMs = nowMs; desiredPos = oppEval.cand; }
@@ -313,6 +392,10 @@ export function createFightCam(config = null, { rng = null } = {}) {
         }
       } else desiredPos = curEval.cand;
     }
+
+    // Pre-smooth zombie clearance so spring does not accelerate into a zombie and snap back every frame
+    const preZ = pushClearOfZombies(desiredPos, mid, zombies, st.lockedIndoor, obsVols, cfg.margin, effMinY);
+    desiredPos = preZ.pos;
 
     if (!st.initialized) {
       st.x = desiredPos.x; st.y = desiredPos.y; st.z = desiredPos.z; st.xVel = st.yVel = st.zVel = 0;
@@ -334,18 +417,18 @@ export function createFightCam(config = null, { rng = null } = {}) {
     st.x = postSafe.pos.x; st.y = postSafe.pos.y; st.z = postSafe.pos.z;
     if (postSafe.pulled) pulled = true;
     let moved = postSafe.pulled;
-    // Keep camera clear of zombies standing between it and the bot (low camera only)
-    if (!st.lockedIndoor && st.y < 2.15 && Array.isArray(zombies)) {
-      for (const z of zombies) {
-        if (!z || z.dead || z.hp <= 0 || !Number.isFinite(z.x) || !Number.isFinite(z.z)) continue;
-        const bx = st.x - z.x, bz = st.z - z.z, d = Math.hypot(bx, bz);
-        if (d < 0.75) {
-          const ux = d > 0.02 ? bx / d : 1, uz = d > 0.02 ? bz / d : 0;
-          const cand = enforceWallSafePose({ x: z.x + ux * 0.75, y: st.y, z: z.z + uz * 0.75 }, { x: st.lookX, y: st.lookY, z: st.lookZ }, obsVols, cfg.margin, effMinY);
-          st.x = cand.pos.x; st.y = cand.pos.y; st.z = cand.pos.z; moved = true;
+    // Own-building ground-floor wall lift safeguard if transitioning into indoor dollhouse
+    if (ownGroundWalls.length) {
+      for (let i = 0; i < ownGroundWalls.length; i += 1) {
+        if (isPointInsideVolume({ x: st.x, y: st.y, z: st.z }, ownGroundWalls[i], cfg.margin)) {
+          st.y = Math.max(effMinY, st.y, ownGroundWalls[i].maxY + cfg.margin + 0.05);
+          moved = true;
         }
       }
     }
+    // Keep camera clear of zombies standing between it and the bot (low outdoor camera only)
+    const postZ = pushClearOfZombies({ x: st.x, y: st.y, z: st.z }, { x: st.lookX, y: st.lookY, z: st.lookZ }, zombies, st.lockedIndoor, obsVols, cfg.margin, effMinY);
+    if (postZ.moved) { st.x = postZ.pos.x; st.y = postZ.pos.y; st.z = postZ.pos.z; moved = true; }
     if (moved) { st.xVel = 0; st.yVel = 0; st.zVel = 0; }
 
     const holdLeftSec = st.holding ? Math.max(0, cfg.holdAfterRealSec - (nowMs - st.lastFightActiveMs) / 1000) : 0;

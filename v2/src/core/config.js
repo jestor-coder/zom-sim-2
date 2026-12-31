@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.20.26',
+  version: 'v2.L3.20.27',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -163,16 +163,19 @@ export const DEFAULT_SETTINGS = Object.freeze({
     damping: 10, keyPanSpeed: 36,
     follow: {
       backM: 3.2, upM: 2.1, sideM: 0.5, lookAheadM: 2, smoothTime: 0.12, fov: 60,
+      yawSmoothTime: 0.55, wideYawSmoothTime: 0.85, maxYawSpeedRad: 1.8, moveYawMinSpeedMps: 0.45, moveYawMinDistM: 0.35,
+      lookSmoothTime: 0.16, armPullInSmoothTime: 0.04, armPullOutSmoothTime: 0.38,
+      indoorEnterDelaySec: 0.22, indoorExitDelaySec: 0.75, indoorSwitchCooldownSec: 0.85,
       minBackM: 1.2, maxBackM: 8, recenterSec: 2, minPitch: -0.35, maxPitch: 0.85,
       indoorMaxBackM: 1.55, indoorCeilingClearM: 0.35, deathHoldSec: 3, minBotClearanceM: 0.95, headLiftYM: 2.15, otherBotClearanceM: 0.75,
-      indoorDollhouse: { backM: 5.8, heightM: 5.4, pitchDeg: 45, fadeOpacity: 0.18, scanIntervalRealSec: 0.2, sideFadeThresholdM: 0.35, sideFadeHysteresisM: 0.2 },
+      indoorDollhouse: { backM: 5.8, heightM: 5.4, pitchDeg: 45, fadeOpacity: 0.18, scanIntervalRealSec: 0.2, fastScanIntervalRealSec: 0.08, camJumpRescanM: 0.65, wallNearPadM: 0.55, sideFadeThresholdM: 0.35, sideFadeHysteresisM: 0.2 },
     },
     story: {
       evalIntervalRealSec: 0.5, minHoldRealSec: 4.0, manualPauseRealSec: 10.0, idleRotateRealSec: 24.0, hardCutDistM: 25.0, logMaxLines: 300,
       shots: { wide: { backM: 6.2, heightM: 4.2, pitch: 0.42, sideM: 0.0 }, overShoulder: { backM: 2.4, heightM: 1.65, pitch: 0.12, sideM: 0.65 }, midLow: { backM: 2.1, heightM: 1.15, pitch: -0.08, sideM: 0.45 } },
     },
-    fight: { heightsM: [0.7, 1.3, 2.4], holdAfterRealSec: 2.0, indoorHeightM: 5.8, chaseEngageM: 14.0, orbitAmpRad: 0.14, orbitSpeedRad: 0.26 },
-    storyShots: { twoShotHeightsM: [1.1, 1.55, 2.35], indoorHeightM: 5.8, nightOrbitRadiusM: 22.0, nightOrbitHeightM: 16.5, nightOrbitSpeedRad: 0.08, heliDistM: 15.5, heliHeightOffsetM: 6.5 },
+    fight: { heightsM: [0.7, 1.3, 2.4], holdAfterRealSec: 2.0, indoorHeightM: 5.8, chaseEngageM: 14.0, orbitAmpRad: 0.14, orbitSpeedRad: 0.26, smoothTime: 0.26, axisLockDistM: 2.0, axisDampDistM: 3.0, axisSmoothTime: 0.75, spanSmoothTime: 0.35, sideFlipCooldownMs: 4000 },
+    storyShots: { twoShotHeightsM: [1.1, 1.55, 2.35], indoorHeightM: 5.8, nightOrbitRadiusM: 22.0, nightOrbitHeightM: 16.5, nightOrbitSpeedRad: 0.08, heliDistM: 15.5, heliHeightOffsetM: 6.5, twoShotSmoothTime: 0.28 },
   },
   autoClip: { enabledByDefault: false, includeLoot: true, overlayMode: 'broadcast', fps: 30, videoBitsPerSecond: 10000000, recordMaxWidth: 1920, recordMaxHeight: 1080, tailSec: 2.0, deathTailSec: 3.0, lootClipSec: 5.5, waveHoldSec: 10.0, minValidChaseSec: 2.0, maxFightSec: 45, maxChatSec: 60, maxWaveSec: 30, maxHeliSec: 45, maxDeathSec: 15, broadcastSplitMin: 10 },
   cinema: { sfxEnabled: true, sfxVolume: 0.45, slowMoEnabled: true, slowMoScale: 0.35, slowMoSec: 1.25 },
@@ -391,3 +394,4 @@ function deepMerge(base, override) {
 export function createConfig(rawSettings = {}) {
   return deepMerge(DEFAULT_SETTINGS, rawSettings);
 }
+

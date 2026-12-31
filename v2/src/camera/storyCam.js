@@ -193,7 +193,10 @@ export function createStoryCam({ config = null, followCam = null, clock = null, 
     if (!nextBody) return;
     const prevFollowed = followCam?.getFollowed?.()?.body || null;
     const prevHadExternal = Boolean(currentShot?.usesFightCam || currentShot?.usesStoryShots);
-    const hardCut = !prevFollowed || !currentShot || Math.hypot(nextBody.x - prevFollowed.x, nextBody.z - prevFollowed.z) > cfg.hardCutDistM;
+    const prevBldgId = (prevFollowed && latestFrame.buildings.length) ? (findContainingBuilding(prevFollowed, latestFrame.buildings, latestFrame.tileSizeM)?.id || null) : null;
+    const nextBldgId = latestFrame.buildings.length ? (findContainingBuilding(nextBody, latestFrame.buildings, latestFrame.tileSizeM)?.id || null) : null;
+    const switchedBuilding = Boolean(prevFollowed && prevFollowed.id !== nextBody.id && latestFrame.buildings.length > 0 && prevBldgId !== nextBldgId);
+    const hardCut = !prevFollowed || !currentShot || switchedBuilding || Math.hypot(nextBody.x - prevFollowed.x, nextBody.z - prevFollowed.z) > cfg.hardCutDistM;
     const extHold = (cand.isDeath || cand.kind === 'helicopter') && Number.isFinite(cand.holdMs) ? cand.holdMs : (cfg.minHoldRealSec * 1000);
     currentShot = { ...cand, subjectId: nextBody.id, startedRealMs: nowMs, holdUntilMs: nowMs + Math.max(cfg.minHoldRealSec * 1000, extHold) };
     if (cand.kind === 'idle') lastIdleRotateMs = nowMs;
@@ -333,4 +336,5 @@ export function createStoryCam({ config = null, followCam = null, clock = null, 
     getShotLog: () => [...shotLog], formatStoryCamSection,
   };
 }
+
 

@@ -6,10 +6,17 @@
 // Every shot enforces v2's 3D wall/roof clamp (enforceWallSafePose) AFTER smoothing.
 
 import { stepCriticallyDamped, findCollidingVolumes } from './cameraClamp.js';
-import { isObstacleVolume, segmentHitsBox3D, findContainingBuilding } from './followCamMath.js';
+import { isObstacleVolume, belongsToBuilding, segmentHitsBox3D, findContainingBuilding } from './followCamMath.js';
 import { DIAGONAL_YAWS, enforceWallSafePose } from './fightCam.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+function wrapAngleDelta(delta) {
+  let d = delta;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
 
 export function resolveStoryShotsConfig(config = null) {
   const ss = config?.camera?.storyShots || {};
@@ -24,6 +31,7 @@ export function resolveStoryShotsConfig(config = null) {
     heliDistM: Math.max(8, Number(ss.heliDistM ?? 15.5)),
     heliHeightOffsetM: Math.max(3, Number(ss.heliHeightOffsetM ?? 6.5)),
     smoothTime: Math.max(0.04, Number(fol.smoothTime ?? 0.14)),
+    twoShotSmoothTime: Math.max(0.2, Number(ss.twoShotSmoothTime ?? 0.28)),
     margin: Math.min(Math.max(0.15, Number(config?.camera?.clampMarginM ?? 0.3)), 0.25),
   };
 }
@@ -56,6 +64,7 @@ function rayClearAll(mid, subjects, cand, obsVols, margin) {
   const check = (ax, ay, az, m) => {
     const dx = cand.x - ax, dy = cand.y - ay, dz = cand.z - az;
     for (let i = 0; i < obsVols.length; i += 1) {
+      if (obsVols[i]?.kind === 'streetlamp') continue;
       if (segmentHitsBox3D(ax, ay, az, dx, dy, dz, obsVols[i], m) !== null) return false;
     }
     return true;
@@ -93,6 +102,7 @@ export function createStoryShots(config = null) {
     mode: null, key: '', startedMs: 0, initialized: false,
     twoShotHeightIdx: 0, lockedHeight: cfg.twoShotHeightsM[0],
     lockedSide: 1, lockedIndoor: false, lockedBuildingId: null, lockedIndoorYaw: null,
+    lineAngle: Math.PI * 0.5, lineAngleVel: 0, smoothSpan: 2.0, smoothSpanVel: 0,
     x: 0, xVel: 0, y: 2.0, yVel: 0, z: 0, zVel: 0,
     lookX: 0, lookXVel: 0, lookY: 1.0, lookYVel: 0, lookZ: 0, lookZVel: 0,
   };
@@ -101,19 +111,20 @@ export function createStoryShots(config = null) {
     st.mode = null; st.key = ''; st.initialized = false;
   }
 
-  function applySmoothed(desiredPos, desiredLook, obsVols, effMinY, safeDt, skipClamp = false) {
+  function applySmoothed(desiredPos, desiredLook, obsVols, effMinY, safeDt, skipClamp = false, smoothOverride = null) {
+    const useSmooth = Number.isFinite(smoothOverride) ? smoothOverride : cfg.smoothTime;
     if (!st.initialized) {
       st.x = desiredPos.x; st.y = desiredPos.y; st.z = desiredPos.z; st.xVel = st.yVel = st.zVel = 0;
       st.lookX = desiredLook.x; st.lookY = desiredLook.y; st.lookZ = desiredLook.z; st.lookXVel = st.lookYVel = st.lookZVel = 0;
       st.initialized = true;
     } else {
-      const nx = stepCriticallyDamped(st.x, st.xVel, desiredPos.x, cfg.smoothTime, safeDt);
-      const ny = stepCriticallyDamped(st.y, st.yVel, desiredPos.y, cfg.smoothTime, safeDt);
-      const nz = stepCriticallyDamped(st.z, st.zVel, desiredPos.z, cfg.smoothTime, safeDt);
+      const nx = stepCriticallyDamped(st.x, st.xVel, desiredPos.x, useSmooth, safeDt);
+      const ny = stepCriticallyDamped(st.y, st.yVel, desiredPos.y, useSmooth, safeDt);
+      const nz = stepCriticallyDamped(st.z, st.zVel, desiredPos.z, useSmooth, safeDt);
       st.x = nx.value; st.xVel = nx.velocity; st.y = ny.value; st.yVel = ny.velocity; st.z = nz.value; st.zVel = nz.velocity;
-      const lx = stepCriticallyDamped(st.lookX, st.lookXVel, desiredLook.x, cfg.smoothTime, safeDt);
-      const ly = stepCriticallyDamped(st.lookY, st.lookYVel, desiredLook.y, cfg.smoothTime, safeDt);
-      const lz = stepCriticallyDamped(st.lookZ, st.lookZVel, desiredLook.z, cfg.smoothTime, safeDt);
+      const lx = stepCriticallyDamped(st.lookX, st.lookXVel, desiredLook.x, useSmooth, safeDt);
+      const ly = stepCriticallyDamped(st.lookY, st.lookYVel, desiredLook.y, useSmooth, safeDt);
+      const lz = stepCriticallyDamped(st.lookZ, st.lookZVel, desiredLook.z, useSmooth, safeDt);
       st.lookX = lx.value; st.lookXVel = lx.velocity; st.lookY = ly.value; st.lookYVel = ly.velocity; st.lookZ = lz.value; st.lookZVel = lz.velocity;
     }
     let pulled = false;
@@ -142,41 +153,52 @@ export function createStoryShots(config = null) {
       if (!grp) return null;
       const mid = { x: grp.cx, y: 1.05, z: grp.cz };
       const bldg = findContainingBuilding(mid, buildings, tileSizeM);
+      const rawAngle = Math.atan2(grp.lineUx, grp.lineUz);
       if (isNew) {
+        st.lineAngle = rawAngle; st.lineAngleVel = 0;
+        st.smoothSpan = grp.span; st.smoothSpanVel = 0;
         st.lockedIndoor = Boolean(bldg);
         st.lockedBuildingId = bldg ? bldg.id : null;
-        const obsInit = volumes.filter((v) => !(st.lockedIndoor && st.lockedBuildingId && v.objectId === st.lockedBuildingId) && isObstacleVolume(v, true));
+        const obsInit = volumes.filter((v) => !(st.lockedIndoor && belongsToBuilding(v, st.lockedBuildingId)) && isObstacleVolume(v, true));
         if (st.lockedIndoor) {
           st.lockedHeight = cfg.indoorHeightM;
-          const rIn = clamp(grp.span * 1.25 + 3.4, 4.4, 8.2);
+          const rIn = clamp(st.smoothSpan * 1.25 + 3.4, 4.4, 8.2);
           st.lockedIndoorYaw = pickBestIndoorDiagonal(mid, grp.subjects, rIn, st.lockedHeight, volumes, obsInit, cfg.margin);
         } else {
           st.lockedIndoorYaw = null;
           st.lockedHeight = cfg.twoShotHeightsM[st.twoShotHeightIdx % cfg.twoShotHeightsM.length];
           st.twoShotHeightIdx = (st.twoShotHeightIdx + 1) % cfg.twoShotHeightsM.length;
-          const distInit = clamp(grp.span * 1.45 + 3.4, 4.4, 10.5);
+          const distInit = clamp(st.smoothSpan * 1.45 + 3.4, 4.4, 10.5);
           const pxA = -grp.lineUz, pzA = grp.lineUx;
           const okA = rayClearAll(mid, grp.subjects, { x: mid.x + pxA * distInit, y: st.lockedHeight, z: mid.z + pzA * distInit }, obsInit, cfg.margin);
           const okB = !okA && rayClearAll(mid, grp.subjects, { x: mid.x - pxA * distInit, y: st.lockedHeight, z: mid.z - pzA * distInit }, obsInit, cfg.margin);
           st.lockedSide = okB ? -1 : 1;
         }
+      } else {
+        // Heavily damp twoShot axis & span so tiny shifts while chatting never swing the camera
+        const targetAng = st.lineAngle + wrapAngleDelta(rawAngle - st.lineAngle);
+        const na = stepCriticallyDamped(st.lineAngle, st.lineAngleVel, targetAng, 1.5, safeDt);
+        st.lineAngle = na.value; st.lineAngleVel = na.velocity;
+        const ns = stepCriticallyDamped(st.smoothSpan, st.smoothSpanVel, grp.span, 0.4, safeDt);
+        st.smoothSpan = ns.value; st.smoothSpanVel = ns.velocity;
       }
-      const obsVols = volumes.filter((v) => !(st.lockedIndoor && st.lockedBuildingId && v.objectId === st.lockedBuildingId) && isObstacleVolume(v, true));
+      const lineUx = Math.sin(st.lineAngle), lineUz = Math.cos(st.lineAngle);
+      const obsVols = volumes.filter((v) => !(st.lockedIndoor && belongsToBuilding(v, st.lockedBuildingId)) && isObstacleVolume(v, true));
       let rawPos;
       if (st.lockedIndoor) {
-        const radius = clamp(grp.span * 1.25 + 3.4, 4.4, 8.2);
+        const radius = clamp(st.smoothSpan * 1.25 + 3.4, 4.4, 8.2);
         const yaw = st.lockedIndoorYaw ?? DIAGONAL_YAWS[0];
         rawPos = { x: mid.x + Math.sin(yaw) * radius, y: st.lockedHeight, z: mid.z + Math.cos(yaw) * radius };
       } else {
-        const dist = clamp(grp.span * 1.45 + 3.4, 4.4, 10.5);
+        const dist = clamp(st.smoothSpan * 1.45 + 3.4, 4.4, 10.5);
         const arc = elapsedSec > 0.25 ? Math.sin((elapsedSec - 0.25) * 0.22) * 0.14 : 0;
-        const bx = -grp.lineUz * st.lockedSide, bz = grp.lineUx * st.lockedSide;
+        const bx = -lineUz * st.lockedSide, bz = lineUx * st.lockedSide;
         const px = bx * Math.cos(arc) - bz * Math.sin(arc), pz = bx * Math.sin(arc) + bz * Math.cos(arc);
         rawPos = { x: mid.x + px * dist, y: st.lockedHeight, z: mid.z + pz * dist };
       }
       const effMinY = Math.min(0.65, st.lockedHeight);
       const safe = enforceWallSafePose(rawPos, mid, obsVols, cfg.margin, effMinY);
-      const postPulled = applySmoothed(safe.pos, mid, obsVols, effMinY, safeDt, false);
+      const postPulled = applySmoothed(safe.pos, mid, obsVols, effMinY, safeDt, false, cfg.twoShotSmoothTime);
       return {
         pos: { x: st.x, y: st.y, z: st.z }, lookAt: { x: st.lookX, y: st.lookY, z: st.lookZ },
         indoors: st.lockedIndoor, buildingId: st.lockedBuildingId, height: st.lockedHeight,
@@ -196,7 +218,8 @@ export function createStoryShots(config = null) {
       const dist = clamp((grp ? grp.span * 0.9 : 0) + cfg.heliDistM, 13.0, 24.0);
       const desiredPos = { x: lx + Math.sin(ang) * dist, y: lookY + cfg.heliHeightOffsetM, z: lz + Math.cos(ang) * dist };
       const desiredLook = { x: lx, y: lookY, z: lz };
-      applySmoothed(desiredPos, desiredLook, volumes, 2.0, safeDt, false);
+      const heliObsVols = volumes.filter((v) => isObstacleVolume(v, true));
+      applySmoothed(desiredPos, desiredLook, heliObsVols, 2.0, safeDt, false);
       return {
         pos: { x: st.x, y: st.y, z: st.z }, lookAt: { x: st.lookX, y: st.lookY, z: st.lookZ },
         indoors: false, buildingId: null, height: st.y, subjectCount: subjects.length + 1, pulled: false, mode: 'helicopter',

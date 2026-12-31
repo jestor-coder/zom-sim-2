@@ -266,6 +266,7 @@ export function createCollisionWorld(state, navGrid) {
         next.push({
           id: `${obj.id}__vol`,
           objectId: obj.id,
+          buildingId: obj.props?.buildingId || null,
           kind: obj.kind,
           sizeId: obj.sizeId || null,
           facing: obj.facing,
@@ -279,7 +280,30 @@ export function createCollisionWorld(state, navGrid) {
           fromMesh: Boolean(mb),
           blocksMove: true,
           blocksSight: isObjectBlockingSight(obj),
-          blocksCamera: obj.kind === 'army_wall' || obj.kind === 'door' || obj.kind === 'window' || obj.kind === 'fence_segment' || obj.kind === 'vehicle',
+          blocksCamera: obj.kind === 'army_wall' || obj.kind === 'door' || obj.kind === 'window' || obj.kind === 'fence_segment' || obj.kind === 'vehicle' || obj.kind === 'tree',
+        });
+      } else if (obj.kind === 'streetlamp') {
+        const mb = obj.meshBounds;
+        const halfX = Math.max(0.2, (bounds.sizeX || 0.4) * 0.5);
+        const halfZ = Math.max(0.2, (bounds.sizeZ || 0.4) * 0.5);
+        next.push({
+          id: `${obj.id}__vol`,
+          objectId: obj.id,
+          buildingId: null,
+          kind: 'streetlamp',
+          sizeId: obj.sizeId || 'streetlamp',
+          facing: obj.facing,
+          tags: [...obj.tags],
+          minX: mb ? mb.minX : obj.pose.x - halfX,
+          minY: mb ? mb.minY : 0,
+          minZ: mb ? mb.minZ : obj.pose.z - halfZ,
+          maxX: mb ? mb.maxX : obj.pose.x + halfX,
+          maxY: mb ? mb.maxY : (bounds.sizeY || 5.0),
+          maxZ: mb ? mb.maxZ : obj.pose.z + halfZ,
+          fromMesh: Boolean(mb),
+          blocksMove: false,
+          blocksSight: false,
+          blocksCamera: true,
         });
       }
     }
@@ -384,3 +408,4 @@ export function createCollisionWorld(state, navGrid) {
   const getRuleVolumesRaw = () => ruleVolumes;
   return { rebuildVolumes, getRuleVolumes, getRuleVolumesRaw, isCircleClear, sweepMove, isSegmentClear };
 }
+
