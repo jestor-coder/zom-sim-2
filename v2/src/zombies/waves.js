@@ -19,6 +19,8 @@ export function resolveWavesConfig(config = null) {
     sizeByWeek: rawSizes.map((n) => Math.max(1, Math.floor(Number(n) || 1))),
     maxAlive: Math.max(1, Math.floor(Number(w.maxAlive ?? 12))),
     edgeMarginTiles: Math.max(2, Math.floor(Number(w.edgeMarginTiles ?? 6))),
+    localPressureDistM: Math.max(15, Number(w.localPressureDistM ?? 48)),
+    staleDriftHours: Math.max(4, Number(w.staleDriftHours ?? 24)),
     spawnHour: Math.max(0, Math.min(23.9, Number(w.spawnHour ?? config?.time?.nightStart ?? 20))),
     hordes: { nights: hordeNights, sizes: hordeSizes, maxAlive: Math.max(1, Math.floor(Number(h.maxAlive ?? 18))) },
     siege: {
@@ -42,8 +44,19 @@ export function getNextHordeInfo(day, config = null) {
   return null;
 }
 
+export function getNextSiegeInfo(day, config = null) {
+  const cfg = resolveWavesConfig(config);
+  const d = Math.max(1, Math.floor(Number(day) || 1));
+  if (getNextHordeInfo(d, cfg)) return null;
+  if (d < cfg.siege.firstNight) {
+    return { night: cfg.siege.firstNight, inDays: cfg.siege.firstNight - d, size: cfg.siege.size };
+  }
+  return null;
+}
+
 // === PLAN_WAVE ===
-export function planWave(day, hour, aliveCount, configOrCfg = null) {
+// aliveCount = roaming/wave alive (excludes army garrison); localAliveCount (optional) = roaming alive within localPressureDistM.
+export function planWave(day, hour, aliveCount, configOrCfg = null, localAliveCount = null) {
   const cfg = configOrCfg && typeof configOrCfg.maxAliveToSpawn === 'number' && configOrCfg.hordes && configOrCfg.siege
     ? configOrCfg
     : resolveWavesConfig(configOrCfg && configOrCfg.waves ? configOrCfg : (configOrCfg ? { waves: configOrCfg } : null));
@@ -52,6 +65,7 @@ export function planWave(day, hour, aliveCount, configOrCfg = null) {
   const d = Math.max(1, Math.floor(Number(day) || 1));
   const h = Number(hour) || 0;
   const alive = Math.max(0, Math.floor(Number(aliveCount) || 0));
+  const gateAlive = Number.isFinite(localAliveCount) ? Math.max(0, Math.floor(Number(localAliveCount))) : alive;
   if (h < cfg.spawnHour) return null;
 
   const diffCfg = { waves: cfg, ...(configOrCfg?.difficulty ? { difficulty: configOrCfg.difficulty } : {}) };
@@ -74,9 +88,9 @@ export function planWave(day, hour, aliveCount, configOrCfg = null) {
     return size > 0 ? { kind: 'siege', size, headsToBase: true, night: d, maxAlive: sMaxAlive } : null;
   }
 
-  // 3. Normal night waves (scaled sizes & maxAlive)
+  // 3. Normal night waves (local-pressure gate; global roaming maxAlive stays hard cap)
   if (d < cfg.firstNight) return null;
-  if (alive > cfg.maxAliveToSpawn) return null;
+  if (gateAlive > cfg.maxAliveToSpawn) return null;
 
   const weekSizes = scaled('waves.sizeByWeek', diffCfg);
   const wMaxAlive = scaled('waves.maxAlive', diffCfg);

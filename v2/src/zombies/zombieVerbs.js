@@ -264,14 +264,49 @@ export function pickWanderTile(body, world, rng, wanderRadiusM) {
   const cur = body.getTile(world);
   const { size, tileSizeM } = world.getMapInfo();
   const rTiles = Math.max(3, Math.floor(wanderRadiusM / Math.max(1, tileSizeM)));
+  const gb = body.isGarrison ? body.garrisonBounds : null;
+  const minX = gb ? Math.max(1, Math.floor(gb.tx + 1)) : 1;
+  const maxX = gb ? Math.min(size - 2, Math.floor(gb.tx + gb.w - 2)) : (size - 2);
+  const minZ = gb ? Math.max(1, Math.floor(gb.tz + 1)) : 1;
+  const maxZ = gb ? Math.min(size - 2, Math.floor(gb.tz + gb.d - 2)) : (size - 2);
   const randInt = (lo, hi) => (rng ? rng.int(lo, hi) : lo + Math.floor((hi - lo) * 0.5));
   for (let i = 0; i < 20; i += 1) {
-    const tx = Math.max(1, Math.min(size - 2, cur.tx + randInt(-rTiles, rTiles)));
-    const tz = Math.max(1, Math.min(size - 2, cur.tz + randInt(-rTiles, rTiles)));
-    if ((tx === cur.tx && tz === cur.tz) || Math.hypot(tx - cur.tx, tz - cur.tz) > rTiles) continue;
+    const tx = gb ? randInt(minX, Math.max(minX, maxX)) : Math.max(1, Math.min(size - 2, cur.tx + randInt(-rTiles, rTiles)));
+    const tz = gb ? randInt(minZ, Math.max(minZ, maxZ)) : Math.max(1, Math.min(size - 2, cur.tz + randInt(-rTiles, rTiles)));
+    if (tx === cur.tx && tz === cur.tz) continue;
+    if (!gb && Math.hypot(tx - cur.tx, tz - cur.tz) > rTiles) continue;
     if (!world.isWalkable(tx, tz, { mode: 'zombie' })) continue;
     if (world.findPath(cur, { tx, tz }, { mode: 'zombie' })) return { tx, tz };
   }
+  return null;
+}
+
+// === PICK_DRIFT_TOWARD_TILE (Idea 2: nocturnal drift for stale distant WANDER zombies) ===
+export function pickDriftTowardTile(body, world, targetTile, rng, stepM = 20) {
+  if (!body || !world || !targetTile) return null;
+  const cur = body.getTile(world);
+  const { size, tileSizeM } = world.getMapInfo();
+  const dx = Number(targetTile.tx) - cur.tx;
+  const dz = Number(targetTile.tz) - cur.tz;
+  const distTiles = Math.hypot(dx, dz);
+  if (distTiles < 2) return null;
+  const stepTiles = Math.min(distTiles, Math.max(4, Math.floor(stepM / Math.max(1, tileSizeM))));
+  const ux = dx / distTiles;
+  const uz = dz / distTiles;
+  const randInt = (lo, hi) => (rng ? rng.int(lo, hi) : 0);
+  for (let i = 0; i < 16; i += 1) {
+    const frac = i < 8 ? 1.0 : 0.6;
+    const jx = i === 0 ? 0 : randInt(-3, 3);
+    const jz = i === 0 ? 0 : randInt(-3, 3);
+    const tx = Math.max(1, Math.min(size - 2, Math.round(cur.tx + ux * stepTiles * frac) + jx));
+    const tz = Math.max(1, Math.min(size - 2, Math.round(cur.tz + uz * stepTiles * frac) + jz));
+    if (tx === cur.tx && tz === cur.tz) continue;
+    if (Math.hypot(tx - targetTile.tx, tz - targetTile.tz) >= distTiles - 1) continue;
+    if (!world.isWalkable(tx, tz, { mode: 'zombie' })) continue;
+    if (world.findPath(cur, { tx, tz }, { mode: 'zombie' })) return { tx, tz };
+  }
+  const full = world.findPath(cur, targetTile, { mode: 'zombie' });
+  if (full && full.length > 2) return full[Math.min(full.length - 1, stepTiles)];
   return null;
 }
 

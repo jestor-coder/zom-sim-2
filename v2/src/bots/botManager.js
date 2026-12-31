@@ -16,6 +16,7 @@ import { createCachedPerception } from './perceptionCache.js';
 import { equipBest } from './equip.js';
 import { seedLocalTownKnowledge } from './placeRep.js';
 import { createSocialSystem } from './socialSystem.js';
+import { resolveShortPlaceForPoint } from './memory.js';
 import { registerKillHook } from './combat.js';
 import { registerBiteHook } from '../zombies/zombieVerbs.js';
 
@@ -114,10 +115,16 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
     if (!alive.length) return [];
     const listeners = alive.map((e) => ({ id: e.body.id, x: e.body.x, z: e.body.z }));
     const heard = world.whoHears({ x: event.x, z: event.z, kind: event.kind, radius: event.radius, listeners });
+    const srcBot = alive.find((e) => e.body.id === src)?.body || null;
+    const tNoiseDay = Math.max(1, Math.floor(Number(world.getTime?.()?.day ?? 1)));
+    const noisePlace = srcBot ? resolveShortPlaceForPoint(world, event.x, event.z) : null;
     for (const listener of heard) {
       const target = alive.find((e) => e.body.id === listener.id);
       if (!target || !target.body.memory) continue;
       target.body.memory.hear(event, elapsedGameSec, config);
+      if (srcBot && srcBot.id !== target.body.id && typeof target.body.memory.noteTeammate === 'function') {
+        target.body.memory.noteTeammate(srcBot.id, { name: srcBot.name, x: event.x, z: event.z, place: noisePlace, seenAt: elapsedGameSec, day: tNoiseDay, via: 'heard' });
+      }
       if (event.kind === 'chop') {
         for (const tr of target.body.memory.recall('tree', target.body)) {
           if (Math.hypot(tr.x - event.x, tr.z - event.z) <= 3.5 && world.getObject(tr.id)?.props?.alive === false) {
@@ -139,7 +146,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
     unsubWorld = events.on('world:changed', () => { if (cachedPerc) cachedPerc.refresh(); });
     unsubWave = events.on('wave:spawned', (ev) => {
       for (const e of bots) if (e.brain && typeof e.brain.notifyWave === 'function') e.brain.notifyWave(ev);
-      if (socialSystem) socialSystem.onWaveStarted(getBots(), elapsedGameSec);
+      if (socialSystem) socialSystem.onWaveStarted(getBots(), elapsedGameSec, ev);
     });
   }
 
@@ -166,6 +173,17 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
       bots.push({ body, brain: br, brainType: activeBrainType, lastZombiesSeen: 0 });
     }
 
+    const spawnDay = Math.max(1, Math.floor(Number(world.getTime?.()?.day ?? 1)));
+    for (const a of bots) {
+      for (const b of bots) {
+        if (a.body.id === b.body.id || !a.body.memory?.noteTeammate) continue;
+        a.body.memory.noteTeammate(b.body.id, {
+          name: b.body.name, dead: false, x: b.body.x, z: b.body.z,
+          place: resolveShortPlaceForPoint(world, b.body.x, b.body.z),
+          weapon: b.body.heldItem || 'none', seenAt: elapsedGameSec, day: spawnDay, via: 'seen',
+        });
+      }
+    }
     spawned = true;
     if (log) log.info('BOTS', `Spawned ${bots.length} bots (brain=${activeBrainType})`);
     return getBots();
@@ -196,9 +214,10 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
     for (let s = 0; s < steps; s += 1) {
       elapsedGameSec += subGameSec;
       const stamp = world.getTime();
+      const liveSurv = getBots();
       const scanOpts = cachedPerc
-        ? { cachedObjects: cachedPerc.getObjects(), worldVersion: cachedPerc.getVersion(), zombies }
-        : { zombies };
+        ? { cachedObjects: cachedPerc.getObjects(), worldVersion: cachedPerc.getVersion(), zombies, survivors: liveSurv }
+        : { zombies, survivors: liveSurv };
       const perc = cachedPerc || world;
 
       for (const entry of bots) {

@@ -13,6 +13,7 @@ import { makeRoomFor, floorPileSnapshot, noteDropsIntoFloorPile } from './needsS
 import { scoreContainerForSweep } from './placeRep.js';
 import { resolveDangerConfig } from './dangerModel.js';
 import { avoid, isAvoided } from './avoidList.js';
+import { recordAiEvent } from './aiDecision.js';
 import { notifyHighlightPickup } from '../record/highlights.js';
 
 const SINGLE_COPY_ITEMS = new Set([...WEAPON_ITEM_IDS, ...ARMOUR_ITEM_IDS, 'backpack', 'flashlight']);
@@ -37,12 +38,23 @@ export function isBuildingSwept(body, state, buildingId) {
   return Boolean(mem && (mem.swept === true || mem.state === 'swept'));
 }
 
+function formatStampFromGameSec(gameTimeSec) {
+  const s = Math.max(0, Number(gameTimeSec) || 0);
+  const day = Math.floor(s / 86400) + 1;
+  const rem = s % 86400;
+  const hh = String(Math.floor(rem / 3600)).padStart(2, '0');
+  const mm = String(Math.floor((rem % 3600) / 60)).padStart(2, '0');
+  return `D${day} ${hh}:${mm}`;
+}
+
 export function markBuildingSwept(body, state, buildingId, gameTimeSec) {
   if (!buildingId) return;
+  const alreadySwept = Boolean(state?.sweptBuildings?.[buildingId]);
   if (state) {
     if (!state.sweptBuildings) state.sweptBuildings = {};
     state.sweptBuildings[buildingId] = true;
     if (state.sweep && state.sweep.buildingId === buildingId) state.sweep = null;
+    if (!alreadySwept && state.aiHistory) recordAiEvent(state, formatStampFromGameSec(gameTimeSec), `swept ${buildingId}`);
   }
   if (body?.memory) {
     body.memory.update(buildingId, { state: 'swept', swept: true }, gameTimeSec);

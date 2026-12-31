@@ -28,6 +28,7 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
   let meetingsToday = 0;
   const postponed = []; // [{ eventKind, proposerId, target, fact, createdSec, day }]
   const preHordeDays = new Set();
+  const pendingDeathGatherings = []; // [{ botId, name, cause, day }] — waits until living survivors are near each other
 
   function getAttendees(proposer, bots, world, day) {
     if (!proposer || !Array.isArray(bots)) return [];
@@ -143,8 +144,9 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
     if (meetingsDay !== day) { meetingsDay = day; meetingsToday = 0; }
     if (meetingsToday >= cfg.meetingMaxPerDay) return { started: false, reason: 'daily_meeting_cap' };
 
-    const alive = bots.filter((b) => b && !b.dead);
-    const proposer = alive.find((b) => b.id === proposerId) || alive[0];
+    const alive = bots.filter((b) => b && !b.dead && !b.escaped);
+    let proposer = proposerId ? alive.find((b) => b.id === proposerId) : null;
+    if (!proposer) proposer = alive.find((cand) => getAttendees(cand, alive, world, day).length >= 2) || alive[0];
     if (!proposer) return { started: false, reason: 'no_proposer' };
 
     const attendees = getAttendees(proposer, alive, world, day);
@@ -160,6 +162,7 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
     }
 
     meetingsToday += 1;
+    if (typeof ctx.onMeetingAttendees === 'function') ctx.onMeetingAttendees(attendees, { gameTimeSec, day });
     const conv = { kind: 'meeting', participants: attendees.map((b) => b.id), eventKind, eventFact: fact || eventKind, proposal: null, votes: [], remainingVoterIds: attendees.slice(1).map((b) => b.id), turnsDone: 1, turnsLeft: Math.max(1, attendees.length - 1), resumeCount: 0, startedSec: gameTimeSec, endAtSec: gameTimeSec + cfg.chatTurnGameSec * (attendees.length + 1), result: null };
     if (talk) talk.setActiveConversation(conv);
     if (chatLock) {
@@ -233,24 +236,66 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
       return;
     }
 
-    // 3. Event (d): afternoon before horde night (D6, D13, D20 at 16:00-18:00)
+    // 3. Post-death gathering: next time >=2 living survivors are near each other
+    if (pendingDeathGatherings.length) {
+      if (alive.length < 2) {
+        pendingDeathGatherings.length = 0;
+      } else if (!talk?.isConversationActive() && meetingsToday < cfg.meetingMaxPerDay) {
+        const host = alive.find((cand) => getAttendees(cand, alive, world, day).length >= 2);
+        if (host) {
+          const rec = pendingDeathGatherings[0];
+          const res = startMeeting({
+            eventKind: 'after_death', proposerId: host.id, target: 'maple_house',
+            fact: `${rec.name || rec.botId} died on Day ${rec.day} (${rec.cause || 'unknown'}); ${alive.length} survivors remain`,
+          }, ctx);
+          if (res.started) { pendingDeathGatherings.shift(); return; }
+        }
+      }
+    }
+
+    // 4. Event (d): pre-horde (D6, D13, D20), pre-siege (D25), eve of extraction (D29)
     if ((day === 6 || day === 13 || day === 20) && hour >= 16 && hour < 18 && !preHordeDays.has(day)) {
       preHordeDays.add(day);
       startMeeting({ eventKind: 'pre_horde', target: 'maple_house', fact: `Horde night tomorrow (Day ${day + 1})` }, ctx);
+    } else if (day === 25 && hour >= 16 && hour < 22 && !preHordeDays.has(25) && !talk?.isConversationActive() && meetingsToday < cfg.meetingMaxPerDay) {
+      const host = alive.find((cand) => getAttendees(cand, alive, world, day).length >= 2);
+      if (host) {
+        const r = startMeeting({ eventKind: 'pre_siege', proposerId: host.id, target: 'maple_house', fact: 'Siege nights 26-29 start tomorrow (Day 26)' }, ctx);
+        if (r.started || r.reason === 'postponed') preHordeDays.add(25);
+      }
+    } else if (day === 29 && hour >= 16 && hour < 22 && !preHordeDays.has(29) && !talk?.isConversationActive() && meetingsToday < cfg.meetingMaxPerDay) {
+      const host = alive.find((cand) => getAttendees(cand, alive, world, day).length >= 2);
+      if (host) {
+        const r = startMeeting({ eventKind: 'eve_extraction', proposerId: host.id, target: 'helipad_hospital', fact: 'Rescue helicopter arrives tomorrow Day 30 06:00-08:00' }, ctx);
+        if (r.started || r.reason === 'postponed') preHordeDays.add(29);
+      }
     }
   }
 
+  function noteSurvivorDeath({ botId, name = null, cause = 'unknown', day = 1 } = {}) {
+    if (!botId) return;
+    if (pendingDeathGatherings.some((d) => d.botId === botId)) return;
+    pendingDeathGatherings.push({ botId: String(botId), name: String(name || botId), cause: String(cause || 'unknown'), day: Math.max(1, Math.floor(Number(day) || 1)) });
+  }
+
   function serialize() {
-    return { meetingsDay, meetingsToday, preHordeDays: [...preHordeDays] };
+    return {
+      meetingsDay, meetingsToday, preHordeDays: [...preHordeDays],
+      pendingDeathGatherings: pendingDeathGatherings.map((d) => ({ ...d })),
+    };
   }
 
   function restore(data) {
     postponed.length = 0;
     preHordeDays.clear();
+    pendingDeathGatherings.length = 0;
     if (!data || typeof data !== 'object') return;
     meetingsDay = Number(data.meetingsDay || 0);
     meetingsToday = Number(data.meetingsToday || 0);
     if (Array.isArray(data.preHordeDays)) for (const d of data.preHordeDays) preHordeDays.add(Number(d));
+    if (Array.isArray(data.pendingDeathGatherings)) {
+      for (const d of data.pendingDeathGatherings) if (d && d.botId) pendingDeathGatherings.push({ ...d });
+    }
   }
 
   function resumeMeeting(rec, ctx = {}) {
@@ -290,5 +335,5 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
     return { started: true, attendees: attendees.map((b) => b.id), conv };
   }
 
-  return { startMeeting, resumeMeeting, pollMeetings, getAttendees, serialize, restore };
+  return { startMeeting, resumeMeeting, pollMeetings, noteSurvivorDeath, getPendingDeathGatherings: () => pendingDeathGatherings.map((d) => ({ ...d })), getAttendees, serialize, restore };
 }

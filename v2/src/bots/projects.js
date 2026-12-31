@@ -4,7 +4,7 @@
 // strict plan order (KEEP 13) with plan_skip done|impossible, and BACKUP rules from fallbackPlan.js.
 // Zero Three.js, zero DOM, zero window.
 import { TAGS, computePerimeterLayout, isClosedDoor, isPlotRipe, resolveGardenConfig } from '../world/worldIndex.js';
-import { hasUsableWeapon, hasGunWithAmmo } from './equip.js';
+import { hasUsableWeapon, hasGunWithAmmo, getWeaponsTable } from './equip.js';
 import { findFenceBuildTarget, findFenceUpgradeTarget, findSeenWindowToBarricade, resolveFenceConfig } from './buildFence.js';
 import { bestWeaponValue, resolveValuesConfig } from './itemValue.js';
 import { findBestUpgradeTarget } from './placeRep.js';
@@ -193,6 +193,69 @@ export function rememberAiMainGoal(ps, ids) {
   const mainPick = bases.find((id) => !SIDE_TRIP_IDS.includes(id));
   if (mainPick) ps.mainGoal = mainPick; else if (!ps.mainGoal) ps.mainGoal = bases[0];
 }
+function hasEmptyCarriedGun(body, config) {
+  if (!body || typeof body.hasItem !== 'function') return false;
+  const tbl = getWeaponsTable(config);
+  for (const gId of ['pistol', 'shotgun', 'rifle']) {
+    const ammo = tbl[gId]?.ammo;
+    if (ammo && body.hasItem(gId, 1) && !body.hasItem(ammo, 1)) return true;
+  }
+  return false;
+}
+function findAmmoForEmptyGunTarget(body, world, curTile, isBlk, state, config, indoorsBldgId) {
+  if (!body?.memory || !world) return null;
+  const tbl = getWeaponsTable(config);
+  const wantedAmmo = new Set();
+  for (const gId of ['pistol', 'shotgun', 'rifle']) {
+    const ammo = tbl[gId]?.ammo;
+    if (ammo && body.hasItem(gId, 1) && !body.hasItem(ammo, 1)) wantedAmmo.add(ammo);
+  }
+  if (!wantedAmmo.size) return null;
+  const nowSec = Number(state?.gameTimeSec ?? 0);
+  const day = Math.max(1, Math.floor(Number(world.getTime?.()?.day ?? 1)));
+  const skipped = (id) => Boolean(!id || isAvoided(state, id, nowSec) || (typeof isBlk === 'function' && isBlk(id)));
+  for (const e of body.memory.recall(null, body)) {
+    if (skipped(e.id) || e.state === 'empty' || e.state === 'broken' || e.state === 'locked') continue;
+    if (!Array.isArray(e.contents) || !e.contents.some((c) => c && wantedAmmo.has(c.item) && c.qty > 0)) continue;
+    const obj = world.getObject(e.id);
+    if (!obj || !obj.tags?.includes(TAGS.LOOTABLE) || obj.props?.locked === true) continue;
+    if (day === 1 && /(?:army|armoury|barracks|watchtower)/i.test(`${e.id} ${obj.props?.buildingId || ''}`)) continue;
+    const ip = getTargetIp(world, e.id, ['search']);
+    if (ip && !isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) {
+      return { tier: 5, name: 'upgradeGear', score: 42, need: 'ammo', needVal: 0, targetId: e.id, ip, plan: 'gear_search', projectId: 'gearUpgrade' };
+    }
+  }
+  const ammoBldgs = day === 1 ? ['police_station'] : ['police_station', 'army_armoury', 'army_barracks', 'army_watchtower'];
+  for (const bId of ammoBldgs) {
+    if ((indoorsBldgId && indoorsBldgId === bId) || skipped(bId) || state?.sweptBuildings?.[bId]) continue;
+    const bMem = body.memory.get(bId);
+    if (bMem && (bMem.swept || bMem.state === 'swept')) continue;
+    const bObj = world.getObject(bId);
+    if (!bObj || bObj.props?.locked === true) continue;
+    for (const d of (bObj.props?.doors || [])) {
+      if (d.locked || !d.insideTile) continue;
+      const dObj = d.id ? world.getObject(d.id) : null;
+      if (dObj && (dObj.props?.locked || dObj.props?.state === 'barricaded' || dObj.props?.boarded)) continue;
+      const ip = { tx: d.insideTile.tx, tz: d.insideTile.tz };
+      if (!isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) {
+        return { tier: 5, name: 'upgradeGear', score: 42, need: 'ammo', needVal: 0, targetId: bId, ip, plan: 'gear_enter', projectId: 'gearUpgrade' };
+      }
+    }
+  }
+  return null;
+}
+function countUpgradeableFences(world, homeId) {
+  if (!world || !homeId) return 0;
+  let n = 0;
+  const { fences, gates } = computePerimeterLayout(world, homeId);
+  for (const pt of [...fences, ...gates]) for (const o of world.objectAt(pt.tx, pt.tz)) {
+    if (o.kind === 'fence_segment' && !o.props?.broken && o.props?.state !== 'broken') {
+      const m = String(o.props?.material || 'wood');
+      if (m === 'wood' || m === 'concrete') n += 1;
+    }
+  }
+  return n;
+}
 function makeAiFullHomeSec(world, hs, config) {
   if (!hs?.homeChosen) return hs;
   const fCfg = resolveFenceConfig(config); const counts = {};
@@ -208,6 +271,7 @@ export function evaluateProjects(body, world, state, config = null, opts = {}) {
   const pc = resolveProjectsConfig(config); const fc = opts.forecast || computeForecast(body, world, state, config);
   const nowSec = fc.nowSec; const curTile = body.getTile(world);
   const aiFullHome = isAiFullHomeGoal(state); // L3.20.14
+  const forAiMenu = Boolean(opts.forAiMenu || state?.projects?.planSource === 'ai');
   const homeSec = aiFullHome ? makeAiFullHomeSec(world, fc.homeSec, config) : fc.homeSec;
   const isBlk = opts.isBlacklisted || ((id) => isAvoided(state, id, nowSec));
   const vc = resolveValuesConfig(config); const gCfg = resolveGardenConfig(config);
@@ -228,8 +292,11 @@ export function evaluateProjects(body, world, state, config = null, opts = {}) {
   const totalBatches = Math.max(1, Math.ceil(Math.max(woodNeed, totalHomeWood) / pc.woodBatchTarget));
   const curBatch = Math.min(totalBatches, Math.floor(Math.max(0, totalHomeWood - woodNeed) / pc.woodBatchTarget) + 1);
   const hasUpgMat = homeSec.fenceBuilt > 0 && (body.hasItem('concrete', fCfg.upgradeCost) || body.hasItem('steel', fCfg.upgradeCost));
-  const cwDone = woodNeed <= 0 || woodCarried >= batchTarget; const secDone = homeSec.homeChosen && homeSec.safeRoomBarricaded && homeSec.fenceTargetMet && !hasUpgMat && !(aiFullHome && homeSec.upgradeLeft > 0);
-  const secWoodShort = !secDone && homeSec.homeChosen && woodNeed > 0 && woodCarried < Math.min(woodNeed, fCfg.woodPerSegment);
+  const fenceUpgLeft = (forAiMenu && homeSec.homeChosen && homeSec.fenceBuilt > 0) ? (aiFullHome ? homeSec.upgradeLeft : countUpgradeableFences(world, homeSec.homeId)) : 0;
+  const cwDone = woodNeed <= 0 || woodCarried >= batchTarget;
+  const secDone = homeSec.homeChosen && homeSec.safeRoomBarricaded && homeSec.fenceTargetMet && !hasUpgMat && !(aiFullHome && homeSec.upgradeLeft > 0) && !(forAiMenu && fenceUpgLeft > 0);
+  const secWoodShort = !secDone && !hasUpgMat && homeSec.homeChosen && woodNeed > 0 && woodCarried < Math.min(woodNeed, fCfg.woodPerSegment);
+  const emptyCarriedGun = forAiMenu && hasEmptyCarriedGun(body, config);
   const list = [
     {
       id: 'localWeapon', progress: () => weaponProg, done: armed, impossible: false, // L3.20.10: no houses-swept gate on localWeapon
@@ -300,12 +367,14 @@ export function evaluateProjects(body, world, state, config = null, opts = {}) {
       },
     },
     {
-      id: 'gearUpgrade', progress: () => clamp01(bestWeaponValue(body, config) / 9), done: upgGap < vc.upgradeGapMin,
-      needs: () => (upgGap >= vc.upgradeGapMin ? `weapon +${Math.round(upgGap)}` : 'maxed'),
+      id: 'gearUpgrade', progress: () => clamp01(bestWeaponValue(body, config) / 9), done: !emptyCarriedGun && upgGap < vc.upgradeGapMin,
+      needs: () => (emptyCarriedGun ? 'gun ammo' : (upgGap >= vc.upgradeGapMin ? `weapon +${Math.round(upgGap)}` : 'maxed')),
       label: () => `gearUpgrade(${Math.round(clamp01(bestWeaponValue(body, config) / 9) * 100)}%)`,
       nextStep: (ctx) => {
         const upg = findBestUpgradeTarget(body, world, curTile, config, isBlk, state, { isReachable, getTargetIp, indoorsBuildingId: ctx.indoorsBldgId, isGuarded });
-        return upg ? { tier: 5, name: 'upgradeGear', score: upg.score, need: 'upgrade', needVal: Math.round(upg.rawGap), targetId: upg.id, ip: upg.ip, plan: upg.plan, projectId: 'gearUpgrade' } : null;
+        if (upg) return { tier: 5, name: 'upgradeGear', score: upg.score, need: 'upgrade', needVal: Math.round(upg.rawGap), targetId: upg.id, ip: upg.ip, plan: upg.plan, projectId: 'gearUpgrade' };
+        if (hasEmptyCarriedGun(body, config)) return findAmmoForEmptyGunTarget(body, world, curTile, isBlk, state, config, ctx.indoorsBldgId);
+        return null;
       },
     },
     {

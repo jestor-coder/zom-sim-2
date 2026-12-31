@@ -73,7 +73,32 @@ export function createZombieManager(
   const defaultCount = Math.max(0, Math.floor(Number(zCfg.count ?? 6)));
   const minSpawnDistM = Math.max(0, Number(zCfg.minSpawnDistM ?? 40));
   const maxDt = Number(config?.time?.maxDt ?? 0.05);
+  const dayRealSeconds = Number(config?.time?.dayRealSeconds) || 240;
+  const gameSecPerRealSec = 86400 / dayRealSeconds;
   const waveCfg = resolveWavesConfig(config);
+
+  const countRoamingAlive = () => zombies.filter((e) => !e.body.dead && e.body.hp > 0 && !e.body.isGarrison).length;
+  function countLocalPressureAlive(survivors = []) {
+    const distM = waveCfg.localPressureDistM;
+    const distSq = distM * distM;
+    const anchors = [];
+    const basePt = findBaseTargetForWave(world);
+    if (basePt) anchors.push({ x: basePt.x, z: basePt.z });
+    if (Array.isArray(survivors)) {
+      for (const s of survivors) if (s && !s.dead && !s.escaped && s.hp > 0) anchors.push({ x: s.x, z: s.z });
+    }
+    if (!anchors.length) return countRoamingAlive();
+    let n = 0;
+    for (const e of zombies) {
+      const b = e.body;
+      if (b.dead || b.hp <= 0 || b.isGarrison) continue;
+      for (let i = 0; i < anchors.length; i += 1) {
+        const dx = b.x - anchors[i].x; const dz = b.z - anchors[i].z;
+        if (dx * dx + dz * dz <= distSq) { n += 1; break; }
+      }
+    }
+    return n;
+  }
 
   const isEnabled = Boolean(enabled) && defaultCount > 0;
   const cachedPerc = events ? createCachedPerception(world, config) : null;
@@ -198,7 +223,7 @@ export function createZombieManager(
         if (!chosen) break;
         const num = nextZombieNum++;
         const modelKey = ZOMBIE_MODEL_KEYS[(num - 1) % ZOMBIE_MODEL_KEYS.length];
-        const body = createZombieBody({ id: `zombie${num}`, modelKey, x: chosen.x, z: chosen.z, facing: zRng.next() * Math.PI * 2, config, wave: 0, spawnedAtSec: nowSec, spawnedStamp: stamp });
+        const body = createZombieBody({ id: `zombie${num}`, modelKey, x: chosen.x, z: chosen.z, facing: zRng.next() * Math.PI * 2, config, wave: 0, spawnedAtSec: nowSec, spawnedStamp: stamp, isGarrison: true, garrisonBounds: { tx: ab.tx, tz: ab.tz, w: ab.w, d: ab.d } });
         zombies.push({ body, brain: createZombieBrain() });
       }
     }
@@ -211,7 +236,7 @@ export function createZombieManager(
   function spawnWave(descriptor, survivors = []) {
     if (!isEnabled || !spawned || !descriptor || !(descriptor.size > 0)) return [];
     const kind = String(descriptor.kind || 'night');
-    const aliveBefore = zombies.filter((e) => !e.body.dead && e.body.hp > 0).length;
+    const aliveBefore = countRoamingAlive();
     const capPath = kind === 'horde' ? 'waves.hordes.maxAlive' : (kind === 'siege' ? 'waves.siege.maxAlive' : 'waves.maxAlive');
     const cap = Number.isFinite(descriptor.maxAlive) ? descriptor.maxAlive : Math.max(1, Math.round(Number(scaled(capPath, config) ?? waveCfg.maxAlive)));
     const room = Math.max(0, cap - aliveBefore);
@@ -256,8 +281,9 @@ export function createZombieManager(
     if (day <= lastWaveNight) return;
     const hour = Number.isFinite(t.hourFloat) ? t.hourFloat : Number(t.hour ?? 0);
     if (hour < waveCfg.spawnHour) return;
-    const alive = zombies.filter((e) => !e.body.dead && e.body.hp > 0).length;
-    const desc = planWave(day, hour, alive, config || waveCfg);
+    const roamingAlive = countRoamingAlive();
+    const localAlive = countLocalPressureAlive(survivors);
+    const desc = planWave(day, hour, roamingAlive, config || waveCfg, localAlive);
     lastWaveNight = day; // mark night checked so we never double-spawn in one night
     if (desc) spawnWave(desc, survivors);
   }
@@ -305,9 +331,15 @@ export function createZombieManager(
     if (!zombies.length) return;
     const perc = cachedPerc || world;
     const liveBodies = getZombies();
+    const stepGameSec = clampedDt * gameSecPerRealSec;
+    const baseTarget = findBaseTargetForWave(world);
+    const staleDriftSec = waveCfg.staleDriftHours * 3600;
     for (let s = 0; s < steps; s += 1) {
       for (const entry of zombies) {
-        entry.brain.tick(entry.body, world, clampedDt, { survivors, zombies: liveBodies, perc, rng: zRng, botLog, config });
+        entry.brain.tick(entry.body, world, clampedDt, {
+          survivors, zombies: liveBodies, perc, rng: zRng, botLog, config,
+          stepGameSec, baseTarget, localPressureDistM: waveCfg.localPressureDistM, staleDriftSec,
+        });
       }
     }
   }

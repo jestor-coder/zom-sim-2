@@ -19,7 +19,7 @@ const TRADE_ITEM_SET = new Set(ALLOWED_TRADE_ITEMS);
 const PROJECT_SET = new Set(PROJECT_IDS);
 const FEEL_SET = new Set(['calm', 'worried', 'angry', 'friendly']);
 const ANSWER_SET = new Set(['accept', 'refuse', 'none']);
-const PROPOSAL_KINDS = new Set(['give_antibiotics', 'raid', 'repair_base', 'prepare_horde']);
+const PROPOSAL_KINDS = new Set(['give_antibiotics', 'raid', 'repair_base', 'prepare_horde', 'discuss']);
 const URL_RE = /https?:\/\/\S+|www\.\S+/gi;
 const pad2 = (n) => String(Math.floor(Math.max(0, Number(n) || 0))).padStart(2, '0');
 
@@ -87,7 +87,7 @@ function summarizeNotableCarry(body) {
   return parts.length ? parts.join(', ') : 'none';
 }
 
-function buildSituationLines(speaker, other, world, clock, config) {
+function buildSituationLines(speaker, other, world, clock, config, { isRadio = false } = {}) {
   const t = clock?.getTime?.() || world?.getTime?.() || { day: 1, hour: 8, minute: 0, phase: 'day' };
   const fc = world ? computeForecast(speaker, world, { gameTimeSec: 0, visited: [] }, config) : { baseSafetyPct: 0 };
   const armed = hasUsableWeapon(speaker, config);
@@ -97,34 +97,45 @@ function buildSituationLines(speaker, other, world, clock, config) {
   const otherArmed = other ? (hasUsableWeapon(other, config) ? 'yes' : 'no') : 'unknown';
   const otherCarry = other ? summarizeNotableCarry(other) : 'none';
   const fmtWho = (b) => (b?.name && b.name !== b.id && !/^bot\s*\d+$/i.test(b.name) ? `${b.name} (${b.id})` : (b?.id || 'bot1'));
+  const otherLine = !other ? [] : (isRadio
+    ? [`OTHER (${fmtWho(other)}): on walkie-talkie radio (out of sight)`]
+    : [`OTHER (${fmtWho(other)}): HP ${Math.round(other.hp)}/${Math.round(other.maxHp ?? 100)}, armed=${otherArmed}${other.infected ? `, INFECTED ${Math.round(other.infectionProgress || 0)}%` : ''}, carries: ${otherCarry}`]);
   return [
     `TIME: Day ${t.day ?? 1} ${pad2(t.hour ?? 8)}:${pad2(t.minute ?? 0)} (${t.phase || 'day'}) | house safety ${fc.baseSafetyPct ?? 0}%`,
     `YOU (${fmtWho(speaker)}): HP ${Math.round(speaker.hp)}/${Math.round(speaker.maxHp ?? 100)}, ${hWord}, ${tWord}, ${eWord}, armed=${armed ? `yes(${speaker.heldItem})` : 'no'}${speaker.infected ? `, INFECTED ${Math.round(speaker.infectionProgress || 0)}% (${getInfectionHoursLeft(speaker, config)}h to turn!)` : ''}`,
     `YOUR BAG: ${summarizeNotableCarry(speaker)}`,
-    ...(other ? [`OTHER (${fmtWho(other)}): HP ${Math.round(other.hp)}/${Math.round(other.maxHp ?? 100)}, armed=${otherArmed}${other.infected ? `, INFECTED ${Math.round(other.infectionProgress || 0)}%` : ''}, carries: ${otherCarry}`] : []),
+    ...otherLine,
   ];
 }
 
 // === BUILD_CHAT_PROMPT (Task 3: small, factual, ONLY 1 memory line when history exists) ===
 export function buildChatPrompt({
   speaker, listener, world, clock, config = null, memoryLine = '',
-  turn = 1, incomingSay = '', incomingAsk = null, places = [],
+  turn = 1, incomingSay = '', incomingAsk = null, places = [], isRadio = false,
 }) {
-  const sit = buildSituationLines(speaker, listener, world, clock, config);
+  const sit = buildSituationLines(speaker, listener, world, clock, config, { isRadio });
   const placeSample = (Array.isArray(places) ? places : []).slice(0, 6).join(', ');
   const lines = [
     ...sit,
+    ...(isRadio ? ['CHANNEL: short-range radio check-in (cannot hand over items)'] : []),
     ...(memoryLine ? [`MEMORY: ${memoryLine}`] : []),
   ];
   const maxW = Math.max(6, Math.floor(Number(config?.social?.chatMaxWords ?? 12)));
   const closeW = Math.max(4, Math.floor(Number(config?.social?.chatCloseMaxWords ?? 6)));
   const otherLbl = listener?.name && !/^bot\s*\d+$/i.test(listener.name) ? listener.name : (listener?.id || 'partner');
   if (turn === 1) {
-    lines.push(
-      `ITEMS: ${ALLOWED_TRADE_ITEMS.join(', ')}`,
-      `PROJECTS: ${PROJECT_IDS.join(', ')}${placeSample ? ` | PLACES: ${placeSample}` : ''}`,
-      `Reply JSON only (1 ultra-short punchy spoken line, fewest words possible, max ${maxW} words): {"say":"<max ${maxW} words>","ask":null|{"type":"give","item":"<id>"}|{"type":"offer","item":"<id>"}|{"type":"plan","project":"<id>","place":"<id or null>","forWho":"me|you"},"feel":"calm|worried|angry|friendly"}`,
-    );
+    if (isRadio) {
+      lines.push(
+        `PROJECTS: ${PROJECT_IDS.join(', ')}${placeSample ? ` | PLACES: ${placeSample}` : ''}`,
+        `Reply JSON only (1 ultra-short punchy radio line, max ${maxW} words): {"say":"<max ${maxW} words>","ask":null|{"type":"plan","project":"<id>","place":"<id or null>","forWho":"me|you"},"feel":"calm|worried|angry|friendly"}`,
+      );
+    } else {
+      lines.push(
+        `ITEMS: ${ALLOWED_TRADE_ITEMS.join(', ')}`,
+        `PROJECTS: ${PROJECT_IDS.join(', ')}${placeSample ? ` | PLACES: ${placeSample}` : ''}`,
+        `Reply JSON only (1 ultra-short punchy spoken line, fewest words possible, max ${maxW} words): {"say":"<max ${maxW} words>","ask":null|{"type":"give","item":"<id>"}|{"type":"offer","item":"<id>"}|{"type":"plan","project":"<id>","place":"<id or null>","forWho":"me|you"},"feel":"calm|worried|angry|friendly"}`,
+      );
+    }
   } else if (turn === 2) {
     const askDesc = incomingAsk ? JSON.stringify(incomingAsk) : 'none';
     lines.push(
@@ -155,7 +166,7 @@ export function buildMeetingPrompt({
   const voteW = Math.max(4, Math.floor(Number(config?.social?.meetingVoteMaxWords ?? 8)));
   const propLbl = proposer?.name && !/^bot\s*\d+$/i.test(proposer.name) ? `${proposer.name} (${proposer.id})` : (proposer?.id || 'bot1');
   if (role === 'propose') {
-    lines.push(`Reply JSON only (1 short punchy spoken pitch, max ${maxW} words): {"say":"<max ${maxW} words>","proposal":{"kind":"give_antibiotics|raid|repair_base|prepare_horde","target":"<botId or place>"}}`);
+    lines.push(`Reply JSON only (1 short punchy spoken pitch, max ${maxW} words): {"say":"<max ${maxW} words>","proposal":{"kind":"give_antibiotics|raid|repair_base|prepare_horde|discuss","target":"<botId or place>"}}`);
   } else {
     lines.push(
       `PROPOSAL by ${propLbl}: ${JSON.stringify(proposal || {})}`,
@@ -178,7 +189,7 @@ function parseJsonObj(raw) {
   } catch { return null; }
 }
 
-export function validateChatTurn1(raw, { speaker, listener, places = [], maxWords = 12, apiKeys = '' } = {}) {
+export function validateChatTurn1(raw, { speaker, listener, places = [], maxWords = 12, apiKeys = '', isRadio = false } = {}) {
   const obj = parseJsonObj(raw);
   if (!obj) return { ok: false, reason: 'bad_json' };
   const say = cleanSpeech(obj.say, maxWords, apiKeys);
@@ -188,7 +199,9 @@ export function validateChatTurn1(raw, { speaker, listener, places = [], maxWord
   if (obj.ask !== null && obj.ask !== undefined) {
     if (typeof obj.ask !== 'object' || Array.isArray(obj.ask)) return { ok: false, reason: 'bad_ask' };
     const t = String(obj.ask.type || '');
-    if (t === 'give') {
+    if (isRadio && (t === 'give' || t === 'offer')) {
+      ask = null;
+    } else if (t === 'give') {
       const item = String(obj.ask.item || '');
       if (!TRADE_ITEM_SET.has(item)) return { ok: false, reason: `invalid_item:${item}` };
       if (listener && typeof listener.hasItem === 'function' && !listener.hasItem(item, 1)) return { ok: false, reason: `listener_lacks:${item}` };

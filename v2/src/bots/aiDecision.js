@@ -87,7 +87,36 @@ function pushBounded(arr, line, cap) {
   arr.push(clean);
   while (arr.length > cap) arr.shift();
 }
-export function recordAiEvent(state, stamp, text) { if (!state || !text) return; state.aiHistory ||= { recentEvents: [], recentDecisions: [], recentFailures: [] }; pushBounded(state.aiHistory.recentEvents, `${stamp ? `${stamp} ` : ''}${text}`, 8); }
+const RECENT_EVENT_MAX_AGE_HOURS = 60; // 2.5 game days (expires events older than 2-3 game days)
+function parseEventTimeHours(line) {
+  const m = String(line || '').match(/^D(\d+)(?:\s+(\d{1,2}):(\d{2}))?/);
+  if (!m) return null;
+  const d = Math.max(1, Number(m[1]));
+  const hr = m[2] !== undefined ? Number(m[2]) : 12;
+  const mn = m[3] !== undefined ? Number(m[3]) : 0;
+  return { day: d, hours: (d - 1) * 24 + hr + mn / 60, hasTime: m[2] !== undefined };
+}
+export function filterRecentEvents(events, curDay = 1, timeInfo = null, maxAgeHours = RECENT_EVENT_MAX_AGE_HOURS) {
+  if (!Array.isArray(events) || !events.length) return [];
+  const dNow = Math.max(1, Math.floor(Number(timeInfo?.day ?? curDay ?? 1)));
+  const hNow = Number.isFinite(timeInfo?.hourFloat) ? Number(timeInfo.hourFloat) : (Number(timeInfo?.hour ?? 8) + Number(timeInfo?.minute ?? 0) / 60);
+  const nowHours = (dNow - 1) * 24 + hNow;
+  return events.filter((line) => {
+    const parsed = parseEventTimeHours(line);
+    if (!parsed) return true;
+    if (parsed.hasTime && timeInfo) return (nowHours - parsed.hours) <= maxAgeHours;
+    return (dNow - parsed.day) <= 2;
+  });
+}
+export function recordAiEvent(state, stamp, text) {
+  if (!state || !text) return;
+  state.aiHistory ||= { recentEvents: [], recentDecisions: [], recentFailures: [] };
+  const parsedNow = parseEventTimeHours(stamp);
+  if (parsedNow) {
+    state.aiHistory.recentEvents = filterRecentEvents(state.aiHistory.recentEvents, parsedNow.day, { day: parsedNow.day, hourFloat: parsedNow.hours - (parsedNow.day - 1) * 24 });
+  }
+  pushBounded(state.aiHistory.recentEvents, `${stamp ? `${stamp} ` : ''}${text}`, 8);
+}
 export function recordAiDecision(state, stamp, text) { if (!state || !text) return; state.aiHistory ||= { recentEvents: [], recentDecisions: [], recentFailures: [] }; pushBounded(state.aiHistory.recentDecisions, `${stamp ? `${stamp} ` : ''}${text}`, 5); }
 export function recordAiFailure(state, stamp, text) { if (!state || !text) return; state.aiHistory ||= { recentEvents: [], recentDecisions: [], recentFailures: [] }; pushBounded(state.aiHistory.recentFailures, `${stamp ? `${stamp} ` : ''}${text}`, 5); }
 

@@ -538,6 +538,11 @@ export function runL3AiDecidesChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-185', 'L3: food/water spot lock keeps the same spot for the same need during a walk; another need or danger may interrupt', () => checkL3NeedSpotLock()));
   results.push(runCheck('WC-L3-186', 'L3: wood search skips treeless areas (playground, garden) and areas seen empty, and does not ping-pong inside them', () => checkL3EmptyTreeAreaMemory(options)));
   results.push(runCheck('WC-L3-180', 'L3: Download Log keeps every bot log line and AI call/event line from D1 past the old 1000/500 caps, with a Log coverage line', () => checkL3FullDownloadLog(options)));
+  results.push(runCheck('WC-L3-187', 'L3: army garrison zombies are a separate pool (excluded from wave/horde/siege caps & persisted)', () => checkL3ArmyGarrisonPool(options)));
+  results.push(runCheck('WC-L3-188', 'L3: local-pressure wave gate spawns waves when stragglers are far & stale wanderers drift at night', () => checkL3LocalWaveGateAndDrift(options)));
+  results.push(runCheck('WC-L3-189', 'L3: social reach (same-building chats, <=2 alive 2h night cooldown, radio >15m no item trade, D25/D29/post-death meetings)', () => checkL3SocialReach(options)));
+  results.push(runCheck('WC-L3-190', 'L3: nightly diaries carry team/world events, plan, weapon/ammo & countdowns; no quiet day label', () => checkL3DiaryWorldFacts(options)));
+  results.push(runCheck('WC-L3-191', 'L3: morning prompt expires old events, shows perception-only TEAM roster, D22-25 next siege & keeps gearUpgrade/secureHome pickable for AI', () => checkL3MorningPromptCurrentFacts(options)));
 }
 
 // === L3.20.14: MAIN GOAL, CHOICE MOMENTS, FULL HOUSE GOAL, PROMPT FACTS, FENCE LOOKS (WC-L3-171..175) ===
@@ -809,4 +814,206 @@ export function checkL3EmptyTreeAreaMemory(options = {}) {
   const treeless = picks.filter((p) => /^(playground|garden|hospital_parking|police_parking|church_lot|main_street|elm_street)@/.test(p)).length;
   const pass = treeless === 0 && picks[0] !== 'none' && Boolean(state.emptyTreeAreas?.playground) && Boolean(state.emptyTreeAreas?.garden);
   return { pass, details: 'picks=' + picks.join('>') + ' empty=' + Object.keys(state.emptyTreeAreas || {}).join(',') + ' treeless=' + treeless };
+}
+
+// === L3.20.28: LATE-GAME FIXES (IDEAS 1, 2, 3, 5, 6: WC-L3-187..191) ===
+import { planWave as planWave228, getNextSiegeInfo as getNextSiege228 } from '../zombies/waves.js';
+import { createZombieBrain as createZBrain228 } from '../zombies/zombieBrain.js';
+import { filterRecentEvents as filterEv228 } from '../bots/aiDecision.js';
+import { buildDaySummary as buildDiarySum228, buildDiaryPrompt as buildDiaryPrompt228, buildTemplateDiary as buildTplDiary228 } from '../ai/diaryAi.js';
+import { buildChatPrompt as buildChatP228, validateChatTurn1 as valChat1_228 } from '../ai/chatAi.js';
+import { markBuildingSwept as markSwept228 } from '../bots/lookAround.js';
+import { computePerimeterLayout as compPerim228 } from '../world/worldIndex.js';
+
+export function checkL3ArmyGarrisonPool(options = {}) {
+  const sb = makeL3Sandbox({ ...options, seed: 1337, wavesEnabled: true }, 0, true);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { bots, zombies, clock } = sb;
+  const sList = bots.spawn();
+  const zAll = zombies.spawn(sList);
+  const garr = zAll.filter((z) => z.isGarrison);
+  const roam = zAll.filter((z) => !z.isGarrison);
+  const countOk = garr.length === 5 && roam.length === 6;
+
+  // Kill all roaming zombies, keep all 5 garrison alive -> night 3 wave MUST still spawn 3
+  for (const z of roam) { z.hp = 0; z.dead = true; z.state = 'DEAD'; }
+  clock.setTime({ day: 3, hour: 20, minute: 0 });
+  zombies.update(0.05, sList);
+  const roamAfter = zombies.getZombies().filter((z) => !z.dead && !z.isGarrison).length;
+  const garrAfter = zombies.getZombies().filter((z) => !z.dead && z.isGarrison).length;
+
+  // Snapshot round-trip preserves isGarrison & older saves without the field default to false
+  const snap = zombies.getSnapshot();
+  const oldBody = { ...snap.zombies[0].body }; delete oldBody.isGarrison;
+  const legacyZ = createZombieBody({ id: 'z_old', config: sb.config });
+  legacyZ.restore(oldBody);
+  zombies.loadSnapshot(snap);
+  const snapGarr = zombies.getZombies().filter((z) => z.isGarrison).length;
+
+  const pass = countOk && roamAfter === 3 && garrAfter === 5 && snapGarr === 5 && legacyZ.isGarrison === false;
+  return { pass, details: `garr=${garr.length} roam=${roam.length} afterWave=${roamAfter} garrAlive=${garrAfter} snap=${snapGarr} legacyFalse=${!legacyZ.isGarrison}` };
+}
+
+export function checkL3LocalWaveGateAndDrift(options = {}) {
+  const sb = makeL3Sandbox({ ...options, seed: 1337, wavesEnabled: true }, 0, true);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { world, clock, config, rng } = sb;
+  const wCfg = { ...(config?.waves || {}), enabled: true };
+  // 5 global roaming alive, 1 local -> spawns normal wave; 12 global roaming -> capped at 0
+  const gateOk = planWave228(15, 20, 5, wCfg, 1)?.size === 5 && planWave228(15, 20, 5, wCfg, 3) === null && planWave228(15, 20, 12, wCfg, 0) === null;
+
+  // Dynamically pick a walkable distant tile >=60m from Maple House & verify stale wanderer drifts closer at night
+  const home = world.objectsWith(TAGS.HOME_BASE)[0];
+  const baseTile = home ? world.getEntranceTile(home) : { tx: 20, tz: 80 };
+  const basePos = world.tileToWorldCenter(baseTile.tx, baseTile.tz);
+  const { size } = world.getMapInfo();
+  let farTile = null;
+  for (let tz = 6; tz < size - 6 && !farTile; tz += 3) {
+    for (let tx = 6; tx < size - 6 && !farTile; tx += 3) {
+      if (!world.isWalkable(tx, tz, { mode: 'zombie' })) continue;
+      const p = world.tileToWorldCenter(tx, tz);
+      if (Math.hypot(p.x - basePos.x, p.z - basePos.z) >= 60 && world.findPath({ tx, tz }, baseTile, { mode: 'zombie' })) {
+        farTile = { tx, tz };
+      }
+    }
+  }
+  if (!farTile) return { pass: false, details: 'no distant walkable tile found' };
+  const farPos = world.tileToWorldCenter(farTile.tx, farTile.tz);
+  const zFar = createZombieBody({ id: 'z_drift', x: farPos.x, z: farPos.z, config, staleWanderGameSec: 25 * 3600 });
+  const zBr = createZBrain228();
+  clock.setTime({ day: 16, hour: 22, minute: 0 });
+  const d0 = Math.hypot(zFar.x - basePos.x, zFar.z - basePos.z);
+  for (let i = 0; i < 600; i += 1) {
+    zBr.tick(zFar, world, 0.05, { survivors: [], zombies: [zFar], perc: world, rng, config, stepGameSec: 18, baseTarget: { ...baseTile, x: basePos.x, z: basePos.z }, localPressureDistM: 48, staleDriftSec: 24 * 3600 });
+  }
+  const d1 = Math.hypot(zFar.x - basePos.x, zFar.z - basePos.z);
+  const driftedCloser = d1 < d0 - 1.5;
+
+  const pass = gateOk && driftedCloser;
+  return { pass, details: `gateOk=${gateOk} drift=${d0.toFixed(1)}->${d1.toFixed(1)}m` };
+}
+
+export function checkL3SocialReach(options = {}) {
+  const sb = makeL3Sandbox({ ...options, seed: 1337 }, 0, false);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { world, bots, clock, config } = sb;
+  const list = bots.spawn();
+  const social = bots.getSocialSystem();
+  const { talk, meeting, chatLock } = social.getSubsystems();
+  const home = world.objectsWith(TAGS.HOME_BASE)[0];
+  const fp = home.footprint;
+  const ts = world.getMapInfo().tileSizeM;
+
+  // 1. Same-building run-in chat >5m apart when awake & calm; rejected if sleeping
+  list[0].x = (fp.tx + 1.5) * ts; list[0].z = (fp.tz + 1.5) * ts;
+  list[1].x = (fp.tx + fp.w - 1.5) * ts; list[1].z = (fp.tz + fp.d - 1.5) * ts;
+  for (const b of list) { b.hp = 100; b.hunger = 90; b.thirst = 90; b.energy = 90; b.fear = 0; b.clearPath(); }
+  const sameBldgOk = talk.canStartRunIn(list[0], list[1], { world, bots: list, botManager: bots, zombies: [], gameTimeSec: 30000, day: 1 }).ok;
+  list[1].currentAction = { type: 'idle', resting: true };
+  const sleepBlk = talk.canStartRunIn(list[0], list[1], { world, bots: list, botManager: bots, zombies: [], gameTimeSec: 30000, day: 1 }).reason === 'sleeping';
+  list[1].currentAction = null;
+
+  // 2. Cooldown at 23:00: <=2 alive uses normal 2h (7200s), >2 alive uses 2.5x (18000s)
+  clock.setTime({ day: 2, hour: 23, minute: 0 });
+  talk.startRunInChat(list[0], list[1], { world, clock, botManager: bots, gameTimeSec: 100000, syncFinish: true });
+  const cd4Blocked = talk.canStartRunIn(list[0], list[1], { world, bots: list, botManager: bots, zombies: [], gameTimeSec: 108000, day: 2 }).reason === 'pair_cooldown';
+  list[2].dead = true; list[3].dead = true;
+  const cd2Normal = talk.canStartRunIn(list[0], list[1], { world, bots: list, botManager: bots, zombies: [], gameTimeSec: 108000, day: 2 }).ok;
+
+  // 3. Short-range radio check-in >15m apart: no chatLock, no item teleportation, prompt omits live bag
+  list[1].x = list[0].x + 30; list[1].z = list[0].z;
+  list[1].addItem('water_bottle', 2);
+  while (list[0].hasItem('water_bottle', 1)) list[0].removeItem('water_bottle', 1);
+  const rPrompt = buildChatP228({ speaker: list[0], listener: list[1], world, clock, config, turn: 1, isRadio: true });
+  const rValDropGive = valChat1_228('{"say":"Send water over radio.","ask":{"type":"give","item":"water_bottle"},"feel":"worried"}', { speaker: list[0], listener: list[1], isRadio: true });
+  const rRes = talk.startRadioChat(list[0], list[1], { world, clock, botManager: bots, gameTimeSec: 120000, syncFinish: true });
+  const radioOk = rRes.started && !chatLock.isLocked('bot1') && list[0].countItem('water_bottle') === 0 && rPrompt.includes('radio') && !rPrompt.includes('carries:') && rValDropGive.ok && rValDropGive.ask === null;
+
+  // 4. Late-game meetings: post-death gathering, Day 25 pre-siege, Day 29 eve of extraction
+  list[1].x = list[0].x + 2; list[1].z = list[0].z;
+  meeting.noteSurvivorDeath({ botId: 'bot3', name: 'Grok', cause: 'zombie1', day: 16 });
+  clock.setTime({ day: 17, hour: 10, minute: 0 });
+  meeting.pollMeetings({ bots: list, world, clock, botManager: bots, zombies: [], gameTimeSec: 150000 });
+  const deathMeetOk = meeting.getPendingDeathGatherings().length === 0;
+  talk.setActiveConversation(null); chatLock.releaseGroup(['bot1', 'bot2'], 'end', { bots: list, botManager: bots, world, gameTimeSec: 260000 });
+  clock.setTime({ day: 25, hour: 16, minute: 30 });
+  meeting.pollMeetings({ bots: list, world, clock, botManager: bots, zombies: [], gameTimeSec: 220000 });
+  talk.setActiveConversation(null); chatLock.releaseGroup(['bot1', 'bot2'], 'end', { bots: list, botManager: bots, world, gameTimeSec: 260000 });
+  clock.setTime({ day: 29, hour: 16, minute: 30 });
+  meeting.pollMeetings({ bots: list, world, clock, botManager: bots, zombies: [], gameTimeSec: 260000 });
+  talk.setActiveConversation(null); chatLock.releaseGroup(['bot1', 'bot2'], 'end', { bots: list, botManager: bots, world, gameTimeSec: 260000 });
+  const serM = meeting.serialize();
+  const milestonesOk = deathMeetOk && serM.preHordeDays.includes(25) && serM.preHordeDays.includes(29);
+
+  const pass = sameBldgOk && sleepBlk && cd4Blocked && cd2Normal && radioOk && milestonesOk;
+  return { pass, details: `sameBldg=${sameBldgOk} sleepBlk=${sleepBlk} cd=${cd4Blocked}/${cd2Normal} radio=${radioOk} meets=${milestonesOk}` };
+}
+
+export function checkL3DiaryWorldFacts(options = {}) {
+  const sb = makeL3Sandbox({ ...options, seed: 1337 }, 0, false);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { bots, clock, config } = sb;
+  const list = bots.spawn();
+  const bot = list[0];
+  bot.addItem('pistol', 1); bot.addItem('pistol_ammo', 9); equipBest(bot, config);
+  const social = bots.getSocialSystem();
+  clock.setTime({ day: 16, hour: 18, minute: 0 });
+  // Base breach with only 1 survivor alive still records world event
+  list[1].dead = true; list[2].dead = true; list[3].dead = true;
+  social.onBaseBreached({ kind: 'door', id: 'door_maple_house' }, list, 1400000);
+  social.onWaveStarted(list, 1400000, { kind: 'horde', night: 16, count: 8 });
+  social.onRadioBroadcast({ day: 16, text: 'Military Armory northeast holds 4 rifles', time: { day: 16, hour: 6, minute: 0 } });
+  const wevs = social.getWorldEventsForDay(16);
+  const sum = buildDiarySum228(bot, { day: 16, worldEvents: wevs, planSummary: 'secureHome', weaponSummary: 'pistol (pistol:9)', config });
+  const dp = buildDiaryPrompt228(bot, sum, { validPlaces: ['maple_house'] });
+  const tpl = buildTplDiary228(bot, sum);
+  const hasFacts = dp.includes('base breached') && dp.includes('horde night 16') && dp.includes('radio:') && dp.includes('plan=secureHome') && dp.includes('pistol:9') && dp.includes('siege nights 26-29 in 10d') && dp.includes('Day 30 helicopter in 14d');
+  const noQuiet = !/quiet day/i.test(dp) && !/quiet day/i.test(tpl.diary) && dp.includes('no fights or trades today') && tpl.diary.includes('No fights or trades today.');
+  const pass = hasFacts && noQuiet;
+  return { pass, details: pass ? 'diary prompt has breach(1 alive)/horde/radio/plan/ammo/countdowns; quiet day replaced' : `facts=${hasFacts} noQuiet=${noQuiet} tpl=${tpl.diary}` };
+}
+
+export function checkL3MorningPromptCurrentFacts(options = {}) {
+  const sb = makeL3Sandbox({ ...options, seed: 1337 }, 0, false);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { world, bots, clock, config } = sb;
+  const list = bots.spawn();
+  const bot = list[0];
+  // 1. RECENT EVENTS expire older than 2-3 days + sweep milestone recorded
+  const evList = ['D1 08:00 bitten by zombie1', 'D4 10:00 swept grocery', 'D5 05:00 base breached (door)'];
+  const kept = filterEv228(evList, 5, { day: 5, hour: 6, minute: 0 });
+  const expiryOk = kept.length === 2 && !kept.some((e) => e.startsWith('D1 '));
+  const stSw = { sweptBuildings: {}, aiHistory: { recentEvents: [], recentDecisions: [], recentFailures: [] } };
+  markSwept228(bot, stSw, 'grocery', 4 * 86400 + 10 * 3600);
+  const sweepLogged = stSw.aiHistory.recentEvents.some((e) => e.includes('swept grocery'));
+
+  // 2. TEAM line uses perception/radio memory ONLY (never leaks hidden live position)
+  list[1].x = 120; list[1].z = 120; // moved secretly across town
+  list[2].dead = true; list[2].deathDay = 21;
+  bot.memory.clear();
+  bot.memory.noteTeammate('bot2', { name: 'bot2', dead: false, place: 'grocery', weapon: 'pistol', day: 21, via: 'radio' });
+  bot.memory.noteTeammate('bot3', { name: 'bot3', dead: true, deathDay: 21, place: 'police_station', via: 'seen' });
+  clock.setTime({ day: 22, hour: 6, minute: 15 });
+  const pD22 = buildProjectPlanPrompt({ body: bot, world, clock, brainState: { gameTimeSec: 21 * 86400 + 6 * 3600, visited: [], aiHistory: { recentEvents: evList, recentDecisions: [], recentFailures: [] } }, config, bots: list }, null);
+  const teamOk = pD22.includes('TEAM (alive 3/4):') && pD22.includes('bot2@grocery(pistol,D21)') && pD22.includes('bot3:dead D21') && pD22.includes('bot4:unseen');
+  const siegeCdOk = pD22.includes('next siege: night 26 (in 4 days), size 4') && getNextSiege228(22, config)?.inDays === 4 && getNextSiege228(12, config) === null;
+  const lenAndNeutralOk = pD22.length < 1900 && !BANNED_PROMPT_RE.test(pD22) && !FORBIDDEN_PROMPT_RE.test(pD22) && pD22.includes('<=2 nearby');
+
+  // 3. gearUpgrade pickable when carried gun has 0 ammo; secureHome pickable while wood fences can upgrade (AI menu only; fallback unchanged)
+  bot.addItem('shotgun', 1); bot.addItem('shotgun_ammo', 6); bot.addItem('pistol', 1);
+  const home = world.objectsWith(TAGS.HOME_BASE)[0];
+  const entT = world.getEntranceTile(home);
+  if (entT) { const ep = world.tileToWorldCenter(entT.tx, entT.tz); bot.x = ep.x; bot.z = ep.z; }
+  bot.memory.seed({ id: home.id, kind: 'building', x: home.x, z: home.z, state: 'unvisited' });
+  for (const wid of (home.props?.windowIds || [])) world.barricade(wid, { silent: true });
+  const lay = compPerim228(world, home.id);
+  for (const pt of lay.fences) if (world.isWalkable(pt.tx, pt.tz)) world.addFenceSegment({ tx: pt.tx, tz: pt.tz, facing: pt.facing, material: 'wood', hp: 150, buildingId: home.id, isGate: false }, { silent: true });
+  for (const pt of lay.gates) if (world.isWalkable(pt.tx, pt.tz)) world.addFenceSegment({ tx: pt.tx, tz: pt.tz, facing: pt.facing, material: 'wood', hp: 150, buildingId: home.id, isGate: true }, { silent: true });
+  const evFb = evaluateProjects(bot, world, { gameTimeSec: 0, visited: [] }, config);
+  const evAi = evaluateProjects(bot, world, { gameTimeSec: 0, visited: [] }, config, { checkFeasibility: true, forAiMenu: true });
+  const menuOk = evFb.byId.get('secureHome').done === true && evAi.byId.get('secureHome').done === false && !evAi.byId.get('secureHome').impossible &&
+    evFb.byId.get('gearUpgrade').done === true && evAi.byId.get('gearUpgrade').done === false && !evAi.byId.get('gearUpgrade').impossible;
+
+  const pass = expiryOk && sweepLogged && teamOk && siegeCdOk && lenAndNeutralOk && menuOk;
+  return { pass, details: pass ? `expiry+sweep OK, TEAM perception-only OK, D22 next siege OK, len=${pD22.length}<1900, AI menu gearUpgrade/secureHome OK (fb frozen)` : `exp=${expiryOk} sw=${sweepLogged} team=${teamOk} siege=${siegeCdOk} len=${pD22.length}/${lenAndNeutralOk} menu=${menuOk}` };
 }

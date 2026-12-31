@@ -4,6 +4,8 @@
 // Zero Three.js, zero DOM, zero window.
 
 import { PROJECT_IDS } from '../bots/projects.js';
+import { resolveWavesConfig } from '../zombies/waves.js';
+import { resolveEndgameConfig } from '../endgame/helicopter.js';
 import { cleanSpeech, stripJsonFence } from './chatAi.js';
 
 const PROJECT_SET = new Set(PROJECT_IDS);
@@ -15,10 +17,23 @@ function plainState(val, low, ok) {
   return ok;
 }
 
+function buildDiaryCountdown(day, config = null) {
+  const d = Math.max(1, Math.floor(Number(day) || 1));
+  const wCfg = resolveWavesConfig(config);
+  const eCfg = resolveEndgameConfig(config);
+  const parts = [];
+  if (d < wCfg.siege.firstNight) parts.push(`siege nights ${wCfg.siege.firstNight}-${wCfg.siege.lastNight} in ${wCfg.siege.firstNight - d}d`);
+  else if (d <= wCfg.siege.lastNight) parts.push(`siege active (nights ${wCfg.siege.firstNight}-${wCfg.siege.lastNight})`);
+  const toHeli = Math.max(0, eCfg.day - d);
+  parts.push(toHeli > 0 ? `Day ${eCfg.day} helicopter in ${toHeli}d` : `Day ${eCfg.day} helicopter 06:00-08:00`);
+  return parts.join('; ');
+}
+
 // === BUILD_DAY_SUMMARY (~100-150 tokens, code-written) ===
 export function buildDaySummary(bot, {
   day = 1, memoryBook = null, promises = null, drama = null,
   killsToday = 0, bittenToday = false, projectsDone = [], bots = [],
+  worldEvents = [], planSummary = '', weaponSummary = '', config = null,
 } = {}) {
   const nmOf = (id) => { const f = Array.isArray(bots) ? bots.find((x) => x && x.id === id) : null; return (f?.name && !/^bot\s*\d+$/i.test(f.name)) ? f.name : id; };
   const topDrama = drama ? drama.getTopEventsForBotDay(bot.id, day, 3) : [];
@@ -59,6 +74,10 @@ export function buildDaySummary(bot, {
     energyWord: plainState(bot.energy, 'tired', 'rested'),
     promises: promStr || 'none',
     projectsDone: Array.isArray(projectsDone) ? projectsDone : [],
+    worldEvents: Array.isArray(worldEvents) ? worldEvents.slice(-5).map(String) : [],
+    planSummary: String(planSummary || ''),
+    weaponSummary: String(weaponSummary || ''),
+    countdown: buildDiaryCountdown(day, config),
     killsToday,
     bittenToday,
   };
@@ -66,9 +85,16 @@ export function buildDaySummary(bot, {
 
 export function buildDiaryPrompt(bot, summary, { validPlaces = [] } = {}) {
   const placesShort = (Array.isArray(validPlaces) ? validPlaces : []).slice(0, 8).join(', ');
+  const worldEvs = Array.isArray(summary.worldEvents) ? summary.worldEvents.filter(Boolean) : [];
+  const todayParts = [];
+  if (summary.planSummary) todayParts.push(`plan=${summary.planSummary}`);
+  if (summary.weaponSummary) todayParts.push(`weapon=${summary.weaponSummary}`);
   const lines = [
     `DAY ${summary.day} DIARY (${bot.name && !/^bot\s*\d+$/i.test(bot.name) ? `${bot.name} / ${bot.id}` : bot.id})`,
-    `EVENTS: ${summary.events.length ? summary.events.join('; ') : 'quiet day'}`,
+    `EVENTS: ${summary.events.length ? summary.events.join('; ') : 'no fights or trades today'}`,
+    ...(worldEvs.length ? [`TEAM/WORLD: ${worldEvs.join('; ')}`] : []),
+    ...(todayParts.length ? [`ACTIVITY: ${todayParts.join('; ')}`] : []),
+    ...(summary.countdown ? [`SCHEDULE: ${summary.countdown}`] : []),
     `TRUST CHANGES: ${summary.trustDeltas.length ? summary.trustDeltas.join(', ') : 'none'}`,
     `CONDITION: HP ${summary.hp}/${summary.maxHp}, ${summary.hungerWord}, ${summary.thirstWord}, ${summary.energyWord}`,
     `PROMISES: ${summary.promises} | DONE: ${summary.projectsDone.length ? summary.projectsDone.join(', ') : 'none'}`,
@@ -106,7 +132,7 @@ export function buildTemplateDiary(bot, summary) {
   const parts = [];
   if (summary.bittenToday) parts.push('Took a bad bite today and barely held on.');
   else if (summary.killsToday > 0) parts.push(`Put down ${summary.killsToday} walker${summary.killsToday > 1 ? 's' : ''} today.`);
-  else parts.push('Quiet day out there.');
+  else parts.push('No fights or trades today.');
 
   const badEv = summary.trustChangesRaw?.find((e) => e.weight < 0);
   const goodEv = summary.trustChangesRaw?.find((e) => e.weight > 0);

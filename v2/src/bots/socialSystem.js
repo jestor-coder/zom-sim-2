@@ -14,6 +14,8 @@ import { createChatResume } from './chatResume.js';
 import { createMeetingSystem } from './meeting.js';
 import { createDiarySystem } from './diary.js';
 import { redact } from '../ai/aiStats.js';
+import { formatClockStamp } from './botLog.js';
+import { resolveShortPlaceForPoint } from './memory.js';
 import { registerInfectionHooks } from './infection.js';
 
 export function createSocialSystem({
@@ -41,6 +43,7 @@ export function createSocialSystem({
   const killsTodayByBot = new Map();
   const bittenTodayByBot = new Map();
   const reportedDead = new Set();
+  const worldEventsByDay = new Map(); // day -> string[] (team-wide & world facts for diaries)
   let trackDay = 0;
 
   const bubbleListeners = new Set();
@@ -66,12 +69,74 @@ export function createSocialSystem({
   drama.setOnMoment((rec) => { if (rec && rec.score >= cfg.spotlightMinScore) emitSpotlight(rec); });
   function recordDramaAndEmit(rec) { return rec; }
 
+  function recordWorldEvent(day, fact) {
+    const clean = String(fact || '').trim();
+    if (!clean) return;
+    const d = Math.max(1, Math.floor(Number(day) || 1));
+    if (!worldEventsByDay.has(d)) worldEventsByDay.set(d, []);
+    const arr = worldEventsByDay.get(d);
+    if (!arr.includes(clean)) {
+      arr.push(clean);
+      if (arr.length > 10) arr.shift();
+    }
+    for (const k of [...worldEventsByDay.keys()]) if (d - k > 3) worldEventsByDay.delete(k);
+  }
+  const getWorldEventsForDay = (day) => [...(worldEventsByDay.get(Math.max(1, Math.floor(Number(day) || 1))) || [])];
+
+  function recordAiMilestone(bots, timeInfo, text, filterFn = null) {
+    if (!text || !linkedBotManager) return;
+    const stamp = formatClockStamp(timeInfo);
+    const list = Array.isArray(bots) ? bots : (linkedBotManager.getBots?.() || []);
+    for (const b of list) {
+      if (!b || b.dead || b.escaped) continue;
+      if (filterFn && !filterFn(b)) continue;
+      linkedBotManager.getBotBrain?.(b.id)?.recordAiEvent?.(stamp, text);
+    }
+  }
+
+  function shareTeammateKnowledge(a, b, { gameTimeSec = 0, day = 1, via = 'chat' } = {}) {
+    if (!a || !b || a.id === b.id) return;
+    const placeA = resolveShortPlaceForPoint(world, a.x, a.z);
+    const placeB = resolveShortPlaceForPoint(world, b.x, b.z);
+    a.memory?.noteTeammate?.(b.id, { name: b.name, dead: Boolean(b.dead), x: b.x, z: b.z, place: placeB, weapon: b.heldItem || 'none', seenAt: gameTimeSec, day, via });
+    b.memory?.noteTeammate?.(a.id, { name: a.name, dead: Boolean(a.dead), x: a.x, z: a.z, place: placeA, weapon: a.heldItem || 'none', seenAt: gameTimeSec, day, via });
+    // Propagate confirmed deaths between teammates who talk/radio/meet
+    const aKnown = a.memory?.getTeammates?.() || [];
+    const bKnown = b.memory?.getTeammates?.() || [];
+    for (const t of aKnown) if (t.dead && t.id !== b.id) b.memory?.noteTeammate?.(t.id, { name: t.name, dead: true, deathDay: t.deathDay, place: t.place, seenAt: gameTimeSec, day, via });
+    for (const t of bKnown) if (t.dead && t.id !== a.id) a.memory?.noteTeammate?.(t.id, { name: t.name, dead: true, deathDay: t.deathDay, place: t.place, seenAt: gameTimeSec, day, via });
+  }
+
+  function confirmNearbyDeathMemory(deadBot, bots, { day = 1, gameTimeSec = 0 } = {}) {
+    if (!deadBot) return;
+    const place = resolveShortPlaceForPoint(world, deadBot.x, deadBot.z);
+    for (const o of (Array.isArray(bots) ? bots : [])) {
+      if (!o || o.dead || o.escaped || o.id === deadBot.id) continue;
+      if (Math.hypot(o.x - deadBot.x, o.z - deadBot.z) <= 30) {
+        o.memory?.noteTeammate?.(deadBot.id, { name: deadBot.name || deadBot.id, dead: true, deathDay: deadBot.deathDay || day, x: deadBot.x, z: deadBot.z, place, seenAt: gameTimeSec, day, via: 'seen' });
+      }
+    }
+  }
+
+  function onRadioBroadcast(ev) {
+    if (!ev) return;
+    const t = ev.time || curTimeInfo();
+    const day = Math.max(1, Math.floor(Number(t?.day ?? ev.day ?? 1)));
+    const rawTxt = String(ev.text || ev || '').trim();
+    if (!rawTxt) return;
+    const shortTxt = rawTxt.length > 88 ? `${rawTxt.slice(0, 85)}...` : rawTxt;
+    recordWorldEvent(day, `radio: ${shortTxt}`);
+    recordAiMilestone(linkedBotManager?.getBots?.() || [], t, `radio: ${shortTxt.slice(0, 65)}`);
+  }
+  if (events && typeof events.on === 'function') events.on('endgame:radio', onRadioBroadcast);
+
   // === EVENT HOOKS (called from combat, zombieVerbs, world:changed, wave:spawned) ===
   function onZombieKilled(killerBody, zombie, bots = [], gameTimeSec = 0) {
     const timeInfo = curTimeInfo();
     const day = Math.max(1, Math.floor(Number(timeInfo.day ?? 1)));
     resetDailyCountersIfNeeded(day);
     killsTodayByBot.set(killerBody.id, (killsTodayByBot.get(killerBody.id) || 0) + 1);
+    linkedBotManager?.getBotBrain?.(killerBody.id)?.recordAiEvent?.(formatClockStamp(timeInfo), `killed zombie (${killerBody.heldItem || 'melee'})`);
     shouts.tryShout(killerBody.id, 'killed_zombie', {
       gameTimeSec, timeInfo, rng,
       onChatLine: (r) => talk.addChatLine(r), onBubble: emitBubble,
@@ -88,9 +153,33 @@ export function createSocialSystem({
 
   registerInfectionHooks(world, {
     events,
-    onInfected: (ev) => { const t = ev?.time || curTimeInfo(), gs = linkedBotManager?.getElapsedGameSec?.() || 0; shouts.tryShout(ev.botId, 'infected', { gameTimeSec: gs, timeInfo: t, rng, onChatLine: (r) => talk.addChatLine(r), onBubble: emitBubble }); recordDramaAndEmit(drama.recordMoment({ day: t.day || 1, gameTimeSec: gs, timeInfo: t, kind: 'infected', score: 7, botIds: [ev.botId], fact: `${ev.bot?.name || ev.botId} got infected — needs antibiotics` })); },
-    onCured: (ev) => { const t = ev?.time || curTimeInfo(), gs = linkedBotManager?.getElapsedGameSec?.() || 0; shouts.tryShout(ev.botId, 'cured', { gameTimeSec: gs, timeInfo: t, rng, onChatLine: (r) => talk.addChatLine(r), onBubble: emitBubble }); },
-    onTurned: (ev) => { const t = ev?.time || curTimeInfo(), gs = linkedBotManager?.getElapsedGameSec?.() || 0; reportedDead.add(ev.botId); recordDramaAndEmit(drama.recordMoment({ day: t.day || 1, gameTimeSec: gs, timeInfo: t, kind: 'death', score: 10, botIds: [ev.botId], fact: `${ev.bot?.name || ev.botId} turned into a zombie` })); },
+    onInfected: (ev) => {
+      const t = ev?.time || curTimeInfo(), gs = linkedBotManager?.getElapsedGameSec?.() || 0, d = Math.max(1, Math.floor(Number(t?.day ?? 1)));
+      const allB = linkedBotManager?.getBots?.() || []; const aliveN = allB.filter((x) => x && !x.dead).length;
+      const nm = ev.bot?.name || ev.botId;
+      recordWorldEvent(d, `${nm} infected (alive ${aliveN}/${allB.length || 4})`);
+      shouts.tryShout(ev.botId, 'infected', { gameTimeSec: gs, timeInfo: t, rng, onChatLine: (r) => talk.addChatLine(r), onBubble: emitBubble });
+      recordDramaAndEmit(drama.recordMoment({ day: d, gameTimeSec: gs, timeInfo: t, kind: 'infected', score: 7, botIds: [ev.botId], fact: `${nm} got infected — needs antibiotics` }));
+    },
+    onCured: (ev) => {
+      const t = ev?.time || curTimeInfo(), gs = linkedBotManager?.getElapsedGameSec?.() || 0, d = Math.max(1, Math.floor(Number(t?.day ?? 1)));
+      const nm = ev.bot?.name || ev.botId;
+      recordWorldEvent(d, `${nm} cured of infection`);
+      linkedBotManager?.getBotBrain?.(ev.botId)?.recordAiEvent?.(formatClockStamp(t), 'cured of infection');
+      recordAiMilestone(linkedBotManager?.getBots?.() || [], t, `${nm} cured`, (b) => b.id !== ev.botId);
+      shouts.tryShout(ev.botId, 'cured', { gameTimeSec: gs, timeInfo: t, rng, onChatLine: (r) => talk.addChatLine(r), onBubble: emitBubble });
+    },
+    onTurned: (ev) => {
+      const t = ev?.time || curTimeInfo(), gs = linkedBotManager?.getElapsedGameSec?.() || 0, d = Math.max(1, Math.floor(Number(t?.day ?? 1)));
+      reportedDead.add(ev.botId);
+      const allB = linkedBotManager?.getBots?.() || []; const aliveN = allB.filter((x) => x && !x.dead).length;
+      const nm = ev.bot?.name || ev.botId;
+      recordWorldEvent(d, `${nm} turned into a zombie (alive ${aliveN}/${allB.length || 4})`);
+      meeting.noteSurvivorDeath({ botId: ev.botId, name: nm, cause: 'turned', day: d });
+      recordAiMilestone(allB, t, `${nm} turned`, (b) => b.id !== ev.botId);
+      confirmNearbyDeathMemory(ev.bot, allB, { day: d, gameTimeSec: gs });
+      recordDramaAndEmit(drama.recordMoment({ day: d, gameTimeSec: gs, timeInfo: t, kind: 'death', score: 10, botIds: [ev.botId], fact: `${nm} turned into a zombie` }));
+    },
   });
 
   function onBotBitten(victimBody, zombie, bots = [], gameTimeSec = 0) {
@@ -113,8 +202,14 @@ export function createSocialSystem({
     recordDramaAndEmit(drama.noteFightEvent(victimBody.id, { day, gameTimeSec, timeInfo, desc: 'getting mauled' }));
   }
 
-  function onWaveStarted(bots = [], gameTimeSec = 0) {
+  function onWaveStarted(bots = [], gameTimeSec = 0, waveEv = null) {
     const timeInfo = curTimeInfo();
+    const day = Math.max(1, Math.floor(Number(waveEv?.night ?? timeInfo?.day ?? 1)));
+    const kind = String(waveEv?.kind || 'night');
+    const cnt = Number(waveEv?.count || 0);
+    if (kind === 'horde') recordWorldEvent(day, `horde night ${day}${cnt ? ` (${cnt} zombies)` : ''}`);
+    else if (kind === 'siege') recordWorldEvent(day, `siege night ${day}${cnt ? ` (${cnt} zombies)` : ''}`);
+    else if (cnt > 0) recordWorldEvent(day, `night ${day} wave (${cnt} zombies)`);
     const firstAlive = bots.find((b) => b && !b.dead);
     if (firstAlive) {
       shouts.tryShout(firstAlive.id, 'wave_starting', {
@@ -126,6 +221,10 @@ export function createSocialSystem({
 
   function onBaseBreached(ev, bots = [], gameTimeSec = 0) {
     const timeInfo = curTimeInfo();
+    const day = Math.max(1, Math.floor(Number(timeInfo?.day ?? 1)));
+    const breachFact = `base breached (${ev?.kind || 'barricade'})`;
+    recordWorldEvent(day, breachFact);
+    recordAiMilestone(bots, timeInfo, breachFact);
     const alive = bots.filter((b) => b && !b.dead);
     if (alive.length < 2) return;
     meeting.startMeeting(
@@ -149,13 +248,20 @@ export function createSocialSystem({
     if (wasConvActive && !talk.isConversationActive()) lastConvEndedSec = gameTimeSec;
     if (chatResume.isWalking()) chatResume.tickWalking(gameTimeSec, bots, liveSocialCtx);
 
-    // Detect bot deaths for Drama score 10
+    // Detect bot deaths for Drama score 10, world diary events, AI milestones & post-death meeting
     for (const b of bots) {
       if (b && b.dead && !reportedDead.has(b.id)) {
         reportedDead.add(b.id);
+        const nm = b.name || b.id;
+        const cause = b.deathCause || 'unknown';
+        const aliveN = bots.filter((x) => x && !x.dead).length;
+        recordWorldEvent(day, `${nm} died (${cause}) (alive ${aliveN}/${bots.length})`);
+        if (b.deathCause || (gameTimeSec - spawnGameSec) >= 60) meeting.noteSurvivorDeath({ botId: b.id, name: nm, cause, day });
+        recordAiMilestone(bots, timeInfo, `${nm} died (${cause})`, (o) => o.id !== b.id);
+        confirmNearbyDeathMemory(b, bots, { day, gameTimeSec });
         recordDramaAndEmit(drama.recordMoment({
           day, gameTimeSec, timeInfo, kind: 'death', botIds: [b.id],
-          fact: `${b.id} died (${b.deathCause || 'unknown'})`,
+          fact: `${b.id} died (${cause})`,
         }));
       }
     }
@@ -175,7 +281,8 @@ export function createSocialSystem({
     });
 
     // 3. Nightly diary (21:00 or sleep)
-    const diaryCtx = { world, clock, botManager: linkedBotManager, aiController: linkedAi, gameTimeSec };
+    const todayWorldEvents = getWorldEventsForDay(day);
+    const diaryCtx = { world, clock, botManager: linkedBotManager, aiController: linkedAi, gameTimeSec, worldEvents: todayWorldEvents };
     for (const b of bots) {
       if (!b || b.dead) continue;
       diary.pollNightlyDiaries([b], {
@@ -185,11 +292,19 @@ export function createSocialSystem({
       });
     }
 
-    // 4. Meetings (postponed retries, hurt+antibiotics, pre-horde)
+    // 4. Meetings (postponed retries, hurt+antibiotics, post-death, pre-horde, pre-siege D25, eve D29)
     const socialCtx = {
       bots, zombies, world, clock, botManager: linkedBotManager,
       aiController: linkedAi, decisionLog: linkedDecisionLog, rng, gameTimeSec,
       onBubble: emitBubble,
+      onExchange: (a, b, info) => shareTeammateKnowledge(a, b, { gameTimeSec: info?.gameTimeSec ?? gameTimeSec, day: info?.day ?? day, via: info?.isRadio ? 'radio' : 'chat' }),
+      onMeetingAttendees: (atts, info) => {
+        for (let i = 0; i < atts.length; i += 1) {
+          for (let j = i + 1; j < atts.length; j += 1) {
+            shareTeammateKnowledge(atts[i], atts[j], { gameTimeSec: info?.gameTimeSec ?? gameTimeSec, day: info?.day ?? day, via: 'meeting' });
+          }
+        }
+      },
       onRaidProposal: ({ proposerId, placeId }) => {
         meeting.startMeeting({ eventKind: 'raid', proposerId, target: placeId, fact: `Raid proposal for ${placeId}` }, socialCtx);
       },
@@ -199,15 +314,26 @@ export function createSocialSystem({
     // 4b. Resume interrupted chat/meeting when possible (once per game minute; never same tick a chat ended)
     if ((gameTimeSec - lastConvEndedSec) >= 60) chatResume.poll(gameTimeSec, bots, socialCtx);
 
-    // 5. Run-in chats (wait 3 game min after spawn so bots fan out cleanly first)
+    // 5. Run-in chats (in-person <=5m or same building) & short-range radio check-ins (>15m, 1-2/day)
     if (!talk.isConversationActive() && !chatResume.isWalking() && (gameTimeSec - spawnGameSec) >= 180 && (gameTimeSec - lastConvEndedSec) >= 60) {
-      const alive = bots.filter((b) => b && !b.dead);
+      const alive = bots.filter((b) => b && !b.dead && !b.escaped);
       for (let i = 0; i < alive.length && !talk.isConversationActive(); i += 1) {
         for (let j = i + 1; j < alive.length && !talk.isConversationActive(); j += 1) {
           const chk = talk.canStartRunIn(alive[i], alive[j], { world, bots: alive, botManager: linkedBotManager, zombies, gameTimeSec, day });
           if (chk.ok) {
             talk.startRunInChat(alive[i], alive[j], { ...socialCtx, onChatStarted: (ids) => chatResume.clearForParticipants(ids) });
             break;
+          }
+        }
+      }
+      if (!talk.isConversationActive()) {
+        for (let i = 0; i < alive.length && !talk.isConversationActive(); i += 1) {
+          for (let j = i + 1; j < alive.length && !talk.isConversationActive(); j += 1) {
+            const rChk = talk.canStartRadioChat(alive[i], alive[j], { world, bots: alive, botManager: linkedBotManager, zombies, gameTimeSec, day });
+            if (rChk.ok) {
+              talk.startRadioChat(alive[i], alive[j], socialCtx);
+              break;
+            }
           }
         }
       }
@@ -239,6 +365,7 @@ export function createSocialSystem({
   function serialize() {
     return {
       spawnGameSec, lastPollMin, trackDay, reportedDead: [...reportedDead],
+      worldEventsByDay: Object.fromEntries([...worldEventsByDay.entries()].map(([k, v]) => [String(k), [...v]])),
       memoryBook: memoryBook.serialize(),
       promises: promises.serialize(),
       talk: talk.serialize(),
@@ -257,6 +384,10 @@ export function createSocialSystem({
     lastPollMin = Number.isFinite(data.lastPollMin) ? Number(data.lastPollMin) : -1;
     trackDay = Number.isFinite(data.trackDay) ? Number(data.trackDay) : 0;
     reportedDead.clear(); if (Array.isArray(data.reportedDead)) for (const id of data.reportedDead) if (id) reportedDead.add(String(id));
+    worldEventsByDay.clear();
+    if (data.worldEventsByDay && typeof data.worldEventsByDay === 'object') {
+      for (const [k, v] of Object.entries(data.worldEventsByDay)) if (Array.isArray(v)) worldEventsByDay.set(Number(k), v.map(String));
+    }
     if (data.memoryBook) memoryBook.restore(data.memoryBook);
     if (data.promises) promises.restore(data.promises);
     if (data.talk) talk.restore(data.talk);
@@ -269,7 +400,7 @@ export function createSocialSystem({
   }
 
   return {
-    tick, onZombieKilled, onBotBitten, onWaveStarted, onBaseBreached,
+    tick, onZombieKilled, onBotBitten, onWaveStarted, onBaseBreached, onRadioBroadcast, getWorldEventsForDay,
     getPromptExtras, formatDownloadLogSections,
     isBotInTalk: (botId) => chatLock.isLocked(botId) || talk.isBotInTalk(botId),
     tickChatLock: (body, dt, { zombies = [], gameTimeSec = 0, gameSec = null } = {}) => chatLock.tickLockedBot(body, world, dt, {

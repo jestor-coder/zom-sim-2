@@ -46,7 +46,8 @@ export function createChatResume({ config = null, talk = null, meeting = null, c
 
   // Called when a chat or meeting lock breaks for a critical reason (wouldPickCriticalTier)
   function onConversationBroken(conv, reason, { bots = [], botManager = null, botLog = null, world = null, gameTimeSec = 0 } = {}) {
-    if (!conv || !Array.isArray(conv.participants) || conv.participants.length < 2) return false;
+    if (!conv || conv.isRadio || conv.kind === 'radio') return false;
+    if (!Array.isArray(conv.participants) || conv.participants.length < 2) return false;
     if (reason === 'end' || reason === 'timeout') return false;
     const leadId = conv.participants[0] || 'chat';
     if (reason === 'died') {

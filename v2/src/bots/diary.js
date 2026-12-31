@@ -6,6 +6,7 @@
 
 import { evaluateProjects } from './projects.js';
 import { resolveSocialConfig } from './memoryBook.js';
+import { buildAmmoSummary } from '../ai/prompt.js';
 import { buildDaySummary, buildDiaryPrompt, validateDiaryReply, buildTemplateDiary } from '../ai/diaryAi.js';
 
 const DIARY_SYS_PROMPT = 'Write a brief emotional survivor diary entry and tomorrow choice. Reply with a single JSON object only.';
@@ -46,18 +47,26 @@ export function createDiarySystem({ config = null, memoryBook = null, promises =
   }
 
   function writeDiaryForBot(bot, ctx = {}) {
-    const { world, clock, botManager = null, aiController = null, gameTimeSec = 0, killsToday = 0, bittenToday = false } = ctx;
+    const { world, clock, botManager = null, aiController = null, gameTimeSec = 0, killsToday = 0, bittenToday = false, worldEvents = [] } = ctx;
     const timeInfo = clock?.getTime?.() || world?.getTime?.() || { day: 1, hour: 21, minute: 0 };
     const day = Math.max(1, Math.floor(Number(timeInfo.day ?? 1)));
     writtenDayByBot.set(bot.id, day);
 
     const brain = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(bot.id) : null;
     const bState = typeof brain?.serialize === 'function' ? brain.serialize() : { gameTimeSec, visited: [] };
+    const ps = typeof brain?.getProjectsState === 'function' ? brain.getProjectsState() : bState?.projects;
     const ev = world ? evaluateProjects(bot, world, bState, config) : null;
     const projectsDone = ev ? ev.list.filter((p) => p.done && p.id !== 'explore').map((p) => p.id) : [];
     const validPlaces = world && typeof world.getPlaces === 'function' ? world.getPlaces().map((p) => p.id) : [];
+    const planList = Array.isArray(ps?.dailyPlan) && ps.dailyPlan.length ? ps.dailyPlan.join('>') : (ps?.activeId || 'none');
+    const planSummary = ps?.activeId ? `${planList} (active: ${ps.activeId})` : planList;
+    const ammoStr = buildAmmoSummary(bot, config);
+    const weaponSummary = bot.heldItem ? `${bot.heldItem}${ammoStr ? ` (${ammoStr})` : ''}` : (ammoStr ? `unarmed (${ammoStr})` : 'unarmed');
 
-    const summary = buildDaySummary(bot, { day, memoryBook, promises, drama, killsToday, bittenToday, projectsDone, bots: botManager?.getBots?.() || [] });
+    const summary = buildDaySummary(bot, {
+      day, memoryBook, promises, drama, killsToday, bittenToday, projectsDone,
+      bots: botManager?.getBots?.() || [], worldEvents, planSummary, weaponSummary, config,
+    });
     const fallbackSave = () => {
       const tpl = buildTemplateDiary(bot, summary);
       return saveDiaryRecord(bot, day, { ...tpl, source: 'template' }, { gameTimeSec, timeInfo });

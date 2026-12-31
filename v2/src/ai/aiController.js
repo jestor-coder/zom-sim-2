@@ -298,7 +298,7 @@ export function createAiController({
       if (typeof brain?.setAiProjectPlan !== 'function') continue;
 
       const fc = computeForecast(body, world, brainState, config);
-      const ev = evaluateProjects(body, world, brainState, config, { forecast: fc, checkFeasibility: true });
+      const ev = evaluateProjects(body, world, brainState, config, { forecast: fc, checkFeasibility: true, forAiMenu: true });
       const isWcCall = trigger === 'chased_unarmed';
       const wcPlace = isWcCall ? (bs.pendingBigMeta?.weaponChoicePlace || null) : null;
       const wcFact = isWcCall ? String(bs.pendingBigFact || '') : '';

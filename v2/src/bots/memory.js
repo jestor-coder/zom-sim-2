@@ -149,10 +149,47 @@ function cloneNoise(n) {
   return { kind: 'noise', source: n.source, x: n.x, z: n.z, heardAt: n.heardAt };
 }
 
+function cloneTeammate(t) {
+  return {
+    id: String(t.id),
+    name: String(t.name || t.id),
+    dead: Boolean(t.dead),
+    escaped: Boolean(t.escaped),
+    deathDay: Number.isFinite(t.deathDay) ? Math.floor(Number(t.deathDay)) : null,
+    x: Number.isFinite(t.x) ? Number(t.x) : 0,
+    z: Number.isFinite(t.z) ? Number(t.z) : 0,
+    place: String(t.place || 'outdoors'),
+    weapon: String(t.weapon || 'none'),
+    seenAt: Number.isFinite(t.seenAt) ? Number(t.seenAt) : 0,
+    day: Math.max(1, Math.floor(Number(t.day || 1))),
+    via: String(t.via || 'seen'),
+  };
+}
+
+export function resolveShortPlaceForPoint(world, x, z) {
+  if (!world || !Number.isFinite(x) || !Number.isFinite(z)) return 'outdoors';
+  const ts = Number(world.getMapInfo?.()?.tileSizeM) || 2;
+  if (typeof world.objectsWith === 'function') {
+    for (const b of world.objectsWith(TAGS.BUILDING)) {
+      const fp = b?.footprint;
+      if (fp && x >= fp.tx * ts && x <= (fp.tx + fp.w) * ts && z >= fp.tz * ts && z <= (fp.tz + fp.d) * ts) return String(b.id);
+    }
+  }
+  if (typeof world.getPlaces === 'function') {
+    const tx = Math.floor(x / ts); const tz = Math.floor(z / ts);
+    for (const p of world.getPlaces()) {
+      const b = p?.bounds;
+      if (b && tx >= b.tx && tx < b.tx + b.w && tz >= b.tz && tz < b.tz + b.d) return String(p.id);
+    }
+  }
+  return 'outdoors';
+}
+
 // === CREATE_MEMORY ===
 export function createMemory(initial = null) {
   const objects = new Map(); // id -> { id, kind, x, z, state, seenAt }
   const noises = [];         // [{ kind: 'noise', source, x, z, heardAt }]
+  const teammates = new Map(); // botId -> last-seen/last-heard/radio teammate info
   let lastScanAt = null;
   let lastOriginX = 0;
   let lastOriginZ = 0;
@@ -223,6 +260,25 @@ export function createMemory(initial = null) {
     const worldVersion = options?.worldVersion;
     const sightKey = `${isNight ? 1 : 0}:${hasFlashlight ? 1 : 0}`;
     let zombiesSeen = 0;
+    const curDay = Math.max(1, Math.floor(Number(tInfo?.day ?? (Math.floor(now / 86400) + 1))));
+    const liveSurvivors = Array.isArray(options?.survivors) ? options.survivors : [];
+    for (const s of liveSurvivors) {
+      if (!s || !s.id || s.id === body.id || s.escaped) continue;
+      if (perc.inViewCone(origin, facingVec, { x: s.x, z: s.z }, coneOpts)) {
+        const prevT = teammates.get(s.id);
+        teammates.set(s.id, cloneTeammate({
+          id: s.id, name: s.name || prevT?.name || s.id,
+          dead: Boolean(s.dead || prevT?.dead),
+          escaped: Boolean(s.escaped || prevT?.escaped),
+          deathDay: s.dead ? (s.deathDay || prevT?.deathDay || curDay) : (prevT?.deathDay || null),
+          x: Number(s.x), z: Number(s.z),
+          place: resolveShortPlaceForPoint(world, s.x, s.z),
+          weapon: s.heldItem || 'none',
+          seenAt: now, day: curDay, via: 'seen',
+        }));
+      }
+    }
+
     const liveZombies = Array.isArray(options?.zombies) ? options.zombies : [];
     const aliveZombieIds = new Set();
     const fleeTrackM = Math.min(maxRange, Number(config?.brain?.fleeDistM ?? 20));
@@ -366,7 +422,34 @@ export function createMemory(initial = null) {
     return true;
   }
 
-  function clear() { objects.clear(); noises.length = 0; lastScanAt = null; lastFacing = null; lastWorldVersion = null; lastSightKey = ''; lastSeenIds = []; }
+  function noteTeammate(id, patch = {}) {
+    const key = String(id || '');
+    if (!key) return false;
+    const prev = teammates.get(key) || { id: key, name: key, dead: false, escaped: false, deathDay: null, x: 0, z: 0, place: 'outdoors', weapon: 'none', seenAt: 0, day: 1, via: 'heard' };
+    const nextDead = Boolean(prev.dead || patch.dead);
+    const nextRec = cloneTeammate({
+      ...prev,
+      ...patch,
+      id: key,
+      name: patch.name || prev.name || key,
+      dead: nextDead,
+      escaped: Boolean(prev.escaped || patch.escaped),
+      deathDay: nextDead ? (patch.deathDay ?? prev.deathDay ?? patch.day ?? prev.day ?? 1) : null,
+      weapon: patch.weapon !== undefined ? String(patch.weapon || 'none') : prev.weapon,
+      place: patch.place !== undefined ? String(patch.place || 'outdoors') : prev.place,
+    });
+    teammates.set(key, nextRec);
+    return true;
+  }
+
+  function getTeammate(id) {
+    const found = teammates.get(String(id || ''));
+    return found ? cloneTeammate(found) : null;
+  }
+
+  const getTeammates = () => [...teammates.values()].map(cloneTeammate);
+
+  function clear() { objects.clear(); noises.length = 0; teammates.clear(); lastScanAt = null; lastFacing = null; lastWorldVersion = null; lastSightKey = ''; lastSeenIds = []; }
 
   function serialize() {
     return {
@@ -375,6 +458,7 @@ export function createMemory(initial = null) {
       lastOriginZ,
       objects: [...objects.values()].map(cloneEntry),
       noises: noises.map(cloneNoise),
+      ...(teammates.size ? { teammates: [...teammates.values()].map(cloneTeammate) } : {}),
     };
   }
 
@@ -386,12 +470,13 @@ export function createMemory(initial = null) {
     lastOriginZ = Number(data.lastOriginZ ?? 0);
     if (Array.isArray(data.objects)) for (const e of data.objects) if (e && e.id) objects.set(String(e.id), cloneEntry(e));
     if (Array.isArray(data.noises)) for (const n of data.noises) if (n) noises.push(cloneNoise(n));
+    if (Array.isArray(data.teammates)) for (const t of data.teammates) if (t && t.id) teammates.set(String(t.id), cloneTeammate(t));
     return true;
   }
 
   if (initial) restore(initial);
 
-  return { scan, hear, recall, knows, get, update, seed, getNoises, count, clear, serialize, restore, toJSON: serialize, load: restore };
+  return { scan, hear, recall, knows, get, update, seed, noteTeammate, getTeammate, getTeammates, getNoises, count, clear, serialize, restore, toJSON: serialize, load: restore };
 }
 
 

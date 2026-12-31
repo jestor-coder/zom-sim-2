@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.20.27',
+  version: 'v2.L3.20.28',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -300,13 +300,13 @@ export const DEFAULT_SETTINGS = Object.freeze({
     threatMemoryHours: 6, aiEventCallsPerDay: 2, secureHomeWeights: { home: 0.1, barricade: 0.3, fence: 0.6 },
   },
   waves: {
-    enabled: true, firstNight: 3, maxAliveToSpawn: 2, sizeByWeek: [3, 4, 5, 6], maxAlive: 12, edgeMarginTiles: 6,
+    enabled: true, firstNight: 3, maxAliveToSpawn: 2, sizeByWeek: [3, 4, 5, 6], maxAlive: 12, edgeMarginTiles: 6, localPressureDistM: 48, staleDriftHours: 24,
     hordes: { nights: [7, 14, 21], sizes: [6, 8, 10], maxAlive: 18 },
     siege: { firstNight: 26, lastNight: 29, size: 4, maxAlive: 14 },
   },
   endgame: { helipadId: 'helipad_hospital', fallbackHelipadId: 'helipad_army', day: 30, arriveHour: 6, departHour: 8, escapeRadiusM: 6, aiAllowHour: 4, backupAllowHour: 5, heliGun: { radius: 18, shotIntervalSec: 0.6, damage: 'lethal' } },
   social: {
-    aiCallsPerDayCap: 40, chatDistM: 5, chatAlertM: 12, chatPairCooldownGameSec: 7200, chatMaxPerDay: 6, chatTurnGameSec: 60, chatLockMaxGameSec: 300, chatResumeMaxDistM: 15, chatResumeMaxGameSec: 1800, chatResumeMax: 1, chatMaxWords: 12, chatCloseMaxWords: 6, meetingVoteMaxWords: 8,
+    aiCallsPerDayCap: 40, chatDistM: 5, chatAlertM: 12, chatPairCooldownGameSec: 7200, chatMaxPerDay: 6, chatTurnGameSec: 60, chatLockMaxGameSec: 300, chatResumeMaxDistM: 15, chatResumeMaxGameSec: 1800, chatResumeMax: 1, chatMaxWords: 12, chatCloseMaxWords: 6, meetingVoteMaxWords: 8, radioMaxPerDay: 2, radioMinDistM: 15, radioCooldownGameSec: 18000,
     meetingDistM: 15, meetingMaxPerDay: 3, meetingPostponeGameSec: 7200, shoutCooldownGameSec: 1800, diaryHour: 21, diaryMaxWords: 60,
     promiseDefaultHours: 12, smallEventFadeDays: 3, saveRadiusM: 10, chatLogMaxLines: 1500,
     bubbleRealSec: 4.5, spotlightBubbleRealSec: 8.0, spotlightFollowRealSec: 10.0, spotlightIdleRealSec: 10.0, spotlightMinScore: 5,

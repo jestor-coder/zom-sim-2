@@ -5,7 +5,7 @@
 // Zero Three.js, zero DOM, zero window.
 import { TAGS } from '../world/worldIndex.js';
 import {
-  resolveZombieCfg, moveZombieTo, attackBarricade, biteSurvivor, findOpeningOrBlocker, pickWanderTile,
+  resolveZombieCfg, moveZombieTo, attackBarricade, biteSurvivor, findOpeningOrBlocker, pickWanderTile, pickDriftTowardTile,
 } from './zombieVerbs.js';
 export { moveZombieTo, attackBarricade, biteSurvivor };
 function resolveBaseTile(body, world) {
@@ -142,7 +142,7 @@ export function createZombieBrain() {
     if (!mv.ok) { failOpening(body, world, botLog, cfg); return; }
     setState(body, 'ENTER_OPENING', world, botLog, openingId || 'opening', null);
   }
-  function tick(body, world, dt, { survivors = [], zombies = null, perc = null, rng = null, botLog = null, config = null } = {}) {
+  function tick(body, world, dt, { survivors = [], zombies = null, perc = null, rng = null, botLog = null, config = null, stepGameSec = 0, baseTarget = null, localPressureDistM = 48, staleDriftSec = 86400 } = {}) {
     if (!body || body.dead) return;
     const cfg = resolveZombieCfg(config);
     const safeDt = Math.max(0, Math.min(Number(dt) || 0, 0.1));
@@ -159,6 +159,22 @@ export function createZombieBrain() {
     const rawNoise = st.heardNoise;
     st.heardNoise = null;
     const noise = (rawNoise && !(st.ignoreTargetTimer > 0 && rawNoise.source === st.ignoredTargetId)) ? rawNoise : null;
+    // Idea 2: track how long a distant non-garrison WANDER zombie goes unseen/unheard by any survivor
+    if (!body.isGarrison && stepGameSec > 0) {
+      const nowGameSec = typeof world.getGameTimeSec === 'function' ? world.getGameTimeSec() : 0;
+      const distGate = Math.max(15, Number(localPressureDistM) || 48);
+      let nearOrSeen = Boolean(seen || noise || body.state !== 'WANDER' || body.subMode === 'INVESTIGATE' || body.headsToBase);
+      if (!nearOrSeen && baseTarget && Math.hypot(body.x - baseTarget.x, body.z - baseTarget.z) <= distGate) nearOrSeen = true;
+      if (!nearOrSeen && Array.isArray(survivors)) {
+        for (const s of survivors) {
+          if (!s || s.dead || s.escaped || s.hp <= 0) continue;
+          if (Math.hypot(body.x - s.x, body.z - s.z) <= distGate) { nearOrSeen = true; break; }
+          const zm = s.memory?.get?.(body.id);
+          if (zm && Number.isFinite(zm.seenAt) && (nowGameSec - zm.seenAt) <= 180) { nearOrSeen = true; break; }
+        }
+      }
+      body.staleWanderGameSec = nearOrSeen ? 0 : ((Number(body.staleWanderGameSec) || 0) + stepGameSec);
+    }
     if (seen) {
       body.targetId = seen.id;
       st.lastSeen = { x: seen.x, z: seen.z };
@@ -209,7 +225,9 @@ export function createZombieBrain() {
       }
       if (!body.path.length) {
         if (body.subMode === 'INVESTIGATE') setState(body, 'WANDER', world, botLog, null, null);
-        const dest = pickWanderTile(body, world, rng, cfg.wanderRadiusM);
+        const wantsDrift = !body.isGarrison && isNight && (Number(body.staleWanderGameSec) || 0) >= Math.max(3600, Number(staleDriftSec) || 86400);
+        const driftTarget = wantsDrift ? (baseTarget || resolveBaseTile(body, world)) : null;
+        const dest = (driftTarget && pickDriftTowardTile(body, world, driftTarget, rng)) || pickWanderTile(body, world, rng, cfg.wanderRadiusM);
         if (dest) moveZombieTo(body, world, dest);
       }
       const res = body.stepMovement(world, safeDt, cfg.walkSpeedMps);
