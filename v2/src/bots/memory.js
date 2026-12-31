@@ -156,10 +156,10 @@ function cloneTeammate(t) {
     dead: Boolean(t.dead),
     escaped: Boolean(t.escaped),
     deathDay: Number.isFinite(t.deathDay) ? Math.floor(Number(t.deathDay)) : null,
-    x: Number.isFinite(t.x) ? Number(t.x) : 0,
-    z: Number.isFinite(t.z) ? Number(t.z) : 0,
+    x: Number.isFinite(t.x) ? Number(t.x) : null,
+    z: Number.isFinite(t.z) ? Number(t.z) : null,
     place: String(t.place || 'outdoors'),
-    weapon: String(t.weapon || 'none'),
+    weapon: (t.weapon === null || t.weapon === undefined || t.weapon === '') ? null : String(t.weapon),
     seenAt: Number.isFinite(t.seenAt) ? Number(t.seenAt) : 0,
     day: Math.max(1, Math.floor(Number(t.day || 1))),
     via: String(t.via || 'seen'),
@@ -425,7 +425,7 @@ export function createMemory(initial = null) {
   function noteTeammate(id, patch = {}) {
     const key = String(id || '');
     if (!key) return false;
-    const prev = teammates.get(key) || { id: key, name: key, dead: false, escaped: false, deathDay: null, x: 0, z: 0, place: 'outdoors', weapon: 'none', seenAt: 0, day: 1, via: 'heard' };
+    const prev = teammates.get(key) || { id: key, name: key, dead: false, escaped: false, deathDay: null, x: null, z: null, place: 'outdoors', weapon: null, seenAt: 0, day: 1, via: 'heard' };
     const nextDead = Boolean(prev.dead || patch.dead);
     const nextRec = cloneTeammate({
       ...prev,
@@ -435,7 +435,9 @@ export function createMemory(initial = null) {
       dead: nextDead,
       escaped: Boolean(prev.escaped || patch.escaped),
       deathDay: nextDead ? (patch.deathDay ?? prev.deathDay ?? patch.day ?? prev.day ?? 1) : null,
-      weapon: patch.weapon !== undefined ? String(patch.weapon || 'none') : prev.weapon,
+      x: patch.x !== undefined ? (Number.isFinite(patch.x) ? Number(patch.x) : null) : prev.x,
+      z: patch.z !== undefined ? (Number.isFinite(patch.z) ? Number(patch.z) : null) : prev.z,
+      weapon: patch.weapon !== undefined ? ((patch.weapon === null || patch.weapon === '') ? null : String(patch.weapon)) : prev.weapon,
       place: patch.place !== undefined ? String(patch.place || 'outdoors') : prev.place,
     });
     teammates.set(key, nextRec);
@@ -478,5 +480,3 @@ export function createMemory(initial = null) {
 
   return { scan, hear, recall, knows, get, update, seed, noteTeammate, getTeammate, getTeammates, getNoises, count, clear, serialize, restore, toJSON: serialize, load: restore };
 }
-
-

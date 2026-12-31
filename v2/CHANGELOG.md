@@ -1,5 +1,13 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.29 — Swept Stability, Horde Dawn Dispersal, Status-Report Radio & Prompt/Fallback Guards
+- **Swept building accuracy (`src/bots/lookAround.js`):** excluded `floor_drop` items from `getBuildingSearchStats` so transient dropped piles no longer invalidate a swept building's container count (indoor sweeps in `findNextBuildingContainer` still loot floor drops); `markBuildingSwept` now promotes known `empty` fixed containers in that building to `{ searched: true, contents: [] }`, pinning them in `memory.js:prune()` against `maxEntries` eviction and 48h expiry (preserving the 20.26 `mem.state === 'empty'` fix).
+- **Wave skip visibility & horde dispersal (`src/zombies/zombieManager.js`, `zombieBody.js`):** logged normal nights skipped by local pressure once per night (`[wave] night N: skipped (local=X > Y, roaming=Z)` with `{ ok: true, reason: 'skipped_pressure' }`); tagged horde zombies with persisted `hordeNight` and cleared `headsToBase` / `baseTarget` at dawn after a horde night so surviving horde stragglers revert to normal wandering.
+- **Status-report radio (`src/ai/chatAi.js`, `src/bots/talk.js`, `socialSystem.js`, `memory.js`):** added each speaker's own rough place label to radio prompts (`YOU (...), at <place>`), shared only rough place labels on radio check-ins (`x: null, z: null`, never exact coordinates), and updated remembered weapons over radio only when actually spoken (`extractSpokenWeapon`).
+- **Memory-backed `team armed` (`src/ai/prompt.js`):** derived `(team armed X/Y)` from the same perception/radio teammate memory as `TEAM (alive K/N)` so hidden off-screen pickups and unseen deaths are never leaked.
+- **Fallback guard (`src/bots/projects.js`):** gated `gearUpgrade.nextStep` ammo search on `emptyCarriedGun` (AI path only), keeping fallback frozen.
+- **World Check (`src/debug/worldCheckL3AiDecides.js`, `worldCheck.js`):** kept `WC-L3-161..191` passing unchanged and added `WC-L3-192` verifying all `v2.L3.20.29` fixes.
+
 ## v2.L3.20.28 — Late-Game Fixes (Garrison Pool, Local Wave Pressure, Social Reach, Diary & Prompt Facts)
 - **Army garrison pool (`src/zombies/zombieBody.js`, `zombieManager.js`, `zombieVerbs.js`, `waves.js`, `settings.json`, `config.js`):** gave the 5 static army-base zombies `isGarrison: true` and `garrisonBounds` so they stay at the army base and are excluded from `maxAliveToSpawn` and the night/horde/siege `maxAlive` caps (persisted in save/restore; older saves load cleanly).
 - **Late-game night waves (`src/zombies/waves.js`, `zombieManager.js`, `zombieBrain.js`, `zombieVerbs.js`, `src/ai/prompt.js`):** `maxAliveToSpawn` now checks local roaming pressure within `waves.localPressureDistM` (48 m) of Maple House or any living survivor while global roaming `maxAlive` remains the hard cap; non-garrison `WANDER` zombies unseen/unheard far from town for `waves.staleDriftHours` (24 h) drift toward the town core at night. Updated the morning prompt wave rule line (`<=2 nearby`).
@@ -878,3 +886,4 @@
 | `v2/src/world/worldIndex.js` | `52c4a3149bcebf46` |
 
 - v2.L2.10 fixes: an unarmed survivor near zombies indoors now hides instead of fist-fighting; flee also tries sideways angles near walls; WC-L2-33 now runs headless.
+

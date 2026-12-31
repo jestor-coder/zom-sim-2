@@ -46,6 +46,7 @@ export function createZombieBody(opts = {}) {
     garrisonBounds: opts.garrisonBounds ? { ...opts.garrisonBounds } : null,
     staleWanderGameSec: Number.isFinite(opts.staleWanderGameSec) ? Math.max(0, Number(opts.staleWanderGameSec)) : 0,
     headsToBase: Boolean(opts.headsToBase),
+    hordeNight: Number.isFinite(opts.hordeNight) ? Math.floor(Number(opts.hordeNight)) : null,
     baseTarget: opts.baseTarget ? { ...opts.baseTarget } : null,
     baseReachedLogged: Boolean(opts.baseReachedLogged),
     subMode: opts.subMode || null,
@@ -151,7 +152,7 @@ export function createZombieBody(opts = {}) {
       killedAtSec: body.killedAtSec, killedStamp: body.killedStamp, killedBy: body.killedBy,
       state: body.state, subMode: body.subMode, targetId: body.targetId, targetLabel: body.targetLabel,
       isGarrison: Boolean(body.isGarrison), garrisonBounds: body.garrisonBounds ? { ...body.garrisonBounds } : null, staleWanderGameSec: Math.max(0, Number(body.staleWanderGameSec || 0)),
-      headsToBase: Boolean(body.headsToBase), baseTarget: body.baseTarget ? { ...body.baseTarget } : null, baseReachedLogged: Boolean(body.baseReachedLogged),
+      headsToBase: Boolean(body.headsToBase), hordeNight: Number.isFinite(body.hordeNight) ? Math.floor(Number(body.hordeNight)) : null, baseTarget: body.baseTarget ? { ...body.baseTarget } : null, baseReachedLogged: Boolean(body.baseReachedLogged),
       turnedFromBotId: body.turnedFromBotId || null, turnedFromName: body.turnedFromName || null,
       currentAction: body.currentAction ? JSON.parse(JSON.stringify(body.currentAction)) : null,
       path: body.path.map((p) => ({ tx: p.tx, tz: p.tz })),
@@ -181,6 +182,7 @@ export function createZombieBody(opts = {}) {
     body.garrisonBounds = data.garrisonBounds ? { ...data.garrisonBounds } : null;
     body.staleWanderGameSec = Number.isFinite(data.staleWanderGameSec) ? Math.max(0, Number(data.staleWanderGameSec)) : 0;
     body.headsToBase = Boolean(data.headsToBase);
+    body.hordeNight = Number.isFinite(data.hordeNight) ? Math.floor(Number(data.hordeNight)) : null;
     body.baseTarget = data.baseTarget ? { ...data.baseTarget } : null;
     body.baseReachedLogged = Boolean(data.baseReachedLogged);
     body.turnedFromBotId = data.turnedFromBotId || null; body.turnedFromName = data.turnedFromName || null;
@@ -214,3 +216,4 @@ export function rescaleZombieForDifficulty(body, newMaxHp, newChaseSpeed = null)
     body.chaseSpeedMps = Math.max(body.walkSpeedMps, Number(newChaseSpeed));
   }
 }
+

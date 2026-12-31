@@ -22,7 +22,8 @@ export function getBuildingSearchStats(body, world, buildingId) {
   if (!buildingId || !world) return { total: 0, searched: 0, unsearched: 0, allSearched: false, hasAntibiotics: false };
   let total = 0; let searched = 0; let hasAntibiotics = false;
   for (const obj of world.objectsWith(TAGS.LOOTABLE)) {
-    if (!obj || obj.props?.buildingId !== buildingId || obj.props?.locked === true || obj.props?.state === 'broken' || obj.props?.broken === true) continue;
+    if (!obj || obj.kind === 'floor_drop' || obj.tags?.includes(TAGS.FLOOR_DROP)) continue;
+    if (obj.props?.buildingId !== buildingId || obj.props?.locked === true || obj.props?.state === 'broken' || obj.props?.broken === true) continue;
     total += 1;
     const mem = body?.memory ? body.memory.get(obj.id) : null;
     if (mem?.searched || mem?.state === 'empty') searched += 1;
@@ -47,7 +48,7 @@ function formatStampFromGameSec(gameTimeSec) {
   return `D${day} ${hh}:${mm}`;
 }
 
-export function markBuildingSwept(body, state, buildingId, gameTimeSec) {
+export function markBuildingSwept(body, state, buildingId, gameTimeSec, world = null) {
   if (!buildingId) return;
   const alreadySwept = Boolean(state?.sweptBuildings?.[buildingId]);
   if (state) {
@@ -58,6 +59,11 @@ export function markBuildingSwept(body, state, buildingId, gameTimeSec) {
   }
   if (body?.memory) {
     body.memory.update(buildingId, { state: 'swept', swept: true }, gameTimeSec);
+    for (const entry of body.memory.recall(null, body)) {
+      if (!entry || entry.id === buildingId || entry.kind === 'floor_drop' || entry.searched || entry.state !== 'empty') continue;
+      const bId = entry.buildingId || world?.getObject?.(entry.id)?.props?.buildingId || null;
+      if (bId === buildingId) body.memory.update(entry.id, { searched: true, contents: [] }, gameTimeSec);
+    }
   }
 }
 
@@ -159,7 +165,7 @@ export function advanceBuildingSweep(state, body, world, botLog, config, cfg, he
 
   if (isSweepCancelled(body, state, config, cfg, sw.mode) || sw.count >= maxCont || elapsed >= maxSec) {
     const endMode = sw.mode; // L3.20.19: capture before markBuildingSwept clears state.sweep
-    if (getBuildingSearchStats(body, world, bldgId, state).allSearched) markBuildingSwept(body, state, bldgId, state.gameTimeSec);
+    if (getBuildingSearchStats(body, world, bldgId, state).allSearched) markBuildingSwept(body, state, bldgId, state.gameTimeSec, world);
     else state.sweep = null;
     finishNeedSweepSpot(state, body, world, bldgId, endMode);
     clearGoal(body);
@@ -170,7 +176,7 @@ export function advanceBuildingSweep(state, body, world, botLog, config, cfg, he
   const nextCont = findNextBuildingContainer(body, world, cur, bldgId, isBlacklisted, state, config, { getTargetIp, isReachable });
   if (!nextCont) {
     const endMode = sw.mode; // L3.20.19: capture before markBuildingSwept clears state.sweep
-    if (getBuildingSearchStats(body, world, bldgId, state).allSearched) markBuildingSwept(body, state, bldgId, state.gameTimeSec);
+    if (getBuildingSearchStats(body, world, bldgId, state).allSearched) markBuildingSwept(body, state, bldgId, state.gameTimeSec, world);
     else state.sweep = null;
     finishNeedSweepSpot(state, body, world, bldgId, endMode);
     clearGoal(body);
@@ -220,7 +226,7 @@ export function executeBuildingEnterArrival(state, body, world, botLog, config, 
   const effMode = mode || (isGearTrip ? 'gear' : 'food');
   if (g.name === 'drinkWater' || g.name === 'eatFood') state.needSweepName = g.name; // L3.20.19: drink also enters via food_enter
   if (isSweepCancelled(body, state, config, cfg, effMode)) {
-    if (getBuildingSearchStats(body, world, bldgId, state).allSearched) markBuildingSwept(body, state, bldgId, state.gameTimeSec);
+    if (getBuildingSearchStats(body, world, bldgId, state).allSearched) markBuildingSwept(body, state, bldgId, state.gameTimeSec, world);
     else if (state.sweep && state.sweep.buildingId === bldgId) state.sweep = null;
     finishNeedSweepSpot(state, body, world, bldgId, effMode); // L3.20.19: cancelled arrival ends the spot without the item
     clearGoal(body);
@@ -251,7 +257,7 @@ export function executeLookAroundArrival(state, body, world, botLog, config, cfg
 
   if (isSweepCancelled(body, state, config, cfg, state.sweep?.mode)) {
     const endMode = state.sweep?.mode || null; // L3.20.19: capture before markBuildingSwept clears state.sweep
-    if (getBuildingSearchStats(body, world, bldgId, state).allSearched) markBuildingSwept(body, state, bldgId, state.gameTimeSec);
+    if (getBuildingSearchStats(body, world, bldgId, state).allSearched) markBuildingSwept(body, state, bldgId, state.gameTimeSec, world);
     else state.sweep = null;
     finishNeedSweepSpot(state, body, world, bldgId, endMode);
     clearGoal(body);
@@ -312,4 +318,3 @@ export function executeLookAroundArrival(state, body, world, botLog, config, cfg
   if (!state.sweep.searchedIds.includes(g.targetId)) state.sweep.searchedIds.push(g.targetId);
   advanceBuildingSweep(state, body, world, botLog, config, cfg, helpers);
 }
-

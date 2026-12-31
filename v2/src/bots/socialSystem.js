@@ -14,6 +14,7 @@ import { createChatResume } from './chatResume.js';
 import { createMeetingSystem } from './meeting.js';
 import { createDiarySystem } from './diary.js';
 import { redact } from '../ai/aiStats.js';
+import { extractSpokenWeapon } from '../ai/chatAi.js';
 import { formatClockStamp } from './botLog.js';
 import { resolveShortPlaceForPoint } from './memory.js';
 import { registerInfectionHooks } from './infection.js';
@@ -94,12 +95,23 @@ export function createSocialSystem({
     }
   }
 
-  function shareTeammateKnowledge(a, b, { gameTimeSec = 0, day = 1, via = 'chat' } = {}) {
+  function shareTeammateKnowledge(a, b, { gameTimeSec = 0, day = 1, via = 'chat', sayA = '', sayB = '' } = {}) {
     if (!a || !b || a.id === b.id) return;
     const placeA = resolveShortPlaceForPoint(world, a.x, a.z);
     const placeB = resolveShortPlaceForPoint(world, b.x, b.z);
-    a.memory?.noteTeammate?.(b.id, { name: b.name, dead: Boolean(b.dead), x: b.x, z: b.z, place: placeB, weapon: b.heldItem || 'none', seenAt: gameTimeSec, day, via });
-    b.memory?.noteTeammate?.(a.id, { name: a.name, dead: Boolean(a.dead), x: a.x, z: a.z, place: placeA, weapon: a.heldItem || 'none', seenAt: gameTimeSec, day, via });
+    if (via === 'radio') {
+      const wA = extractSpokenWeapon(sayA);
+      const wB = extractSpokenWeapon(sayB);
+      const patchForA = { name: b.name, dead: Boolean(b.dead), x: null, z: null, place: placeB, seenAt: gameTimeSec, day, via };
+      const patchForB = { name: a.name, dead: Boolean(a.dead), x: null, z: null, place: placeA, seenAt: gameTimeSec, day, via };
+      if (wB !== undefined) patchForA.weapon = wB;
+      if (wA !== undefined) patchForB.weapon = wA;
+      a.memory?.noteTeammate?.(b.id, patchForA);
+      b.memory?.noteTeammate?.(a.id, patchForB);
+    } else {
+      a.memory?.noteTeammate?.(b.id, { name: b.name, dead: Boolean(b.dead), x: b.x, z: b.z, place: placeB, weapon: b.heldItem || 'none', seenAt: gameTimeSec, day, via });
+      b.memory?.noteTeammate?.(a.id, { name: a.name, dead: Boolean(a.dead), x: a.x, z: a.z, place: placeA, weapon: a.heldItem || 'none', seenAt: gameTimeSec, day, via });
+    }
     // Propagate confirmed deaths between teammates who talk/radio/meet
     const aKnown = a.memory?.getTeammates?.() || [];
     const bKnown = b.memory?.getTeammates?.() || [];
@@ -297,7 +309,7 @@ export function createSocialSystem({
       bots, zombies, world, clock, botManager: linkedBotManager,
       aiController: linkedAi, decisionLog: linkedDecisionLog, rng, gameTimeSec,
       onBubble: emitBubble,
-      onExchange: (a, b, info) => shareTeammateKnowledge(a, b, { gameTimeSec: info?.gameTimeSec ?? gameTimeSec, day: info?.day ?? day, via: info?.isRadio ? 'radio' : 'chat' }),
+      onExchange: (a, b, info) => shareTeammateKnowledge(a, b, { gameTimeSec: info?.gameTimeSec ?? gameTimeSec, day: info?.day ?? day, via: info?.isRadio ? 'radio' : 'chat', sayA: info?.starterSay || '', sayB: info?.listenerSay || '' }),
       onMeetingAttendees: (atts, info) => {
         for (let i = 0; i < atts.length; i += 1) {
           for (let j = i + 1; j < atts.length; j += 1) {
@@ -424,5 +436,3 @@ export function createSocialSystem({
     serialize, restore,
   };
 }
-
-

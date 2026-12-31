@@ -543,6 +543,7 @@ export function runL3AiDecidesChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-189', 'L3: social reach (same-building chats, <=2 alive 2h night cooldown, radio >15m no item trade, D25/D29/post-death meetings)', () => checkL3SocialReach(options)));
   results.push(runCheck('WC-L3-190', 'L3: nightly diaries carry team/world events, plan, weapon/ammo & countdowns; no quiet day label', () => checkL3DiaryWorldFacts(options)));
   results.push(runCheck('WC-L3-191', 'L3: morning prompt expires old events, shows perception-only TEAM roster, D22-25 next siege & keeps gearUpgrade/secureHome pickable for AI', () => checkL3MorningPromptCurrentFacts(options)));
+  results.push(runCheck('WC-L3-192', 'L3: swept ignores floor_drop & pins empty containers, skipped_pressure wave log, dawn clears horde headsToBase, status-report radio, memory team armed & fallback gearUpgrade guard', () => checkL3SweptWaveRadioAndGuards(options)));
 }
 
 // === L3.20.14: MAIN GOAL, CHOICE MOMENTS, FULL HOUSE GOAL, PROMPT FACTS, FENCE LOOKS (WC-L3-171..175) ===
@@ -1016,4 +1017,124 @@ export function checkL3MorningPromptCurrentFacts(options = {}) {
 
   const pass = expiryOk && sweepLogged && teamOk && siegeCdOk && lenAndNeutralOk && menuOk;
   return { pass, details: pass ? `expiry+sweep OK, TEAM perception-only OK, D22 next siege OK, len=${pD22.length}<1900, AI menu gearUpgrade/secureHome OK (fb frozen)` : `exp=${expiryOk} sw=${sweepLogged} team=${teamOk} siege=${siegeCdOk} len=${pD22.length}/${lenAndNeutralOk} menu=${menuOk}` };
+}
+
+// === L3.20.29: SWEPT PINNING + FLOOR_DROP, SKIPPED WAVE LOG, HORDE DAWN CLEAR, STATUS-REPORT RADIO, MEMORY TEAM ARMED, FALLBACK GUARD (WC-L3-192) ===
+import { extractSpokenWeapon as extractWpn229 } from '../ai/chatAi.js';
+import { drop as dropItem229 } from '../bots/botActions.js';
+
+export function checkL3SweptWaveRadioAndGuards(options = {}) {
+  const sb = makeL3Sandbox({ ...options, seed: 1337, wavesEnabled: true }, 0, true);
+  if (!sb) return { pass: false, details: 'rawMap missing' };
+  const { world, bots, zombies, clock, config } = sb;
+  const list = bots.spawn();
+  const bot = list[0];
+
+  // 1. Floor drop inside building excluded from getBuildingSearchStats + markBuildingSwept pins empty containers
+  const garage = world.getObject('auto_garage') || world.objectsWith(TAGS.BUILDING).find((b) => world.objectsWith(TAGS.LOOTABLE).some((o) => o.kind !== 'floor_drop' && o.props?.buildingId === b.id));
+  const door = garage?.props?.doors?.find((d) => !d.locked && d.insideTile);
+  if (!garage || !door) return { pass: false, details: 'garage missing' };
+  const fixedConts = world.objectsWith(TAGS.LOOTABLE).filter((o) => o.kind !== 'floor_drop' && o.props?.buildingId === garage.id && !o.props?.locked);
+  for (const c of fixedConts) {
+    bot.memory.update(c.id, null);
+    bot.memory.seed({ id: c.id, kind: 'container', x: c.pose.x, z: c.pose.z, state: 'empty', buildingId: garage.id, seenAt: 10 });
+  }
+  const swState = { sweptBuildings: {}, aiHistory: { recentEvents: [], recentDecisions: [], recentFailures: [] } };
+  markSwept228(bot, swState, garage.id, 100, world);
+  const pinnedOk = fixedConts.length > 0 && fixedConts.every((c) => bot.memory.get(c.id)?.searched === true);
+  const inPos = world.tileToWorldCenter(door.insideTile.tx, door.insideTile.tz);
+  bot.x = inPos.x; bot.z = inPos.z; bot.addItem('empty_bottle', 1);
+  dropItem229(bot, world, 'empty_bottle');
+  const statsAfterDrop = getBuildingSearchStats(bot, world, garage.id, swState);
+  const dropIgnoredOk = statsAfterDrop.total === fixedConts.length && statsAfterDrop.unsearched === 0 && statsAfterDrop.allSearched;
+
+  // 2. Skipped normal night logs ok:true reason=skipped_pressure + dawn clears horde headsToBase
+  zombies.spawn(list);
+  const home = world.objectsWith(TAGS.HOME_BASE)[0];
+  const baseTile = home ? world.getEntranceTile(home) : { tx: 20, tz: 80 };
+  const basePos = world.tileToWorldCenter(baseTile.tx, baseTile.tz);
+  for (const z of zombies.getZombies()) { if (!z.isGarrison) { z.x = basePos.x + 2; z.z = basePos.z + 2; } }
+  clock.setTime({ day: 15, hour: 20, minute: 0 });
+  zombies.syncToClockJump(15, 20, list);
+  const skipEntries = bots.botLog.getEntries().filter((e) => e.action === 'wave' && e.reason === 'skipped_pressure' && e.ok === true);
+  const skipLoggedOk = skipEntries.length === 1;
+
+  clock.setTime({ day: 14, hour: 20, minute: 0 });
+  const hSpawned = zombies.spawnWave({ kind: 'horde', size: 2, headsToBase: true, night: 14, maxAlive: 18 }, list);
+  clock.setTime({ day: 15, hour: 5, minute: 0 });
+  zombies.update(0.05, list);
+  const keptBeforeDawn = hSpawned.length > 0 && hSpawned.every((z) => z.headsToBase === true);
+  clock.setTime({ day: 15, hour: 6, minute: 0 });
+  zombies.update(0.05, list);
+  const clearedAtDawn = hSpawned.length > 0 && hSpawned.every((z) => z.headsToBase === false && z.baseTarget === null);
+
+  // 3. Status-report radio: speaker place in prompt, end-to-end radio shares rough place only (no x/z, weapons only when spoken)
+  const b1 = list[0], b2 = list[1];
+  for (const b of list) { b.hp = 100; b.hunger = 90; b.thirst = 90; b.energy = 90; b.fear = 0; b.clearPath(); }
+  b1.addItem('shotgun', 1); b1.addItem('shotgun_ammo', 6); equipBest(b1, config);
+  b2.addItem('rifle', 1); b2.addItem('rifle_ammo', 10); equipBest(b2, config);
+  const farBldg = world.objectsWith(TAGS.BUILDING).find((b) => {
+    const d = b?.props?.doors?.find((x) => !x.locked && x.insideTile);
+    if (!d || b.id === garage.id) return false;
+    const p = world.tileToWorldCenter(d.insideTile.tx, d.insideTile.tz);
+    return Math.hypot(p.x - b1.x, p.z - b1.z) > 20;
+  });
+  const farDoor = farBldg?.props?.doors?.find((d) => !d.locked && d.insideTile);
+  if (farDoor) { const fp = world.tileToWorldCenter(farDoor.insideTile.tx, farDoor.insideTile.tz); b2.x = fp.x; b2.z = fp.z; }
+  else { b2.x = b1.x + 30; b2.z = b1.z; }
+  const rPrompt = buildChatP228({ speaker: b1, listener: b2, world, clock, config, turn: 1, isRadio: true });
+  const radioPromptHasPlace = rPrompt.includes(`, at ${garage.id}`);
+  const wpnParseOk = extractWpn229('Checking in from grocery.') === undefined
+    && extractWpn229('At grocery with my rifle, clear.') === 'rifle'
+    && extractWpn229('Need a rifle, low on pistol ammo.') === undefined
+    && extractWpn229('Do you have a shotgun?') === undefined
+    && extractWpn229('Unarmed at clinic.') === 'none';
+
+  // Run live radio chat via socialSystem with mock AI: b1 does not mention weapon, b2 says rifle
+  b1.memory.clear(); b2.memory.clear();
+  list[2].dead = true; list[3].dead = true;
+  const fc = makeFakeClockAndTimers();
+  const radioRig = createMockAiRig({
+    bots: ['bot1', 'bot2'],
+    policy: (rec) => {
+      if (rec.userPrompt.includes('INCOMING from')) return JSON.stringify({ say: 'Copy, holding here with my rifle.', answer: 'none' });
+      return JSON.stringify({ say: 'Checking in from garage, all clear.', ask: null, feel: 'calm' });
+    },
+  });
+  const radioCtrl = createAiController({ config, getSettings: radioRig.getSettings, fetchImpl: radioRig.fetchImpl, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
+  const social = bots.getSocialSystem();
+  social.setAiController(radioCtrl);
+  clock.setTime({ day: 15, hour: 10, minute: 0 });
+  social.tick(0, { bots: list, zombies: [] });
+  social.tick(300, { bots: list, zombies: [] });
+  social.tick(420, { bots: list, zombies: [] });
+  const m12 = b1.memory.getTeammate('bot2');
+  const m21 = b2.memory.getTeammate('bot1');
+  const radioShareOk = Boolean(
+    m12 && m12.via === 'radio' && m12.x === null && m12.z === null && m12.weapon === 'rifle' && (!farBldg || m12.place === farBldg.id)
+    && m21 && m21.via === 'radio' && m21.x === null && m21.z === null && m21.weapon === null && m21.place === garage.id
+  );
+  list[2].dead = false; list[3].dead = false;
+
+  // 4. team armed derived from memory (ignores unseen off-screen armed bot & unseen death)
+  b1.memory.clear();
+  for (const w of ['rifle', 'shotgun', 'pistol', 'fire_axe', 'bat']) while (b1.hasItem(w, 1)) b1.removeItem(w, 1);
+  equipBest(b1, config);
+  b1.memory.noteTeammate('bot2', { name: 'bot2', dead: false, x: null, z: null, place: 'grocery', day: 15, via: 'radio' });
+  b1.memory.noteTeammate('bot3', { name: 'bot3', dead: true, deathDay: 14, place: 'motel', via: 'seen' });
+  list[3].addItem('shotgun', 1); list[3].addItem('shotgun_ammo', 6); equipBest(list[3], config); // unseen by b1
+  const pMem = buildProjectPlanPrompt({ body: b1, world, clock, brainState: { gameTimeSec: 15 * 86400, visited: [] }, config, bots: list }, null);
+  const memTeamArmedOk = pMem.includes('(team armed 0/3)') && pMem.includes('TEAM (alive 3/4):') && pMem.includes('bot2@grocery(D15)');
+
+  // 5. Fallback gearUpgrade.nextStep guard: empty carried gun does NOT trigger ammo search on fallback
+  const fbBot = list[2];
+  fbBot.addItem('shotgun', 1); fbBot.addItem('shotgun_ammo', 6); fbBot.addItem('pistol', 1);
+  while (fbBot.hasItem('pistol_ammo', 1)) fbBot.removeItem('pistol_ammo', 1);
+  equipBest(fbBot, config);
+  const evFb = evaluateProjects(fbBot, world, { gameTimeSec: 0, visited: [], projects: { planSource: 'fallback' } }, config);
+  const fbStep = evFb.byId.get('gearUpgrade').nextStep({ indoorsBldgId: null });
+  const fbGuardOk = fbStep === null || fbStep.need !== 'ammo';
+
+  const pass = pinnedOk && dropIgnoredOk && skipLoggedOk && keptBeforeDawn && clearedAtDawn && radioPromptHasPlace && wpnParseOk && radioShareOk && memTeamArmedOk && fbGuardOk;
+  return { pass, details: `pin=${pinnedOk} drop=${dropIgnoredOk} skip=${skipLoggedOk} dawn=${keptBeforeDawn}/${clearedAtDawn} radio=${radioPromptHasPlace}/${wpnParseOk}/${radioShareOk} teamArmed=${memTeamArmedOk} fbGuard=${fbGuardOk}` };
 }

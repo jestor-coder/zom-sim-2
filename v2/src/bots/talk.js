@@ -300,7 +300,7 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
       const out = applyTurn2Outcome(starter, listener, conv.pendingAsk || null, t2.answer, { ...ctx, isRadio, gameTimeSec: liveSec, day: Math.max(1, Math.floor(Number(liveTime?.day ?? day))) });
       addChatLine({ timeInfo: liveTime, gameTimeSec: liveSec, speaker: listener.id, listener: starter.id, kind: isRadio ? 'radio' : 'chat', text: t2.say, meta: out.detail || t2.answer });
       if (typeof onBubble === 'function') onBubble({ botId: listener.id, text: t2.say, kind: 'chat', durationSec: cfg.bubbleRealSec });
-      if (typeof ctx.onExchange === 'function') ctx.onExchange(starter, listener, { isRadio, gameTimeSec: liveSec, day: Math.max(1, Math.floor(Number(liveTime?.day ?? day))) });
+      if (typeof ctx.onExchange === 'function') ctx.onExchange(starter, listener, { isRadio, gameTimeSec: liveSec, day: Math.max(1, Math.floor(Number(liveTime?.day ?? day))), starterSay: conv.pendingSay || conv.turn1?.say || '', listenerSay: t2.say || '' });
       conv.turnsDone = 2; conv.turnsLeft = 0;
       conv.result = { turn1: conv.turn1 || null, turn2: t2, outcome: out };
       if (!ctx.syncFinish && liveSec > nowSec + 1) {

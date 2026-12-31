@@ -373,7 +373,7 @@ export function evaluateProjects(body, world, state, config = null, opts = {}) {
       nextStep: (ctx) => {
         const upg = findBestUpgradeTarget(body, world, curTile, config, isBlk, state, { isReachable, getTargetIp, indoorsBuildingId: ctx.indoorsBldgId, isGuarded });
         if (upg) return { tier: 5, name: 'upgradeGear', score: upg.score, need: 'upgrade', needVal: Math.round(upg.rawGap), targetId: upg.id, ip: upg.ip, plan: upg.plan, projectId: 'gearUpgrade' };
-        if (hasEmptyCarriedGun(body, config)) return findAmmoForEmptyGunTarget(body, world, curTile, isBlk, state, config, ctx.indoorsBldgId);
+        if (emptyCarriedGun) return findAmmoForEmptyGunTarget(body, world, curTile, isBlk, state, config, ctx.indoorsBldgId);
         return null;
       },
     },

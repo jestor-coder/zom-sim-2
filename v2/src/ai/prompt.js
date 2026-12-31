@@ -226,18 +226,14 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
   const thirst = Math.round(Number(body?.thirst ?? ctxOrObs?.needs?.thirst ?? 100));
   const energy = Math.round(Number(body?.energy ?? ctxOrObs?.needs?.energy ?? 100));
 
-  // Team armed count & plain perception/radio TEAM roster line (never reveals hidden live positions)
+  // Team armed count & plain perception/radio TEAM roster line (never reveals hidden live state)
   let teamArmedPart = '';
   let teamLine = '';
   const rawBots = Array.isArray(ctxOrObs?.bots) ? ctxOrObs.bots.filter(Boolean) : [];
-  const allBots = rawBots.filter((b) => !b.dead);
-  if (allBots.length) {
-    const tArmed = allBots.filter((b) => hasUsableWeapon(b, config)).length;
-    teamArmedPart = ` (team armed ${tArmed}/${allBots.length})`;
-  }
-  if (rawBots.length > 1 && body) {
+  if (rawBots.length && body) {
     const others = rawBots.filter((b) => b.id !== body.id);
     let knownDead = body.dead ? 1 : 0;
+    let knownArmed = (!body.dead && armed) ? 1 : 0;
     const entries = [];
     for (const o of others) {
       const mem = body.memory?.getTeammate?.(o.id) || null;
@@ -248,14 +244,22 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
       } else if (mem?.escaped) {
         entries.push(`${nm}:escaped`);
       } else if (mem) {
-        const wShort = mem.weapon === 'fire_axe' ? 'axe' : (mem.weapon || 'none');
-        entries.push(`${nm}@${mem.place}(${wShort},D${mem.day})`);
+        if (mem.weapon && mem.weapon !== 'none') knownArmed += 1;
+        const wShort = mem.weapon === 'fire_axe' ? 'axe' : mem.weapon;
+        entries.push(wShort ? `${nm}@${mem.place}(${wShort},D${mem.day})` : `${nm}@${mem.place}(D${mem.day})`);
       } else {
         entries.push(`${nm}:unseen`);
       }
     }
     const knownAlive = Math.max(0, rawBots.length - knownDead);
-    teamLine = `TEAM (alive ${knownAlive}/${rawBots.length}): ${entries.join(', ')}`;
+    if (knownAlive > 0) teamArmedPart = ` (team armed ${knownArmed}/${knownAlive})`;
+    if (rawBots.length > 1) teamLine = `TEAM (alive ${knownAlive}/${rawBots.length}): ${entries.join(', ')}`;
+  } else if (rawBots.length) {
+    const allBots = rawBots.filter((b) => !b.dead);
+    if (allBots.length) {
+      const tArmed = allBots.filter((b) => hasUsableWeapon(b, config)).length;
+      teamArmedPart = ` (team armed ${tArmed}/${allBots.length})`;
+    }
   }
 
   // Zombies alive & killed (only when known cheaply from world lookup or ctx)

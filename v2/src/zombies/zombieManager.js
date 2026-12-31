@@ -148,7 +148,7 @@ export function createZombieManager(
     return true;
   }
 
-  function spawnBatch(count, survivors, { wave = 0, preferEdge = false, headsToBase = false, baseTarget = null } = {}) {
+  function spawnBatch(count, survivors, { wave = 0, preferEdge = false, headsToBase = false, baseTarget = null, hordeNight = null } = {}) {
     const refSurvivors = Array.isArray(survivors) && survivors.length
       ? survivors
       : world.objectsWith(TAGS.SPAWN_MARKER).map((o) => ({ x: o.pose.x, z: o.pose.z }));
@@ -176,7 +176,7 @@ export function createZombieManager(
         id: `zombie${num}`, modelKey, x: chosen.x, z: chosen.z,
         facing: zRng.next() * Math.PI * 2, config,
         wave, spawnedAtSec: nowSec, spawnedStamp: stamp,
-        headsToBase: Boolean(headsToBase), baseTarget: headsToBase ? baseTarget : null,
+        headsToBase: Boolean(headsToBase), hordeNight: Number.isFinite(hordeNight) ? Math.floor(Number(hordeNight)) : null, baseTarget: headsToBase ? baseTarget : null,
       });
       const entry = { body, brain: createZombieBrain() };
       zombies.push(entry);
@@ -243,10 +243,13 @@ export function createZombieManager(
     const toSpawn = Math.min(Math.floor(descriptor.size), room);
     if (toSpawn <= 0) return [];
     const nextWaveNum = waveCount + 1;
-    const baseTarget = descriptor.headsToBase ? findBaseTargetForWave(world) : null;
-    const created = spawnBatch(toSpawn, survivors, { wave: nextWaveNum, preferEdge: true, headsToBase: Boolean(descriptor.headsToBase), baseTarget });
     const tNow = clock?.getTime?.() || world.getTime?.();
     const nightNum = Number(descriptor.night ?? tNow?.day ?? 1);
+    const baseTarget = descriptor.headsToBase ? findBaseTargetForWave(world) : null;
+    const created = spawnBatch(toSpawn, survivors, {
+      wave: nextWaveNum, preferEdge: true, headsToBase: Boolean(descriptor.headsToBase), baseTarget,
+      hordeNight: kind === 'horde' ? nightNum : null,
+    });
     if (!created.length) {
       if (botLog) botLog.record(tNow, 'wave', 'wave', `night ${nightNum}: skipped (no valid edge tile, alive before ${aliveBefore})`, { ok: false, reason: 'no_spawn_tile' });
       return [];
@@ -285,7 +288,34 @@ export function createZombieManager(
     const localAlive = countLocalPressureAlive(survivors);
     const desc = planWave(day, hour, roamingAlive, config || waveCfg, localAlive);
     lastWaveNight = day; // mark night checked so we never double-spawn in one night
-    if (desc) spawnWave(desc, survivors);
+    if (desc) {
+      spawnWave(desc, survivors);
+      return;
+    }
+    const isHorde = waveCfg.hordes.nights.includes(day);
+    const isSiege = day >= waveCfg.siege.firstNight && day <= waveCfg.siege.lastNight;
+    if (day >= waveCfg.firstNight && !isHorde && !isSiege && localAlive > waveCfg.maxAliveToSpawn) {
+      const msg = `night ${day}: skipped (local=${localAlive} > ${waveCfg.maxAliveToSpawn}, roaming=${roamingAlive})`;
+      if (botLog) botLog.record(t, 'wave', 'wave', msg, { ok: true, reason: 'skipped_pressure' });
+      if (log) log.info('WAVES', `[wave] ${msg}`);
+    }
+  }
+
+  function clearExpiredHordeHeadsToBase() {
+    const t = clock?.getTime?.() || world.getTime?.();
+    if (!t) return;
+    const day = Math.max(1, Math.floor(Number(t.day ?? 1)));
+    const hour = Number.isFinite(t.hourFloat) ? t.hourFloat : Number(t.hour ?? 0);
+    const dawnHour = Number(config?.time?.dawn ?? 6);
+    for (const entry of zombies) {
+      const b = entry.body;
+      if (!b || b.dead || !b.headsToBase || !Number.isFinite(b.hordeNight)) continue;
+      if (day > b.hordeNight && (day > b.hordeNight + 1 || hour >= dawnHour)) {
+        b.headsToBase = false;
+        b.baseTarget = null;
+        if (b.state === 'WANDER') b.clearPath();
+      }
+    }
   }
 
   function spawnTurnedZombie(bot) {
@@ -328,6 +358,7 @@ export function createZombieManager(
     if (clampedDt <= 0) return;
 
     checkNightWave(survivors);
+    clearExpiredHordeHeadsToBase();
     if (!zombies.length) return;
     const perc = cachedPerc || world;
     const liveBodies = getZombies();

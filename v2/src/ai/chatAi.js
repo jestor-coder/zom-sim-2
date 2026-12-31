@@ -9,6 +9,7 @@ import { valueNow, keepOrGive } from '../bots/itemValue.js';
 import { PROJECT_IDS, computeForecast } from '../bots/projects.js';
 import { getInfectionHoursLeft } from '../bots/infection.js';
 import { redact } from './aiStats.js';
+import { resolveShortPlaceForPoint } from '../bots/memory.js';
 
 export const ALLOWED_TRADE_ITEMS = Object.freeze([
   'water_bottle', 'food', 'bandage', 'antibiotics',
@@ -70,6 +71,29 @@ export function cleanSpeech(text, maxWords = 12, apiKeys = '') {
   return words.length <= maxWords ? scrubbed : words.slice(0, maxWords).join(' ');
 }
 
+const SPOKEN_WEAPON_RULES = [
+  { id: 'rifle', re: /\brifle\b(?!\s*ammo)/i },
+  { id: 'shotgun', re: /\bshotgun\b(?!\s*ammo)/i },
+  { id: 'pistol', re: /\b(?:pistol|handgun|sidearm)\b(?!\s*ammo)/i },
+  { id: 'fire_axe', re: /\b(?:fire[\s_-]?axe|axe)\b/i },
+  { id: 'bat', re: /\b(?:baseball\s+)?bat\b/i },
+];
+const NON_OWN_WEAPON_RE = /\b(?:need|needs|want|wants|find|finding|hunt(?:ing)?\s+for|look(?:ing)?\s+for|search(?:ing)?\s+for|bring|grab|share|spare|your|you\s+(?:got|have)|got\s+any|have\s+any)\b/i;
+
+export function extractSpokenWeapon(text) {
+  const s = String(text || '');
+  if (!s.trim()) return undefined;
+  for (const { id, re } of SPOKEN_WEAPON_RULES) {
+    const m = re.exec(s);
+    if (!m) continue;
+    const prefix = s.slice(0, m.index).split(/[.!?,;:]/).pop() || '';
+    if (NON_OWN_WEAPON_RE.test(prefix)) continue;
+    return id;
+  }
+  if (/\b(?:unarmed|no\s+weapons?|empty[- ]handed)\b/i.test(s)) return 'none';
+  return undefined;
+}
+
 function plainNeedWord(val, lowWord, okWord) {
   const n = Number(val ?? 100);
   if (n <= 20) return `very ${lowWord}`;
@@ -100,9 +124,11 @@ function buildSituationLines(speaker, other, world, clock, config, { isRadio = f
   const otherLine = !other ? [] : (isRadio
     ? [`OTHER (${fmtWho(other)}): on walkie-talkie radio (out of sight)`]
     : [`OTHER (${fmtWho(other)}): HP ${Math.round(other.hp)}/${Math.round(other.maxHp ?? 100)}, armed=${otherArmed}${other.infected ? `, INFECTED ${Math.round(other.infectionProgress || 0)}%` : ''}, carries: ${otherCarry}`]);
+  const speakerPlace = isRadio && world ? resolveShortPlaceForPoint(world, speaker.x, speaker.z) : null;
+  const placePart = speakerPlace ? (speakerPlace === 'outdoors' ? ', outdoors' : `, at ${speakerPlace}`) : '';
   return [
     `TIME: Day ${t.day ?? 1} ${pad2(t.hour ?? 8)}:${pad2(t.minute ?? 0)} (${t.phase || 'day'}) | house safety ${fc.baseSafetyPct ?? 0}%`,
-    `YOU (${fmtWho(speaker)}): HP ${Math.round(speaker.hp)}/${Math.round(speaker.maxHp ?? 100)}, ${hWord}, ${tWord}, ${eWord}, armed=${armed ? `yes(${speaker.heldItem})` : 'no'}${speaker.infected ? `, INFECTED ${Math.round(speaker.infectionProgress || 0)}% (${getInfectionHoursLeft(speaker, config)}h to turn!)` : ''}`,
+    `YOU (${fmtWho(speaker)}): HP ${Math.round(speaker.hp)}/${Math.round(speaker.maxHp ?? 100)}, ${hWord}, ${tWord}, ${eWord}, armed=${armed ? `yes(${speaker.heldItem})` : 'no'}${placePart}${speaker.infected ? `, INFECTED ${Math.round(speaker.infectionProgress || 0)}% (${getInfectionHoursLeft(speaker, config)}h to turn!)` : ''}`,
     `YOUR BAG: ${summarizeNotableCarry(speaker)}`,
     ...otherLine,
   ];
