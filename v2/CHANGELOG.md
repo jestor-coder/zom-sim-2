@@ -1,5 +1,8 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.34 — Round Pond + House Footpaths (visual only)
+- **`src/render/proceduralTextures.js`:** pond painted as a round pond with a mud edge (water tiles get park grass underneath; collision unchanged); dirt footpaths from each house door to the sidewalk/road (only where there is a lawn/yard gap).
+
 ## v2.L3.20.33 — New AI Cast + Real-AI Fixes
 - **AI cast (`src/ui/aiModal.js`):** ⚡ Cast preset is now Claude `anthropic/claude-haiku-5.5`, Gemini `google/gemini-3.8-flash`, GPT `openai/gpt-6.1-terra`, DeepSeek `deepseek/deepseek-v4-pro-0813` (all OpenRouter). Model presets updated (GPT, DeepSeek).
 - **Reasoning (`src/ai/providers.js`):** DeepSeek V4 Pro gets effort 'none' (it used its whole reply on thinking); Sonnet/Opus 5.6 can't turn thinking off, so they get 'low' + 600 extra max_tokens.

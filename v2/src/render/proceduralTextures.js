@@ -66,11 +66,18 @@ export function buildRichTerrainTexture(world, colors) {
         ctx.fillRect(px, pz, TILE_PX, TILE_PX);
         ctx.fillStyle = 'rgba(92,64,40,0.12)';
         ctx.fillRect(px + 3, pz + 4, 6, 4); ctx.fillRect(px + 13, pz + 14, 5, 4);
+      } else if (kind === 'water') {
+        // L3.20.34: water tiles get park grass; the round pond is painted on top (paintRoundPonds)
+        const parkHex = colors.terrain.park || colors.terrain.lawn || '#6a9955';
+        ctx.fillStyle = shadeHex(parkHex, (n - 0.5) * 0.065); ctx.fillRect(px, pz, TILE_PX, TILE_PX);
       } else {
         ctx.fillStyle = baseHex; ctx.fillRect(px, pz, TILE_PX, TILE_PX);
       }
     }
   }
+
+  paintHouseFootpaths(ctx, world, grid, size);
+  paintRoundPonds(ctx, world, colors);
 
   for (let tz = 0; tz < size; tz += 1) {
     for (let tx = 0; tx < size; tx += 1) {
@@ -109,6 +116,69 @@ export function buildRichTerrainTexture(world, colors) {
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.anisotropy = 4;
   return texture;
+}
+
+// === L3.20.34: DIRT FOOTPATHS (house door -> sidewalk/road), visual only ===
+const PATH_STOP_TERRAIN = new Set(['sidewalk', 'road', 'park_lot', 'pad']);
+const FACING_VEC = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] };
+function paintHouseFootpaths(ctx, world, grid, size) {
+  for (const b of world.objectsWith(TAGS.BUILDING)) {
+    if (!/house/i.test(String(b.id))) continue;
+    const ip = b.interactionPoints?.enter;
+    const v = ip && FACING_VEC[ip.facing];
+    if (!v) continue;
+    const dx = -v[0], dz = -v[1]; // walk away from the door
+    let x = ip.tx, z = ip.tz;
+    const tiles = [];
+    for (let k = 0; k < 12; k += 1) {
+      if (x < 0 || z < 0 || x >= size || z >= size) break;
+      const t = grid[z][x];
+      if (PATH_STOP_TERRAIN.has(t)) break;
+      if (t === 'water' || t === 'jungle') { tiles.length = 0; break; }
+      tiles.push({ x, z }); x += dx; z += dz;
+    }
+    for (const { x: tx, z: tz } of tiles) {
+      const cx = (tx + 0.5) * TILE_PX, cz = (tz + 0.5) * TILE_PX;
+      const wob = (hash2d(tx * 3, tz * 5) - 0.5) * TILE_PX * 0.07;
+      const hw = TILE_PX * 0.34;
+      const ox = dx === 0 ? wob : 0, oz = dz === 0 ? wob : 0;
+      ctx.fillStyle = 'rgba(120,92,62,0.55)';
+      if (dx === 0) ctx.fillRect(cx - hw - 2 + ox, tz * TILE_PX, (hw + 2) * 2, TILE_PX);
+      else ctx.fillRect(tx * TILE_PX, cz - hw - 2 + oz, TILE_PX, (hw + 2) * 2);
+      ctx.fillStyle = '#9a7650';
+      if (dx === 0) ctx.fillRect(cx - hw + ox, tz * TILE_PX, hw * 2, TILE_PX);
+      else ctx.fillRect(tx * TILE_PX, cz - hw + oz, TILE_PX, hw * 2);
+      ctx.fillStyle = 'rgba(70,50,30,0.22)';
+      for (let k = 0; k < 3; k += 1) {
+        const r1 = hash2d(tx * 13 + k, tz * 7 + k), r2 = hash2d(tx * 5 + k, tz * 17 + k);
+        ctx.fillRect(cx - hw + ox + r1 * (hw * 2 - 3), tz * TILE_PX + r2 * (TILE_PX - 3) + (dz === 0 ? oz + cz - tz * TILE_PX - TILE_PX * 0.5 : 0), 3, 2);
+      }
+    }
+  }
+}
+
+// === L3.20.34: ROUND POND WITH MUD EDGE (visual only; collision stays tile-based) ===
+function paintRoundPonds(ctx, world, colors) {
+  for (const p of world.objectsWith(TAGS.POND)) {
+    const fp = p.footprint;
+    if (!fp) continue;
+    const cx = (fp.tx + fp.w * 0.5) * TILE_PX, cz = (fp.tz + fp.d * 0.5) * TILE_PX;
+    const r = Math.min(fp.w, fp.d) * TILE_PX * 0.5;
+    const mudR = r + TILE_PX * 0.75;
+    ctx.fillStyle = '#6b5236';
+    ctx.beginPath(); ctx.arc(cx, cz, mudR, 0, Math.PI * 2); ctx.fill();
+    for (let k = 0; k < 40; k += 1) {
+      const a = hash2d(k * 7, 3) * Math.PI * 2, rr = r + hash2d(k * 11, 5) * (mudR - r);
+      ctx.fillStyle = k % 2 ? 'rgba(40,28,16,0.35)' : 'rgba(150,120,80,0.35)';
+      ctx.fillRect(cx + Math.cos(a) * rr - 2, cz + Math.sin(a) * rr - 2, 4, 3);
+    }
+    const g = ctx.createRadialGradient(cx, cz, r * 0.1, cx, cz, r);
+    g.addColorStop(0, '#24506b'); g.addColorStop(0.75, '#3a7ca0'); g.addColorStop(1, colors.terrain.water || '#5aa0dc');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(cx, cz, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(cx - r * 0.2, cz - r * 0.25, r * 0.45, Math.PI * 1.1, Math.PI * 1.6); ctx.stroke();
+  }
 }
 
 const cachedTextures = new Map();
