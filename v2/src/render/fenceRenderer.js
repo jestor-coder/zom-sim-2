@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { TAGS } from '../world/worldIndex.js';
+import { freezeStaticSubtree } from './worldRenderer.js';
 
 const DEFAULT_COLORS = Object.freeze({
   wood: '#a67c52',
@@ -167,6 +168,7 @@ export function createFenceRenderer(parent, world, config, gltfCache = null, eve
     addBoxes(group, gatePosts, colors.gatePost);
     addBoxes(group, gatePanels, colors.gate);
     addBoxes(group, brokenDebris, colors.damaged);
+    freezeStaticSubtree(group);
   }
 
   let unsub = null;
@@ -191,3 +193,4 @@ export function createFenceRenderer(parent, world, config, gltfCache = null, eve
     },
   };
 }
+

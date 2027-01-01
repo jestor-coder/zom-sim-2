@@ -116,7 +116,7 @@ export function createClutterPass(scene, world, config, gltfCache, { seed = null
   const disposables = [];
   if (cfg.density <= 0) {
     const stats = { density: 0, instances: 0, wrecks: 0, drawGroups: 0, drawCalls: 0 };
-    return { root, stats, getProbe: () => stats, dispose: () => scene.remove(root) };
+    return { root, stats, update: () => {}, getProbe: () => stats, dispose: () => scene.remove(root) };
   }
 
   const plan = planApocalypseClutter(world, config, seed, { density: cfg.density });
@@ -140,6 +140,32 @@ export function createClutterPass(scene, world, config, gltfCache, { seed = null
   }
 
   // === RENDER_SMALL_CLUTTER & BLOOD_DECALS ===
+  // L3.20.36: per-instance camera frustum culling for heavy small-clutter InstancedMeshes (castShadow=false)
+  const cullMeshes = [];
+  const registerCullable = (meshes, trs) => {
+    for (const mesh of meshes) {
+      if (!mesh || !mesh.isInstancedMesh || trs.length < 4) continue;
+      const geo = mesh.geometry;
+      const triPerInst = geo.index ? (geo.index.count / 3) : ((geo.attributes?.position?.count || 0) / 3);
+      if (triPerInst * trs.length < 2500) continue;
+      if (!geo.boundingSphere) geo.computeBoundingSphere();
+      const bs = geo.boundingSphere;
+      const localR = bs ? bs.radius : 1.0;
+      const localCy = bs ? bs.center.y : 0.5;
+      const spheres = new Float32Array(trs.length * 4);
+      for (let i = 0; i < trs.length; i += 1) {
+        const tr = trs[i];
+        const maxS = Math.max(Math.abs(tr.sx ?? 1), Math.abs(tr.sy ?? 1), Math.abs(tr.sz ?? 1));
+        spheres[i * 4] = tr.x;
+        spheres[i * 4 + 1] = (tr.y || 0) + localCy * maxS;
+        spheres[i * 4 + 2] = tr.z;
+        spheres[i * 4 + 3] = localR * maxS + 1.2;
+      }
+      mesh.frustumCulled = false;
+      cullMeshes.push({ mesh, orig: new Float32Array(mesh.instanceMatrix.array), spheres, total: trs.length });
+    }
+  };
+
   for (const [aKey, list] of byKey.entries()) {
     const isDecal = list[0]?.decal === true;
     const entry = gltfCache?.getEntry(aKey) || null;
@@ -153,10 +179,16 @@ export function createClutterPass(scene, world, config, gltfCache, { seed = null
         };
         return isDecal ? baseTr : adjustRestingY(entry, baseTr);
       });
+      const outMeshes = [];
       const added = gltfCache.addInstancedAsset(root, aKey, trs, disposables, isDecal
-        ? { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false, doubleSide: true, castShadow: false }
-        : { castShadow: false });
-      if (added) { drawCalls += Number(added); drawGroups += 1; continue; }
+        ? { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false, doubleSide: true, castShadow: false, outMeshes }
+        : { castShadow: false, outMeshes });
+      if (added) {
+        if (!isDecal) registerCullable(outMeshes, trs);
+        drawCalls += Number(added);
+        drawGroups += 1;
+        continue;
+      }
     }
     const spec = FALLBACK_BY_KEY[aKey] || { dims: [0.6, 0.6, 0.6], hex: '#666666', decal: isDecal };
     drawCalls += addFallbackBoxes(root, list, spec, disposables);
@@ -204,11 +236,50 @@ export function createClutterPass(scene, world, config, gltfCache, { seed = null
 
   if (wreckBounds.length > 0) world.syncMeshBounds(wreckBounds, { silent: true });
 
+  const frustum = new THREE.Frustum();
+  const projScreen = new THREE.Matrix4();
+  const tmpSphere = new THREE.Sphere();
+  let lastCamSig = '';
+
+  function update(camera) {
+    if (!camera || !cullMeshes.length) return;
+    const p = camera.position, q = camera.quaternion;
+    const sig = `${Math.round(p.x * 20)},${Math.round(p.y * 20)},${Math.round(p.z * 20)},${Math.round(q.x * 500)},${Math.round(q.y * 500)},${Math.round(q.z * 500)},${Math.round(q.w * 500)},${Math.round((camera.aspect || 1) * 100)}`;
+    if (sig === lastCamSig) return;
+    lastCamSig = sig;
+
+    camera.updateMatrixWorld();
+    projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    frustum.setFromProjectionMatrix(projScreen);
+
+    for (let m = 0; m < cullMeshes.length; m += 1) {
+      const rec = cullMeshes[m];
+      const dst = rec.mesh.instanceMatrix.array;
+      const src = rec.orig;
+      const sph = rec.spheres;
+      let vis = 0;
+      for (let i = 0; i < rec.total; i += 1) {
+        const s4 = i * 4;
+        tmpSphere.center.set(sph[s4], sph[s4 + 1], sph[s4 + 2]);
+        tmpSphere.radius = sph[s4 + 3];
+        if (frustum.intersectsSphere(tmpSphere)) {
+          dst.set(src.subarray(i * 16, i * 16 + 16), vis * 16);
+          vis += 1;
+        }
+      }
+      rec.mesh.count = vis;
+      rec.mesh.visible = vis > 0;
+      if (vis > 0) rec.mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
   const stats = { density: cfg.density, instances: plan.items.length + placedWrecks.length, smallInstances: plan.items.length, wrecks: placedWrecks.length, drawGroups, drawCalls };
   return {
     root,
     stats,
+    update,
     getProbe: () => ({ ...stats }),
     dispose: () => { for (const d of disposables) if (d && typeof d.dispose === 'function') d.dispose(); scene.remove(root); },
   };
 }
+

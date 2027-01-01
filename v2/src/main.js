@@ -14,7 +14,7 @@ import { parseMap, createWorld, TAGS } from './world/worldIndex.js';
 // World Check is not loaded at game start (L3.20.20); it runs in check.html or via the heavy button.
 import { createAutoScale } from './assets/autoScale.js';
 import { createGltfCache } from './assets/gltfCache.js';
-import { createWorldRenderer } from './render/worldRenderer.js';
+import { createWorldRenderer, freezeStaticSubtree } from './render/worldRenderer.js';
 import { createMapRenderer } from './render/mapRenderer.js';
 import { createBeautyPass } from './render/beautyPass.js';
 import { createClutterPass } from './render/clutterPass.js';
@@ -139,11 +139,16 @@ async function boot() {
   worldRenderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); showCrash('webgl', 'WebGL context lost (mobile GPU memory limit)'); });
   const lighting = createLighting(worldRenderer.scene, config, { worldSizeM: mapInfo.worldSizeM });
   const mapRenderer = createMapRenderer(worldRenderer.scene, world, config, rng, gltfCache, events);
-  createBeautyPass(worldRenderer.scene, world, gltfCache, rng);
+  const beautyPass = createBeautyPass(worldRenderer.scene, world, gltfCache, rng);
   const lampMood = createLampMood(worldRenderer.scene, world, config, rng, gltfCache);
   const clutterPass = createClutterPass(worldRenderer.scene, world, config, gltfCache, { seed: rng.getSeed(), density: clutterDensity, mapRenderer });
-  createGardenPass(worldRenderer.scene, world, config, events);
+  const gardenPass = createGardenPass(worldRenderer.scene, world, config, events);
   const grassPass = createGrassPass(worldRenderer.scene, world, config, rng);
+  freezeStaticSubtree(beautyPass.root);
+  freezeStaticSubtree(lampMood.root);
+  freezeStaticSubtree(clutterPass.root);
+  freezeStaticSubtree(gardenPass.root);
+  freezeStaticSubtree(grassPass.root);
   const renderedBounds = mapRenderer.getRenderedBounds();
   const initialDebugOn = urlParams.debug || urlParams.scale;
   const scaleCheck = createScaleCheck(worldRenderer.scene, config, autoScale, { world, gltfCache, renderedBounds, debugVisible: urlParams.scale });
@@ -153,7 +158,7 @@ async function boot() {
   const l3ValueAnimProbe = buildL3AnimLiveProbe(gltfCache, config);
   const worldCheckOptions = {
     version: V2_VERSION, seed: rng.getSeed(), config, rawMap, lootTables,
-    renderedBounds, scaleReport: scaleCheck.getReport(), l2Step1Probe, l2Step4Probe, l2Step5Probe, l3ValueAnimProbe, groundInfo: mapRenderer.getGroundInfo(), lampMoodProbe: lampMood.getProbe(), clutterProbe: clutterPass.getProbe(),
+    renderedBounds, scaleReport: scaleCheck.getReport(), l2Step1Probe, l2Step4Probe, l2Step5Probe, l3ValueAnimProbe, groundInfo: mapRenderer.getGroundInfo(), lampMoodProbe: lampMood.getProbe(), clutterProbe: clutterPass.getProbe(), perfProbe: mapRenderer.getPerfProbe(),
   };
   let worldCheckReport = null; // no World Check at game start (L3.20.20)
   let cachedBuildings = world.objectsWith(TAGS.BUILDING);
@@ -376,10 +381,12 @@ async function boot() {
       followCam.update(rawDt, frameVols);
       mapRenderer.setDollhouseState(indoorView.update(rawDt, { followCam, volumes: frameVols, buildings: frameBldgs, tileSizeM: mapInfo.tileSizeM }));
       const ft = followCam.getTarget(); lighting.focusShadowOn(ft.x, ft.z); mapRenderer.update(ft);
+      clutterPass.update(followCam.camera);
       worldRenderer.render(followCam.camera);
     } else {
       mapRenderer.setDollhouseState(indoorView.update(rawDt, {})); cameraRig.update(rawDt);
       const rt = cameraRig.getTarget(); lighting.focusShadowOn(rt.x, rt.z); mapRenderer.update(rt);
+      clutterPass.update(cameraRig.camera);
       worldRenderer.render(cameraRig.camera);
     }
     const folBot = followCam.getFollowed()?.kind === 'bot' ? followCam.getFollowed().body : null;
@@ -407,3 +414,4 @@ async function boot() {
   requestAnimationFrame(frame);
 }
 boot().catch((err) => console.error('[v2] Boot failed:', err));
+

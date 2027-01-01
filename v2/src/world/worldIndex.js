@@ -52,17 +52,35 @@ export {
   planGardenPlots, syncGardenPlotsRipeness, isPlotRipe, resolveGardenConfig, getGardenStats, formatGardensSection,
 };
 
-function populateIndexes(objects, objectsById, tileIndex) {
+function populateIndexes(objects, objectsById, tileIndex, tileGrid, tagIndex, size) {
   objectsById.clear();
   tileIndex.clear();
-  for (const obj of objects) {
+  tileGrid.fill(null);
+  tagIndex.clear();
+  for (let i = 0; i < objects.length; i += 1) {
+    const obj = objects[i];
     objectsById.set(obj.id, obj);
+    if (Array.isArray(obj.tags)) {
+      for (let t = 0; t < obj.tags.length; t += 1) {
+        const tag = obj.tags[t];
+        let list = tagIndex.get(tag);
+        if (!list) { list = []; tagIndex.set(tag, list); }
+        list.push(obj);
+      }
+    }
     const { tx, tz, w, d } = obj.footprint;
     for (let z = tz; z < tz + d; z += 1) {
       for (let x = tx; x < tx + w; x += 1) {
         const key = `${x},${z}`;
-        if (!tileIndex.has(key)) tileIndex.set(key, []);
-        tileIndex.get(key).push(obj);
+        let bucket = tileIndex.get(key);
+        if (!bucket) {
+          bucket = [];
+          tileIndex.set(key, bucket);
+        }
+        bucket.push(obj);
+        if (x >= 0 && x < size && z >= 0 && z < size) {
+          tileGrid[z * size + x] = bucket;
+        }
       }
     }
   }
@@ -91,7 +109,9 @@ export function createWorld(
 
   const objectsById = new Map();
   const tileIndex = new Map();
-  const rebuildIndexes = () => populateIndexes(workingObjects, objectsById, tileIndex);
+  const tileGrid = new Array(mapData.size * mapData.size).fill(null);
+  const tagIndex = new Map();
+  const rebuildIndexes = () => populateIndexes(workingObjects, objectsById, tileIndex, tileGrid, tagIndex, mapData.size);
   rebuildIndexes();
 
   const state = {
@@ -100,6 +120,8 @@ export function createWorld(
     places: mapData.places,
     objectsById,
     tileIndex,
+    tileGrid,
+    tagIndex,
     config,
     lootTables,
     clock,
@@ -148,3 +170,4 @@ export function createWorld(
   }
   return worldApi;
 }
+

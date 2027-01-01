@@ -10,6 +10,7 @@ import { buildAllBuildings, alignRotationForBounds } from './buildingRenderer.js
 import { createFenceRenderer } from './fenceRenderer.js';
 import { lampRotYTowardRoad } from '../world/lampMoodLogic.js';
 import { buildRichTerrainTexture } from './proceduralTextures.js';
+import { freezeStaticSubtree } from './worldRenderer.js';
 
 function addInstanced(parent, geo, items, colorHex, disposables) {
   if (!items.length) { geo.dispose(); return null; }
@@ -68,6 +69,14 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
   const {
     records: buildingRecords,
     rebuildBuildingDynamic,
+    setSideFaded,
+    setCornerFaded,
+    setBuildingTopHidden,
+    setGlobalCutaway,
+    setBuildingFurnitureVisible,
+    getSharedOpaqueMeshesForPrewarm,
+    getPerfProbe: getBuildingPerfProbe,
+    disposeBuildings,
     renderedWalls,
     renderedWindows,
     renderedDoors,
@@ -192,7 +201,22 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
   // Sync ALL rendered blocker mesh bounds into the pure collision world (COLLISION = MESH)
   world.syncMeshBounds(renderedBlockers);
 
-  for (const [aKey, list] of instByAsset.entries()) gltfCache.addInstancedAsset(root, aKey, list, disposables);
+  for (const [aKey, list] of instByAsset.entries()) {
+    // L3.20.36: split border tree_jungle into 4 quadrants so camera & shadow frustums cull off-screen sides
+    if (aKey === 'tree_jungle' && list.length > 24) {
+      const half = worldSizeM * 0.5;
+      const quads = [[], [], [], []];
+      for (const tr of list) {
+        const qi = (tr.x >= half ? 1 : 0) + (tr.z >= half ? 2 : 0);
+        quads[qi].push(tr);
+      }
+      for (const qList of quads) {
+        if (qList.length) gltfCache.addInstancedAsset(root, aKey, qList, disposables);
+      }
+    } else {
+      gltfCache.addInstancedAsset(root, aKey, list, disposables);
+    }
+  }
   addBoxes(root, fbWalls, colors.objects.army_wall, disposables);
   addBoxes(root, fbGates, colors.objects.army_gate, disposables);
   addCyls(root, fbWells, colors.objects.well || '#718096', 10, disposables);
@@ -229,6 +253,7 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
     addCyls(treesGroup, fbCan.tree_small, colors.objects.tree_small, 7, treeDisposables);
     addCyls(treesGroup, fbCan.tree_medium, colors.objects.tree_medium, 7, treeDisposables);
     addCyls(treesGroup, fbCan.tree_large, colors.objects.tree_large, 7, treeDisposables);
+    freezeStaticSubtree(treesGroup);
   }
   rebuildTrees();
   addCyls(root, fbBushes, colors.objects.bush, 6, disposables);
@@ -242,21 +267,18 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
   let unsubChanged = null;
   if (events) {
     unsubChanged = events.on('world:changed', (evt) => {
-      const redrawBldg = (bid) => {
-        rebuildBuildingDynamic(bid, false);
-        const rec = buildingRecords.find((r) => r.id === bid);
-        if (rec && rec.fadedSides?.size) for (const sKey of rec.fadedSides) applySideFade(rec, sKey, true, dollhouse.fadeOpacity ?? 0.13);
-      };
       if (evt?.rebuildAll) {
-        for (const rec of buildingRecords) redrawBldg(rec.id);
+        rebuildBuildingDynamic(null, false, getFadedMat, dollhouse.fadeOpacity ?? 0.13);
         rebuildTrees();
       } else if (evt?.type === 'setTreeAlive') {
         rebuildTrees();
       } else if (evt?.buildingId) {
-        redrawBldg(evt.buildingId);
+        rebuildBuildingDynamic(evt.buildingId, false, getFadedMat, dollhouse.fadeOpacity ?? 0.13);
       } else if (evt?.type === 'setTag' && evt?.id) {
         const changed = world.getObject(evt.id);
-        if (changed?.kind === 'door' && changed.props?.buildingId) redrawBldg(changed.props.buildingId);
+        if (changed?.kind === 'door' && changed.props?.buildingId) {
+          rebuildBuildingDynamic(changed.props.buildingId, false, getFadedMat, dollhouse.fadeOpacity ?? 0.13);
+        }
       }
     });
   }
@@ -275,18 +297,6 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
     return cloned;
   }
   const CORNER_ADJ = Object.freeze({ NW: ['N', 'W'], NE: ['N', 'E'], SW: ['S', 'W'], SE: ['S', 'E'] });
-  function applyGroupFade(grp, fade, opacity) {
-    if (!grp) return;
-    grp.traverse((c) => {
-      if (!c.isMesh && !c.isInstancedMesh) return;
-      if (!c.userData.origMat) c.userData.origMat = c.material;
-      c.material = fade ? getFadedMat(c.userData.origMat, opacity) : c.userData.origMat;
-    });
-  }
-  function applySideFade(rec, sideKey, fade, opacity) {
-    applyGroupFade(rec.sideGroups?.[sideKey], fade, opacity);
-    applyGroupFade(rec.sideOpeningsGroups?.[sideKey], fade, opacity);
-  }
   function setDollhouseState(next) {
     const bId = next?.buildingId || null;
     const sides = Array.isArray(next?.fadedSides) ? [...next.fadedSides].sort() : [];
@@ -301,12 +311,16 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
       for (const sKey of ['N', 'S', 'E', 'W']) {
         const wantFade = (rec.id === bId && primarySet.has(sKey)) || Boolean(extraSides && extraSides.includes(sKey));
         const hasFade = rec.fadedSides.has(sKey);
-        if (wantFade !== hasFade) { applySideFade(rec, sKey, wantFade, op); if (wantFade) rec.fadedSides.add(sKey); else rec.fadedSides.delete(sKey); }
+        if (wantFade !== hasFade) {
+          setSideFaded(rec, sKey, wantFade, op, getFadedMat);
+          if (wantFade) rec.fadedSides.add(sKey); else rec.fadedSides.delete(sKey);
+        }
       }
-      if (rec.cornerGroups && rec.fadedCorners) {
-        for (const [cKey, [a, b]] of Object.entries(CORNER_ADJ)) {
-          const wantC = rec.fadedSides.has(a) || rec.fadedSides.has(b);
-          if (wantC !== rec.fadedCorners.has(cKey)) { applyGroupFade(rec.cornerGroups[cKey], wantC, op); if (wantC) rec.fadedCorners.add(cKey); else rec.fadedCorners.delete(cKey); }
+      for (const [cKey, [a, b]] of Object.entries(CORNER_ADJ)) {
+        const wantC = rec.fadedSides.has(a) || rec.fadedSides.has(b);
+        if (wantC !== rec.fadedCorners.has(cKey)) {
+          setCornerFaded(rec, cKey, wantC, op, getFadedMat);
+          if (wantC) rec.fadedCorners.add(cKey); else rec.fadedCorners.delete(cKey);
         }
       }
     }
@@ -317,25 +331,13 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
     if (fadedPrewarmed) return;
     fadedPrewarmed = true;
     const swapped = [];
-    const swapGroup = (grp) => {
-      if (!grp) return;
-      grp.traverse((c) => {
-        if (!c.isMesh && !c.isInstancedMesh) return;
-        if (!c.userData.origMat) c.userData.origMat = c.material;
-        const faded = getFadedMat(c.userData.origMat, opacity);
-        if (c.material !== faded) {
-          swapped.push({ mesh: c, prev: c.material });
-          c.material = faded;
-        }
-      });
-    };
-    for (const rec of buildingRecords) {
-      for (const sKey of ['N', 'S', 'E', 'W']) {
-        swapGroup(rec.sideGroups?.[sKey]);
-        swapGroup(rec.sideOpeningsGroups?.[sKey]);
-      }
-      if (rec.cornerGroups) {
-        for (const cKey of Object.keys(CORNER_ADJ)) swapGroup(rec.cornerGroups[cKey]);
+    for (const mesh of getSharedOpaqueMeshesForPrewarm()) {
+      if (!mesh || (!mesh.isMesh && !mesh.isInstancedMesh)) continue;
+      const orig = mesh.userData.origMat || mesh.material;
+      const faded = getFadedMat(orig, opacity);
+      if (mesh.material !== faded) {
+        swapped.push({ mesh, prev: mesh.material });
+        mesh.material = faded;
       }
     }
     try {
@@ -352,7 +354,11 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
     cullDistM = next === 'low' ? lowCullDistM : baseCullDistM;
     return next === 'low' ? 'low' : 'high';
   }
-  function setCutawayRoofs(enabled) { forceCutaway = Boolean(enabled); return forceCutaway; }
+  function setCutawayRoofs(enabled) {
+    forceCutaway = Boolean(enabled);
+    setGlobalCutaway(forceCutaway);
+    return forceCutaway;
+  }
   function update(cameraTarget) {
     if (!cameraTarget) return;
     const cx = cameraTarget.x;
@@ -360,15 +366,14 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
     const cullDistSq = cullDistM * cullDistM;
     for (const rec of buildingRecords) {
       const inside = (cx >= rec.minX && cx <= rec.maxX && cz >= rec.minZ && cz <= rec.maxZ) || rec.id === dollhouse.buildingId || Boolean(dollhouse.extraFaded?.[rec.id]?.length);
-      const hideTop = forceCutaway || inside;
-      rec.roofGroup.visible = !hideTop;
-      if (rec.upperGroup) rec.upperGroup.visible = !hideTop;
+      setBuildingTopHidden(rec, inside);
       const dx = rec.centerX - cx;
       const dz = rec.centerZ - cz;
-      rec.furnitureGroup.visible = inside || forceCutaway || (dx * dx + dz * dz <= cullDistSq);
+      setBuildingFurnitureVisible(rec, inside || forceCutaway || (dx * dx + dz * dz <= cullDistSq));
     }
   }
-  function dispose() { if (unsubChanged) unsubChanged(); fenceRenderer.dispose(); while (treesGroup.children.length) { const c = treesGroup.children[0]; treesGroup.remove(c); if (c?.isInstancedMesh && typeof c.dispose === 'function') c.dispose(); }
+  freezeStaticSubtree(root);
+  function dispose() { if (unsubChanged) unsubChanged(); disposeBuildings(); fenceRenderer.dispose(); while (treesGroup.children.length) { const c = treesGroup.children[0]; treesGroup.remove(c); if (c?.isInstancedMesh && typeof c.dispose === 'function') c.dispose(); }
     for (const d of treeDisposables) if (d && typeof d.dispose === 'function') d.dispose();
     for (const d of disposables) if (d && typeof d.dispose === 'function') d.dispose();
     scene.remove(root);
@@ -383,6 +388,7 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
     setCutawayRoofs,
     isCutawayRoofs: () => forceCutaway,
     getGroundInfo: () => ({ y: groundMesh.position.y, polygonOffset: Boolean(groundMat.polygonOffset) }),
+    getPerfProbe: () => getBuildingPerfProbe(),
     appendRenderedBlocker: (entry) => { if (entry) renderedBlockers.push(entry); },
     getRenderedBounds: () => ({
       walls: [...renderedWalls],
@@ -395,3 +401,4 @@ export function createMapRenderer(scene, world, config, rng, gltfCache = null, e
     dispose,
   };
 }
+

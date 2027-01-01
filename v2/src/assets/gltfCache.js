@@ -72,9 +72,71 @@ function layCarDoorFlat(root) {
   return out;
 }
 
-function extractInstancedParts(normalizedRoot, { excludeGlass = false, planarWallUVs = false } = {}) {
+function mergeBakedGeometries(entries, withVertexColors = false) {
+  let totalVerts = 0;
+  let hasUv = true;
+  const prepared = [];
+
+  for (const e of entries) {
+    const src = e.geometry.index ? e.geometry.toNonIndexed() : e.geometry.clone();
+    src.applyMatrix4(e.localMatrix);
+    if (!src.attributes.normal) src.computeVertexNormals();
+    const pos = src.attributes.position;
+    if (!pos || pos.count === 0) { src.dispose(); continue; }
+    if (!src.attributes.uv) hasUv = false;
+    prepared.push({ geo: src, color: e.color, count: pos.count });
+    totalVerts += pos.count;
+  }
+  if (!prepared.length) return null;
+
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const uvs = hasUv ? new Float32Array(totalVerts * 2) : null;
+  const colors = withVertexColors ? new Float32Array(totalVerts * 3) : null;
+
+  let vOff = 0;
+  for (const p of prepared) {
+    const posAttr = p.geo.attributes.position;
+    const nrmAttr = p.geo.attributes.normal;
+    const uvAttr = uvs ? p.geo.attributes.uv : null;
+    for (let i = 0; i < p.count; i += 1) {
+      const i3 = (vOff + i) * 3;
+      positions[i3] = posAttr.getX(i);
+      positions[i3 + 1] = posAttr.getY(i);
+      positions[i3 + 2] = posAttr.getZ(i);
+      normals[i3] = nrmAttr.getX(i);
+      normals[i3 + 1] = nrmAttr.getY(i);
+      normals[i3 + 2] = nrmAttr.getZ(i);
+      if (uvs && uvAttr) {
+        const i2 = (vOff + i) * 2;
+        uvs[i2] = uvAttr.getX(i);
+        uvs[i2 + 1] = uvAttr.getY(i);
+      }
+      if (colors) {
+        colors[i3] = p.color.r;
+        colors[i3 + 1] = p.color.g;
+        colors[i3 + 2] = p.color.b;
+      }
+    }
+    vOff += p.count;
+    p.geo.dispose();
+  }
+
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  if (uvs) out.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  if (colors) out.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  out.computeBoundingSphere();
+  out.computeBoundingBox();
+  return out;
+}
+
+const IDENTITY_MAT4 = new THREE.Matrix4();
+
+function extractInstancedParts(normalizedRoot, { excludeGlass = false, planarWallUVs = false, mergeFlatColors = false } = {}) {
   normalizedRoot.updateMatrixWorld(true);
-  const parts = [];
+  const rawParts = [];
   const rootInv = new THREE.Matrix4().copy(normalizedRoot.matrixWorld).invert();
   let hasGlass = false;
 
@@ -85,8 +147,66 @@ function extractInstancedParts(normalizedRoot, { excludeGlass = false, planarWal
     if (excludeGlass && glass) return;
     const localMatrix = new THREE.Matrix4().multiplyMatrices(rootInv, child.matrixWorld);
     const geo = (planarWallUVs && !glass) ? applyPlanarWallUVs(child.geometry, localMatrix, 2.0, 3.0) : child.geometry;
-    parts.push({ geometry: geo, material: tuneMaterialForMobile(child.material), localMatrix, isGlass: glass });
+    rawParts.push({ geometry: geo, material: tuneMaterialForMobile(child.material), localMatrix, isGlass: glass });
   });
+
+  if (rawParts.length <= 1) return { parts: rawParts, hasGlass };
+
+  // L3.20.36: merge compatible submeshes into single geometries with baked localMatrix
+  const flatOpaque = [];
+  const exactBuckets = new Map();
+  const passthrough = [];
+
+  for (const p of rawParts) {
+    const m = Array.isArray(p.material) ? null : p.material;
+    if (!m || !p.geometry?.attributes?.position || p.localMatrix.determinant() < 0) { passthrough.push(p); continue; }
+    const isFlatOpaque = mergeFlatColors && !p.isGlass && !m.transparent && !m.map &&
+      !m.normalMap && !m.roughnessMap && !m.metalnessMap && !m.emissiveMap &&
+      m.side === THREE.FrontSide && !p.geometry.attributes.color;
+    if (isFlatOpaque) {
+      flatOpaque.push({ geometry: p.geometry, localMatrix: p.localMatrix, color: m.color ? m.color.clone() : new THREE.Color(1, 1, 1), mat: m });
+      continue;
+    }
+    const sig = [
+      p.isGlass ? 1 : 0, m.type, m.color ? m.color.getHex() : -1,
+      m.map?.uuid || '', m.normalMap?.uuid || '', m.roughnessMap?.uuid || '',
+      m.transparent ? 1 : 0, Math.round((m.opacity ?? 1) * 100), m.side ?? 0,
+      p.geometry.attributes.color ? 1 : 0,
+    ].join('|');
+    let bucket = exactBuckets.get(sig);
+    if (!bucket) { bucket = { mat: m, isGlass: p.isGlass, items: [] }; exactBuckets.set(sig, bucket); }
+    bucket.items.push(p);
+  }
+
+  const parts = [...passthrough];
+  if (flatOpaque.length > 1) {
+    const mergedGeo = mergeBakedGeometries(flatOpaque, true);
+    if (mergedGeo) {
+      const baseMat = flatOpaque[0].mat.clone();
+      baseMat.color.set('#ffffff');
+      baseMat.vertexColors = true;
+      baseMat.needsUpdate = true;
+      parts.push({ geometry: mergedGeo, material: baseMat, localMatrix: IDENTITY_MAT4, isGlass: false });
+    }
+  } else if (flatOpaque.length === 1) {
+    parts.push({ geometry: flatOpaque[0].geometry, material: flatOpaque[0].mat, localMatrix: flatOpaque[0].localMatrix, isGlass: false });
+  }
+
+  for (const bucket of exactBuckets.values()) {
+    if (bucket.items.length === 1) {
+      parts.push(bucket.items[0]);
+    } else {
+      const mergedGeo = mergeBakedGeometries(bucket.items.map((it) => ({
+        geometry: it.geometry,
+        localMatrix: it.localMatrix,
+        color: bucket.mat.color || new THREE.Color(1, 1, 1),
+      })), false);
+      if (mergedGeo) {
+        parts.push({ geometry: mergedGeo, material: bucket.mat, localMatrix: IDENTITY_MAT4, isGlass: bucket.isGlass });
+      }
+    }
+  }
+
   return { parts, hasGlass };
 }
 
@@ -283,7 +403,7 @@ export function createGltfCache(autoScale, config, logger = null) {
         finalRoot.updateMatrixWorld(true);
         const localBox = new THREE.Box3().setFromObject(finalRoot);
         const trunkLocalBox = def.kind === 'tree' ? computeTreeTrunkLocalBox(finalRoot, norm.measured.height) : null;
-        const { parts } = extractInstancedParts(finalRoot);
+        const { parts } = extractInstancedParts(finalRoot, { mergeFlatColors: !key.startsWith('veh_') && key !== 'fence_segment' });
         loadedByKey.set(key, {
           key, def, normalized: finalRoot, localBox, trunkLocalBox,
           measured: norm.measured, spec: norm.spec, check: norm.check, skinned: false, parts,
@@ -312,19 +432,26 @@ export function createGltfCache(autoScale, config, logger = null) {
     return { minX: box.min.x, maxX: box.max.x, minY: box.min.y, maxY: box.max.y, minZ: box.min.z, maxZ: box.max.z };
   }
 
-  function addInstancedAsset(parent, key, instances, disposables, { noGlass = false, tintHex = null, map = null, bumpMap = null, bumpScale = 0.04, polygonOffset = false, polygonOffsetFactor = 1, polygonOffsetUnits = 1, depthWrite = true, doubleSide = false, castShadow = true } = {}) {
+  function addInstancedAsset(parent, key, instances, disposables, {
+    noGlass = false, tintHex = null, useInstanceColor = false, map = null, bumpMap = null, bumpScale = 0.04,
+    polygonOffset = false, polygonOffsetFactor = 1, polygonOffsetUnits = 1,
+    depthWrite = true, doubleSide = false, castShadow = true, outMeshes = null,
+  } = {}) {
     const entry = loadedByKey.get(key);
     const parts = noGlass && entry?.partsNoGlass ? entry.partsNoGlass : entry?.parts;
     if (!parts || !parts.length || !instances.length) return false;
 
     const dummy = new THREE.Object3D();
     const finalMatrix = new THREE.Matrix4();
+    const tmpColor = new THREE.Color();
 
     let meshCount = 0;
     for (const part of parts) {
       const applyTex = Boolean((map || bumpMap) && !part.isGlass);
-      const needCloneMat = (tintHex && !part.isGlass) || applyTex || polygonOffset || depthWrite === false || doubleSide;
-      const mat = needCloneMat ? tuneMaterialForMobile(part.material, tintHex && !part.isGlass ? tintHex : null) : part.material;
+      const wantInstCol = Boolean(useInstanceColor && !part.isGlass);
+      const effectiveTint = wantInstCol ? '#ffffff' : (tintHex && !part.isGlass ? tintHex : null);
+      const needCloneMat = Boolean(effectiveTint) || applyTex || polygonOffset || depthWrite === false || doubleSide;
+      const mat = needCloneMat ? tuneMaterialForMobile(part.material, effectiveTint) : part.material;
       const mats = mat ? (Array.isArray(mat) ? mat : [mat]) : [];
       for (const m of mats) {
         if (applyTex) { if (map) m.map = map; if (bumpMap) { m.bumpMap = bumpMap; m.bumpScale = bumpScale; } if (typeof m.roughness === 'number') m.roughness = 0.88; if (typeof m.metalness === 'number') m.metalness = 0.02; m.needsUpdate = true; }
@@ -337,17 +464,28 @@ export function createGltfCache(autoScale, config, logger = null) {
       inst.userData.sharedMat = !needCloneMat;
       inst.castShadow = castShadow && !part.isGlass;
       inst.receiveShadow = true;
+      const hasLocal = part.localMatrix && part.localMatrix !== IDENTITY_MAT4;
       for (let i = 0; i < instances.length; i += 1) {
         const it = instances[i];
         dummy.position.set(it.x, it.y || 0, it.z);
         dummy.rotation.set(it.rotX || 0, it.rotY || 0, it.rotZ || 0);
         dummy.scale.set(it.sx ?? 1, it.sy ?? 1, it.sz ?? 1);
         dummy.updateMatrix();
-        finalMatrix.multiplyMatrices(dummy.matrix, part.localMatrix);
-        inst.setMatrixAt(i, finalMatrix);
+        if (hasLocal) {
+          finalMatrix.multiplyMatrices(dummy.matrix, part.localMatrix);
+          inst.setMatrixAt(i, finalMatrix);
+        } else {
+          inst.setMatrixAt(i, dummy.matrix);
+        }
+        if (wantInstCol) {
+          inst.setColorAt(i, tmpColor.set(it.color || '#ffffff'));
+        }
       }
       inst.instanceMatrix.needsUpdate = true;
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+      if (typeof inst.computeBoundingSphere === 'function') inst.computeBoundingSphere();
       parent.add(inst);
+      if (Array.isArray(outMeshes)) outMeshes.push(inst);
       if (needCloneMat) disposables.push(mat);
       meshCount += 1;
     }
@@ -376,3 +514,4 @@ export function createGltfCache(autoScale, config, logger = null) {
     }),
   };
 }
+

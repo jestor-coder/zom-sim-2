@@ -1,16 +1,10 @@
 // === WORLD_QUERY ===
 // Pure read-only world query layer (no Three.js, no DOM, no window).
-// Every query returns copies so callers cannot mutate world state directly.
+// L3.20.36: zero-clone read-only references + O(1) tileGrid & tagIndex lookups to eliminate
+// per-frame cloneDeep / GC churn. Callers must treat returned objects as read-only;
+// snapshots (snapshot.js) still deep-clone for full save/load isolation.
 
-function cloneDeep(value) {
-  if (value === null || typeof value !== 'object') return value;
-  if (Array.isArray(value)) return value.map(cloneDeep);
-  const out = {};
-  for (const [k, v] of Object.entries(value)) {
-    out[k] = cloneDeep(v);
-  }
-  return out;
-}
+const EMPTY_ARRAY = Object.freeze([]);
 
 export function createWorldQueries(state, { navGrid, pathfinder, collision }) {
   const { size, tileSizeM, worldSizeM, terrain } = state.map;
@@ -51,41 +45,42 @@ export function createWorldQueries(state, { navGrid, pathfinder, collision }) {
   }
 
   function getTerrainGrid() {
-    return terrain.map((row) => [...row]);
+    return terrain;
   }
 
   function getObject(id) {
-    const found = state.objectsById.get(id);
-    return found ? cloneDeep(found) : null;
+    return state.objectsById.get(id) || null;
   }
 
   function getObjects() {
-    return state.objects.map(cloneDeep);
+    return state.objects.slice();
   }
 
   function objectsWith(tag) {
     if (!tag) return [];
+    const bucket = state.tagIndex?.get(tag);
+    if (bucket) return bucket.length ? bucket.slice() : [];
     const results = [];
-    for (const obj of state.objects) {
-      if (obj.tags.includes(tag)) {
-        results.push(cloneDeep(obj));
-      }
+    for (let i = 0; i < state.objects.length; i += 1) {
+      const obj = state.objects[i];
+      if (obj.tags.includes(tag)) results.push(obj);
     }
     return results;
   }
 
   function objectAt(tx, tz) {
-    if (!inBounds(tx, tz)) return [];
-    const bucket = state.tileIndex.get(`${tx},${tz}`);
-    if (!bucket || bucket.length === 0) return [];
-    return bucket.map(cloneDeep);
+    if (!inBounds(tx, tz)) return EMPTY_ARRAY;
+    const bucket = state.tileGrid
+      ? state.tileGrid[tz * size + tx]
+      : state.tileIndex.get(`${tx},${tz}`);
+    if (!bucket || bucket.length === 0) return EMPTY_ARRAY;
+    return bucket;
   }
 
   function interactionPoint(id, use) {
     const obj = state.objectsById.get(id);
     if (!obj || !obj.interactionPoints) return null;
-    const pt = obj.interactionPoints[use];
-    return pt ? cloneDeep(pt) : null;
+    return obj.interactionPoints[use] || null;
   }
 
   function getEntranceTile(obj) {
@@ -103,7 +98,7 @@ export function createWorldQueries(state, { navGrid, pathfinder, collision }) {
   }
 
   function getPlaces() {
-    return state.places.map(cloneDeep);
+    return state.places.slice();
   }
 
   function resolvePlace(name) {
@@ -111,7 +106,7 @@ export function createWorldQueries(state, { navGrid, pathfinder, collision }) {
     const needle = name.trim().toLowerCase();
     for (const place of state.places) {
       if (place.id.toLowerCase() === needle || place.name.toLowerCase() === needle) {
-        return cloneDeep(place);
+        return place;
       }
     }
     return null;

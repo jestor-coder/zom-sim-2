@@ -31,15 +31,36 @@ export function createWorldMutators(state, { navGrid, collision }) {
   function getMutable(id) {
     return state.objectsById.get(id) || null;
   }
+  const mapSize = state.map.size;
+  function addTagIndexEntry(tag, obj) {
+    if (!state.tagIndex) return;
+    let list = state.tagIndex.get(tag);
+    if (!list) { list = []; state.tagIndex.set(tag, list); }
+    if (!list.includes(obj)) list.push(obj);
+  }
+  function removeTagIndexEntry(tag, obj) {
+    if (!state.tagIndex) return;
+    const list = state.tagIndex.get(tag);
+    if (!list) return;
+    const idx = list.indexOf(obj);
+    if (idx !== -1) list.splice(idx, 1);
+  }
   function addDynamicObject(obj) {
     state.objects.push(obj);
     state.objectsById.set(obj.id, obj);
+    if (Array.isArray(obj.tags)) {
+      for (let i = 0; i < obj.tags.length; i += 1) addTagIndexEntry(obj.tags[i], obj);
+    }
     const { tx, tz, w, d } = obj.footprint;
     for (let z = tz; z < tz + d; z += 1) {
       for (let x = tx; x < tx + w; x += 1) {
         const key = `${x},${z}`;
-        if (!state.tileIndex.has(key)) state.tileIndex.set(key, []);
-        state.tileIndex.get(key).push(obj);
+        let bucket = state.tileIndex.get(key);
+        if (!bucket) { bucket = []; state.tileIndex.set(key, bucket); }
+        bucket.push(obj);
+        if (state.tileGrid && x >= 0 && x < mapSize && z >= 0 && z < mapSize) {
+          state.tileGrid[z * mapSize + x] = bucket;
+        }
       }
     }
   }
@@ -49,6 +70,9 @@ export function createWorldMutators(state, { navGrid, collision }) {
     state.objectsById.delete(id);
     const idx = state.objects.indexOf(obj);
     if (idx !== -1) state.objects.splice(idx, 1);
+    if (Array.isArray(obj.tags)) {
+      for (let i = 0; i < obj.tags.length; i += 1) removeTagIndexEntry(obj.tags[i], obj);
+    }
     const { tx, tz, w, d } = obj.footprint;
     for (let z = tz; z < tz + d; z += 1) {
       for (let x = tx; x < tx + w; x += 1) {
@@ -76,11 +100,13 @@ export function createWorldMutators(state, { navGrid, collision }) {
     const has = obj.tags.includes(tag);
     if (enabled && !has) {
       obj.tags.push(tag);
+      addTagIndexEntry(tag, obj);
       commitChange('setTag', id, { tag, enabled: true }, options);
       return true;
     }
     if (!enabled && has) {
       obj.tags = obj.tags.filter((t) => t !== tag);
+      removeTagIndexEntry(tag, obj);
       commitChange('setTag', id, { tag, enabled: false }, options);
       return true;
     }
@@ -337,7 +363,7 @@ export function createWorldMutators(state, { navGrid, collision }) {
     obj.props.state = 'intact';
     obj.props.broken = false;
     obj.name = obj.props.isGate ? `${obj.props.material} gate` : `${obj.props.material} fence`;
-    if (!obj.props.isGate && !obj.tags.includes(TAGS.BLOCKS_MOVE)) obj.tags.push(TAGS.BLOCKS_MOVE);
+    if (!obj.props.isGate && !obj.tags.includes(TAGS.BLOCKS_MOVE)) { obj.tags.push(TAGS.BLOCKS_MOVE); addTagIndexEntry(TAGS.BLOCKS_MOVE, obj); }
     commitChange('upgradeFenceSegment', id, { kind: 'fence_segment', material: obj.props.material, hp: obj.props.hp }, options);
     return true;
   }
@@ -381,4 +407,5 @@ export function createWorldMutators(state, { navGrid, collision }) {
     addFenceSegment, upgradeFenceSegmentObj, addWreckVehicle, removeWreckVehicle, addGardenPlot, updateGardenPlot, setHelicopterCollider, clearHelicopterCollider, syncMeshBounds, putInContainer, takeFromContainer,
   };
 }
+
 

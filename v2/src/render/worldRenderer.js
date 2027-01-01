@@ -15,10 +15,25 @@ function isCoarseTouchDevice() {
   return Boolean('ontouchstart' in window || (typeof navigator !== 'undefined' && Number(navigator.maxTouchPoints || 0) > 0));
 }
 
+// L3.20.36: bake world matrices once on static subtrees so Three.js skips them in updateMatrixWorld().
+export function freezeStaticSubtree(root) {
+  if (!root || typeof root.updateMatrixWorld !== 'function') return;
+  root.updateMatrixWorld(true);
+  root.traverse((c) => {
+    c.matrixAutoUpdate = false;
+    c.matrixWorldAutoUpdate = false;
+  });
+}
+
 export function createWorldRenderer(container, config) {
   const renderCfg = config.render || {};
   const gfxCfg = config.graphics || {};
   const scene = new THREE.Scene();
+  // L3.20.36: scene itself never moves; keeping matrixAutoUpdate=false prevents forcing
+  // updateMatrixWorld(force=true) down into frozen static world subtrees every frame.
+  scene.matrixAutoUpdate = false;
+  scene.updateMatrix();
+  scene.updateMatrixWorld(true);
 
   const isPhone = isCoarseTouchDevice(); // L3.20.35: phone perf tweaks
   const renderer = new THREE.WebGLRenderer({
@@ -79,3 +94,4 @@ export function createWorldRenderer(container, config) {
     resize, render, dispose,
   };
 }
+

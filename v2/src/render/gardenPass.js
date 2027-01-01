@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { TAGS, isPlotRipe } from '../world/worldIndex.js';
+import { freezeStaticSubtree } from './worldRenderer.js';
 
 const PLANT_OFFSETS = Object.freeze([
   [-0.45, -0.35], [0.0, -0.38], [0.45, -0.32],
@@ -79,6 +80,7 @@ export function createGardenPass(scene, world, config = null, events = null) {
     pushInstanced(plantGeo, ripeLeafMat, ripeLeafMats);
     pushInstanced(fruitGeo, fruitRedMat, redMats);
     pushInstanced(fruitGeo, fruitOrangeMat, orangeMats);
+    freezeStaticSubtree(root);
   }
 
   let unsubWorld = null; let unsubHour = null;
@@ -93,3 +95,4 @@ export function createGardenPass(scene, world, config = null, events = null) {
     dispose() { if (unsubWorld) unsubWorld(); if (unsubHour) unsubHour(); clearMeshes(); for (const d of disposables) d.dispose(); scene.remove(root); },
   };
 }
+

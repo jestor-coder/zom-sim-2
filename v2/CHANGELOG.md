@@ -1,5 +1,12 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.36 — Phone & 4x Speed Performance
+- **Global building batching (`src/render/buildingRenderer.js`, `buildingOpenings.js`, `roofBuilder.js`, `mapRenderer.js`):** batched ground walls, corners, hospital stripes, upper storeys, code roofs, openings (doorways, doors, window frames/glass/barricades/walls), and indoor furniture across all buildings using `InstancedMesh` + `instanceColor` and vertex-colored merged walls/gables, with instant zero-matrix / index-slice hiding and lazy per-side overlays for indoor dollhouse fading, roof cutaways, and 30 m furniture culling (~1,335 -> ~55 building draws; ~1,474 -> ~50 shadow-casting building meshes).
+- **Zero-clone world queries & O(1) indexes (`src/world/query.js`, `worldIndex.js`, `mutators.js`):** removed per-call `cloneDeep` on read-only queries (`getObject`, `objectAt`, `objectsWith`, `getObjects`, `interactionPoint`, `getPlaces`, `resolvePlace`, `getTerrainGrid`) and added flat `tileGrid` + `tagIndex` lookups kept in sync by mutators/snapshots (eliminating ~2-3 MB/frame GC churn).
+- **Frozen static scene graph (`src/render/worldRenderer.js`, `mapRenderer.js`, `fenceRenderer.js`, `gardenPass.js`, `grassPass.js`, `main.js`):** disabled `matrixAutoUpdate` / `matrixWorldAutoUpdate` on static town, beauty, clutter, grass, garden, fence, and lamp subtrees after baking world matrices (updating only on rebuilds), keeping all `v2.L3.20.35` phone tweaks intact.
+- **Clutter frustum culling & GLB part merging (`src/render/clutterPass.js`, `src/assets/gltfCache.js`, `mapRenderer.js`):** added per-instance camera frustum culling for heavy small-clutter `InstancedMesh`es (`castShadow: false`), merged compatible GLB sub-meshes with baked `localMatrix` + accurate `computeBoundingSphere()`, and split border `tree_jungle` into 4 frustum-cullable quadrants.
+- **World Check (`src/debug/worldCheckL3Perf.js`, `worldCheck.js`):** added light test `WC-L3-194` verifying zero-clone query references, index consistency across mutations/snapshots, and live building batching + static freeze budgets.
+
 ## v2.L3.20.35 — Phone Performance Tweaks
 - **`src/render/worldRenderer.js`:** on touch devices only: antialias off, pixel ratio cap 1.5 → 1.25, shadow map redrawn every 3rd frame (autoUpdate off + needsUpdate). Desktop unchanged.
 
