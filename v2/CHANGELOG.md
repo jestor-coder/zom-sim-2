@@ -1,5 +1,12 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.33 — New AI Cast + Real-AI Fixes
+- **AI cast (`src/ui/aiModal.js`):** ⚡ Cast preset is now Claude `anthropic/claude-haiku-5.5`, Gemini `google/gemini-3.8-flash`, GPT `openai/gpt-6.1-terra`, DeepSeek `deepseek/deepseek-v4-pro-0813` (all OpenRouter). Model presets updated (GPT, DeepSeek).
+- **Reasoning (`src/ai/providers.js`):** DeepSeek V4 Pro gets effort 'none' (it used its whole reply on thinking); Sonnet/Opus 5.6 can't turn thinking off, so they get 'low' + 600 extra max_tokens.
+- **Opening meeting timing:** `startMeetingTurnGameSec` 360 -> 1800 and `startMeetingMaxGameSec` 1800 -> 10800 (config, settings, memoryBook); with real AI only the first speaker got a turn before.
+- **World Check:** WC-L3-112 expects GPT as bot3; WC-L3-19 runs a solo bot so the opening meeting doesn't hold it.
+- Real 1-day test (Sonnet 5.6/Gemini 3.8 Flash/Terra/DeepSeek V4 Pro): $0.12/day, 78/78 calls OK, median replies 1.1-2.7 s.
+
 ## v2.L3.20.32 — Start Meeting Fixes (Gemini)
 - Snapshot save/load now keeps start-meeting/chat lock state (chatLock maxLockSec/durationSec/heldGameSec, needsBrain lastActiveTier null) so WC-24 / WC-L2-13 pass again.
 - AI-off fallback no longer picks police_station for gearUp (projects.js), WC-L3-97 passes again.

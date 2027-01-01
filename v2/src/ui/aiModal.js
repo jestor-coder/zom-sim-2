@@ -21,15 +21,15 @@ export const OPENROUTER_MODEL_PRESETS = Object.freeze([
   { label: 'Claude', model: 'anthropic/claude-haiku-5.5' },
   { label: 'Gemini', model: 'google/gemini-3.8-flash' },
   { label: 'Grok', model: 'x-ai/grok-4.3' },
-  { label: 'DeepSeek', model: 'deepseek/deepseek-chat' },
-  { label: 'GPT', model: '~openai/gpt-mini-latest' },
+  { label: 'DeepSeek', model: 'deepseek/deepseek-v4-pro-0813' },
+  { label: 'GPT', model: 'openai/gpt-6.1-terra' },
 ]);
 
 export const AI_CAST_PRESET = Object.freeze({
   bot1: { name: 'Claude', color: '#e08b67', provider: 'openrouter', model: 'anthropic/claude-haiku-5.5' },
   bot2: { name: 'Gemini', color: '#63b3ed', provider: 'openrouter', model: 'google/gemini-3.8-flash' },
-  bot3: { name: 'Grok', color: '#cbd5e0', provider: 'openrouter', model: 'x-ai/grok-4.3' },
-  bot4: { name: 'DeepSeek', color: '#4fd1c5', provider: 'deepseek', model: 'deepseek-chat' },
+  bot3: { name: 'GPT', color: '#b794f4', provider: 'openrouter', model: 'openai/gpt-6.1-terra' },
+  bot4: { name: 'DeepSeek', color: '#4fd1c5', provider: 'openrouter', model: 'deepseek/deepseek-v4-pro-0813' },
 });
 
 function resolveAiCfg(config) {
@@ -210,7 +210,7 @@ export function createAiModal(rootElement, {
   const closeBtn = mk('button', 'break-popup-close', '×'); closeBtn.type = 'button'; closeBtn.title = 'Close';
   head.append(mk('span', 'ai-title', '🔑 Per-Bot AI & Cast Settings'), closeBtn);
 
-  const castPresetBtn = mkBtn('⚡ Cast: Claude / Gemini / Grok / DeepSeek', 'ai-chip');
+  const castPresetBtn = mkBtn('⚡ Cast: Claude / Gemini / GPT / DeepSeek', 'ai-chip');
   castPresetBtn.title = 'Name the 4 bots & set OpenRouter/DeepSeek models (keeps your saved keys)';
 
   const botField = mk('div', 'ai-field'), botSel = mk('select', 'ai-select');
@@ -231,7 +231,7 @@ export function createAiModal(rootElement, {
   for (const [key, info] of Object.entries(cfg.providers)) {
     const opt = mk('option', '', info?.label || key); opt.value = key; provSel.appendChild(opt);
   }
-  provField.append(mk('label', 'ai-label', 'Provider (OpenRouter runs Claude + Gemini + Grok on 1 key)'), provSel);
+  provField.append(mk('label', 'ai-label', 'Provider (OpenRouter runs Claude + Gemini + GPT + DeepSeek on 1 key)'), provSel);
 
   const modelField = mk('div', 'ai-field'), modelInput = mk('input', 'ai-input');
   modelInput.type = 'text'; modelInput.autocomplete = 'off'; modelInput.spellcheck = false;
@@ -305,7 +305,7 @@ export function createAiModal(rootElement, {
     const saved = saveAiSettings({ bots: nextBots }, config);
     populateBots(selectedBotId); loadSelectedBotFields();
     if (typeof onSettingsChanged === 'function') onSettingsChanged(saved);
-    msgEl.textContent = 'Applied AI Cast (Claude, Gemini, Grok, DeepSeek)! Add keys & toggle Enable.';
+    msgEl.textContent = 'Applied AI Cast (Claude, Gemini, GPT, DeepSeek)! Add keys & toggle Enable.';
   });
 
   botSel.addEventListener('change', () => { selectedBotId = botSel.value; loadSelectedBotFields(); msgEl.textContent = ''; });

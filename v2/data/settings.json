@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.20.32",
+  "version": "v2.L3.20.33",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -3186,8 +3186,8 @@
     "radioMaxPerDay": 2,
     "radioMinDistM": 15,
     "radioCooldownGameSec": 18000,
-    "startMeetingTurnGameSec": 360,
-    "startMeetingMaxGameSec": 1800
+    "startMeetingTurnGameSec": 1800,
+    "startMeetingMaxGameSec": 10800
   },
   "endgame": {
     "helipadId": "helipad_hospital",

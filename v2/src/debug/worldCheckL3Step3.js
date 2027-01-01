@@ -37,7 +37,8 @@ export function checkL3WeaponsPickupAndNoLoop(options = {}) {
   world.putInContainer(cEmptyOfWpn.id, 'bandage', 2, { silent: true });
   world.putInContainer(cWeapon.id, 'fire_axe', 4, { silent: true });
 
-  const bot = bots.spawn()[0];
+  const all19 = bots.spawn(); const bot = all19[0];
+  for (let i = 1; i < all19.length; i += 1) { all19[i].dead = true; all19[i].hp = 0; } // L3.20.33: solo bot, so the Day-1 opening meeting (now ~2.7 game h) doesn't hold it
   const nowSec = bots.getElapsedGameSec();
   const ip0 = cEmptyOfWpn.interactionPoints.search;
   const p0 = world.tileToWorldCenter(ip0.tx, ip0.tz);

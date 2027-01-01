@@ -163,7 +163,9 @@ export function callProvider({
   if (provKey === 'openrouter' || endpoint === OFFICIAL_ENDPOINTS.openrouter) {
     // L3.20.18: 'minimal' is not a supported effort for Claude/GPT mini, so they thought at default effort and used the whole
     // max_tokens budget on hidden reasoning (content null, finish_reason length). Models that can turn thinking off get 'none'.
-    payload.reasoning = { effort: /claude|openai|gpt/i.test(useModel) ? 'none' : 'minimal', exclude: true };
+    payload.reasoning = { effort: /claude|openai|gpt|deepseek-v4-pro/i.test(useModel) ? 'none' : 'minimal', exclude: true };
+    // L3.20.33: models where thinking can't be turned off (Sonnet/Opus 5.6) get 'low' effort + room for the reasoning
+    if (/claude-(?:sonnet|opus)-5\.6/i.test(useModel)) { payload.reasoning = { effort: 'low', exclude: true }; payload.max_tokens += 600; }
   }
 
   const abortCtrl = makeAbortPair();

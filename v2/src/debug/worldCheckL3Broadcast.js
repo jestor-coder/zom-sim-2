@@ -40,7 +40,7 @@ export function checkL3CustomBotIdentity(options = {}) {
 
   const settings = { bots: { bot1: { ...AI_CAST_PRESET.bot1 }, bot2: { ...AI_CAST_PRESET.bot2 }, bot3: { ...AI_CAST_PRESET.bot3 }, bot4: { ...AI_CAST_PRESET.bot4 } } };
   const idMap = getBotIdentityMap(settings, config);
-  const mapOk = idMap.bot1.name === 'Claude' && idMap.bot2.name === 'Gemini' && idMap.bot3.name === 'Grok' && idMap.bot4.name === 'DeepSeek';
+  const mapOk = idMap.bot1.name === 'Claude' && idMap.bot2.name === 'Gemini' && idMap.bot3.name === 'GPT' && idMap.bot4.name === 'DeepSeek';
 
   const list = bots.spawn();
   bots.applyBotIdentities(idMap);
@@ -53,7 +53,7 @@ export function checkL3CustomBotIdentity(options = {}) {
     planP.includes('bot=bot1') && planP.includes('name=Claude') && diaryP.includes('Claude');
 
   const pass = mapOk && bodyOk && promptOk;
-  return { pass, details: pass ? 'Claude/Gemini/Grok/DeepSeek applied to live bodies & prompts (bot=bot1 preserved)' : `map=${mapOk} body=${bodyOk} prompt=${promptOk}` };
+  return { pass, details: pass ? 'Claude/Gemini/GPT/DeepSeek applied to live bodies & prompts (bot=bot1 preserved)' : `map=${mapOk} body=${bodyOk} prompt=${promptOk}` };
 }
 
 export function checkL3ShortChatsAndFullDiary(options = {}) {
