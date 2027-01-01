@@ -370,3 +370,64 @@ export function templateMeetingVote(voter, proposal, { trust = 0, config = null,
   }
   return { say: 'Agreed, let us lock down the base.', vote: 'yes' };
 }
+
+// === START_MEETING (Day 1 game-start planning meeting: neutral facts only, Day-1 army excluded) ===
+export function buildStartMeetingPrompt({
+  speaker, attendees = [], world, clock, config = null,
+  currentPlan = [], aiNote = '', alreadySaid = [],
+}) {
+  const sit = buildSituationLines(speaker, null, world, clock, config);
+  const maxW = Math.max(6, Math.floor(Number(config?.social?.chatMaxWords ?? 12)));
+  const day1Plans = [...PROJECT_IDS].filter((id) => id !== 'raid_army').sort();
+  const saidLines = (Array.isArray(alreadySaid) ? alreadySaid : [])
+    .filter((x) => x && x.say)
+    .map((x) => `${x.name || x.botId}: "${x.say}"`);
+  const cleanPlan = (Array.isArray(currentPlan) ? currentPlan : []).filter((id) => id && !/army/i.test(String(id)));
+  const lines = [
+    ...sit,
+    `MEETING (start_plan): Day 1 start inside maple_house | attendees: ${attendees.map((b) => b.id).join(', ')}`,
+    ...(cleanPlan.length ? [`CURRENT PLAN: ${cleanPlan.join(', ')}${aiNote ? ` (${aiNote})` : ''}`] : []),
+    ...(saidLines.length ? [`ALREADY SAID: ${saidLines.join(' ; ')}`] : []),
+    `DAY 1 PLANS: ${day1Plans.join(', ')}`,
+    `Reply JSON only (1 short spoken line stating your Day 1 plan, max ${maxW} words): {"say":"<max ${maxW} words>"}`,
+  ];
+  return lines.join('\n');
+}
+
+export function validateStartMeetingTurn(raw, { maxWords = 12, apiKeys = '', day = 1 } = {}) {
+  const obj = parseJsonObj(raw);
+  if (!obj) return { ok: false, reason: 'bad_json' };
+  const say = cleanSpeech(obj.say, maxWords, apiKeys);
+  if (!say) return { ok: false, reason: 'empty_reply' };
+  let plan = null;
+  if (Array.isArray(obj.plan) && obj.plan.length) {
+    const clean = [];
+    for (const rawId of obj.plan) {
+      if (typeof rawId !== 'string') continue;
+      const id = rawId.trim();
+      const base = id.split(':')[0];
+      if (day === 1 && (base === 'raid_army' || /army/i.test(id))) continue;
+      if (PROJECT_SET.has(base) && !clean.includes(id)) clean.push(id);
+    }
+    if (clean.length) plan = clean.slice(0, 3);
+  }
+  return { ok: true, say, plan };
+}
+
+export function templateStartMeetingLine(speaker, { plan = [], speakerIdx = 0 } = {}) {
+  const first = String(Array.isArray(plan) && plan.length ? plan[0] : '').split(':')[0];
+  if (first === 'localWeapon' || first === 'weapon') return { say: 'I will check nearby for a weapon first.', plan: null };
+  if (first === 'secureHome' || first === 'collectWood') return { say: 'I will gather wood and fortify the house.', plan: null };
+  if (first === 'foodStock') return { say: 'I will look for food supplies today.', plan: null };
+  if (first === 'waterStock') return { say: 'I will secure water bottles for us.', plan: null };
+  if (first === 'gardenUpkeep') return { say: 'I will check on the garden plots.', plan: null };
+  if (first === 'gearUpgrade' || first === 'raid_police') return { say: 'I will scout for better gear.', plan: null };
+  if (first === 'explore') return { say: 'I will scout the neighborhood first.', plan: null };
+  const defaults = [
+    'I will check nearby for gear first.',
+    'I will help secure the house today.',
+    'I will look for food and water.',
+    'I will scout the street and check back.',
+  ];
+  return { say: defaults[Math.abs(Math.floor(Number(speakerIdx) || 0)) % defaults.length], plan: null };
+}

@@ -272,7 +272,7 @@ export function createAiController({
       const isWeaponChoicePending = bs.pendingBigEvent === 'chased_unarmed';
       const isCritFoodWater = body.hunger <= criticalAt || body.thirst <= criticalAt;
       const reflexActive = (isWeaponChoicePending || isHeliWakeDue) ? false
-        : (isCritFoodWater ? Boolean(threatNearby || curGoal?.tier === 1) : Boolean((curGoal && Number.isFinite(curGoal.tier) && curGoal.tier >= 1 && curGoal.tier <= 4) || threatNearby || body.energy <= criticalAt));
+        : (isCritFoodWater ? Boolean(threatNearby || curGoal?.tier === 1) : Boolean((curGoal && curGoal.name !== 'chat_hold' && Number.isFinite(curGoal.tier) && curGoal.tier >= 1 && curGoal.tier <= 4) || threatNearby || body.energy <= criticalAt));
       if (reflexActive) { lastReason = 'reflex_active'; continue; }
       if (bs.pendingBigEvent === 'barricade_broken' && isBarricadeThrottled(bs, curGameSec, lastNightInfo)) {
         bs.pendingBigEvent = null; bs.pendingBigFact = ''; bs.pendingBigMeta = null; logBarricadeThrottledOnce(bs, body.id, stamp, lastNightInfo, apiKey);
@@ -423,3 +423,4 @@ export function createAiController({
     onChange(fn) { if (typeof fn !== 'function') return () => {}; listeners.add(fn); return () => listeners.delete(fn); },
   };
 }
+

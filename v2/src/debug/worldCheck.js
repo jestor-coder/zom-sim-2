@@ -51,7 +51,7 @@ export { HEAVY_CHECK_IDS, runHeavyWorldChecks };
 
 // === RUN_WORLD_CHECK ===
 export function runWorldCheck(world, options = {}) {
-  const version = options.version || 'v2.L3.20.30d';
+  const version = options.version || 'v2.L3.20.32';
   const skipHeavy = Boolean(options.skipHeavy);
   const runCheck = (id, title, fn) => {
     if (skipHeavy && isHeavyCheck(id)) return makeSkippedHeavyResult(id, title);
@@ -394,4 +394,6 @@ export function formatWorldCheckReport(report) {
   if (ft.length) lines.push('', ...ft);
   return lines.join('\n') + '\n';
 }
+
+
 

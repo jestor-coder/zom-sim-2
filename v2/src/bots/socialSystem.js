@@ -245,6 +245,25 @@ export function createSocialSystem({
     );
   }
 
+  function ensureStartMeeting(gameTimeSec, { bots = [], zombies = [] } = {}) {
+    if (!Array.isArray(bots) || bots.length < 2) return null;
+    if (spawnGameSec === null) spawnGameSec = gameTimeSec;
+    const timeInfo = curTimeInfo();
+    const day = Math.max(1, Math.floor(Number(timeInfo.day ?? 1)));
+    return meeting.tryStartOpeningMeeting({
+      bots, zombies, world, clock, botManager: linkedBotManager,
+      aiController: linkedAi, decisionLog: linkedDecisionLog, rng, gameTimeSec,
+      onBubble: emitBubble,
+      onMeetingAttendees: (atts, info) => {
+        for (let i = 0; i < atts.length; i += 1) {
+          for (let j = i + 1; j < atts.length; j += 1) {
+            shareTeammateKnowledge(atts[i], atts[j], { gameTimeSec: info?.gameTimeSec ?? gameTimeSec, day: info?.day ?? day, via: 'meeting' });
+          }
+        }
+      },
+    });
+  }
+
   // === TICK (called from botManager.update each sub-step; cheap ~1x/game-min polls) ===
   function tick(gameTimeSec, { bots = [], zombies = [] } = {}) {
     if (!Array.isArray(bots) || !bots.length) return;
@@ -257,6 +276,7 @@ export function createSocialSystem({
     const liveSocialCtx = { bots, zombies, world, clock, botManager: linkedBotManager, aiController: linkedAi, decisionLog: linkedDecisionLog, rng, gameTimeSec, onBubble: emitBubble };
     const wasConvActive = talk.isConversationActive();
     talk.tickActive(gameTimeSec, bots, liveSocialCtx);
+    meeting.tickActive(gameTimeSec, bots, liveSocialCtx);
     if (wasConvActive && !talk.isConversationActive()) lastConvEndedSec = gameTimeSec;
     if (chatResume.isWalking()) chatResume.tickWalking(gameTimeSec, bots, liveSocialCtx);
 
@@ -412,7 +432,7 @@ export function createSocialSystem({
   }
 
   return {
-    tick, onZombieKilled, onBotBitten, onWaveStarted, onBaseBreached, onRadioBroadcast, getWorldEventsForDay,
+    tick, ensureStartMeeting, onZombieKilled, onBotBitten, onWaveStarted, onBaseBreached, onRadioBroadcast, getWorldEventsForDay,
     getPromptExtras, formatDownloadLogSections,
     isBotInTalk: (botId) => chatLock.isLocked(botId) || talk.isBotInTalk(botId),
     tickChatLock: (body, dt, { zombies = [], gameTimeSec = 0, gameSec = null } = {}) => chatLock.tickLockedBot(body, world, dt, {
@@ -436,3 +456,4 @@ export function createSocialSystem({
     serialize, restore,
   };
 }
+

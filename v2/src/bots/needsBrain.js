@@ -62,7 +62,7 @@ export function createNeedsBrain(botIndex = 0) {
     shelterStayBldgId: null, shelterStayStartSec: null, shelterStaySec: 0, shelterNonHideSec: 0, shelterStayCapped: false, shelterCapPending: false, dayWaitDay: null, dayWaitSec: 0, corneredAtSec: null, corneredBldgId: null,
     t1SinceGameSec: null, lastPathFailGameSec: null, lastActiveTier: null, tierSwitches: {}, chatSwitchPending: false, chatBreakReturnTier: null,
     criticalSinceSec: null, lastEatDrinkHarvestSec: null,
-    tickCount: 0, goalStartTick: null, commitLogTick: -1, seenBiteSeq: 0, needCommit: createNeedCommitState(), weaponChoice: createWeaponChoiceState(), woodGuessDay: null, woodGuessCount: 0, projects: createProjectState(), ...createAiDecisionState(),
+    tickCount: 0, goalStartTick: null, commitLogTick: -1, thirstTopUp: false, seenBiteSeq: 0, needCommit: createNeedCommitState(), weaponChoice: createWeaponChoiceState(), woodGuessDay: null, woodGuessCount: 0, projects: createProjectState(), ...createAiDecisionState(),
   };
   let visitedSet = new Set();
   const markVisited = (tx, tz) => { const k = `${tx},${tz}`; if (visitedSet.has(k)) return; visitedSet.add(k); state.visited.push(k); if (state.visited.length > 800) visitedSet.delete(state.visited.shift()); };
@@ -359,7 +359,7 @@ export function createNeedsBrain(botIndex = 0) {
     state.sweep = data.sweep && typeof data.sweep === 'object' ? JSON.parse(JSON.stringify(data.sweep)) : null;
     state.shelterStayBldgId = data.shelterStayBldgId ? String(data.shelterStayBldgId) : null; state.shelterStaySec = Number.isFinite(data.shelterStaySec) ? Number(data.shelterStaySec) : 0; state.shelterNonHideSec = Number.isFinite(data.shelterNonHideSec) ? Number(data.shelterNonHideSec) : 0; state.shelterStayCapped = Boolean(data.shelterStayCapped); state.shelterCapPending = Boolean(data.shelterCapPending); state.corneredBldgId = data.corneredBldgId ? String(data.corneredBldgId) : null; state.dayWaitSec = Number.isFinite(data.dayWaitSec) ? Number(data.dayWaitSec) : 0;
     for (const k of ['lastHp', 'lastBittenGameSec', 'lastFleeGameSec', 'lastDangerSeenSec', 'lastChaseSeenSec', 'shelterStayStartSec', 'dayWaitDay', 'corneredAtSec', 't1SinceGameSec', 'lastPathFailGameSec', 'criticalSinceSec', 'lastEatDrinkHarvestSec']) state[k] = Number.isFinite(data[k]) ? Number(data[k]) : null;
-    state.lastActiveTier = Number.isFinite(data.lastActiveTier) ? Number(data.lastActiveTier) : (state.goal ? state.goal.tier : null);
+    state.lastActiveTier = data.lastActiveTier === null ? null : (Number.isFinite(data.lastActiveTier) ? Number(data.lastActiveTier) : (state.goal ? state.goal.tier : null));
     state.chatSwitchPending = Boolean(data.chatSwitchPending); state.chatBreakReturnTier = Number.isFinite(data.chatBreakReturnTier) ? Number(data.chatBreakReturnTier) : null;
     state.needCommit = restoreNeedCommitState(data.needCommit); state.weaponChoice = restoreWeaponChoiceState(data.weaponChoice); state.woodGuessDay = Number.isFinite(data.woodGuessDay) ? Number(data.woodGuessDay) : null; state.woodGuessCount = Number.isFinite(data.woodGuessCount) ? Math.max(0, Math.floor(data.woodGuessCount)) : 0;
     state.projects = normalizeProjectState(data.projects);
@@ -418,5 +418,6 @@ export function createNeedsBrain(botIndex = 0) {
     serialize, restore,
   };
 }
+
 
 

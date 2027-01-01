@@ -32,6 +32,11 @@ export function checkL3RealBitesVsPassiveDrain(options = {}) {
   const list = bots.spawn();
   const bot = list[0];
   const brain = bots.getBotBrain(bot.id);
+  const home = world.objectsWith(TAGS.HOME_BASE)[0];
+  const ent = home ? world.getEntranceTile(home) : null;
+  if (ent) { const ep = world.tileToWorldCenter(ent.tx, ent.tz); bot.x = ep.x; bot.z = ep.z; bot.clearPath(); }
+  while (bot.hasItem('food', 1)) bot.removeItem('food', 1);
+  while (bot.hasItem('water_bottle', 1)) bot.removeItem('water_bottle', 1);
   bot.hp = 90; bot.hunger = 0; bot.thirst = 0; bot.infected = true; bot.infectionProgress = 10;
   const zNear = createZombieBody({ id: 'z_near_161', x: bot.x + 2.6, z: bot.z, config });
 
@@ -42,7 +47,9 @@ export function checkL3RealBitesVsPassiveDrain(options = {}) {
   brain.tick(bot, world, 0.05, { rng: sb.rng, botLog: bots.botLog, config, gameTimeSec: 118, gameSec: 18, zombies: [zNear] });
   const passiveNotBite = brain.serialize().lastBittenGameSec === null;
   const passiveNotThreat = !isRealThreat(bot, { prevHp: hpBefore, stepGameSec: 18, justBitten: false, zombies: [] }, config).hit;
-  const passiveNoChatBreak = !wouldPickCriticalTier(bot, world, brain.serialize(), { config, gameTimeSec: 118, startHp: hpBefore, biteSeqAtStart: 0, heldGameSec: 18, zombies: [] }).break || (bot.hunger <= 10 || bot.thirst <= 10);
+  bot.memory.update(zNear.id, null); // L3.20.32: passive-drain check only (spawn facing now makes the bot see zNear)
+  const pChatRes = wouldPickCriticalTier(bot, world, brain.serialize(), { config, gameTimeSec: 118, startHp: hpBefore, biteSeqAtStart: 0, heldGameSec: 18, zombies: [] });
+  const passiveNoChatBreak = !pChatRes.break || pChatRes.tier === 2;
   // Check chatLock damage rule: fever drain never causes T1:flee damage break, and small passive-scale HP drop (<1.0) when healthy does not break chat
   bot.memory.update(zNear.id, null);
   bot.hunger = 90; bot.thirst = 90;
@@ -64,7 +71,7 @@ export function checkL3RealBitesVsPassiveDrain(options = {}) {
   const extDmgHit = isRealThreat(bot, { prevHp: bot.hp + 12, stepGameSec: 18, justBitten: false, zombies: [] }, config).hit;
 
   const pass = passiveNotBite && passiveNotThreat && passiveNoChatBreak && feverNoChatBreak && seqIncremented && realBiteDetected && realBiteBreaksChat && extDmgHit;
-  return { pass, details: pass ? 'passive starve+fever!=bite; biteSurvivor->lastBiteSeq=1->detected+chatBreak; extDmg>passive+1 ok' : `pBite=${passiveNotBite} pThr=${passiveNotThreat} fevChat=${feverNoChatBreak} seq=${seqIncremented} det=${realBiteDetected} bChat=${realBiteBreaksChat} ext=${extDmgHit}` };
+  return { pass, details: pass ? 'passive starve+fever!=bite; biteSurvivor->lastBiteSeq=1->detected+chatBreak; extDmg>passive+1 ok' : `pBite=${passiveNotBite} pThr=${passiveNotThreat} pChat=${passiveNoChatBreak}(${pChatRes.reason || 'none'}) fevChat=${feverNoChatBreak} seq=${seqIncremented} det=${realBiteDetected} bChat=${realBiteBreaksChat} ext=${extDmgHit}` };
 }
 
 // === WC-L3-162: HONEST SWEPT, SEARCHED/TOTAL COUNTS, INFECTED MEDICAL RECHECK & TREE-TO-STUMP ===
@@ -544,6 +551,7 @@ export function runL3AiDecidesChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-190', 'L3: nightly diaries carry team/world events, plan, weapon/ammo & countdowns; no quiet day label', () => checkL3DiaryWorldFacts(options)));
   results.push(runCheck('WC-L3-191', 'L3: morning prompt expires old events, shows perception-only TEAM roster, D22-25 next siege & keeps gearUpgrade/secureHome pickable for AI', () => checkL3MorningPromptCurrentFacts(options)));
   results.push(runCheck('WC-L3-192', 'L3: swept ignores floor_drop & pins empty containers, skipped_pressure wave log, dawn clears horde headsToBase, status-report radio, memory team armed & fallback gearUpgrade guard', () => checkL3SweptWaveRadioAndGuards(options)));
+  results.push(runCheck('WC-L3-193', 'L3: Day-1 opening start meeting runs inside maple_house, holds bots until done, then moves on (mock AI & AI off)', () => checkL3OpeningStartMeeting(options)));
 }
 
 // === L3.20.14: MAIN GOAL, CHOICE MOMENTS, FULL HOUSE GOAL, PROMPT FACTS, FENCE LOOKS (WC-L3-171..175) ===
@@ -1105,13 +1113,18 @@ export function checkL3SweptWaveRadioAndGuards(options = {}) {
   const social = bots.getSocialSystem();
   social.setAiController(radioCtrl);
   clock.setTime({ day: 15, hour: 10, minute: 0 });
-  social.tick(0, { bots: list, zombies: [] });
-  social.tick(300, { bots: list, zombies: [] });
-  social.tick(420, { bots: list, zombies: [] });
+  const radioT0 = Math.max(bots.getElapsedGameSec(), 14 * 86400 + 10 * 3600);
+  bots.setElapsedGameSec(radioT0);
+  social.tick(radioT0, { bots: list, zombies: [] });
+  bots.setElapsedGameSec(radioT0 + 300);
+  social.tick(radioT0 + 300, { bots: list, zombies: [] });
+  bots.setElapsedGameSec(radioT0 + 420);
+  social.tick(radioT0 + 420, { bots: list, zombies: [] });
   const m12 = b1.memory.getTeammate('bot2');
   const m21 = b2.memory.getTeammate('bot1');
   const radioShareOk = Boolean(
-    m12 && m12.via === 'radio' && m12.x === null && m12.z === null && m12.weapon === 'rifle' && (!farBldg || m12.place === farBldg.id)
+    radioRig.getCalls().length === 2
+    && m12 && m12.via === 'radio' && m12.x === null && m12.z === null && m12.weapon === 'rifle' && (!farBldg || m12.place === farBldg.id)
     && m21 && m21.via === 'radio' && m21.x === null && m21.z === null && m21.weapon === null && m21.place === garage.id
   );
   list[2].dead = false; list[3].dead = false;
@@ -1138,3 +1151,93 @@ export function checkL3SweptWaveRadioAndGuards(options = {}) {
   const pass = pinnedOk && dropIgnoredOk && skipLoggedOk && keptBeforeDawn && clearedAtDawn && radioPromptHasPlace && wpnParseOk && radioShareOk && memTeamArmedOk && fbGuardOk;
   return { pass, details: `pin=${pinnedOk} drop=${dropIgnoredOk} skip=${skipLoggedOk} dawn=${keptBeforeDawn}/${clearedAtDawn} radio=${radioPromptHasPlace}/${wpnParseOk}/${radioShareOk} teamArmed=${memTeamArmedOk} fbGuard=${fbGuardOk}` };
 }
+
+// === L3.20.31: OPENING PLANNING MEETING (GAME START ONLY, DAY 1: WC-L3-193) ===
+export function checkL3OpeningStartMeeting(options = {}) {
+  const runMode = (aiOn) => {
+    const sb = makeL3Sandbox({ ...options, seed: 1337 }, 0, false);
+    if (!sb) return null;
+    const { world, bots, clock, config } = sb;
+    const home = world.objectsWith(TAGS.HOME_BASE)[0];
+    const fp = home?.footprint;
+    if (!home || !fp) return null;
+    const isInsideHome = (b) => {
+      const t = b.getTile(world);
+      return t.tx > fp.tx && t.tx < fp.tx + fp.w - 1 && t.tz > fp.tz && t.tz < fp.tz + fp.d - 1;
+    };
+
+    const startPrompts = [];
+    const fc = makeFakeClockAndTimers();
+    let ctrl = null;
+    if (aiOn) {
+      const rig = createMockAiRig({
+        bots: ['bot1', 'bot2', 'bot3', 'bot4'],
+        policy: (rec) => {
+          if (rec.userPrompt.includes('MEETING (start_plan)')) {
+            startPrompts.push(rec.userPrompt);
+            return JSON.stringify({ say: 'I will check nearby for supplies today.' });
+          }
+          if (rec.userPrompt.includes('PICK 1-3 from:')) {
+            return JSON.stringify({ plan: ['foodStock', 'secureHome'], note: 'stock food' });
+          }
+          return undefined;
+        },
+      });
+      ctrl = createAiController({ config, getSettings: rig.getSettings, fetchImpl: rig.fetchImpl, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
+      bots.getSocialSystem?.()?.setAiController(ctrl);
+    }
+
+    const list = bots.spawn();
+    const allSpawnedInside = list.length === 4 && list.every((b) => !b.dead && isInsideHome(b));
+    const spawnPos = list.map((b) => ({ x: b.x, z: b.z }));
+    const { talk, meeting, chatLock } = bots.getSocialSystem().getSubsystems();
+
+    clock.setSpeed(4);
+    clock.setTime({ day: 1, hour: 8, minute: 0 });
+    let sawMeeting = false;
+    let leftBeforeEnd = false;
+    let meetingEnded = false;
+    let movedAfter = false;
+
+    for (let i = 0; i < 600; i += 1) {
+      clock.advance(0.05);
+      fc.advance(50);
+      bots.update(0.05, []);
+      if (ctrl) ctrl.update({ bots: list, botManager: bots, world, clock });
+
+      const conv = talk.getActiveConversation();
+      if (conv && conv.eventKind === 'start_plan') {
+        sawMeeting = true;
+        if (!list.every((b) => isInsideHome(b))) leftBeforeEnd = true;
+      } else if (sawMeeting && !meetingEnded) {
+        meetingEnded = true;
+      }
+      if (meetingEnded && list.some((b, k) => !isInsideHome(b) || Math.hypot(b.x - spawnPos[k].x, b.z - spawnPos[k].z) > 1.5)) {
+        movedAfter = true;
+        break;
+      }
+    }
+
+    const lines = talk.getChatLog().filter((e) => e.kind === 'meeting' && String(e.meta || '').startsWith('start_plan:'));
+    const allUnlocked = list.every((b) => !chatLock.isLocked(b.id));
+    const doneFlag = Boolean(meeting.serialize().startMeetingDone);
+    const promptsOk = !aiOn || (
+      startPrompts.length === 4 &&
+      startPrompts.every((p) => !p.includes('raid_army') && !BANNED_PROMPT_RE.test(p) && !FORBIDDEN_PROMPT_RE.test(p))
+    );
+    return { allSpawnedInside, sawMeeting, leftBeforeEnd, meetingEnded, allUnlocked, lines: lines.length, movedAfter, doneFlag, promptsOk };
+  };
+
+  const ai = runMode(true);
+  const off = runMode(false);
+  if (!ai || !off) return { pass: false, details: 'rawMap or maple_house missing' };
+  const ok = (r) => r.allSpawnedInside && r.sawMeeting && !r.leftBeforeEnd && r.meetingEnded && r.allUnlocked && r.lines === 4 && r.movedAfter && r.doneFlag && r.promptsOk;
+  const pass = ok(ai) && ok(off);
+  return {
+    pass,
+    details: pass
+      ? 'all 4 spawned inside maple_house, start_plan ran (4 lines, 0 early exits, neutral/no-army), then bots moved on (mock AI & AI off)'
+      : `ai=${JSON.stringify(ai)} off=${JSON.stringify(off)}`,
+  };
+}
+

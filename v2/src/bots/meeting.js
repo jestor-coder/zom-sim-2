@@ -4,6 +4,7 @@
 // Each attendee uses ITS OWN AI call (kind='meeting'|'vote') or code rule. Code tallies majority (tie=no).
 // Zero Three.js, zero DOM, zero window.
 
+import { TAGS } from '../world/worldIndex.js';
 import { formatClockStamp } from './botLog.js';
 import { findIndoorsBuilding } from './targetFinders.js';
 import { resolveSocialConfig } from './memoryBook.js';
@@ -11,6 +12,7 @@ import { executeAgreedGive } from './talk.js';
 import {
   buildMeetingPrompt, validateMeetingProposal, validateMeetingVote,
   templateMeetingProposal, templateMeetingVote,
+  buildStartMeetingPrompt, validateStartMeetingTurn, templateStartMeetingLine,
 } from '../ai/chatAi.js';
 
 const MEETING_SYS_PROMPT = 'You are a survivor at a quick meeting speaking in ultra-short punchy lines (fewest words possible). Reply with a single JSON object only.';
@@ -26,6 +28,7 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
   const cfg = resolveSocialConfig(config);
   let meetingsDay = 0;
   let meetingsToday = 0;
+  let startMeetingDone = false;
   const postponed = []; // [{ eventKind, proposerId, target, fact, createdSec, day }]
   const preHordeDays = new Set();
   const pendingDeathGatherings = []; // [{ botId, name, cause, day }] — waits until living survivors are near each other
@@ -278,10 +281,229 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
     pendingDeathGatherings.push({ botId: String(botId), name: String(name || botId), cause: String(cause || 'unknown'), day: Math.max(1, Math.floor(Number(day) || 1)) });
   }
 
-  function serialize() {
+  // === OPENING PLANNING MEETING (Day 1 game start ONLY; never daily/morning) ===
+  function getHomeBase(world) {
+    return world?.objectsWith?.(TAGS.HOME_BASE)?.[0] || world?.objectsWith?.(TAGS.BUILDING)?.[0] || null;
+  }
+
+  function isBotInsideBuilding(bot, world, bldg) {
+    const fp = bldg?.footprint;
+    if (!bot || !world || !fp) return false;
+    const t = typeof bot.getTile === 'function' ? bot.getTile(world) : world.worldToTile(bot.x, bot.z);
+    return Boolean(t && t.tx > fp.tx && t.tx < fp.tx + fp.w - 1 && t.tz > fp.tz && t.tz < fp.tz + fp.d - 1);
+  }
+
+  function finishStartMeeting(conv, bots, ctx, gameTimeSec, reason = 'end') {
+    if (!conv || (talk && talk.getActiveConversation() !== conv)) return;
+    const alive = (Array.isArray(bots) ? bots : []).filter((b) => b && !b.dead && !b.escaped);
+    conv.result = { kind: 'start_plan', attendees: [...conv.participants], spokenLines: conv.spokenLines.map((x) => ({ ...x })), reason };
+    if (talk) talk.setActiveConversation(null);
+    if (chatLock) {
+      chatLock.releaseGroup(conv.participants, reason, {
+        bots: alive, botManager: ctx.botManager, botLog: ctx.botManager?.botLog,
+        world: ctx.world, zombies: ctx.zombies || [], gameTimeSec,
+      });
+    }
+  }
+
+  function runStartMeetingTurn(conv, speaker, attendees, ctx, gameTimeSec) {
+    const { world, clock, aiController = null, botManager = null, onBubble = null } = ctx;
+    const timeInfo = clock?.getTime?.() || world?.getTime?.() || { day: 1, hour: 8, minute: 0 };
+    const brain = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(speaker.id) : null;
+    const ps = brain?.getProjectsState?.() || null;
+    const curPlan = Array.isArray(ps?.dailyPlan) && ps.dailyPlan.length ? ps.dailyPlan : [];
+    const planSource = ps?.planSource || 'fallback';
+    const prompt = buildStartMeetingPrompt({
+      speaker, attendees, world, clock, config,
+      currentPlan: planSource === 'ai' ? curPlan : [],
+      aiNote: planSource === 'ai' ? (ps?.aiNote || '') : '',
+      alreadySaid: conv.spokenLines,
+    });
+
+    const fallback = () => ({
+      ...templateStartMeetingLine(speaker, { plan: curPlan, speakerIdx: conv.turnsDone }),
+      usedAi: false,
+      prompt,
+    });
+
+    const applyLine = (resObj) => {
+      if (talk && talk.getActiveConversation() !== conv) return;
+      const liveSec = Math.max(gameTimeSec, Number(botManager?.getElapsedGameSec?.() ?? gameTimeSec));
+      const liveTime = clock?.getTime?.() || world?.getTime?.() || timeInfo;
+      const say = String(resObj?.say || '').trim();
+      if (say) {
+        const spkName = (speaker.name && !/^bot\s*\d+$/i.test(speaker.name)) ? speaker.name : speaker.id;
+        conv.spokenLines.push({ botId: speaker.id, name: spkName, say });
+        const planTag = (resObj.plan && resObj.plan.length) ? resObj.plan.join('>') : (curPlan[0] || 'plan');
+        if (talk) talk.addChatLine({ timeInfo: liveTime, gameTimeSec: liveSec, speaker: speaker.id, listener: 'meeting', kind: 'meeting', text: say, meta: `start_plan:${planTag}` });
+        if (typeof onBubble === 'function') onBubble({ botId: speaker.id, text: say, kind: 'meeting', durationSec: cfg.bubbleRealSec });
+        if (resObj.usedAi && Array.isArray(resObj.plan) && resObj.plan.length && ps?.everAiPlan && typeof brain?.setAiProjectPlan === 'function') {
+          brain.setAiProjectPlan(resObj.plan, 1, ps?.aiNote || say);
+        }
+      }
+      conv.turnsDone += 1;
+      conv.turnsLeft = Math.max(0, conv.speakerIds.length - conv.turnsDone);
+      conv.nextTurnAtSec = liveSec + conv.turnGapSec;
+      if (conv.turnsLeft === 0) {
+        conv.endAtSec = Math.min(conv.hardEndAtSec, liveSec + conv.turnGapSec);
+      }
+    };
+
+    if (!aiController || typeof aiController.requestSocialCall !== 'function') {
+      applyLine(fallback());
+      return;
+    }
+    conv.pendingAiCount = (Number(conv.pendingAiCount) || 0) + 1;
+    conv.pendingAiSinceMs = Date.now();
+    aiController.requestSocialCall({
+      botId: speaker.id, kind: 'meeting', prompt, systemPrompt: MEETING_SYS_PROMPT, maxTokens: 70, clock, world,
+    }).then((res) => {
+      conv.pendingAiCount = Math.max(0, (Number(conv.pendingAiCount) || 1) - 1);
+      if (talk && talk.getActiveConversation() !== conv) return;
+      if (!res || !res.ok) { applyLine(fallback()); return; }
+      const chk = validateStartMeetingTurn(res.text, { maxWords: cfg.chatMaxWords, apiKeys: res.apiKey, day: 1 });
+      if (!chk.ok) {
+        if (typeof res.reportValidationFail === 'function') res.reportValidationFail(chk.reason);
+        applyLine(fallback());
+        return;
+      }
+      if (typeof res.reportOk === 'function') res.reportOk('start_plan');
+      applyLine({ ...chk, usedAi: true, prompt });
+    });
+  }
+
+  function tryStartOpeningMeeting(ctx = {}) {
+    if (startMeetingDone) return { started: false, reason: 'already_done' };
+    const { bots = [], world, clock, zombies = [], gameTimeSec = 0 } = ctx;
+    const timeInfo = clock?.getTime?.() || world?.getTime?.() || { day: 1, hour: 8, minute: 0 };
+    const day = Math.max(1, Math.floor(Number(timeInfo.day ?? 1)));
+    if (day !== 1) { startMeetingDone = true; return { started: false, reason: 'not_day1' }; }
+    const alive = (Array.isArray(bots) ? bots : []).filter((b) => b && !b.dead && !b.escaped && b.hp > 0);
+    if (alive.length < 2) { startMeetingDone = true; return { started: false, reason: 'not_enough_attendees' }; }
+    const home = getHomeBase(world);
+    if (!home || !alive.every((b) => isBotInsideBuilding(b, world, home))) {
+      startMeetingDone = true;
+      return { started: false, reason: 'not_all_in_home' };
+    }
+    if (talk && talk.isConversationActive()) return { started: false, reason: 'conv_active' };
+    const allCalm = alive.every((b) => !talk || talk.isBotCalmForTalk(b, { ...ctx, zombies, gameTimeSec, partnerIds: alive.map((a) => a.id) }));
+    if (!allCalm) { startMeetingDone = true; return { started: false, reason: 'not_calm' }; }
+
+    startMeetingDone = true;
+    if (typeof ctx.onMeetingAttendees === 'function') ctx.onMeetingAttendees(alive, { gameTimeSec, day });
+    const turnGap = cfg.startMeetingTurnGameSec;
+    const firstDelay = Math.min(180, Math.round(turnGap * 0.5));
+    const hardEndAtSec = gameTimeSec + cfg.startMeetingMaxGameSec;
+    const totalDur = Math.min(cfg.startMeetingMaxGameSec, firstDelay + turnGap * alive.length);
+    const conv = {
+      kind: 'meeting',
+      eventKind: 'start_plan',
+      eventFact: `Day 1 planning inside ${home.id}`,
+      homeId: home.id,
+      participants: alive.map((b) => b.id),
+      speakerIds: alive.map((b) => b.id),
+      speakerIdx: 0,
+      spokenLines: [],
+      turnsDone: 0,
+      turnsLeft: alive.length,
+      resumeCount: 0,
+      startedSec: gameTimeSec,
+      nextTurnAtSec: gameTimeSec + firstDelay,
+      endAtSec: gameTimeSec + totalDur,
+      hardEndAtSec,
+      turnGapSec: turnGap,
+      pendingAiCount: 0,
+      pendingAiSinceMs: 0,
+      result: null,
+    };
+    if (talk) talk.setActiveConversation(conv);
+    if (chatLock) {
+      chatLock.acquireForParticipants(alive, {
+        kind: 'meeting',
+        gameTimeSec,
+        endAtSec: hardEndAtSec,
+        maxLockSec: cfg.startMeetingMaxGameSec,
+        botManager: ctx.botManager,
+        botLog: ctx.botManager?.botLog,
+        world,
+      });
+    } else {
+      for (const b of alive) b.clearPath();
+    }
+    const gx = alive.reduce((sum, b) => sum + b.x, 0) / alive.length;
+    const gz = alive.reduce((sum, b) => sum + b.z, 0) / alive.length;
+    for (const b of alive) {
+      if (Math.hypot(gx - b.x, gz - b.z) > 0.1) b.facePoint(gx, gz);
+    }
+    return { started: true, attendees: alive.map((b) => b.id), conv };
+  }
+
+  function tickActive(gameTimeSec, bots = [], ctx = {}) {
+    const conv = talk?.getActiveConversation?.() || null;
+    if (!conv || conv.kind !== 'meeting' || conv.eventKind !== 'start_plan') return;
+    const awaitingAi = Boolean(Number(conv.pendingAiCount) > 0 && (Date.now() - Number(conv.pendingAiSinceMs || 0)) < 20000);
+    if (gameTimeSec >= conv.hardEndAtSec) {
+      finishStartMeeting(conv, bots, ctx, gameTimeSec, 'end');
+      return;
+    }
+    if (awaitingAi) return;
+    if (conv.speakerIdx >= conv.speakerIds.length) {
+      if (gameTimeSec >= conv.endAtSec) finishStartMeeting(conv, bots, ctx, gameTimeSec, 'end');
+      return;
+    }
+    if (gameTimeSec < conv.nextTurnAtSec) return;
+    const byId = new Map((Array.isArray(bots) ? bots : []).filter(Boolean).map((b) => [b.id, b]));
+    const attendees = conv.participants.map((id) => byId.get(id)).filter((b) => b && !b.dead && !b.escaped);
+    if (attendees.length < 2) {
+      finishStartMeeting(conv, bots, ctx, gameTimeSec, 'end');
+      return;
+    }
+    const speakerId = conv.speakerIds[conv.speakerIdx];
+    conv.speakerIdx += 1;
+    const speaker = byId.get(speakerId);
+    if (!speaker || speaker.dead || speaker.escaped) {
+      conv.turnsDone += 1;
+      conv.turnsLeft = Math.max(0, conv.speakerIds.length - conv.turnsDone);
+      if (conv.turnsLeft === 0) conv.endAtSec = Math.min(conv.hardEndAtSec, gameTimeSec + conv.turnGapSec);
+      return;
+    }
+    for (const b of attendees) {
+      if (b.id !== speaker.id) b.facePoint(speaker.x, speaker.z);
+    }
+    runStartMeetingTurn(conv, speaker, attendees, ctx, gameTimeSec);
+  }
+
+  function cloneStartMeetingConv(conv) {
+    if (!conv || conv.kind !== 'meeting' || conv.eventKind !== 'start_plan') return null;
     return {
-      meetingsDay, meetingsToday, preHordeDays: [...preHordeDays],
+      kind: 'meeting',
+      eventKind: 'start_plan',
+      eventFact: String(conv.eventFact || ''),
+      homeId: conv.homeId ? String(conv.homeId) : null,
+      participants: Array.isArray(conv.participants) ? conv.participants.map(String) : [],
+      speakerIds: Array.isArray(conv.speakerIds) ? conv.speakerIds.map(String) : [],
+      speakerIdx: Math.max(0, Math.floor(Number(conv.speakerIdx || 0))),
+      spokenLines: Array.isArray(conv.spokenLines) ? conv.spokenLines.map((x) => ({ botId: String(x.botId || ''), name: String(x.name || ''), say: String(x.say || '') })) : [],
+      turnsDone: Math.max(0, Math.floor(Number(conv.turnsDone || 0))),
+      turnsLeft: Math.max(0, Math.floor(Number(conv.turnsLeft || 0))),
+      resumeCount: Math.max(0, Math.floor(Number(conv.resumeCount || 0))),
+      startedSec: Number(conv.startedSec || 0),
+      nextTurnAtSec: Number(conv.nextTurnAtSec || 0),
+      endAtSec: Number(conv.endAtSec || 0),
+      hardEndAtSec: Number(conv.hardEndAtSec || 0),
+      turnGapSec: Number(conv.turnGapSec || cfg.startMeetingTurnGameSec),
+      pendingAiCount: 0,
+      pendingAiSinceMs: 0,
+      result: null,
+    };
+  }
+
+  function serialize() {
+    const activeStartMeeting = cloneStartMeetingConv(talk?.getActiveConversation?.() || null);
+    return {
+      meetingsDay, meetingsToday, startMeetingDone, preHordeDays: [...preHordeDays],
       pendingDeathGatherings: pendingDeathGatherings.map((d) => ({ ...d })),
+      ...(activeStartMeeting ? { activeStartMeeting } : {}),
     };
   }
 
@@ -289,12 +511,18 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
     postponed.length = 0;
     preHordeDays.clear();
     pendingDeathGatherings.length = 0;
+    startMeetingDone = false;
     if (!data || typeof data !== 'object') return;
     meetingsDay = Number(data.meetingsDay || 0);
     meetingsToday = Number(data.meetingsToday || 0);
+    startMeetingDone = data.startMeetingDone !== undefined ? Boolean(data.startMeetingDone) : true;
     if (Array.isArray(data.preHordeDays)) for (const d of data.preHordeDays) preHordeDays.add(Number(d));
     if (Array.isArray(data.pendingDeathGatherings)) {
       for (const d of data.pendingDeathGatherings) if (d && d.botId) pendingDeathGatherings.push({ ...d });
+    }
+    if (talk && data.activeStartMeeting) {
+      const restoredConv = cloneStartMeetingConv(data.activeStartMeeting);
+      if (restoredConv) talk.setActiveConversation(restoredConv);
     }
   }
 
@@ -335,5 +563,7 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
     return { started: true, attendees: attendees.map((b) => b.id), conv };
   }
 
-  return { startMeeting, resumeMeeting, pollMeetings, noteSurvivorDeath, getPendingDeathGatherings: () => pendingDeathGatherings.map((d) => ({ ...d })), getAttendees, serialize, restore };
+  return { startMeeting, resumeMeeting, tryStartOpeningMeeting, tickActive, pollMeetings, noteSurvivorDeath, getPendingDeathGatherings: () => pendingDeathGatherings.map((d) => ({ ...d })), getAttendees, serialize, restore };
 }
+
+

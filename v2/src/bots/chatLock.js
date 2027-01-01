@@ -31,11 +31,12 @@ export function createChatLockManager(config = null) {
   }
 
   function acquireForParticipants(bodies = [], {
-    kind = 'chat', gameTimeSec = 0, endAtSec = null, botManager = null, botLog = null, world = null,
+    kind = 'chat', gameTimeSec = 0, endAtSec = null, maxLockSec = null, botManager = null, botLog = null, world = null,
   } = {}) {
     const valid = bodies.filter((b) => b && !b.dead && b.hp > 0);
     if (valid.length < 2) return false;
-    const maxEnd = gameTimeSec + lockMaxSec;
+    const effMaxSec = Number.isFinite(maxLockSec) ? Math.max(lockMaxSec, Number(maxLockSec)) : lockMaxSec;
+    const maxEnd = gameTimeSec + effMaxSec;
     const safeEnd = Number.isFinite(endAtSec) ? Math.min(Number(endAtSec), maxEnd) : (gameTimeSec + sCfg.chatTurnGameSec * 2);
 
     for (const b of valid) {
@@ -70,6 +71,7 @@ export function createChatLockManager(config = null) {
         kind: String(kind || 'chat'),
         startedSec: gameTimeSec,
         endAtSec: safeEnd,
+        maxLockSec: effMaxSec,
         durationSec: Math.max(1, safeEnd - gameTimeSec),
         heldGameSec: 0,
         startHp: Number(b.hp ?? 100),
@@ -133,8 +135,9 @@ export function createChatLockManager(config = null) {
     const stepGameSec = Number.isFinite(ctx.gameSec) ? Math.max(0, Number(ctx.gameSec)) : Math.max(0, (Number(dt) || 0) * (86400 / (Number(config?.time?.dayRealSeconds) || 240)));
     const awaitingAi = Boolean(typeof ctx.isAwaitingAi === 'function' && ctx.isAwaitingAi());
     if (!awaitingAi) lock.heldGameSec = (Number(lock.heldGameSec) || 0) + stepGameSec;
+    const effLockCap = Number.isFinite(lock.maxLockSec) ? lock.maxLockSec : lockMaxSec;
     if (!awaitingAi && (gameTimeSec >= lock.endAtSec || (Number.isFinite(lock.durationSec) && lock.heldGameSec >= lock.durationSec))) {
-      const timedOut = (gameTimeSec - lock.startedSec) >= lockMaxSec || lock.heldGameSec >= lockMaxSec;
+      const timedOut = (gameTimeSec - lock.startedSec) >= effLockCap || lock.heldGameSec >= effLockCap;
       releaseGroup(groupIds, timedOut ? 'timeout' : 'end', { ...ctx, bots, world, zombies, gameTimeSec });
       if (typeof ctx.onConversationBroken === 'function') ctx.onConversationBroken(timedOut ? 'timeout' : 'end');
       return false;
@@ -174,6 +177,9 @@ export function createChatLockManager(config = null) {
         kind: rec.kind,
         startedSec: rec.startedSec,
         endAtSec: rec.endAtSec,
+        ...(Number.isFinite(rec.maxLockSec) ? { maxLockSec: rec.maxLockSec } : {}),
+        ...(Number.isFinite(rec.durationSec) ? { durationSec: rec.durationSec } : {}),
+        ...(Number.isFinite(rec.heldGameSec) ? { heldGameSec: rec.heldGameSec } : {}),
         startHp: rec.startHp,
         biteSeqAtStart: Math.max(0, Math.floor(Number(rec.biteSeqAtStart || 0))),
       };
@@ -226,6 +232,8 @@ export function createChatLockManager(config = null) {
     restore,
   };
 }
+
+
 
 
 

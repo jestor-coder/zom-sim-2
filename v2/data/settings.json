@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.20.30d",
+  "version": "v2.L3.20.32",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -3185,7 +3185,9 @@
     "meetingVoteMaxWords": 8,
     "radioMaxPerDay": 2,
     "radioMinDistM": 15,
-    "radioCooldownGameSec": 18000
+    "radioCooldownGameSec": 18000,
+    "startMeetingTurnGameSec": 360,
+    "startMeetingMaxGameSec": 1800
   },
   "endgame": {
     "helipadId": "helipad_hospital",
@@ -3356,3 +3358,5 @@
     }
   }
 }
+
+

@@ -302,7 +302,7 @@ export function evaluateProjects(body, world, state, config = null, opts = {}) {
       id: 'localWeapon', progress: () => weaponProg, done: armed, impossible: false, // L3.20.10: no houses-swept gate on localWeapon
       impossibleReason: 'no weapons in nearby houses', needs: () => (armed ? 'armed' : 'find local weapon'),
       label: () => (weaponProg > 0 ? `localWeapon(${Math.round(weaponProg * 100)}%)` : 'localWeapon'),
-      nextStep: (ctx) => { if (armed) return null; if (ctx.weaponPlace) return buildChosenWeaponPlaceStep(body, world, curTile, state, config, isBlk, ctx.indoorsBldgId, ctx.weaponPlace, 'localWeapon'); const gear = findGearContainerTarget(body, world, curTile, isBlk, ctx.visitedSet, state, ctx.indoorsBldgId, config); return gear ? { tier: 5, name: 'gearUp', score: 50, need: 'weapon', needVal: 0, targetId: gear.id, ip: gear.ip, plan: gear.plan, projectId: 'localWeapon' } : (breakOutGoal(world, curTile, ctx.indoors, 'weapon', 0, 40, 5) || null); },
+      nextStep: (ctx) => { if (armed) return null; if (ctx.weaponPlace) return buildChosenWeaponPlaceStep(body, world, curTile, state, config, isBlk, ctx.indoorsBldgId, ctx.weaponPlace, 'localWeapon'); const gear = findGearContainerTarget(body, world, curTile, isBlk, ctx.visitedSet, state, ctx.indoorsBldgId, config, { localOnly: true }); return gear ? { tier: 5, name: 'gearUp', score: 50, need: 'weapon', needVal: 0, targetId: gear.id, ip: gear.ip, plan: gear.plan, projectId: 'localWeapon' } : (breakOutGoal(world, curTile, ctx.indoors, 'weapon', 0, 40, 5) || null); },
     },
     { id: 'collectWood', progress: () => (batchTarget > 0 ? clamp01(woodCarried / batchTarget) : 1), done: cwDone, needs: () => (cwDone ? 'enough wood' : `needs ${Math.max(0, batchTarget - woodCarried)} wood (batch ${curBatch} of ${totalBatches})`), label: () => `collectWood(${woodCarried}/${batchTarget})`, nextStep: (ctx) => (cwDone ? null : nextStepCollectWood(ctx, homeSec, isBlk)) },
     {
@@ -517,3 +517,4 @@ export function pickProjectGoal(ctx) {
   }
   return picked;
 }
+

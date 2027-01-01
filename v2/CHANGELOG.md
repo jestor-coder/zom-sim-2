@@ -1,5 +1,14 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.32 — Start Meeting Fixes (Gemini)
+- Snapshot save/load now keeps start-meeting/chat lock state (chatLock maxLockSec/durationSec/heldGameSec, needsBrain lastActiveTier null) so WC-24 / WC-L2-13 pass again.
+- AI-off fallback no longer picks police_station for gearUp (projects.js), WC-L3-97 passes again.
+- WC-L3-161: forgets the test zombie before the passive-drain chat check (spawn facing now lets the bot see it).
+
+## v2.L3.20.31 — Day-1 Opening Planning Meeting (Gemini)
+- Bots spawn inside maple_house facing each other; a Day-1-only `start_plan` meeting runs there (each bot says its plan via its own AI, template line if AI off/fails); nobody leaves until it ends. Caps: `startMeetingTurnGameSec` 360, `startMeetingMaxGameSec` 1800.
+- WC-L3-192 radio part fixed (async); new WC-L3-193 opening meeting test.
+
 ## v2.L3.20.30d — Faster Touch Turn/Tilt
 - **`src/camera/cameraRig.js`:** two-finger turn ~40% faster (slide x2.1, twist x1.3) and tilt x1.4. Zoom unchanged.
 

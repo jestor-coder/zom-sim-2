@@ -32,11 +32,41 @@ function findHomeSpawnTiles(world, count) {
     seen.add(k);
     tiles.push({ tx, tz });
   };
+  const home = world.objectsWith(TAGS.HOME_BASE)[0] || world.objectsWith(TAGS.BUILDING)[0];
+  const fp = home?.footprint || null;
+  const isInsideHome = (tx, tz) => Boolean(fp && tx > fp.tx && tx < fp.tx + fp.w - 1 && tz > fp.tz && tz < fp.tz + fp.d - 1);
+
+  for (const sp of world.objectsWith(TAGS.SPAWN_MARKER)) {
+    if (isInsideHome(sp.tx, sp.tz)) tryPush(sp.tx, sp.tz);
+    if (tiles.length >= count) return tiles;
+  }
+  if (fp) {
+    const cx = fp.tx + (fp.w - 1) * 0.5;
+    const cz = fp.tz + (fp.d - 1) * 0.5;
+    const doorInsideKeys = new Set(
+      (home.props?.doors || [])
+        .map((d) => (d?.insideTile ? `${d.insideTile.tx},${d.insideTile.tz}` : null))
+        .filter(Boolean)
+    );
+    const inner = [];
+    for (let z = fp.tz + 1; z < fp.tz + fp.d - 1; z += 1) {
+      for (let x = fp.tx + 1; x < fp.tx + fp.w - 1; x += 1) {
+        if (!world.isWalkable(x, z)) continue;
+        const k = `${x},${z}`;
+        if (seen.has(k)) continue;
+        inner.push({ tx: x, tz: z, nearDoor: doorInsideKeys.has(k) ? 1 : 0, dist: Math.hypot(x - cx, z - cz) });
+      }
+    }
+    inner.sort((a, b) => (a.nearDoor - b.nearDoor) || (a.dist - b.dist) || (a.tz - b.tz) || (a.tx - b.tx));
+    for (const c of inner) {
+      tryPush(c.tx, c.tz);
+      if (tiles.length >= count) return tiles;
+    }
+  }
   for (const sp of world.objectsWith(TAGS.SPAWN_MARKER)) {
     tryPush(sp.tx, sp.tz);
     if (tiles.length >= count) return tiles;
   }
-  const home = world.objectsWith(TAGS.HOME_BASE)[0] || world.objectsWith(TAGS.BUILDING)[0];
   if (home) {
     const ent = world.getEntranceTile(home);
     if (ent) tryPush(ent.tx, ent.tz);
@@ -173,6 +203,13 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
       bots.push({ body, brain: br, brainType: activeBrainType, lastZombiesSeen: 0 });
     }
 
+    if (bots.length >= 2) {
+      const gx = bots.reduce((sum, e) => sum + e.body.x, 0) / bots.length;
+      const gz = bots.reduce((sum, e) => sum + e.body.z, 0) / bots.length;
+      for (const e of bots) {
+        if (Math.hypot(gx - e.body.x, gz - e.body.z) > 0.1) e.body.facePoint(gx, gz);
+      }
+    }
     const spawnDay = Math.max(1, Math.floor(Number(world.getTime?.()?.day ?? 1)));
     for (const a of bots) {
       for (const b of bots) {
@@ -219,6 +256,9 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
         ? { cachedObjects: cachedPerc.getObjects(), worldVersion: cachedPerc.getVersion(), zombies, survivors: liveSurv }
         : { zombies, survivors: liveSurv };
       const perc = cachedPerc || world;
+      if (socialSystem && typeof socialSystem.ensureStartMeeting === 'function') {
+        socialSystem.ensureStartMeeting(elapsedGameSec, { bots: liveSurv, zombies });
+      }
 
       for (const entry of bots) {
         if (entry.body.dead || entry.body.escaped) continue;
@@ -418,4 +458,5 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
   if (socialSystem) socialSystem.setBotManager(api);
   return api;
 }
+
 
