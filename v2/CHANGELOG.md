@@ -1,5 +1,8 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.30d — Faster Touch Turn/Tilt
+- **`src/camera/cameraRig.js`:** two-finger turn ~40% faster (slide x2.1, twist x1.3) and tilt x1.4. Zoom unchanged.
+
 ## v2.L3.20.30c — Touch Camera Gesture Lock
 - **Free camera touch (`src/camera/cameraRig.js`):** two-finger gestures now lock to ONE action after the first clear movement: pinch = zoom, sideways slide or twist = turn, up/down slide = tilt. Zooming no longer spins or tilts the view. One finger still pans; mouse controls unchanged.
 

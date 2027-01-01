@@ -135,10 +135,10 @@ export function createCameraRig(domElement, config, options = {}) {
       if (!gestureMode) gestureMode = pickGestureMode(dist, angle, midX, midY);
       if (gestureMode === 'zoom' && lastPinchDist && dist > 1) goal.distance *= lastPinchDist / dist;
       if (gestureMode === 'turn') {
-        if (lastTwistAngle !== null) goal.yaw -= wrapAngle(angle - lastTwistAngle);
-        if (lastTwoFingerX !== null) goal.yaw -= (midX - lastTwoFingerX) * camCfg.rotateSpeed * 1.5;
+        if (lastTwistAngle !== null) goal.yaw -= wrapAngle(angle - lastTwistAngle) * 1.3;
+        if (lastTwoFingerX !== null) goal.yaw -= (midX - lastTwoFingerX) * camCfg.rotateSpeed * 2.1;
       }
-      if (gestureMode === 'tilt' && lastTwoFingerY !== null) goal.pitch += (midY - lastTwoFingerY) * camCfg.rotateSpeed;
+      if (gestureMode === 'tilt' && lastTwoFingerY !== null) goal.pitch += (midY - lastTwoFingerY) * camCfg.rotateSpeed * 1.4;
 
       lastPinchDist = dist;
       lastTwistAngle = angle;
