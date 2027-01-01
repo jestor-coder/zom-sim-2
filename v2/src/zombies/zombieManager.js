@@ -198,10 +198,13 @@ export function createZombieManager(
     firstThreat = null;
     const startCount = Math.max(1, Math.round(Number(scaled('zombies.count', config) ?? defaultCount)));
     spawnBatch(startCount, survivors, { wave: 0, preferEdge: false });
-    const armyBaseCount = Math.max(0, Math.floor(Number(zCfg.armyBaseCount ?? 5)));
-    if (armyBaseCount > 0) {
+    // Garrisons: army base + police station (L3.20.31: police guard)
+    const garrisons = [
+      { count: Math.max(0, Math.floor(Number(zCfg.armyBaseCount ?? 5))), bounds: world.getPlaces?.()?.find((p) => p && p.id === 'army_base')?.bounds || { tx: 76, tz: 3, w: 17, d: 17 } },
+      { count: Math.max(0, Math.floor(Number(zCfg.policeStationCount ?? 4))), bounds: zCfg.policeStationBounds || { tx: 51, tz: 74, w: 16, d: 18 } },
+    ];
+    for (const { count: armyBaseCount, bounds: ab } of garrisons) if (armyBaseCount > 0) {
       const bldgs = world.objectsWith(TAGS.BUILDING);
-      const ab = world.getPlaces?.()?.find((p) => p && p.id === 'army_base')?.bounds || { tx: 76, tz: 3, w: 17, d: 17 };
       const armyPool = [];
       for (let tz = ab.tz + 1; tz < ab.tz + ab.d - 1; tz += 1) {
         for (let tx = ab.tx + 1; tx < ab.tx + ab.w - 1; tx += 1) {

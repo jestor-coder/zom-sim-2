@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.20.30",
+  "version": "v2.L3.20.30b",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -2614,6 +2614,7 @@
   "zombies": {
     "count": 6,
     "armyBaseCount": 5,
+    "policeStationCount": 4,
     "walkSpeedMps": 1.0,
     "chaseSpeedMps": 2.2,
     "wanderRadiusM": 30,

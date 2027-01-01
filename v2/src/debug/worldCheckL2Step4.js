@@ -57,7 +57,7 @@ export function checkL2ZombieSpawn(options = {}) {
 
   const survList = bots.spawn();
   const zList = zombies.spawn(survList);
-  const wantCount = Number(config?.zombies?.count ?? 6) + Math.max(0, Math.floor(Number(config?.zombies?.armyBaseCount ?? 0)));
+  const wantCount = Number(config?.zombies?.count ?? 6) + Math.max(0, Math.floor(Number(config?.zombies?.armyBaseCount ?? 0))) + Math.max(0, Math.floor(Number(config?.zombies?.policeStationCount ?? 0)));
   const minDist = Number(config?.zombies?.minSpawnDistM ?? 40);
   const fails = [];
   if (zList.length !== wantCount) fails.push(`count=${zList.length}!=${wantCount}`);

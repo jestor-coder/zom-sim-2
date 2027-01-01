@@ -137,7 +137,7 @@ function buildWhereThingsAre(body, world, homeSec, config, brainState = null) {
 const FOCUS_FACTS = [
   { label: 'foodStock/waterStock=nearby houses', type: 'house', odds: 'food 80% water 62% wpn 7%' },
   { label: 'weapon=axe/tools', type: 'gear', odds: 'hardware 71% garage 57% warehouse 82%' },
-  { label: 'raid_police/raid_army=guns', type: 'guns', odds: 'police 100% army_armoury 100%', day1: { label: 'raid_police=guns', odds: 'police 100%' } },
+  { label: 'raid_police/raid_army=guns', type: 'guns', odds: 'police 100% (~4 zombies guard it) army_armoury 100% (~5 zombies guard army_base)', day1: { label: 'raid_police=guns', odds: 'police 100% (~4 zombies guard it)' } },
   { label: 'gearUpgrade=better gear/ammo', type: null, odds: '' },
 ];
 function buildFocusFactsLine(body, world, brainState, day = 2) {

@@ -1,5 +1,10 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.30b — Police Station Guard
+- **Police garrison (`src/zombies/zombieManager.js`):** garrison spawn now loops over army base + police station; 4 garrison zombies (`zombies.policeStationCount`, config + settings) stay around the police station (bounds tx51 tz74 w16 d18).
+- **AI facts (`src/ai/prompt.js`):** FOCUS FACTS guns line now says `police 100% (~4 zombies guard it)` and `army_armoury 100% (~5 zombies guard army_base)` (Day 1: police only).
+- **World Check:** WC-L2 Step4 expected count adds police garrison; army garrison pool test expects 9 garrison (5 army + 4 police).
+
 ## v2.L3.20.30 — No Punching
 - **No fist attacks (`src/bots/combat.js`):** `attack()` returns `no_weapon` for `fists`; bots never punch zombies.
 - **Fight step (`src/bots/needsSteps.js`):** on `no_weapon` with nothing held, the fight goal is cleared so the bot re-decides (flee/hide) instead of standing next to zombies.

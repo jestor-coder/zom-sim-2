@@ -2,7 +2,7 @@
 // Pure configuration merger with fallback defaults (no DOM, no Three.js).
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  version: 'v2.L3.20.30',
+  version: 'v2.L3.20.30b',
   tileSizeM: 2,
   seedDefault: 1337,
   defaultMapUrl: './data/maps/town.json',
@@ -338,7 +338,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     armour: { police_vest: 0.3, military_armour: 0.5 },
   },
   zombies: {
-    count: 6, armyBaseCount: 5, walkSpeedMps: 1.0, chaseSpeedMps: 2.2, wanderRadiusM: 30, noticeSec: 1.5, replanSec: 2,
+    count: 6, armyBaseCount: 5, policeStationCount: 4, walkSpeedMps: 1.0, chaseSpeedMps: 2.2, wanderRadiusM: 30, noticeSec: 1.5, replanSec: 2,
     attackRangeM: 1.1, damage: 8, attackEverySec: 1.5, loseAfterSec: 20, minSpawnDistM: 40, hp: 100,
     radiusM: 0.35, barricadeDamage: 10, fearOnBite: 20, failedOpeningSec: 12, flipLimit: 4, flipWindowSec: 10, ignoreTargetSec: 8,
   },
