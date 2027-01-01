@@ -1,5 +1,8 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.35 — Phone Performance Tweaks
+- **`src/render/worldRenderer.js`:** on touch devices only: antialias off, pixel ratio cap 1.5 → 1.25, shadow map redrawn every 3rd frame (autoUpdate off + needsUpdate). Desktop unchanged.
+
 ## v2.L3.20.34 — Round Pond + House Footpaths (visual only)
 - **`src/render/proceduralTextures.js`:** pond painted as a round pond with a mud edge (water tiles get park grass underneath; collision unchanged); dirt footpaths from each house door to the sidewalk/road (only where there is a lawn/yard gap).
 

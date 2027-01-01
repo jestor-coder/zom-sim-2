@@ -20,8 +20,9 @@ export function createWorldRenderer(container, config) {
   const gfxCfg = config.graphics || {};
   const scene = new THREE.Scene();
 
+  const isPhone = isCoarseTouchDevice(); // L3.20.35: phone perf tweaks
   const renderer = new THREE.WebGLRenderer({
-    antialias: true,
+    antialias: !isPhone,
     powerPreference: 'high-performance',
   });
   let quality = gfxCfg.defaultQuality === 'low' ? 'low' : 'high';
@@ -33,7 +34,7 @@ export function createWorldRenderer(container, config) {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const baseMaxPixelRatio = isCoarseTouchDevice()
-    ? Math.min(Number(renderCfg.maxPixelRatio ?? 2), 1.5)
+    ? Math.min(Number(renderCfg.maxPixelRatio ?? 2), 1.25)
     : Number(renderCfg.maxPixelRatio ?? 2);
 
   function applyPixelRatio() {
@@ -63,7 +64,13 @@ export function createWorldRenderer(container, config) {
     renderer.setSize(width, height);
   }
 
-  function render(camera) { renderer.render(scene, camera); }
+  // L3.20.35: on phones, redraw shadows every 3rd frame instead of every frame
+  if (isPhone) renderer.shadowMap.autoUpdate = false;
+  let shadowFrame = 0;
+  function render(camera) {
+    if (isPhone && renderer.shadowMap.enabled && (shadowFrame++ % 3 === 0)) renderer.shadowMap.needsUpdate = true;
+    renderer.render(scene, camera);
+  }
   function dispose() { renderer.dispose(); }
 
   return {
