@@ -1,5 +1,11 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.30 — No Punching
+- **No fist attacks (`src/bots/combat.js`):** `attack()` returns `no_weapon` for `fists`; bots never punch zombies.
+- **Fight step (`src/bots/needsSteps.js`):** on `no_weapon` with nothing held, the fight goal is cleared so the bot re-decides (flee/hide) instead of standing next to zombies.
+- **AI options (`src/bots/aiDecision.js`):** `stand_fight` is only offered when the bot has a usable weapon.
+- **World Check:** WC-L3-164 reckless stand_fight now uses a bat instead of fists.
+
 ## v2.L3.20.29 — Swept Stability, Horde Dawn Dispersal, Status-Report Radio & Prompt/Fallback Guards
 - **Swept building accuracy (`src/bots/lookAround.js`):** excluded `floor_drop` items from `getBuildingSearchStats` so transient dropped piles no longer invalidate a swept building's container count (indoor sweeps in `findNextBuildingContainer` still loot floor drops); `markBuildingSwept` now promotes known `empty` fixed containers in that building to `{ searched: true, contents: [] }`, pinning them in `memory.js:prune()` against `maxEntries` eviction and 48h expiry (preserving the 20.26 `mem.state === 'empty'` fix).
 - **Wave skip visibility & horde dispersal (`src/zombies/zombieManager.js`, `zombieBody.js`):** logged normal nights skipped by local pressure once per night (`[wave] night N: skipped (local=X > Y, roaming=Z)` with `{ ok: true, reason: 'skipped_pressure' }`); tagged horde zombies with persisted `hordeNight` and cleared `headsToBase` / `baseTarget` at dawn after a horde night so surviving horde stragglers revert to normal wandering.

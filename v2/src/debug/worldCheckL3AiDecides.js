@@ -168,7 +168,7 @@ export function checkL3AiExecutionAndHold(options = {}) {
   const home = world.objectsWith(TAGS.HOME_BASE)[0] || world.objectsWith(TAGS.BUILDING)[0];
   const door = home?.props?.doors?.find((d) => !d.locked && d.insideTile);
   if (door) { const p = world.tileToWorldCenter(door.insideTile.tx, door.insideTile.tz); bot.x = p.x; bot.z = p.z; }
-  bot.clearPath(); bot.hp = 100; bot.hunger = 90; bot.thirst = 90; bot.energy = 90;
+  bot.clearPath(); bot.hp = 100; bot.hunger = 90; bot.thirst = 90; bot.energy = 90; bot.addItem('bat', 1); equipBest(bot, config); // L3.20.30: no fists, reckless fight uses a bat
   const br = bots.getBotBrain(bot.id);
   const z1 = createZombieBody({ id: 'z_e1', x: bot.x + 4.0, z: bot.z, state: 'CHASE', targetId: bot.id, config });
   const z2 = createZombieBody({ id: 'z_e2', x: bot.x + 4.5, z: bot.z + 1.0, state: 'CHASE', targetId: bot.id, config });

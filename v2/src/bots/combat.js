@@ -69,6 +69,7 @@ export function attack(body, world, zombieId, config = null, options = {}) {
 
   const reqWeapon = options.weapon !== undefined ? options.weapon : (body.heldItem || 'fists');
   if (reqWeapon === null || reqWeapon === '') return { ok: false, reason: 'no_weapon' };
+  if (reqWeapon === 'fists') return { ok: false, reason: 'no_weapon' }; // L3.20.30: no punching zombies
   if (reqWeapon !== 'fists' && !body.hasItem(reqWeapon, 1)) {
     return { ok: false, reason: 'no_weapon' };
   }

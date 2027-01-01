@@ -387,7 +387,7 @@ export function executeFightStep(state, body, world, dt, ctx, cfg, helpers) {
   const res = useGrenade ? throwGrenade(body, world, liveZ, config, { zombies, perc: perc || world, rng, botLog }) : attack(body, world, liveZ, config, { zombies, perc: perc || world, rng, botLog });
   if (res.ok) { body.clearPath(); if (res.killed) { if (body.memory) body.memory.update(targetId, null); clearGoal(body); } else equipBest(body, config, { botLog, world }); return; }
   if (res.reason === 'target_dead') { if (body.memory) body.memory.update(targetId, null); clearGoal(body); return; }
-  if (res.reason === 'no_ammo' || res.reason === 'no_weapon') { equipBest(body, config, { botLog, world }); state.rethinkTimer = 0; return; }
+  if (res.reason === 'no_ammo' || res.reason === 'no_weapon') { equipBest(body, config, { botLog, world }); state.rethinkTimer = 0; if (!body.heldItem) clearGoal(body); return; }
   if (res.reason === 'cooldown') return;
   const meleeCloseM = Math.max(0.8, Number(config?.combat?.meleeRangeM ?? 1.4) - 0.15);
   if (!body.path.length) {

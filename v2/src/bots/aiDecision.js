@@ -181,7 +181,7 @@ function buildOptionsForContext(body, world, state, curTile, indoorsRec, zombies
   ));
   const isNeedTrig = triggerKind === 'critical_need_hiding' || triggerKind === 'critical_need' || triggerKind === 'infected_or_injured';
   if (gunArmed && zombies.length) options.push({ id: 'kite_shoot', desc: 'back away to open distance and shoot from range' });
-  if (zombies.length) options.push({ id: 'stand_fight', desc: 'hold position and attack nearest zombie' });
+  if (zombies.length && hasUsableWeapon(body, config)) options.push({ id: 'stand_fight', desc: 'hold position and attack nearest zombie' });
   if (hasGrenade) options.push({ id: 'throw_grenade', desc: 'throw grenade at zombies (>=3m away)' });
   if (otherBldgs.length) options.push({ id: 'sprint_building', desc: `run to another known building (target: ${otherBldgs.map((b) => b.id).join(', ')})` });
   if (escExit) options.push({ id: 'escape_exit', desc: 'exit via alternate door or window' });
