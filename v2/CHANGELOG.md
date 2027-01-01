@@ -1,5 +1,8 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.30c — Touch Camera Gesture Lock
+- **Free camera touch (`src/camera/cameraRig.js`):** two-finger gestures now lock to ONE action after the first clear movement: pinch = zoom, sideways slide or twist = turn, up/down slide = tilt. Zooming no longer spins or tilts the view. One finger still pans; mouse controls unchanged.
+
 ## v2.L3.20.30b — Police Station Guard
 - **Police garrison (`src/zombies/zombieManager.js`):** garrison spawn now loops over army base + police station; 4 garrison zombies (`zombies.policeStationCount`, config + settings) stay around the police station (bounds tx51 tz74 w16 d18).
 - **AI facts (`src/ai/prompt.js`):** FOCUS FACTS guns line now says `police 100% (~4 zombies guard it)` and `army_armoury 100% (~5 zombies guard army_base)` (Day 1: police only).

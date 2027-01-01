@@ -51,6 +51,10 @@ export function createCameraRig(domElement, config, options = {}) {
   let lastPinchDist = null;
   let lastTwistAngle = null;
   let lastTwoFingerY = null;
+  let lastTwoFingerX = null;
+  // L3.20.30c: two-finger gesture lock (zoom OR turn OR tilt, picked by first clear movement)
+  let gestureMode = null;
+  let gestureStart = null;
 
   function applyCameraTransform() {
     const rawPos = computeCameraPosition({ ...current, targetY });
@@ -81,7 +85,26 @@ export function createCameraRig(domElement, config, options = {}) {
       lastPinchDist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
       lastTwistAngle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
       lastTwoFingerY = (p1.y + p2.y) * 0.5;
+      lastTwoFingerX = (p1.x + p2.x) * 0.5;
+      gestureMode = null;
+      gestureStart = { dist: lastPinchDist, angle: lastTwistAngle, x: lastTwoFingerX, y: lastTwoFingerY };
     }
+  }
+
+  function wrapAngle(a) {
+    if (a > Math.PI) return a - Math.PI * 2;
+    if (a < -Math.PI) return a + Math.PI * 2;
+    return a;
+  }
+
+  function pickGestureMode(dist, angle, midX, midY) {
+    if (!gestureStart) return null;
+    const zoomScore = gestureStart.dist > 1 ? Math.abs(dist / gestureStart.dist - 1) / 0.12 : 0;
+    const turnScore = Math.max(Math.abs(wrapAngle(angle - gestureStart.angle)) / 0.25, Math.abs(midX - gestureStart.x) / 30);
+    const tiltScore = Math.abs(midY - gestureStart.y) / 30;
+    const best = Math.max(zoomScore, turnScore, tiltScore);
+    if (best < 1) return null;
+    return best === zoomScore ? 'zoom' : (best === turnScore ? 'turn' : 'tilt');
   }
 
   function onPointerMove(e) {
@@ -107,19 +130,20 @@ export function createCameraRig(domElement, config, options = {}) {
       const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
       const angle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
       const midY = (p1.y + p2.y) * 0.5;
+      const midX = (p1.x + p2.x) * 0.5;
 
-      if (lastPinchDist && dist > 1) goal.distance *= lastPinchDist / dist;
-      if (lastTwistAngle !== null) {
-        let deltaAngle = angle - lastTwistAngle;
-        if (deltaAngle > Math.PI) deltaAngle -= Math.PI * 2;
-        if (deltaAngle < -Math.PI) deltaAngle += Math.PI * 2;
-        goal.yaw -= deltaAngle;
+      if (!gestureMode) gestureMode = pickGestureMode(dist, angle, midX, midY);
+      if (gestureMode === 'zoom' && lastPinchDist && dist > 1) goal.distance *= lastPinchDist / dist;
+      if (gestureMode === 'turn') {
+        if (lastTwistAngle !== null) goal.yaw -= wrapAngle(angle - lastTwistAngle);
+        if (lastTwoFingerX !== null) goal.yaw -= (midX - lastTwoFingerX) * camCfg.rotateSpeed * 1.5;
       }
-      if (lastTwoFingerY !== null) goal.pitch += (midY - lastTwoFingerY) * camCfg.rotateSpeed;
+      if (gestureMode === 'tilt' && lastTwoFingerY !== null) goal.pitch += (midY - lastTwoFingerY) * camCfg.rotateSpeed;
 
       lastPinchDist = dist;
       lastTwistAngle = angle;
       lastTwoFingerY = midY;
+      lastTwoFingerX = midX;
       clampGoal();
     }
   }
@@ -130,6 +154,9 @@ export function createCameraRig(domElement, config, options = {}) {
       lastPinchDist = null;
       lastTwistAngle = null;
       lastTwoFingerY = null;
+      lastTwoFingerX = null;
+      gestureMode = null;
+      gestureStart = null;
     }
   }
 
