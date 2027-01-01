@@ -37,7 +37,7 @@ export function createWorldRenderer(container, config) {
 
   const isPhone = isCoarseTouchDevice(); // L3.20.35: phone perf tweaks
   const renderer = new THREE.WebGLRenderer({
-    antialias: !isPhone,
+    antialias: true, // L3.20.37: smoothing back on for phones (owner: jagged edges)
     powerPreference: 'high-performance',
   });
   let quality = gfxCfg.defaultQuality === 'low' ? 'low' : 'high';
@@ -49,7 +49,7 @@ export function createWorldRenderer(container, config) {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const baseMaxPixelRatio = isCoarseTouchDevice()
-    ? Math.min(Number(renderCfg.maxPixelRatio ?? 2), 1.25)
+    ? Math.min(Number(renderCfg.maxPixelRatio ?? 2), 1.5)
     : Number(renderCfg.maxPixelRatio ?? 2);
 
   function applyPixelRatio() {

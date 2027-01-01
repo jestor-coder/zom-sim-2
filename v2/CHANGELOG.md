@@ -1,5 +1,8 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.37 — Sharp Edges Back on Phones
+- **`src/render/worldRenderer.js`:** owner found jagged edges ugly: antialias back on and touch pixel ratio cap back to 1.5 (undoes those two 20.35 tweaks). Shadows every 3rd frame on phones stays.
+
 ## v2.L3.20.36 — Phone & 4x Speed Performance
 - **Global building batching (`src/render/buildingRenderer.js`, `buildingOpenings.js`, `roofBuilder.js`, `mapRenderer.js`):** batched ground walls, corners, hospital stripes, upper storeys, code roofs, openings (doorways, doors, window frames/glass/barricades/walls), and indoor furniture across all buildings using `InstancedMesh` + `instanceColor` and vertex-colored merged walls/gables, with instant zero-matrix / index-slice hiding and lazy per-side overlays for indoor dollhouse fading, roof cutaways, and 30 m furniture culling (~1,335 -> ~55 building draws; ~1,474 -> ~50 shadow-casting building meshes).
 - **Zero-clone world queries & O(1) indexes (`src/world/query.js`, `worldIndex.js`, `mutators.js`):** removed per-call `cloneDeep` on read-only queries (`getObject`, `objectAt`, `objectsWith`, `getObjects`, `interactionPoint`, `getPlaces`, `resolvePlace`, `getTerrainGrid`) and added flat `tileGrid` + `tagIndex` lookups kept in sync by mutators/snapshots (eliminating ~2-3 MB/frame GC churn).
