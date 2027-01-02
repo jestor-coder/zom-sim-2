@@ -1,10 +1,11 @@
 // === AI_GOALS ===
 // Validates LLM JSON daily project plan replies without ever throwing (L5: legacy goal menu removed).
-// Supports optional get_weapon / get_weapon:<placeId> ONLY when included in allowedIds (Fix 2).
-// Zero Three.js, zero DOM, zero window.
+// Supports <project>:<placeId> for scavenging/raiding projects (L3.20.42), get_weapon:<placeId>,
+// and optional risk stance ("cautious"|"normal"|"bold"). Zero Three.js, zero DOM, zero window.
 
 import { PROJECT_IDS } from '../bots/projects.js';
 import { isArmyPlace } from '../bots/weaponChoice.js';
+import { PLACE_PICK_PROJECTS, isArmyPlaceName, normalizeRiskStance } from '../bots/aiPlaceTarget.js';
 import { sanitizeAiDropList } from './aiDrop.js';
 
 const PROJECT_ID_SET = new Set(PROJECT_IDS);
@@ -20,15 +21,15 @@ export function validateProjectPlanReply(reply, maxLen = 4, allowedIds = null, c
     let parsed = null;
     if (typeof reply === 'string') {
       const trimmed = reply.trim();
-      if (!trimmed) return { ok: false, plan: null, note: '', weaponPlaceId: null, reason: 'invalid_json' };
-      try { parsed = JSON.parse(trimmed); } catch { return { ok: false, plan: null, note: '', weaponPlaceId: null, reason: 'invalid_json' }; }
+      if (!trimmed) return { ok: false, plan: null, stance: null, note: '', weaponPlaceId: null, reason: 'invalid_json' };
+      try { parsed = JSON.parse(trimmed); } catch { return { ok: false, plan: null, stance: null, note: '', weaponPlaceId: null, reason: 'invalid_json' }; }
     } else if (reply && typeof reply === 'object' && !Array.isArray(reply)) {
       parsed = reply;
     } else {
-      return { ok: false, plan: null, note: '', weaponPlaceId: null, reason: 'invalid_json' };
+      return { ok: false, plan: null, stance: null, note: '', weaponPlaceId: null, reason: 'invalid_json' };
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Array.isArray(parsed.plan) || !parsed.plan.length) {
-      return { ok: false, plan: null, note: '', weaponPlaceId: null, reason: 'missing_plan' };
+      return { ok: false, plan: null, stance: null, note: '', weaponPlaceId: null, reason: 'missing_plan' };
     }
     const validSet = Array.isArray(allowedIds) && allowedIds.length ? new Set(allowedIds) : PROJECT_ID_SET;
     const allowWeaponChoice = validSet.has('get_weapon') || [...validSet].some((v) => String(v).startsWith('get_weapon:'));
@@ -36,26 +37,40 @@ export function validateProjectPlanReply(reply, maxLen = 4, allowedIds = null, c
     let weaponPlaceId = (typeof parsed.weaponPlace === 'string' && parsed.weaponPlace.trim() && !isArmyPlace(parsed.weaponPlace))
       ? parsed.weaponPlace.trim() : null;
     for (const raw of parsed.plan) {
-      if (typeof raw !== 'string') return { ok: false, plan: null, note: '', weaponPlaceId: null, reason: 'invalid_project_id' };
+      if (typeof raw !== 'string') return { ok: false, plan: null, stance: null, note: '', weaponPlaceId: null, reason: 'invalid_project_id' };
       const id = raw.trim();
       if (allowWeaponChoice && (id === 'get_weapon' || id.startsWith('get_weapon:'))) {
         const subPlace = id.includes(':') ? id.slice(id.indexOf(':') + 1).trim() : '';
-        if (subPlace && isArmyPlace(subPlace)) return { ok: false, plan: null, note: '', weaponPlaceId: null, reason: `unknown_project:${id}` };
+        if (subPlace && isArmyPlace(subPlace)) return { ok: false, plan: null, stance: null, note: '', weaponPlaceId: null, reason: `unknown_project:${id}` };
         if (subPlace) weaponPlaceId = subPlace;
         if (!clean.includes('get_weapon')) clean.push('get_weapon');
         continue;
       }
-      const wp = id.match(/^(weapon|localWeapon):([a-z0-9_]+)$/i);
-      if (wp && curDay === 1 && /army/i.test(wp[2])) return { ok: false, plan: null, note: '', weaponPlaceId: null, reason: 'unknown_project:' + id }; // L3.20.12
-      if (wp && validSet.has(wp[1].toLowerCase() === 'localweapon' ? 'localWeapon' : 'weapon')) { if (!clean.includes(id)) clean.push(id); continue; }
-      if (!validSet.has(id)) return { ok: false, plan: null, note: '', weaponPlaceId: null, reason: `unknown_project:${id}` };
+      // L3.20.42: <project>:<place> for scavenging/raiding projects (Day-1 army excluded)
+      const pm = id.match(/^([a-z_]+):([a-z0-9_]+)$/i);
+      if (pm) {
+        const rawBase = pm[1];
+        const normBase = rawBase.toLowerCase() === 'localweapon' ? 'localWeapon' : rawBase;
+        const subPlace = pm[2];
+        if (curDay === 1 && (normBase === 'raid_army' || isArmyPlaceName(subPlace))) {
+          return { ok: false, plan: null, stance: null, note: '', weaponPlaceId: null, reason: `unknown_project:${id}` };
+        }
+        if (PLACE_PICK_PROJECTS.has(normBase) && validSet.has(normBase)) {
+          const canon = `${normBase}:${subPlace}`;
+          if (!clean.includes(canon)) clean.push(canon);
+          continue;
+        }
+        return { ok: false, plan: null, stance: null, note: '', weaponPlaceId: null, reason: `unknown_project:${id}` };
+      }
+      if (!validSet.has(id)) return { ok: false, plan: null, stance: null, note: '', weaponPlaceId: null, reason: `unknown_project:${id}` };
       if (!clean.includes(id)) clean.push(id);
     }
-    if (!clean.length) return { ok: false, plan: null, note: '', weaponPlaceId: null, reason: 'missing_plan' };
+    if (!clean.length) return { ok: false, plan: null, stance: null, note: '', weaponPlaceId: null, reason: 'missing_plan' };
     const cap = Math.max(1, Math.min(4, Math.floor(Number(maxLen) || 4)));
     const drop = sanitizeAiDropList(parsed.drop, 4);
-    return { ok: true, plan: clean.slice(0, cap), note: truncateNoteWords(parsed.note, 15), weaponPlaceId, drop, reason: 'ok' };
+    const stance = normalizeRiskStance(parsed.stance);
+    return { ok: true, plan: clean.slice(0, cap), stance, note: truncateNoteWords(parsed.note, 15), weaponPlaceId, drop, reason: 'ok' };
   } catch {
-    return { ok: false, plan: null, note: '', weaponPlaceId: null, reason: 'validation_error' };
+    return { ok: false, plan: null, stance: null, note: '', weaponPlaceId: null, reason: 'validation_error' };
   }
 }

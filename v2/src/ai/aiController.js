@@ -15,12 +15,12 @@ import { PROJECT_IDS, computeForecast, evaluateProjects } from '../bots/projects
 import { hasUsableWeapon } from '../bots/equip.js';
 import { callProvider, testConnection } from './providers.js';
 import { createAiStats, redact, summarizeObservationNeeds } from './aiStats.js';
-import { createReplanTracker, pollReplanTriggers, computeNightInfo, isBarricadeThrottled } from './replanTriggers.js';
+import { createReplanTracker, pollReplanTriggers, computeNightInfo, isBarricadeThrottled, isUrgentReplanId } from './replanTriggers.js';
 import { normalizePerBotSettings, stripJsonFence } from './chatAi.js';
 import { isAiHelipadAllowed, resolveEndgameConfig } from '../endgame/helicopter.js';
 import { applySafeAiDrops } from './aiDrop.js';
 
-const PLAN_SYSTEM_RULES = 'Reply with a single JSON object {"plan":["id1","id2"],"drop":[],"note":"<max 15 words>"} and nothing else.';
+const PLAN_SYSTEM_RULES = 'Reply with a single JSON object {"plan":["id1","id2"],"stance":"cautious|normal|bold","drop":[],"note":"<max 15 words>"} and nothing else.';
 const TACTICAL_SYSTEM_RULES = 'Reply with a single JSON object {"action":"<id>","target":"<optional_id>","note":"<max 15 words>"} and nothing else.';
 function hashStr(s) { let h = 2166136261 >>> 0; for (let i = 0; i < s.length; i += 1) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 
@@ -55,7 +55,7 @@ export function createAiController({
         inFlight: false, lastRequestRealMs: -Infinity, lastTacticalRealMs: -Infinity, backoffUntilRealMs: 0, consecutive429: 0,
         pausedStatus: null, pausedLogged: false, lastSettingsSig: '', lastSkipKey: '',
         lastDawnPlanDay: 0, lastHeliWakeDay: 0, botCallsDay: 0, botCallsToday: 0, socialCapLoggedDay: 0,
-        pendingBigEvent: null, pendingBigFact: '', pendingBigMeta: null,
+        pendingBigEvent: null, pendingBigFact: '', pendingBigMeta: null, pendingBigPriority: null,
         lastBarricadeBrokenSec: -Infinity, lastBarricadeBrokenNightKey: null, barricadeThrottleLoggedKey: null,
         lastMiddayReplanSec: -Infinity, triggerLastFiredSec: {}, replanTracker: createReplanTracker(),
         lineCross: { water: false, food: false, unarmedNight: false }, // L3.20.14
@@ -126,13 +126,20 @@ export function createAiController({
   function notifyBigEvent(kind, targetBotId = null, fact = '', meta = null) {
     if (!kind) return;
     const ev = String(kind); const cleanFact = String(fact || '').trim();
+    const incomingPriority = (meta?.priority === 'urgent' || isUrgentReplanId(ev)) ? 'urgent' : 'routine';
     const botMap = normalizePerBotSettings(readSettings(), config);
     const setFor = (id) => {
       const bs = getBotState(id);
       if (deadBotIds.has(id)) return false;
       if (ev === 'barricade_broken' && (bs.pendingBigEvent === 'barricade_broken' || isBarricadeThrottled(bs, lastGameSec, lastNightInfo))) { logBarricadeThrottledOnce(bs, id, lastStamp, lastNightInfo, botMap[id]?.apiKey || ''); return false; }
-      if (ev === 'chased_unarmed' ? bs.inFlight : Boolean(bs.pendingBigEvent)) return false;
-      bs.pendingBigEvent = ev; bs.pendingBigFact = cleanFact; bs.pendingBigMeta = meta || null; return true;
+      const curPri = bs.pendingBigEvent ? (bs.pendingBigPriority || 'routine') : null;
+      if (incomingPriority === 'routine') {
+        if (curPri === 'urgent') return false;
+        if (ev === 'chased_unarmed' ? bs.inFlight : Boolean(bs.pendingBigEvent)) return false;
+      } else if (curPri === 'urgent') {
+        if (!(ev === 'hp_band_35' && bs.pendingBigEvent === 'hp_band_60')) return false;
+      }
+      bs.pendingBigEvent = ev; bs.pendingBigFact = cleanFact; bs.pendingBigMeta = meta || null; bs.pendingBigPriority = incomingPriority; return true;
     };
     if (targetBotId) { setFor(targetBotId); return; }
     for (const id of Object.keys(botMap)) setFor(id);
@@ -141,7 +148,8 @@ export function createAiController({
   function dispatchTacticalCall({ body, brain, bSet, bs, trig, world, clock, botManager, curGameSec, stamp, now, zombies }) {
     const apiKey = bSet.apiKey;
     const brainState = typeof brain.serialize === 'function' ? brain.serialize() : { gameTimeSec: curGameSec, visited: [] };
-    const prompt = buildTacticalPrompt({ body, world, clock, brainState, config, trigger: trig, zombies });
+    const squadFact = botManager?.getSocialSystem?.()?.getPromptExtras?.(body.id)?.squadFact || null;
+    const prompt = buildTacticalPrompt({ body, world, clock, brainState, config, trigger: trig, zombies, bots: botManager?.getBots?.() || [], squadFact });
     const reqMeta = { triggerKind: trig.triggerKind, biteSeqAtSend: Math.max(0, Math.floor(Number(body.lastBiteSeq || 0))), sentGameSec: curGameSec };
     const allowedActions = (trig.options || []).map((o) => o.id);
     bs.botCallsToday += 1; bs.inFlight = true; bs.lastTacticalRealMs = now; bs.lastSkipKey = '';
@@ -270,27 +278,28 @@ export function createAiController({
       const threatNearby = Boolean(findNearestThreatZombie(body, dCfg.chaseEnterM, curGameSec, dCfg.clockSec));
       const isHeliWakeDue = Boolean(isAiHelipadAllowed(tNow, config) && bs.lastHeliWakeDay !== curDay);
       const isWeaponChoicePending = bs.pendingBigEvent === 'chased_unarmed';
+      const isUrgentPending = Boolean(bs.pendingBigEvent && bs.pendingBigPriority === 'urgent');
       const isCritFoodWater = body.hunger <= criticalAt || body.thirst <= criticalAt;
-      const reflexActive = (isWeaponChoicePending || isHeliWakeDue || bs.pendingBigEvent === 'hp_low') ? false // L3.20.40: hp_low asks even mid-danger
+      const reflexActive = (isWeaponChoicePending || isHeliWakeDue || isUrgentPending) ? false // L3.20.42: urgent rethink lane bypasses reflex hold
         : (isCritFoodWater ? Boolean(threatNearby || curGoal?.tier === 1) : Boolean((curGoal && curGoal.name !== 'chat_hold' && Number.isFinite(curGoal.tier) && curGoal.tier >= 1 && curGoal.tier <= 4) || threatNearby || body.energy <= criticalAt));
       if (reflexActive) { lastReason = 'reflex_active'; continue; }
       if (bs.pendingBigEvent === 'barricade_broken' && isBarricadeThrottled(bs, curGameSec, lastNightInfo)) {
-        bs.pendingBigEvent = null; bs.pendingBigFact = ''; bs.pendingBigMeta = null; logBarricadeThrottledOnce(bs, body.id, stamp, lastNightInfo, apiKey);
+        bs.pendingBigEvent = null; bs.pendingBigFact = ''; bs.pendingBigMeta = null; bs.pendingBigPriority = null; logBarricadeThrottledOnce(bs, body.id, stamp, lastNightInfo, apiKey);
       }
       const isDawnPlanDue = curHour >= dawnH && bs.lastDawnPlanDay !== curDay;
-      if (bs.pendingBigEvent === 'need_low' && ((bs.lineCross.water && /^water /.test(bs.pendingBigFact)) || (bs.lineCross.food && /^food /.test(bs.pendingBigFact)))) { bs.pendingBigEvent = null; bs.pendingBigFact = ''; bs.pendingBigMeta = null; } // L3.20.14: one ask per line crossing
-      let trigger = forceProjectPlan ? 'dawn_plan' : (isHeliWakeDue ? 'helipad_window' : (isWeaponChoicePending ? 'chased_unarmed' : (isDawnPlanDue ? 'dawn_plan' : bs.pendingBigEvent)));
+      if (bs.pendingBigEvent === 'need_low' && ((bs.lineCross.water && /^water /.test(bs.pendingBigFact)) || (bs.lineCross.food && /^food /.test(bs.pendingBigFact)))) { bs.pendingBigEvent = null; bs.pendingBigFact = ''; bs.pendingBigMeta = null; bs.pendingBigPriority = null; } // L3.20.14: one ask per line crossing
+      let trigger = forceProjectPlan ? 'dawn_plan' : (isHeliWakeDue ? 'helipad_window' : (isUrgentPending ? bs.pendingBigEvent : (isWeaponChoicePending ? 'chased_unarmed' : (isDawnPlanDue ? 'dawn_plan' : bs.pendingBigEvent))));
       let choiceFact = '';
       if (!trigger) { const ch = peekChoiceMoment(bs, body, brain, world, brainState, tNow, curDay); if (ch) { trigger = ch.id; choiceFact = ch.fact; } } // L3.20.14
       if (!trigger) continue;
       const isReservedDawn = (trigger === 'dawn_plan' && bs.lastDawnPlanDay !== curDay) || trigger === 'helipad_window';
-      if (bs.botCallsToday >= callsPerBotPerDay && trigger !== 'hp_low') { // L3.20.39: hp_low is a one-time ask, exempt from cap
-        if (bs.pendingBigEvent === trigger) { bs.pendingBigEvent = null; bs.pendingBigFact = ''; bs.pendingBigMeta = null; }
+      if (bs.botCallsToday >= callsPerBotPerDay && trigger !== 'hp_band_35') { // L3.20.42: hp_band_35 preserves hp_low cap exemption
+        if (bs.pendingBigEvent === trigger) { bs.pendingBigEvent = null; bs.pendingBigFact = ''; bs.pendingBigMeta = null; bs.pendingBigPriority = null; }
         const sk = `daycap|${curDay}|${trigger}`; if (sk !== bs.lastSkipKey) { bs.lastSkipKey = sk; stats.addLog('SKIPPED', stamp, body.id, `daily_cap=${callsPerBotPerDay} trigger=${trigger}`, apiKey); emitChange(); }
         lastReason = 'daily_cap'; continue;
       }
-      const gapMs = (trigger === 'dawn_plan' && waitingFirstPlan(body.id)) ? firstPlanRetryMinGapMs : minGapMs; // L3.20.13: faster retry while waiting for the first plan
-      if (trigger !== 'hp_low' && (now - bs.lastRequestRealMs) < gapMs) { // L3.20.39: hp_low skips min gap
+      const gapMs = trigger === 'hp_band_35' ? 0 : (isUrgentPending ? tacGapMs : ((trigger === 'dawn_plan' && waitingFirstPlan(body.id)) ? firstPlanRetryMinGapMs : minGapMs));
+      if (gapMs > 0 && (now - bs.lastRequestRealMs) < gapMs) {
         const sk = `gap|${Math.floor(bs.lastRequestRealMs)}|${trigger}`; if (sk !== bs.lastSkipKey) { bs.lastSkipKey = sk; stats.addLog('SKIPPED', stamp, body.id, `min_gap trigger=${trigger}`, apiKey); emitChange(); }
         lastReason = 'min_gap'; continue;
       }
@@ -309,7 +318,7 @@ export function createAiController({
       if (trigger === 'helipad_window') bs.lastHeliWakeDay = curDay; else if (isReservedDawn) bs.lastDawnPlanDay = curDay;
       bs.botCallsToday += 1; lastProviderSendMs.set(provKey, now);
       if (trigger === 'barricade_broken') { bs.lastBarricadeBrokenSec = curGameSec; if (lastNightInfo.isNightWin) bs.lastBarricadeBrokenNightKey = lastNightInfo.nightKey; }
-      if (bs.pendingBigEvent === trigger) { bs.pendingBigEvent = null; bs.pendingBigFact = ''; bs.pendingBigMeta = null; }
+      if (bs.pendingBigEvent === trigger) { bs.pendingBigEvent = null; bs.pendingBigFact = ''; bs.pendingBigMeta = null; bs.pendingBigPriority = null; }
       bs.inFlight = true; bs.lastRequestRealMs = now; bs.lastSkipKey = '';
       commitChoiceMoment(bs, body, brain, trigger, changedFact); // L3.20.14
       stats.recordSent(stamp, body.id, trigger, apiKey, needsCtx);
@@ -347,7 +356,8 @@ export function createAiController({
           targetBrain.recordWeaponChoice(choseWeapon ? 'get_weapon' : 'flee', choseWeapon ? (pChk.weaponPlaceId || wcPlace) : null, replyGameSec);
         }
         if (Array.isArray(pChk.drop) && pChk.drop.length && !body.dead) applySafeAiDrops(body, world, pChk.drop, botManager?.botLog || null, config);
-        if (targetBrain && typeof targetBrain.setAiProjectPlan === 'function') targetBrain.setAiProjectPlan(pChk.plan, curDay, safeNote);
+        if (targetBrain && typeof targetBrain.setAiProjectPlan === 'function') targetBrain.setAiProjectPlan(pChk.plan, curDay, safeNote, { stance: pChk.stance, world, body, config, botLog: botManager?.botLog || null });
+        botManager?.getSocialSystem?.()?.onBotAiPlanChanged?.(body.id, pChk.plan, { bots: list, world, gameTimeSec: replyGameSec });
         pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: 'projectPlan', targetId: planStr, note: safeNote, source: 'ai', reason: 'ok' }, req.apiKey);
         refreshAggregateStatus(normalizePerBotSettings(readSettings(), config)); emitChange();
       });
@@ -417,10 +427,9 @@ export function createAiController({
   return {
     isBotAiActive,
     update, notifyBigEvent, requestSocialCall, runTestConnection, notifySettingsChanged, resetAfterLoad,
-    getBotCallsToday, getTeamCallsToday, getStats: () => stats.getSnapshot(), getChangeSeq: () => stats.getChangeSeq(),
+    getBotCallsToday, getTeamCallsToday, getPendingEvent: (botId) => { const bs = botStates.get(botId); return bs?.pendingBigEvent ? { event: bs.pendingBigEvent, priority: bs.pendingBigPriority || 'routine', fact: bs.pendingBigFact } : null; }, getStats: () => stats.getSnapshot(), getChangeSeq: () => stats.getChangeSeq(),
     getDecisionLog: () => decisions.map((d) => ({ ...d })), formatDebugText: () => stats.formatAiDebug(readSettings(), config),
     isInFlight: () => [...botStates.values()].some((bs) => bs.inFlight),
     onChange(fn) { if (typeof fn !== 'function') return () => {}; listeners.add(fn); return () => listeners.delete(fn); },
   };
 }
-

@@ -12,6 +12,7 @@ import { isDangerClockRunning, isIndoorChaseWaitActive } from './dangerModel.js'
 import { isAvoided, isGuardedByZombie } from './avoidList.js';
 import { FALLBACK_PLAN, isBackupEvening, isBackupProjectAllowed, isStepBlockedByDangerClock, pickIndoorWaitWork, pickShelterCapResolution, buildBackupEveningHomeGoal, nextStepCollectWood, findFortifyMaterialTarget, annotateProjectFeasibility } from './fallbackPlan.js';
 import { buildGetWeaponStep, isLocalWeaponExhausted, buildChosenWeaponPlaceStep, splitPlanPlace, planBaseId } from './weaponChoice.js';
+import { buildAiPlaceStep, PLACE_PICK_PROJECTS, normalizeRiskStance } from './aiPlaceTarget.js';
 import { recordAiFailure } from './aiDecision.js';
 import { createRaidProjectEntries, createHelipadProjectEntry, buildHelipadStep } from '../endgame/raidProjects.js';
 import { isBackupHelipadAllowed } from '../endgame/helicopter.js';
@@ -43,6 +44,7 @@ export function createProjectState() {
     skippedToday: {}, everAiPlan: false, waitFirstAi: false, planDay: null, reviewDay: null, startProgress: {}, lastForecastHour: null,
     forecast: null, snapshot: {}, recentWaveAtSec: null, buildingFenceBatch: false,
     mainGoal: null, sideTripId: null, sideTripActive: false, sideTripEndedPending: false, sideTripDoneFact: '', // L3.20.14 saved AI main goal
+    riskStance: 'normal', // L3.20.42 AI-only disengage stance (cautious|normal|bold)
   };
 }
 export function normalizeProjectState(raw) {
@@ -54,6 +56,7 @@ export function normalizeProjectState(raw) {
   if (ps.planSource !== 'ai' && ps.planSource !== 'fallback') ps.planSource = raw?.usingFallback === false ? 'ai' : 'fallback';
   ps.planVersion = Number.isFinite(ps.planVersion) ? Math.floor(ps.planVersion) : 0;
   ps.stepCursor = Number.isFinite(ps.stepCursor) ? Math.max(0, Math.floor(ps.stepCursor)) : 0;
+  ps.riskStance = normalizeRiskStance(ps.riskStance) || 'normal';
   delete ps.aiPlan; delete ps.aiPlanDay; delete ps.pausedId; delete ps.pausedAtSec; delete ps.usingFallback;
   return ps;
 }
@@ -316,7 +319,8 @@ export function evaluateProjects(body, world, state, config = null, opts = {}) {
       label: () => (weaponProg > 0 ? `weapon(${Math.round(weaponProg * 100)}%)` : 'weapon'),
       nextStep: (ctx) => {
         if (armed) return null;
-        return buildChosenWeaponPlaceStep(body, world, curTile, state, config, isBlk, ctx.indoorsBldgId, ctx.weaponPlace || 'gear', 'weapon');
+        const chosenWpn = buildChosenWeaponPlaceStep(body, world, curTile, state, config, isBlk, ctx.indoorsBldgId, ctx.weaponPlace || 'gear', 'weapon');
+        if (chosenWpn) return chosenWpn;
         const gear = findGearContainerTarget(body, world, curTile, isBlk, ctx.visitedSet, state, ctx.indoorsBldgId, config);
         if (gear) return { tier: 5, name: 'gearUp', score: 50, need: 'weapon', needVal: 0, targetId: gear.id, ip: gear.ip, plan: gear.plan, projectId: 'weapon' };
         return breakOutGoal(world, curTile, ctx.indoors, 'weapon', 0, 40, 5) || { tier: 5, name: 'explore', score: 40, need: 'weapon', needVal: 0, targetId: null, ip: null, plan: 'explore', preferBuildings: true, projectId: 'weapon' };
@@ -458,16 +462,34 @@ function pickProjectGoalInner(ctx) {
     const goHome = buildBackupEveningHomeGoal(body, world, curTile, state, config, { findRestTarget, isReachable });
     if (goHome) return { ...goHome, planVersion: planVer };
   }
+  // L3.20.42: Active squad raid (rally -> travel -> raid on shared targetPlace)
+  const activeSquad = ctx.squads?.getSquadForBot?.(body.id) || null;
+  if (activeSquad && !dangerClock && !ctx.inShelterWin) {
+    if (activeSquad.phase === 'rally' || activeSquad.phase === 'travel') {
+      const sqStep = ctx.squads.getSquadStepForBot(body, world, curTile, state, config, isBlacklisted, ctx.survivors || []);
+      if (sqStep) { ps.activeId = activeSquad.projectId; return { ...sqStep, tier: 5, planVersion: planVer }; }
+    } else if (activeSquad.phase === 'raid') {
+      const rStep = buildAiPlaceStep({
+        body, world, curTile, state, config, isBlk: isBlacklisted,
+        indoorsBldgId: ctx.indoorsBldgId, projectId: activeSquad.projectId, placeId: activeSquad.targetPlace, ignoreGuarded: true,
+      });
+      if (rStep) { ps.activeId = activeSquad.projectId; return { ...rStep, tier: 5, squadId: activeSquad.id, planVersion: planVer }; }
+    }
+  }
   const planList = (Array.isArray(ps.dailyPlan) && ps.dailyPlan.length ? ps.dailyPlan : FALLBACK_PLAN).filter((id) => ev.byId.has(planBaseId(id)));
   if (ps.planSource === 'ai' && ps.mainGoal && ev.byId.has(ps.mainGoal) && !planList.some((id) => planBaseId(id) === ps.mainGoal)) planList.push(ps.mainGoal); // L3.20.14: back to main goal after side trips
   const startIdx = isFallback && Number.isFinite(ps.stepCursor) ? Math.min(planList.length, Math.max(0, ps.stepCursor)) : 0;
   const tryList = (list, fromIdx, source) => {
     const useEv = source === 'fallback' && isBackupEvening(world, config);
     for (let i = fromIdx; i < list.length; i += 1) {
-      const [id, weaponPlace] = splitPlanPlace(list[i]); const p = ev.byId.get(id); if (!p) continue;
+      const [id, chosenPlace] = splitPlanPlace(list[i]); const p = ev.byId.get(id); if (!p) continue;
       if (p.done) { logSkip(id, 'done'); continue; }
       if (useEv && !isBackupProjectAllowed(id, { evening: true })) continue;
-      const step = p.nextStep(weaponPlace && (id === 'weapon' || id === 'localWeapon') ? { ...stepCtx, weaponPlace } : stepCtx);
+      let step = null;
+      if (chosenPlace && ps.planSource === 'ai' && PLACE_PICK_PROJECTS.has(id)) {
+        step = buildAiPlaceStep({ body, world, curTile, state, config, isBlk: isBlacklisted, indoorsBldgId: ctx.indoorsBldgId, projectId: id, placeId: chosenPlace });
+      }
+      if (!step) step = p.nextStep(chosenPlace && (id === 'weapon' || id === 'localWeapon') ? { ...stepCtx, weaponPlace: chosenPlace } : stepCtx);
       if (!step) { logSkip(id, 'impossible'); continue; }
       if (isStepBlockedByDangerClock(step, dangerClock, stepCtx)) continue;
       ps.activeId = id; ps.stepIndex = i + 1; ps.stepTotal = list.length; ps.stepCursor = i;
@@ -517,4 +539,3 @@ export function pickProjectGoal(ctx) {
   }
   return picked;
 }
-

@@ -18,6 +18,7 @@ import { extractSpokenWeapon } from '../ai/chatAi.js';
 import { formatClockStamp } from './botLog.js';
 import { resolveShortPlaceForPoint } from './memory.js';
 import { registerInfectionHooks } from './infection.js';
+import { createSquadRaidSystem } from './squadRaids.js';
 
 export function createSocialSystem({
   world = null, config = null, clock = null, rng = null, events = null,
@@ -32,7 +33,19 @@ export function createSocialSystem({
   const diary = createDiarySystem({ config, memoryBook, promises, drama });
   let chatResume = null;
   const talk = createTalkSystem({ config, memoryBook, promises, drama, diary, chatLock, onBroken: (conv, reason, ctx) => { if (chatResume) chatResume.onConversationBroken(conv, reason, ctx); } });
-  const meeting = createMeetingSystem({ config, talk, memoryBook, promises, diary, chatLock });
+  const squads = createSquadRaidSystem({
+    world, config, clock, talk,
+    onSquadBail: ({ leaverName, targetPlace, remainingIds, reason }) => {
+      const tNow = curTimeInfo();
+      const stamp = formatClockStamp(tNow);
+      const fact = `${leaverName} left ${targetPlace} squad (${reason}; ${remainingIds.length} left)`;
+      for (const mid of remainingIds) {
+        linkedBotManager?.getBotBrain?.(mid)?.recordAiEvent?.(stamp, fact);
+        linkedAi?.notifyBigEvent?.('squad_bail', mid, fact, { priority: 'urgent', targetPlace, leaverName, reason });
+      }
+    },
+  });
+  const meeting = createMeetingSystem({ config, talk, memoryBook, promises, diary, chatLock, squads });
   chatResume = createChatResume({ config, talk, meeting, chatLock });
 
   let linkedAi = aiController || null;
@@ -279,6 +292,7 @@ export function createSocialSystem({
     meeting.tickActive(gameTimeSec, bots, liveSocialCtx);
     if (wasConvActive && !talk.isConversationActive()) lastConvEndedSec = gameTimeSec;
     if (chatResume.isWalking()) chatResume.tickWalking(gameTimeSec, bots, liveSocialCtx);
+    squads.tick(gameTimeSec, { bots, botManager: linkedBotManager, world });
 
     // Detect bot deaths for Drama score 10, world diary events, AI milestones & post-death meeting
     for (const b of bots) {
@@ -337,6 +351,9 @@ export function createSocialSystem({
           }
         }
       },
+      onSquadAgreed: (info) => {
+        squads.createSquad({ ...info, world });
+      },
       onRaidProposal: ({ proposerId, placeId }) => {
         meeting.startMeeting({ eventKind: 'raid', proposerId, target: placeId, fact: `Raid proposal for ${placeId}` }, socialCtx);
       },
@@ -377,6 +394,7 @@ export function createSocialSystem({
     return {
       promiseLine: promises.getPromptLineForBot(botId),
       diaryIntentionLine: diary.getDawnIntentionLine(botId, day),
+      squadFact: squads.getSquadPromptFact(botId),
     };
   }
 
@@ -407,6 +425,7 @@ export function createSocialSystem({
       drama: drama.serialize(),
       chatLock: chatLock.serialize(),
       chatResume: chatResume.serialize(),
+      squads: squads.serialize(),
     };
   }
 
@@ -429,6 +448,7 @@ export function createSocialSystem({
     if (data.drama) drama.restore(data.drama);
     if (data.chatLock) chatLock.restore(data.chatLock);
     if (data.chatResume) chatResume.restore(data.chatResume);
+    if (data.squads) squads.restore(data.squads);
   }
 
   return {
@@ -450,10 +470,10 @@ export function createSocialSystem({
     getAiController: () => linkedAi,
     setDecisionLog: (dl) => { linkedDecisionLog = dl || null; },
     setBotManager: (bm) => { linkedBotManager = bm || null; },
-    getSubsystems: () => ({ memoryBook, promises, talk, meeting, shouts, diary, drama, chatLock, chatResume }),
+    onBotAiPlanChanged: (botId, planIds, ctx = {}) => squads.onBotAiPlanChanged(botId, planIds, { bots: linkedBotManager?.getBots?.() || [], world, gameTimeSec: linkedBotManager?.getElapsedGameSec?.() || 0, ...ctx }),
+    getSubsystems: () => ({ memoryBook, promises, talk, meeting, shouts, diary, drama, chatLock, chatResume, squads }),
     onBubble(fn) { if (typeof fn !== 'function') return () => {}; bubbleListeners.add(fn); return () => bubbleListeners.delete(fn); },
     onSpotlight(fn) { if (typeof fn !== 'function') return () => {}; spotlightListeners.add(fn); return () => spotlightListeners.delete(fn); },
     serialize, restore,
   };
 }
-

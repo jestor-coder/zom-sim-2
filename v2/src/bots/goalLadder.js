@@ -19,6 +19,7 @@ import { findSameBuildingSupply, isNeedCommitBlocked, getCriticalNeedKind, resol
 import { findAntibioticsTarget } from './infection.js';
 import { findCriticalKnownWaterTarget } from './thirstHelper.js';
 import { buildGoalFromAiCommitment, failAiCommitment, computeExpectedPassiveDrain } from './aiDecision.js';
+import { resolveEffectiveFleeHp } from './aiPlaceTarget.js';
 import {
   getTargetIp, isReachable, findWaterTarget, findFoodContainerTarget,
   findWaterContainerTarget, findGardenTarget, findBandageContainerTarget,
@@ -104,7 +105,11 @@ export function pickTier1Danger(ctx) {
   const closePack = nearbyZombies.filter((z) => z.dist <= 12).length;
   const meleeCountOk = nearbyZombies.length <= Math.min(2, (beingBitten ? cfg.maxZombiesToFight : cfg.meleeFightMaxZombies) + (getArmourReduction(body, config) > 0 ? 1 : 0)) && closePack < 3;
   const gunCountOk = (threat && threat.dist > 5.0) || beingBitten || nearbyZombies.length <= cfg.gunFightMaxZombies || (closePack < 3 && threat && threat.dist <= lc.gunCloseKeepFightM);
-  const hpOkForFight = body.hp > cfg.fleeHp || (gunArmed && (beingBitten || (threat && threat.dist <= lc.gunCloseKeepFightM)));
+  const effFleeHp = resolveEffectiveFleeHp(state, cfg, config);
+  const isAiMode = state?.projects?.planSource === 'ai';
+  if (isAiMode && body.hp <= effFleeHp) state.disengagingFromCombat = true;
+  const disengaging = Boolean(isAiMode && state?.disengagingFromCombat);
+  const hpOkForFight = !disengaging && (body.hp > effFleeHp || (gunArmed && (beingBitten || (threat && threat.dist <= lc.gunCloseKeepFightM))));
   const inFightRange = Boolean(threat && (threat.dist <= cfg.fightDistM || (gunArmed && threat.dist <= gunRangeM && (threat.dist <= cfg.fleeDistM || world.hasLineOfSight({ x: body.x, z: body.z }, { x: threat.x, z: threat.z })))));
   const fpIn = indoors?.obj?.footprint, tTile = threat ? world.worldToTile(threat.x, threat.z) : null;
   const sameBldgThreat = Boolean(fpIn && tTile && tTile.tx > fpIn.tx && tTile.tx < fpIn.tx + fpIn.w - 1 && tTile.tz > fpIn.tz && tTile.tz < fpIn.tz + fpIn.d - 1);
@@ -177,7 +182,7 @@ export function pickTier1Danger(ctx) {
   const fleeRef = nearbyZombies.length >= 2 ? { x: nearbyZombies.reduce((s, z) => s + z.x, 0) / nearbyZombies.length, z: nearbyZombies.reduce((s, z) => s + z.z, 0) / nearbyZombies.length } : threat;
   const awayTile = pickFleeAwayTile(body, world, fleeRef);
   if (awayTile) return { tier: 1, name: 'flee', score: 70, need: 'danger', needVal: dVal, targetId: null, doorId: null, ip: awayTile, plan: 'flee_away' };
-  if (armed && closePack < 3 && threat && threat.dist <= cfg.fightDistM && body.hp > cfg.fleeHp) return { tier: 1, name: 'fight', score: 80, need: 'cornered', needVal: dVal, targetId: threat.id, ip: null, plan: 'fight' };
+  if (!disengaging && armed && closePack < 3 && threat && threat.dist <= cfg.fightDistM && body.hp > effFleeHp) return { tier: 1, name: 'fight', score: 80, need: 'cornered', needVal: dVal, targetId: threat.id, ip: null, plan: 'fight' };
   return stayCapped ? null : { tier: 1, name: 'hide', score: 50, need: 'danger', needVal: dVal, targetId: indoors?.id || null, doorId: null, ip: null, plan: 'hide_here' };
 }
 // === TIER 2: CRITICAL NEEDS (B22 / P33 / KEEP fix 4; Fix 3 skips outdoor exit while chaser cooldown holds) ===
@@ -308,10 +313,11 @@ function buildLadderCtx(body, world, rng, cfg, state, isBlacklisted, config, vis
     indoors, indoorsClosed, indoorsBldgId: indoors?.obj?.id || null,
     armed, usefulWeapon, gunArmed, gunRangeM, danger, beingBitten, dCfg: danger.dCfg || resolveDangerConfig(config),
     isNight: Boolean(t?.isNight), isDaytime: h >= 6 && h < 18, inShelterWin: isInShelterWindow(world, cfg, config),
+    squads: extra.squads || null, survivors: Array.isArray(extra.survivors) ? extra.survivors : [],
   };
 }
-export function pickGoalFromLadder(body, world, rng, cfg, state, isBlacklisted, config = null, visitedSet = null, botLog = null, preDanger = null, needCommitInfo = null, liveZombies = null) {
-  const ctx = buildLadderCtx(body, world, rng, cfg, state, isBlacklisted, config, visitedSet, botLog, preDanger, { zombies: liveZombies });
+export function pickGoalFromLadder(body, world, rng, cfg, state, isBlacklisted, config = null, visitedSet = null, botLog = null, preDanger = null, needCommitInfo = null, liveZombies = null, squads = null, survivors = null) {
+  const ctx = buildLadderCtx(body, world, rng, cfg, state, isBlacklisted, config, visitedSet, botLog, preDanger, { zombies: liveZombies, squads, survivors });
   if (state?.aiCommitment) { const aiG = buildGoalFromAiCommitment({ ...ctx, liveZombies }, { pickTier2Critical }); if (aiG) return aiG; failAiCommitment(state, world, 'impossible'); }
   const ncOn = resolveNeedCommitConfig(config).enabled;
   const skipT1 = Boolean(needCommitInfo?.suppressDanger);
@@ -394,5 +400,3 @@ export function wouldPickCriticalTier(body, world, state, ctx = {}) {
   })) return { break: true, tier: 1, goalName: 'flee', reason: 'T1:flee' };
   return { break: false, tier: null, goalName: null, reason: null };
 }
-
-

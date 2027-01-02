@@ -21,6 +21,7 @@ import { createNeedCommitState, restoreNeedCommitState, updateNeedCommit, startN
 import { createWeaponChoiceState, restoreWeaponChoiceState, resetWeaponChoiceCounters, recordFleeStart, trackFleeShelterTime, recordWeaponChoiceDecision } from './weaponChoice.js';
 import { useAntibiotics, clearDoorwayTile, isTileADoor } from './infection.js'; import { stepAwayFromDoorIfBlocking } from './doorClearance.js'; import { tryCriticalBottleDrink, THIRST_TOP_UP_TARGET } from './thirstHelper.js';
 import { computeExpectedPassiveDrain, createAiDecisionState, restoreAiDecisionState, applyAiCommitment, checkAiCommitmentExit, shouldRethinkAiCommitment, recordAiEvent, recordAiFailure } from './aiDecision.js';
+import { recordAbandonAvoid, normalizeRiskStance } from './aiPlaceTarget.js';
 const SECONDS_PER_GAME_DAY = 24 * 60 * 60, INSTANT_PLANS = new Set(['drink', 'eat', 'use_bandage', 'use_medkit', 'use_antibiotics', 'look_around_scan']);
 function resolveBrainConfig(config) {
   const b = config?.brain || {}; const n = config?.needs || {};
@@ -62,7 +63,7 @@ export function createNeedsBrain(botIndex = 0) {
     shelterStayBldgId: null, shelterStayStartSec: null, shelterStaySec: 0, shelterNonHideSec: 0, shelterStayCapped: false, shelterCapPending: false, dayWaitDay: null, dayWaitSec: 0, corneredAtSec: null, corneredBldgId: null,
     t1SinceGameSec: null, lastPathFailGameSec: null, lastActiveTier: null, tierSwitches: {}, chatSwitchPending: false, chatBreakReturnTier: null,
     criticalSinceSec: null, lastEatDrinkHarvestSec: null,
-    tickCount: 0, goalStartTick: null, commitLogTick: -1, thirstTopUp: false, seenBiteSeq: 0, needCommit: createNeedCommitState(), weaponChoice: createWeaponChoiceState(), woodGuessDay: null, woodGuessCount: 0, projects: createProjectState(), ...createAiDecisionState(),
+    tickCount: 0, goalStartTick: null, commitLogTick: -1, thirstTopUp: false, seenBiteSeq: 0, needCommit: createNeedCommitState(), weaponChoice: createWeaponChoiceState(), woodGuessDay: null, woodGuessCount: 0, hpHistory: [], disengagingFromCombat: false, projects: createProjectState(), ...createAiDecisionState(),
   };
   let visitedSet = new Set();
   const markVisited = (tx, tz) => { const k = `${tx},${tz}`; if (visitedSet.has(k)) return; visitedSet.add(k); state.visited.push(k); if (state.visited.length > 800) visitedSet.delete(state.visited.shift()); };
@@ -114,7 +115,7 @@ export function createNeedsBrain(botIndex = 0) {
     }
     if (tier === 1 && prevTier !== null && prevTier >= 2) { if (state.goal?.targetId) avoid(state, state.goal.targetId, 'fled', state.gameTimeSec, { config, botLog, botId: body.id, world }); if (state.goal?.name === 'cureInfection' && state.goal?.buildingId) avoid(state, state.goal.buildingId, 'fled', state.gameTimeSec, { config, botLog, botId: body.id, world }); }
     const prevActiveTier = state.lastActiveTier;
-    const inPlace = INSTANT_PLANS.has(picked.plan) || picked.plan === 'fight' || picked.plan === 'rest_here' || picked.plan === 'hide_here' || picked.plan === 'shelter_wait' || picked.plan === 'helipad_wait';
+    const inPlace = INSTANT_PLANS.has(picked.plan) || picked.plan === 'fight' || picked.plan === 'rest_here' || picked.plan === 'hide_here' || picked.plan === 'shelter_wait' || picked.plan === 'helipad_wait' || picked.plan === 'squad_wait';
     const destIp = inPlace ? null : (picked.plan === 'explore' ? (picked.ip || pickExploreTile(body, world, rng, cfg, visitedSet, isBlacklisted, Boolean(picked.preferBuildings), state, config)) : picked.ip);
     clearGoal(body, { keepDanger: tier === 1 });
     if (picked.name === 'waitAiPlan' && state.projects?.waitLogged) { /* L3.20.12: log the wait once */ } else { if (picked.name === 'waitAiPlan') { state.projects ||= createProjectState(); state.projects.waitLogged = true; }
@@ -138,6 +139,7 @@ export function createNeedsBrain(botIndex = 0) {
     if (picked.plan === 'rest_here') { recordTierSwitch(tier, world, picked, switchWhy); state.step = 'resting'; body.currentAction = { type: 'idle', resting: true, targetId: picked.targetId }; return; }
     if (picked.plan === 'hide_here') { recordTierSwitch(tier, world, picked, switchWhy); state.step = 'hiding'; body.currentAction = { type: 'idle', hiding: true, targetId: picked.targetId }; return; }
     if (picked.plan === 'shelter_wait' || picked.plan === 'helipad_wait') { recordTierSwitch(tier, world, picked, switchWhy); state.step = picked.plan === 'helipad_wait' ? 'idle' : 'sheltering'; body.currentAction = { type: 'idle', sheltering: picked.plan === 'shelter_wait', targetId: picked.targetId }; return; }
+    if (picked.plan === 'squad_wait') { recordTierSwitch(tier, world, picked, switchWhy); state.step = 'squad_waiting'; body.running = false; body.currentAction = { type: 'idle', targetId: picked.targetId }; state.rethinkTimer = Math.min(cfg.rethinkEveryGameSec, 30); return; }
     if (picked.plan === 'look_around_scan') { executeLookAroundScan(state, body, world, config, picked.buildingId || picked.targetId); clearGoal(body); return; }
     body.running = picked.name === 'flee' || picked.plan === 'go_helipad' || picked.projectId === 'raid_army' || picked.projectId === 'raid_police';
     const cur = body.getTile(world);
@@ -154,12 +156,18 @@ export function createNeedsBrain(botIndex = 0) {
     if (!mv.ok) { recordFailure(body, world, picked.targetId, mv.reason, cfg, config, true, tier); if (picked.name === 'eatFood' || picked.name === 'drinkWater') releaseNeedSpot(state, picked.name); state.lastActiveTier = prevActiveTier; clearGoal(body, { keepDanger: tier === 1 }); return; }
     recordTierSwitch(tier, world, picked, switchWhy); state.step = 'moving'; startNeedCommit(state, body, picked, world, botLog, config);
   }
-  function setAiProjectPlan(ids, day = null, note = null) {
+  function setAiProjectPlan(ids, day = null, note = null, opts = null) {
     if (!Array.isArray(ids) || !ids.length) return false;
-    if (Math.floor(Number(day)) === 1) { ids = ids.filter((x) => String(x).split(':')[0] !== 'raid_army' && !/army/i.test(String(x).split(':')[1] || '')); if (!ids.length) return false; } // L3.20.12: no army on day 1
-    state.projects ||= createProjectState(); state.projects.dailyPlan = ids.map(String); state.projects.planSource = 'ai'; state.projects.aiSetDay = Number.isFinite(day) ? Math.floor(day) : null;
+    if (Math.floor(Number(day)) === 1) { ids = ids.filter((x) => String(x).split(':')[0] !== 'raid_army' && !/army|armoury|barracks|watchtower/i.test(String(x).split(':')[1] || '')); if (!ids.length) return false; } // L3.20.12: no army on day 1
+    state.projects ||= createProjectState();
+    if (opts?.body && opts?.world) recordAbandonAvoid(state, opts.body, opts.world, ids, opts.config || null, opts.botLog || null);
+    state.projects.dailyPlan = ids.map(String); state.projects.planSource = 'ai'; state.projects.aiSetDay = Number.isFinite(day) ? Math.floor(day) : null;
+    const nextStance = normalizeRiskStance(opts?.stance);
+    if (nextStance) state.projects.riskStance = nextStance;
+    state.disengagingFromCombat = false;
     state.projects.stepCursor = 0; state.projects.skippedToday = {}; state.projects.planVersion = (Number(state.projects.planVersion) || 0) + 1; state.resumableStep = null;
-    state.projects.everAiPlan = true; rememberAiMainGoal(state.projects, state.projects.dailyPlan); // L3.20.14 if (state.goal?.tier === 5 && state.step !== 'chat_hold') { state.goal = null; state.step = 'idle'; state.rethinkTimer = 0; } // L3.20.11: drop in-progress plan step so the new AI plan is picked
+    state.projects.everAiPlan = true; rememberAiMainGoal(state.projects, state.projects.dailyPlan);
+    if (state.goal?.tier === 5 && state.step !== 'chat_hold') { state.goal = null; state.step = 'idle'; state.rethinkTimer = 0; }
     if (typeof note === 'string') state.projects.aiNote = note.trim().split(/\s+/).filter(Boolean).slice(0, 15).join(' ');
     return true;
   }
@@ -231,6 +239,13 @@ export function createNeedsBrain(botIndex = 0) {
       clearGoal(body);
     }
     const prevHp = state.lastHp, hpDrop = prevHp !== null ? (prevHp - body.hp) : 0; state.lastHp = body.hp;
+    if (!state.hpHistory) state.hpHistory = [];
+    const lastHpSample = state.hpHistory[state.hpHistory.length - 1];
+    if (!lastHpSample || (state.gameTimeSec - lastHpSample.sec) >= 60 || Math.abs(body.hp - lastHpSample.hp) >= 1) {
+      state.hpHistory.push({ sec: state.gameTimeSec, hp: body.hp });
+      while (state.hpHistory.length > 1 && (state.gameTimeSec - state.hpHistory[0].sec) > 1800) state.hpHistory.shift();
+      if (state.hpHistory.length > 35) state.hpHistory.shift();
+    }
     const curBiteSeq = Math.max(0, Math.floor(Number(body.lastBiteSeq || 0))), realBite = curBiteSeq !== state.seenBiteSeq; state.seenBiteSeq = curBiteSeq;
     const extDmg = hpDrop > computeExpectedPassiveDrain(body, stepGameSec, config) + 1.0;
     const bitingZ = (realBite || extDmg) && Array.isArray(ctx.zombies) ? ((body.lastBiteBy && ctx.zombies.find((z) => z && !z.dead && z.id === body.lastBiteBy)) || ctx.zombies.find((z) => z && !z.dead && Math.hypot(z.x - body.x, z.z - body.z) <= lc.gunCloseKeepFightM)) : null;
@@ -246,6 +261,7 @@ export function createNeedsBrain(botIndex = 0) {
     if (hasUsableWeapon(body, config)) resetWeaponChoiceCounters(state);
     else trackFleeShelterTime(state, state.gameTimeSec, stepGameSec, Boolean(state.goal?.name === 'flee' || state.step === 'hiding' || state.step === 'sheltering'), config);
     const danger = evaluateDanger(body, world, state, { nowSec: state.gameTimeSec, indoors: Boolean(indoorsRec), indoorsClosed, justBitten, liveZombies: ctx.zombies, effFightDistM, botLog, commit: true }, config);
+    if (!danger.inDanger || state.step === 'hiding' || state.step === 'sheltering') state.disengagingFromCombat = false;
     if (danger.ended) {
       if (danger.staleStop && state.step === 'moving' && (state.fleeSameTileRealSec >= 1.5 || state.sameTileGameSec >= 900)) { const aOpts = { config, botLog, botId: body.id, world }; if (state.goal?.doorId) avoid(state, state.goal.doorId, 'timeout', state.gameTimeSec, aOpts); if (state.goal?.targetId) avoid(state, state.goal.targetId, 'timeout', state.gameTimeSec, aOpts); }
       if (state.aiCommitment && (state.aiCommitment.action === 'stay_hidden' || state.aiCommitment.action === 'flee_away')) checkAiCommitmentExit(state, body, world, cur, danger, state.gameTimeSec, config, ctx.zombies);
@@ -299,7 +315,7 @@ export function createNeedsBrain(botIndex = 0) {
     const holdNc = Boolean(!state.aiCommitment && ((nc.needSuppress && curTier === 2) || (nc.weaponTripSuppress && !hasCritNeedNow)) && state.step === 'moving' && state.goal?.ip && isReachable(world, cur, state.goal.ip));
     if (!state.aiPendingTactical && !holdNc && (!state.goal || state.step === 'idle' || state.rethinkTimer <= 0 || shouldRethinkAiCommitment(state, body, world, state.gameTimeSec, ctx.zombies, config))) {
       state.rethinkTimer = cfg.rethinkEveryGameSec;
-      let picked = pickGoalFromLadder(body, world, rng, cfg, state, isBlacklisted, config, visitedSet, botLog, danger, nc, ctx.zombies);
+      let picked = pickGoalFromLadder(body, world, rng, cfg, state, isBlacklisted, config, visitedSet, botLog, danger, nc, ctx.zombies, ctx.squads || null, ctx.survivors || null);
       const lockedSpot = lockedNeedSpotGoal(state, body, world, picked); // L3.20.19: same need keeps the spot chosen for this trip, even after a clear
       if (lockedSpot) picked = lockedSpot;
       const pickedTier = inferGoalTier(picked); const activeTier = inferGoalTier(state.goal);
@@ -327,6 +343,7 @@ export function createNeedsBrain(botIndex = 0) {
     else if (state.step === 'building') executeBuildingStep(state, body, world, stepGameSec, ctx, cfg, helpers);
     else if (state.step === 'hiding') executeHidingStep(state, body, world, cur, botLog, config, cfg);
     else if (state.step === 'sheltering') { stepAwayFromDoorIfBlocking(body, world, { botIndex: state.botIndex }); clearDoorwayTile(body, world, { botIndex: state.botIndex, includeDoorPad: true }); body.running = false; body.currentAction = { type: 'idle', sheltering: true, targetId: state.goal?.targetId || null }; }
+    else if (state.step === 'squad_waiting') { body.running = false; body.currentAction = { type: 'idle', targetId: state.goal?.targetId || null }; }
     else if (state.step === 'resting') {
       stepAwayFromDoorIfBlocking(body, world, { botIndex: state.botIndex }); clearDoorwayTile(body, world, { botIndex: state.botIndex, includeDoorPad: true }); body.running = false; body.currentAction = { type: 'idle', resting: true, targetId: state.goal?.targetId || null };
       if (indoorsBldgId) tryDepositHomeStash(body, world, indoorsBldgId, botLog);
@@ -363,7 +380,7 @@ export function createNeedsBrain(botIndex = 0) {
     state.chatSwitchPending = Boolean(data.chatSwitchPending); state.chatBreakReturnTier = Number.isFinite(data.chatBreakReturnTier) ? Number(data.chatBreakReturnTier) : null;
     state.needCommit = restoreNeedCommitState(data.needCommit); state.weaponChoice = restoreWeaponChoiceState(data.weaponChoice); state.woodGuessDay = Number.isFinite(data.woodGuessDay) ? Number(data.woodGuessDay) : null; state.woodGuessCount = Number.isFinite(data.woodGuessCount) ? Math.max(0, Math.floor(data.woodGuessCount)) : 0;
     state.projects = normalizeProjectState(data.projects);
-    state.thirstTopUp = Boolean(data.thirstTopUp); state.seenBiteSeq = Math.max(0, Math.floor(Number(data.seenBiteSeq || 0))); Object.assign(state, restoreAiDecisionState(data));
+    state.thirstTopUp = Boolean(data.thirstTopUp); state.seenBiteSeq = Math.max(0, Math.floor(Number(data.seenBiteSeq || 0))); state.disengagingFromCombat = Boolean(data.disengagingFromCombat); state.hpHistory = Array.isArray(data.hpHistory) ? data.hpHistory.slice(-35).map((s) => ({ sec: Number(s?.sec || 0), hp: Number(s?.hp ?? 100) })) : []; Object.assign(state, restoreAiDecisionState(data));
   }
   function enterChatHold(holdGoal, world = null) { pushJournal(world, state.lastActiveTier, 2.5, holdGoal || { name: 'chat_hold', plan: 'chat_hold' }, 'chat_enter', 'chat'); state.goal = holdGoal ? { ...holdGoal } : null; state.step = 'chat_hold'; state.nextVerb = null; state.rethinkTimer = 0; }
   function enterChatResumeWalk(walkGoal, body, world) {
@@ -402,7 +419,7 @@ export function createNeedsBrain(botIndex = 0) {
     if (cand && cand.tier === 5 && cand.plan !== 'shelter_wait' && cand.plan !== 'chat_hold') state.resumableStep = { ...cand, planVersion: Number(cand.planVersion ?? curVer) }; // L3.20.11: keep old plan version so a step from a replaced plan is not resumed after chat
   }
   function setAiPendingTactical(meta) { state.aiPendingTactical = meta ? { ...meta } : null; }
-  function applyAiTacticalDecision(body, decision, nowSec, config, world) { return applyAiCommitment(state, body, decision, nowSec, config, world); }
+  function applyAiTacticalDecision(body, decision, nowSec, config, world) { state.disengagingFromCombat = false; return applyAiCommitment(state, body, decision, nowSec, config, world); }
   return {
     type: 'needs', tick, queueOverride, setAiProjectPlan, recheckPlan, resetPlanToFallback: recheckPlan, notifyWave, setAiPendingTactical, applyAiTacticalDecision, getAiCommitment: () => (state.aiCommitment ? { ...state.aiCommitment } : null), getAiPendingTactical: () => (state.aiPendingTactical ? { ...state.aiPendingTactical } : null), recordAiEvent: (st, txt) => recordAiEvent(state, st, txt), recordAiFailure: (st, txt) => recordAiFailure(state, st, txt), markTriggerCooldown: (kind, nowSec) => { if (kind) (state.aiTriggerCooldowns ||= {})[kind] = Number(nowSec || 0); },
     enterChatHold, enterChatResumeWalk, cancelChatResumeWalk, getResumeSnapshot, onChatLockReleased,
@@ -418,6 +435,3 @@ export function createNeedsBrain(botIndex = 0) {
     serialize, restore,
   };
 }
-
-
-

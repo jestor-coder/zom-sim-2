@@ -9,6 +9,8 @@ import { formatClockStamp } from './botLog.js';
 import { findIndoorsBuilding } from './targetFinders.js';
 import { resolveSocialConfig } from './memoryBook.js';
 import { executeAgreedGive } from './talk.js';
+import { resolveSquadProjectForPlace } from './squadRaids.js';
+import { isArmyPlaceName } from './aiPlaceTarget.js';
 import {
   buildMeetingPrompt, validateMeetingProposal, validateMeetingVote,
   templateMeetingProposal, templateMeetingVote,
@@ -24,7 +26,7 @@ function proposalToProjectId(kind) {
 }
 
 // === CREATE_MEETING_SYSTEM ===
-export function createMeetingSystem({ config = null, talk = null, memoryBook = null, promises = null, diary = null, chatLock = null } = {}) {
+export function createMeetingSystem({ config = null, talk = null, memoryBook = null, promises = null, diary = null, chatLock = null, squads = null } = {}) {
   const cfg = resolveSocialConfig(config);
   let meetingsDay = 0;
   let meetingsToday = 0;
@@ -121,20 +123,25 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
         }
       }
     } else {
-      const projId = proposalToProjectId(proposal.kind);
+      const isRaid = proposal.kind === 'raid' && proposal.target && !(day === 1 && isArmyPlaceName(proposal.target));
+      const projId = isRaid ? resolveSquadProjectForPlace(proposal.target, 'gearUpgrade') : proposalToProjectId(proposal.kind);
+      const planToken = isRaid ? `${projId}:${proposal.target}` : projId;
       if (projId) {
         for (const bid of yesIds) {
           const brain = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(bid) : null;
           if (brain && typeof brain.setAiProjectPlan === 'function') {
             const cur = brain.getProjectsState?.();
-            const nextPlan = [projId, ...(cur?.dailyPlan || []).filter((id) => id !== projId)].slice(0, 4);
+            const nextPlan = [planToken, ...(cur?.dailyPlan || []).filter((id) => id !== planToken && id !== projId)].slice(0, 4);
             brain.setAiProjectPlan(nextPlan, day, `meeting: ${proposal.kind}`);
           }
           if (promises && bid !== proposer.id) {
             promises.addPromise({ fromId: bid, toId: proposer.id, projectId: projId, placeId: proposal.target, text: `${proposal.kind} (${proposal.target})`, nowSec: gameTimeSec, day });
           }
         }
-        if (decisionLog) decisionLog.record({ gameTime: formatClockStamp(timeInfo), gameTimeSec, botId: proposer.id, kind: 'social_meeting', goal: 'projectPlan', targetId: projId, source: 'ai', reason: proposal.kind, data: { yesIds, projectId: projId, kind: proposal.kind, target: proposal.target } });
+        if (isRaid && yesIds.length >= 2 && squads && typeof squads.createSquad === 'function') {
+          squads.createSquad({ targetPlace: proposal.target, projectId: projId, members: yesIds, proposer, bots: attendees, world, gameTimeSec });
+        }
+        if (decisionLog) decisionLog.record({ gameTime: formatClockStamp(timeInfo), gameTimeSec, botId: proposer.id, kind: 'social_meeting', goal: 'projectPlan', targetId: planToken, source: 'ai', reason: proposal.kind, data: { yesIds, projectId: projId, kind: proposal.kind, target: proposal.target } });
       }
     }
     return { passed, yesIds, yesCount, noCount };
@@ -565,5 +572,3 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
 
   return { startMeeting, resumeMeeting, tryStartOpeningMeeting, tickActive, pollMeetings, noteSurvivorDeath, getPendingDeathGatherings: () => pendingDeathGatherings.map((d) => ({ ...d })), getAttendees, serialize, restore };
 }
-
-

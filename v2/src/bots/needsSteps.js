@@ -12,6 +12,7 @@ import { releaseNeedSpot, rememberEmptyNeedSpot } from './goalCommit.js';
 import { attack, shouldThrowGrenade, throwGrenade, getZombiesForWorld } from './combat.js';
 import { notifyHighlightPickup } from '../record/highlights.js'; import { executeSearchAntibioticsArrival, clearDoorwayTile } from './infection.js';
 import { checkDoorClearForClose, stepAwayFromDoorIfBlocking } from './doorClearance.js'; import { topUpWaterAtSource } from './thirstHelper.js';
+import { resolveEffectiveFleeHp } from './aiPlaceTarget.js';
 export function tryCloseDoorSafe(body, world, doorId, botLog, state = null) {
   if (!doorId) return false;
   const t = world.getTime(); const nowH = t ? (t.day * 24 + t.hourFloat) : 0;
@@ -197,7 +198,7 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
   if (g.plan === 'look_around') { executeLookAroundArrival(state, body, world, botLog, config, cfg, helpers); return; }
   if (g.plan === 'search_antibiotics') { executeSearchAntibioticsArrival(state, body, world, botLog, config, cfg, helpers, makeRoomFor); return; }
   if (g.plan === 'gear_enter' || g.plan === 'food_enter' || g.plan === 'antibiotics_enter') { executeBuildingEnterArrival(state, body, world, botLog, config, cfg, helpers, { isGearTrip: g.plan === 'gear_enter', mode: g.plan === 'antibiotics_enter' ? 'medical' : (g.plan === 'gear_enter' ? 'gear' : 'food') }); return; }
-  if (g.plan === 'explore' || g.plan === 'flee_away' || g.plan === 'flee_escape_door' || g.plan === 'go_helipad') {
+  if (g.plan === 'explore' || g.plan === 'flee_away' || g.plan === 'flee_escape_door' || g.plan === 'go_helipad' || g.plan === 'squad_rally' || g.plan === 'squad_travel') {
     if (body.memory) body.memory.scan(body, world, world, state.gameTimeSec, config, { force: true });
     clearGoal(body); return;
   }
@@ -381,7 +382,8 @@ export function executeFightStep(state, body, world, dt, ctx, cfg, helpers) {
     if (unseenSec >= (state.goal?.need === 'cap_fight' && distToZ <= dCfg.exitM ? dCfg.chaseWaitSec : dCfg.clockSec)) { state.rethinkTimer = 0; clearGoal(body); return; }
   }
   const keepShooting = Boolean(state.goal?.fromAiCommitment) || (hasGunWithAmmo(body, config) && distToZ <= cfg.ladder.gunCloseKeepFightM);
-  if (body.hp <= cfg.fleeHp && !keepShooting) { state.rethinkTimer = 0; return; }
+  const effFleeHp = resolveEffectiveFleeHp(state, cfg, config);
+  if (body.hp <= effFleeHp && !keepShooting) { if (state?.projects?.planSource === 'ai') state.disengagingFromCombat = true; state.rethinkTimer = 0; clearGoal(body, { keepDanger: true }); return; }
   equipBest(body, config, { botLog, world }); body.facePoint(liveZ.x, liveZ.z);
   const useGrenade = Boolean((state.goal?.forceGrenade && body.hasItem?.('grenade', 1) && distToZ >= 3.0) || shouldThrowGrenade(body, liveZ, zombies, config));
   const res = useGrenade ? throwGrenade(body, world, liveZ, config, { zombies, perc: perc || world, rng, botLog }) : attack(body, world, liveZ, config, { zombies, perc: perc || world, rng, botLog });
@@ -473,5 +475,3 @@ export function executeMovingStep(state, body, world, dt, stepGameSec, botLog, c
     clearGoal(body);
   }
 }
-
-

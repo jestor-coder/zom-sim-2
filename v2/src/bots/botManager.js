@@ -286,6 +286,7 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
         if (typeof entry.brain.setWaitFirstAiPlan === 'function') entry.brain.setWaitFirstAiPlan(Boolean(socialSystem?.getAiController?.()?.isBotAiActive?.(entry.body.id))); // L3.20.11
         entry.brain.tick(entry.body, world, clampedDt, {
           rng: botRng, botLog, config, gameTimeSec: elapsedGameSec, gameSec: subGameSec, zombies, survivors: getBots(), perc,
+          squads: socialSystem?.getSubsystems?.()?.squads || null,
         });
       }
       if (socialSystem) socialSystem.tick(elapsedGameSec, { bots: getBots(), zombies });
@@ -458,5 +459,3 @@ export function createBotManager(world, { config = null, clock = null, rng = nul
   if (socialSystem) socialSystem.setBotManager(api);
   return api;
 }
-
-

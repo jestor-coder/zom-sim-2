@@ -1,12 +1,15 @@
 // === REPLAN_TRIGGERS ===
-// Pure detector for the 6 mid-day AI rethink triggers (facts & numbers only, zero hints/urgency words).
-// Feeds the existing aiController.notifyBigEvent door — never sends API requests directly.
+// Pure detector for routine mid-day rethink triggers (2h cooldown) and edge-triggered
+// urgent rethink triggers (hp_band_60, hp_band_35 replacing hp_low, heavy_damage_burst,
+// target_crowded, squad_bail). Plain facts & numbers only, zero hints/urgency words.
+// Feeds aiController.notifyBigEvent — never sends API requests directly.
 // Zero Three.js, zero DOM, zero window.
 
 import { TAGS } from '../world/worldIndex.js';
 import { getWeaponsTable } from '../bots/equip.js';
 import { computeForecast } from '../bots/projects.js';
-import { evaluateWeaponChoiceTrigger } from '../bots/weaponChoice.js';
+import { evaluateWeaponChoiceTrigger, planBaseId, splitPlanPlace } from '../bots/weaponChoice.js';
+import { getFreshZombies } from '../bots/dangerModel.js';
 
 export const REPLAN_TRIGGER_IDS = Object.freeze([
   'need_low',
@@ -18,12 +21,22 @@ export const REPLAN_TRIGGER_IDS = Object.freeze([
   'door_blocked',
 ]);
 
+export const URGENT_REPLAN_IDS = Object.freeze([
+  'hp_band_60',
+  'hp_band_35',
+  'heavy_damage_burst',
+  'target_crowded',
+  'squad_bail',
+]);
+const URGENT_REPLAN_SET = new Set(URGENT_REPLAN_IDS);
+export const isUrgentReplanId = (id) => URGENT_REPLAN_SET.has(String(id || ''));
+
 const GUN_IDS = ['pistol', 'shotgun', 'rifle'];
 const pad2 = (n) => String(Math.floor(Math.max(0, Number(n) || 0))).padStart(2, '0');
 
 function getActivePlanIds(brainState) {
   const ps = brainState?.projects;
-  return Array.isArray(ps?.dailyPlan) && ps.dailyPlan.length ? ps.dailyPlan : [];
+  return Array.isArray(ps?.dailyPlan) && ps.dailyPlan.length ? ps.dailyPlan.map((id) => planBaseId(id)) : [];
 }
 
 function placeRiskAt(x, z, zombies, nowSec) {
@@ -35,6 +48,71 @@ function placeRiskAt(x, z, zombies, nowSec) {
     score += age <= 21600 ? 1.0 : (age <= 86400 ? 0.5 : 0.2);
   }
   return Math.min(1, Math.round((score / 3) * 100) / 100);
+}
+
+// === EDGE-TRIGGERED URGENT RETHINK DETECTORS (L3.20.42; folds v2.L3.20.39/40 hp_low into hp_band_35) ===
+export function checkUrgentReplanTriggers(body, world, brainState, bs, nowSec, config = null) {
+  if (!body || body.dead || body.escaped || !bs) return null;
+  const tr = bs.replanTracker || (bs.replanTracker = createReplanTracker());
+  const hpNow = Math.round(Number(body.hp ?? 100));
+  const hpMax = Math.round(Number(body.maxHp ?? 100));
+
+  // Track rolling HP samples (last 120 game sec) for heavy_damage_burst
+  tr.hpSamples ||= [];
+  tr.hpSamples.push({ sec: nowSec, hp: hpNow });
+  while (tr.hpSamples.length > 1 && (nowSec - tr.hpSamples[0].sec) > 120) tr.hpSamples.shift();
+  const peakRecentHp = tr.hpSamples.reduce((m, s) => (s.hp > m ? s.hp : m), hpNow);
+  const burstLoss = Math.max(0, peakRecentHp - hpNow);
+
+  // Re-arm hysteresis for HP bands
+  if (hpNow > 70) tr.hpBand60Fired = false;
+  if (hpNow > 50) tr.hpBand35Fired = false;
+
+  // 1. HP crossing downward past ~35 (replaces v2.L3.20.39/40 hp_low)
+  if (hpNow <= 35 && !tr.hpBand35Fired) {
+    tr.hpBand35Fired = true;
+    tr.hpBand60Fired = true;
+    return { id: 'hp_band_35', priority: 'urgent', reason: `hp_${hpNow}`, fact: `hp ${hpNow}/${hpMax}` };
+  }
+  // 2. HP crossing downward past ~60
+  if (hpNow <= 60 && !tr.hpBand60Fired) {
+    tr.hpBand60Fired = true;
+    return { id: 'hp_band_60', priority: 'urgent', reason: `hp_${hpNow}`, fact: `hp ${hpNow}/${hpMax}` };
+  }
+  // 3. Heavy burst of damage (>=20 HP lost within 120 game s, edge-triggered with 600 s cooldown)
+  const lastBurstSec = Number(tr.lastBurstFiredSec ?? -Infinity);
+  if (burstLoss >= 20 && (nowSec - lastBurstSec) >= 600) {
+    tr.lastBurstFiredSec = nowSec;
+    tr.hpSamples = [{ sec: nowSec, hp: hpNow }];
+    return { id: 'heavy_damage_burst', priority: 'urgent', reason: `burst_${burstLoss}`, fact: `hp dropped -${burstLoss} in 2m (now ${hpNow}/${hpMax})` };
+  }
+  // 4. Arriving at a zombie-crowded target (within 18 m of non-home target with >=2 fresh zombies near it)
+  if (world && body.memory) {
+    const g = brainState?.goal || null;
+    const firstPlan = Array.isArray(brainState?.projects?.dailyPlan) ? brainState.projects.dailyPlan[0] : '';
+    const [, planPlace] = splitPlanPlace(firstPlan);
+    const tPlace = g?.aiPickedPlace || g?.buildingId || planPlace || null;
+    const tObj = tPlace ? world.getObject?.(tPlace) : null;
+    if (tObj && tObj.pose && !tObj.tags?.includes(TAGS.HOME_BASE)) {
+      const distTarget = Math.hypot(Number(tObj.pose.x) - body.x, Number(tObj.pose.z) - body.z);
+      if (tr.crowdedTargetId && (tr.crowdedTargetId !== tPlace || distTarget > 28)) tr.crowdedTargetId = null;
+      if (distTarget <= 18 && tr.crowdedTargetId !== tPlace) {
+        const freshZ = getFreshZombies(body, 35, nowSec, Number(config?.brain?.danger?.clockSec ?? 300));
+        const nearTargetZ = freshZ.filter((z) => Math.hypot(z.x - Number(tObj.pose.x), z.z - Number(tObj.pose.z)) <= 20);
+        if (nearTargetZ.length >= 2) {
+          tr.crowdedTargetId = tPlace;
+          return {
+            id: 'target_crowded', priority: 'urgent', reason: `crowded_${tPlace}_${nearTargetZ.length}`,
+            fact: `arrived at ${tPlace} (${Math.round(distTarget)}m): ${nearTargetZ.length} zombies near target`,
+            meta: { targetPlace: tPlace, zombieCount: nearTargetZ.length },
+          };
+        }
+      }
+    } else if (tr.crowdedTargetId) {
+      tr.crowdedTargetId = null;
+    }
+  }
+  return null;
 }
 
 // 1. need_low: runway < 1d food/water, 0 ammo for carried gun, or 0 meds while hurt, and plan omits fixer
@@ -208,6 +286,11 @@ export function createReplanTracker() {
     seenEmptyPlaces: new Set(),
     doorStates: new Map(),
     skipLoggedHour: {},
+    hpBand60Fired: false,
+    hpBand35Fired: false,
+    hpSamples: [],
+    lastBurstFiredSec: -Infinity,
+    crowdedTargetId: null,
   };
 }
 
@@ -220,7 +303,7 @@ function logReplanSkipOncePerHour(bs, bLog, tNow, botId, trigId, kind, curHour) 
   bLog.record(tNow, botId, 'replan', `skipped ${trigId} ${kind}`, { ok: true, reason: kind });
 }
 
-// === CHECK_REPLAN_TRIGGERS ===
+// === CHECK_REPLAN_TRIGGERS (routine lane) ===
 export function checkReplanTriggers(body, world, brainState, forecast, ctx = {}) {
   if (!body || body.dead || !world) return null;
   const nowSec = Number.isFinite(ctx.gameTimeSec) ? ctx.gameTimeSec : Number(brainState?.gameTimeSec ?? 0);
@@ -259,8 +342,22 @@ export function pollReplanTriggers({
     const bSet = botMap[body.id];
     const botAiOn = Boolean(bSet?.enabled && bSet?.apiKey && hasFetch);
 
-    // Fix 2: chased_unarmed trigger (AI-on bots ONLY; exempt from daily_cap=2, gated by 8h repeatAfterGameSec)
-    if (botAiOn && bs.pendingBigEvent !== 'chased_unarmed' && bs.pendingBigEvent !== 'hp_low') { // L3.20.40: don't overwrite a waiting hp_low
+    // 1. Edge-triggered urgent rethink lane (AI-on bots only; overwrites waiting routine, bypasses 2h cooldown)
+    if (botAiOn) {
+      const uTrig = checkUrgentReplanTriggers(body, world, brainState, bs, curGameSec, config);
+      if (uTrig) {
+        if (uTrig.id !== 'hp_band_35' && bs.botCallsToday >= callsPerBotPerDay) {
+          logReplanSkipOncePerHour(bs, bLog, tNow, body.id, uTrig.id, 'cap', curHour);
+        } else {
+          notifyBigEvent(uTrig.id, body.id, uTrig.fact, { ...(uTrig.meta || {}), priority: 'urgent' });
+          if (bLog) bLog.record(tNow, body.id, 'replan', `trigger=${uTrig.id} reason=${uTrig.reason}`, { ok: true, reason: uTrig.id });
+        }
+        continue;
+      }
+    }
+
+    // 2. chased_unarmed trigger (AI-on bots ONLY; never overwrites a waiting urgent rethink)
+    if (botAiOn && bs.pendingBigEvent !== 'chased_unarmed' && bs.pendingBigPriority !== 'urgent') {
       const wcTrig = evaluateWeaponChoiceTrigger(body, world, brainState, config, { zombies, nowSec: curGameSec });
       if (wcTrig) {
         if (bs.botCallsToday >= callsPerBotPerDay) {
@@ -277,20 +374,7 @@ export function pollReplanTriggers({
       }
     }
 
-    // L3.20.39: hp_low — one AI rethink when HP first drops to 40 or below (owner ask). Facts only.
-    // Skips cooldown and daily cap; re-arms only after HP climbs back above 60.
-    if (botAiOn) {
-      const hpNow = Math.round(Number(body.hp ?? 100)), hpMax = Math.round(Number(body.maxHp ?? 100));
-      if (hpNow > 60) bs.hpLowFired = false;
-      else if (hpNow <= 40 && !bs.hpLowFired && !bs.pendingBigEvent && !bs.inFlight) {
-        bs.hpLowFired = true;
-        const fact = `hp ${hpNow}/${hpMax}`;
-        notifyBigEvent('hp_low', body.id, fact);
-        if (bLog) bLog.record(tNow, body.id, 'replan', `trigger=hp_low reason=${fact}`, { ok: true, reason: 'hp_low' });
-        continue;
-      }
-    }
-
+    // 3. Routine rethink triggers (keep 2-game-hour cooldown; never overwrite waiting urgent)
     const fc = computeForecast(body, world, brainState, config);
     const trig = checkReplanTriggers(body, world, brainState, fc, {
       gameTimeSec: curGameSec, config, clock, tracker: bs.replanTracker,
@@ -299,7 +383,7 @@ export function pollReplanTriggers({
     });
     if (!trig) continue;
 
-    if (botAiOn && bs.lastDawnPlanDay !== curDay) continue; // dawn plan first; mid-day triggers wait for it
+    if (botAiOn && bs.lastDawnPlanDay !== curDay) continue;
     const lastSame = Number(bs.triggerLastFiredSec[trig.id] ?? -Infinity);
     if ((curGameSec - lastSame) < triggerIdCooldownSec) continue;
 
@@ -319,12 +403,12 @@ export function pollReplanTriggers({
     }
     bs.triggerLastFiredSec[trig.id] = curGameSec;
     bs.lastMiddayReplanSec = curGameSec;
-    notifyBigEvent(trig.id, body.id, trig.fact);
+    notifyBigEvent(trig.id, body.id, trig.fact, { priority: 'routine' });
     if (bLog) bLog.record(tNow, body.id, 'replan', `trigger=${trig.id} reason=${trig.reason}`, { ok: true, reason: trig.id });
   }
 }
 
-// === BARRICADE_BROKEN THROTTLE (Task 2: <= 1 per bot per night OR <= 1 per 6 game hours, stricter) ===
+// === BARRICADE_BROKEN THROTTLE (<= 1 per bot per night OR <= 1 per 6 game hours, stricter) ===
 export const BARRICADE_BROKEN_COOLDOWN_SEC = 6 * 3600;
 
 export function computeNightInfo(tNow, config = null) {
@@ -343,5 +427,3 @@ export function isBarricadeThrottled(bs, nowSec, nInfo) {
   const sameNight = Boolean(nInfo?.isNightWin && bs.lastBarricadeBrokenNightKey === nInfo.nightKey);
   return within6h || sameNight;
 }
-
-

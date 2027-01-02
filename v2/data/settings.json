@@ -1,5 +1,5 @@
 {
-  "version": "v2.L3.20.41",
+  "version": "v2.L3.20.42",
   "tileSizeM": 2,
   "seedDefault": 1337,
   "defaultMapUrl": "./data/maps/town.json",
@@ -2556,6 +2556,11 @@
     "barricadeWood": 2,
     "fightDistM": 12,
     "fleeHp": 35,
+    "riskStances": {
+      "cautious": 55,
+      "normal": 35,
+      "bold": 20
+    },
     "maxZombiesToFight": 3,
     "escapeDoorThreatM": 4.5,
     "escapeMinAwayM": 2.0,
@@ -3358,6 +3363,3 @@
     }
   }
 }
-
-
-

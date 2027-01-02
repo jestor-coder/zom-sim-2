@@ -230,7 +230,7 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
   }
 
   function applyTurn2Outcome(starter, responder, ask, answer, ctx) {
-    const { world, clock, botManager = null, decisionLog = null, gameTimeSec = 0, day = 1, onRaidProposal = null } = ctx;
+    const { world, clock, botManager = null, decisionLog = null, gameTimeSec = 0, day = 1, onRaidProposal = null, onSquadAgreed = null } = ctx;
     const timeInfo = clock?.getTime?.() || world?.getTime?.();
     if (!ask) return { outcome: 'none' };
     if (ask.type === 'give' || ask.type === 'offer') {
@@ -269,7 +269,11 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
           }
         }
         if (decisionLog) decisionLog.record({ gameTime: formatClockStamp(timeInfo), gameTimeSec, botId: promiser.id, kind: 'social_plan', goal: 'projectPlan', targetId: ask.project, source: 'ai', reason: 'agreed_plan', data: { botId: promiser.id, projectId: ask.project, placeId: ask.place } });
-        if (typeof onRaidProposal === 'function' && ask.place && /(?:police|army)/i.test(ask.place)) {
+        const isRaidAsk = ask.project === 'raid_police' || ask.project === 'raid_army' || (ask.project === 'gearUpgrade' && Boolean(ask.place && /(?:police|army)/i.test(ask.place)));
+        const squadTarget = ask.place || (ask.project === 'raid_police' ? 'police_station' : (ask.project === 'raid_army' ? 'army_armoury' : null));
+        if (isRaidAsk && squadTarget && typeof onSquadAgreed === 'function') {
+          onSquadAgreed({ targetPlace: squadTarget, projectId: ask.project, members: [starter.id, responder.id], proposer: starter, bots: [starter, responder], gameTimeSec, day });
+        } else if (typeof onRaidProposal === 'function' && ask.place && /(?:police|army)/i.test(ask.place)) {
           onRaidProposal({ proposerId: starter.id, placeId: ask.place, gameTimeSec, day });
         }
         return { outcome: 'agreed_plan', detail: `plan: ${ask.project} -> ACCEPT` };
