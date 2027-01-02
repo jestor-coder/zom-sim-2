@@ -1,5 +1,9 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.40 — hp_low Asks Even Mid-Danger
+- **`src/ai/aiController.js`:** a waiting `hp_low` rethink is no longer held by the reflex/danger hold (that is exactly when it matters).
+- **`src/ai/replanTriggers.js`:** `chased_unarmed` no longer overwrites a waiting `hp_low`.
+
 ## v2.L3.20.39 — One AI Rethink at 40 HP
 - **`src/ai/replanTriggers.js`:** new `hp_low` trigger (AI-on bots): when HP first drops to 40 or below, the AI is asked once to rethink with the fact `hp N/100`. Skips the mid-day cooldown; re-arms only after HP climbs back above 60.
 - **`src/ai/aiController.js`:** `hp_low` is exempt from the daily call cap and the min gap between calls.

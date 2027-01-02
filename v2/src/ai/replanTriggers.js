@@ -260,7 +260,7 @@ export function pollReplanTriggers({
     const botAiOn = Boolean(bSet?.enabled && bSet?.apiKey && hasFetch);
 
     // Fix 2: chased_unarmed trigger (AI-on bots ONLY; exempt from daily_cap=2, gated by 8h repeatAfterGameSec)
-    if (botAiOn && bs.pendingBigEvent !== 'chased_unarmed') {
+    if (botAiOn && bs.pendingBigEvent !== 'chased_unarmed' && bs.pendingBigEvent !== 'hp_low') { // L3.20.40: don't overwrite a waiting hp_low
       const wcTrig = evaluateWeaponChoiceTrigger(body, world, brainState, config, { zombies, nowSec: curGameSec });
       if (wcTrig) {
         if (bs.botCallsToday >= callsPerBotPerDay) {

@@ -271,7 +271,7 @@ export function createAiController({
       const isHeliWakeDue = Boolean(isAiHelipadAllowed(tNow, config) && bs.lastHeliWakeDay !== curDay);
       const isWeaponChoicePending = bs.pendingBigEvent === 'chased_unarmed';
       const isCritFoodWater = body.hunger <= criticalAt || body.thirst <= criticalAt;
-      const reflexActive = (isWeaponChoicePending || isHeliWakeDue) ? false
+      const reflexActive = (isWeaponChoicePending || isHeliWakeDue || bs.pendingBigEvent === 'hp_low') ? false // L3.20.40: hp_low asks even mid-danger
         : (isCritFoodWater ? Boolean(threatNearby || curGoal?.tier === 1) : Boolean((curGoal && curGoal.name !== 'chat_hold' && Number.isFinite(curGoal.tier) && curGoal.tier >= 1 && curGoal.tier <= 4) || threatNearby || body.energy <= criticalAt));
       if (reflexActive) { lastReason = 'reflex_active'; continue; }
       if (bs.pendingBigEvent === 'barricade_broken' && isBarricadeThrottled(bs, curGameSec, lastNightInfo)) {
