@@ -1,5 +1,8 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.45 — Change difficulty while recording
+- **`src/ui/difficultyUi.js`:** the difficulty popup no longer auto-closes every frame while a recording is running, so the level can be changed mid-broadcast. The toast stays hidden while recording.
+
 ## v2.L3.20.44 — Short AI-off opening meeting
 - **`src/bots/meeting.js`:** when a Day-1 opening meeting line comes from the template (AI off or a failed call), the next turn waits 6 game min instead of the 30-min AI turn time, so an AI-off meeting ends in about half an hour instead of holding bots 2h+ (fixes heavy WC-L2-17 stuck=2.1h). AI lines keep the long turn time.
 

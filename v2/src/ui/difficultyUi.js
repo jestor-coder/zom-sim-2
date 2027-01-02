@@ -118,7 +118,7 @@ export function createDifficultyUi(rootElement, {
 
   function setRecording(recording) {
     recActive = Boolean(recording);
-    if (recActive) { hideToast(); close(); }
+    if (recActive) hideToast(); // L3.20.45: popup stays usable while recording (DOM is not in the recorded canvas)
   }
 
   function isOpen() { return !popup.hidden; }
