@@ -1,5 +1,11 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.38 — Real Model Names On Screen
+- **`src/ui/castStrip.js`:** new `modelDisplayName()` ('anthropic/claude-haiku-5.5' -> 'Claude Haiku 5.5'); bot card tag now shows the full model name instead of HAIKU/FLASH/OPENROUTER.
+- **`src/record/broadcastCanvas.js`:** recording bot monitor shows the model name under the bot name.
+- **`src/ui/aiModal.js`:** bot dropdown, ⚡ Cast button and cast message show real model names.
+- **`src/debug/worldCheckL3UiGfx.js`:** monitor test expects 'Claude 3.5 Haiku'.
+
 ## v2.L3.20.37 — Sharp Edges Back on Phones
 - **`src/render/worldRenderer.js`:** owner found jagged edges ugly: antialias back on and touch pixel ratio cap back to 1.5 (undoes those two 20.35 tweaks). Shadows every 3rd frame on phones stays.
 

@@ -6,6 +6,7 @@
 
 import { testConnection } from '../ai/providers.js';
 import { redact } from '../ai/aiStats.js';
+import { modelDisplayName } from './castStrip.js';
 
 export const AI_SETTINGS_STORAGE_KEY = 'zombieSim_aiSettings_v1';
 const BOT_IDS = Object.freeze(['bot1', 'bot2', 'bot3', 'bot4']);
@@ -210,7 +211,7 @@ export function createAiModal(rootElement, {
   const closeBtn = mk('button', 'break-popup-close', '×'); closeBtn.type = 'button'; closeBtn.title = 'Close';
   head.append(mk('span', 'ai-title', '🔑 Per-Bot AI & Cast Settings'), closeBtn);
 
-  const castPresetBtn = mkBtn('⚡ Cast: Claude / Gemini / GPT / DeepSeek', 'ai-chip');
+  const castPresetBtn = mkBtn(`⚡ Cast: ${Object.values(AI_CAST_PRESET).map((p) => modelDisplayName(p.model)).join(' / ')}`, 'ai-chip');
   castPresetBtn.title = 'Name the 4 bots & set OpenRouter/DeepSeek models (keeps your saved keys)';
 
   const botField = mk('div', 'ai-field'), botSel = mk('select', 'ai-select');
@@ -279,7 +280,7 @@ export function createAiModal(rootElement, {
     const list = live.length ? live.map((b) => ({ id: b.id, name: idMap[b.id]?.name || b.name || b.id })) : BOT_IDS.map((id) => ({ id, name: idMap[id]?.name || id }));
     for (const item of list) {
       const bCfg = cur.bots[item.id];
-      const tag = bCfg?.enabled ? (bCfg.apiKey ? `${bCfg.provider}:ON` : 'ON/no key') : 'fallback';
+      const tag = bCfg?.enabled ? `${modelDisplayName(bCfg.model) || bCfg.provider}${bCfg.apiKey ? '' : ' (no key)'}` : 'fallback'; // L3.20.38: real model name
       const opt = document.createElement('option'); opt.value = item.id; opt.textContent = `${item.name} (${item.id}) — ${tag}`;
       botSel.appendChild(opt);
     }
@@ -305,7 +306,7 @@ export function createAiModal(rootElement, {
     const saved = saveAiSettings({ bots: nextBots }, config);
     populateBots(selectedBotId); loadSelectedBotFields();
     if (typeof onSettingsChanged === 'function') onSettingsChanged(saved);
-    msgEl.textContent = 'Applied AI Cast (Claude, Gemini, GPT, DeepSeek)! Add keys & toggle Enable.';
+    msgEl.textContent = `Applied AI Cast (${Object.values(AI_CAST_PRESET).map((p) => modelDisplayName(p.model)).join(', ')})! Add keys & toggle Enable.`;
   });
 
   botSel.addEventListener('change', () => { selectedBotId = botSel.value; loadSelectedBotFields(); msgEl.textContent = ''; });

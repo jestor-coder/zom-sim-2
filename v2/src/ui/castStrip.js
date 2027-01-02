@@ -60,19 +60,25 @@ export function weaponIconFor(itemId) {
   return '🗡️';
 }
 
+// L3.20.38: show the real model name (e.g. 'anthropic/claude-haiku-5.5' -> 'Claude Haiku 5.5')
+const MODEL_WORDS = Object.freeze({ gpt: 'GPT', deepseek: 'DeepSeek', openai: 'OpenAI', xai: 'xAI', llama: 'Llama', qwen: 'Qwen' });
+export function modelDisplayName(model) {
+  let m = String(model || '').trim();
+  if (!m) return '';
+  m = m.split('/').pop().replace(/[:@].*$/, '').replace(/-(\d{4}|\d{8})$/, '');
+  const words = m.split('-').filter(Boolean).map((w) => {
+    const lw = w.toLowerCase();
+    if (MODEL_WORDS[lw]) return MODEL_WORDS[lw];
+    if (/^v\d/.test(lw)) return lw.toUpperCase();
+    if (/^\d/.test(lw)) return lw;
+    return lw.charAt(0).toUpperCase() + lw.slice(1);
+  });
+  return words.join(' ').replace(/^GPT (\d)/, 'GPT-$1');
+}
+
 export function shortModelTag(aiEntry) {
   if (!aiEntry || !aiEntry.enabled) return 'BOT';
-  const m = String(aiEntry.model || '').toLowerCase();
-  if (m.includes('haiku')) return 'HAIKU';
-  if (m.includes('sonnet')) return 'SONNET';
-  if (m.includes('opus')) return 'OPUS';
-  if (m.includes('flash')) return 'FLASH';
-  if (m.includes('gemini')) return 'GEMINI';
-  if (m.includes('grok')) return 'GROK';
-  if (m.includes('deepseek')) return 'DEEPSEEK';
-  if (m.includes('qwen')) return 'QWEN';
-  if (m.includes('llama')) return 'LLAMA';
-  return String(aiEntry.provider || 'AI').toUpperCase().slice(0, 8);
+  return modelDisplayName(aiEntry.model) || String(aiEntry.provider || 'AI').toUpperCase().slice(0, 8);
 }
 
 export function computeHordeCountdown(timeInfo, config = null) {

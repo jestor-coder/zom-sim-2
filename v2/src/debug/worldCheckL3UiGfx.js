@@ -36,14 +36,14 @@ export function checkL3SingleBotMonitorAndCountdown(options = {}) {
     aiSettings: { bots: { bot1: { enabled: true, provider: 'openrouter', model: 'anthropic/claude-3.5-haiku' } } },
     currentDay: 4, config, apiKeys: fk,
   });
-  const monOk = Boolean(sd && sd.name === 'Claude' && sd.modelBadge === 'HAIKU' && sd.kills === 1 &&
+  const monOk = Boolean(sd && sd.name === 'Claude' && sd.modelBadge === 'Claude 3.5 Haiku' && sd.kills === 1 &&
     sd.bars.length === 5 && sd.bars[0].pct === 85 && sd.bars[2].pct === 78 &&
     sd.gear.some((g) => g.includes('🔫')) && sd.gear.some((g) => g.includes('💧')) &&
     sd.bonds.some((b) => b.name === 'Gemini' && b.trust > 0) && sd.bonds.some((b) => b.name === 'Grok' && b.trust < 0) &&
     !KEY_RE.test(JSON.stringify(sd)));
 
   const pass = cdOk && monOk;
-  return { pass, details: pass ? `cd="${cd1.text}", Claude[HAIKU] 5 bars + gear + 2 bonds verified (0 keys)` : `cd=${cdOk}(${cd1.text}) mon=${monOk}` };
+  return { pass, details: pass ? `cd="${cd1.text}", Claude[Claude 3.5 Haiku] 5 bars + gear + 2 bonds verified (0 keys)` : `cd=${cdOk}(${cd1.text}) mon=${monOk}` };
 }
 
 // === WC-L3-122: RETRACTABLE HUD DRAWER GROUPS ===

@@ -102,7 +102,7 @@ export function drawBroadcastFrame(ctx, sourceCanvas, {
     const sd = buildSingleBotMonitorData({ bot: followedBot, bots, botManager, socialSystem, aiSettings, currentDay: day, config });
     if (sd) {
       const extraBars = Math.max(0, (sd.bars?.length || 5) - 5);
-      const mw = Math.round(228 * sc), mh = Math.round(((sd.thought ? 174 : 156) + extraBars * 14) * sc);
+      const mw = Math.round(228 * sc), mh = Math.round(((sd.thought ? 174 : 156) + extraBars * 14 + 12) * sc); // L3.20.38: +12 for model name
       const mx = pad, my = h - pad - mh;
       monRightX = mx + mw + Math.round(12 * sc);
       ctx.fillStyle = 'rgba(10,15,24,0.88)'; roundRectFill(ctx, mx, my, mw, mh, Math.round(10 * sc));
@@ -114,8 +114,10 @@ export function drawBroadcastFrame(ctx, sourceCanvas, {
       ctx.font = `800 ${Math.round(10.5 * sc)}px ${fontBase}`; ctx.fillStyle = '#fefcbf'; ctx.textAlign = 'right';
       ctx.fillText(`💀 ${sd.kills} KILLS`, mx + mw - Math.round(10 * sc), my + Math.round(11 * sc));
       ctx.textAlign = 'left';
+      ctx.font = `700 ${Math.round(9.5 * sc)}px ${fontBase}`; ctx.fillStyle = '#a0aec0';
+      ctx.fillText(sd.modelBadge === 'BOT' ? 'no AI (fallback)' : sd.modelBadge, mx + Math.round(12 * sc), my + Math.round(26 * sc), mw - Math.round(24 * sc));
 
-      let by = my + Math.round(32 * sc);
+      let by = my + Math.round(44 * sc);
       const barX = mx + Math.round(52 * sc), barW = mw - Math.round(92 * sc), barH = Math.round(6 * sc);
       ctx.font = `700 ${Math.round(10 * sc)}px ${fontBase}`;
       for (const br of sd.bars) {
