@@ -181,6 +181,8 @@ function populateIpGroup(group, world, ovCfg, ipRecords) {
   }
 }
 
+const ZOMBIE_PATH_LINES_OFF = true; // L3.20.41
+
 export function createOverlays(scene, config, initial = {}) {
   const ovCfg = config.overlays;
   const sizeM = Number(initial.worldSizeM) || config.render.groundSizeM;
@@ -236,7 +238,7 @@ export function createOverlays(scene, config, initial = {}) {
   let lastZombieSig = '';
 
   function syncZombiePaths(zombies) {
-    if (!debugMode || !world) return;
+    if (ZOMBIE_PATH_LINES_OFF || !debugMode || !world) return; // L3.20.41: owner asked to remove zombie path lines
     const verts = [];
     const y = (ovCfg.pathYOffset || 0.18) + 0.04;
     let sig = '';

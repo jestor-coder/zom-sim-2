@@ -1,5 +1,8 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.41 — Zombie Path Lines Removed
+- **`src/render/overlays.js`:** the red debug path lines under zombies are off (`ZOMBIE_PATH_LINES_OFF`). Bot agent lines toggle unchanged.
+
 ## v2.L3.20.40 — hp_low Asks Even Mid-Danger
 - **`src/ai/aiController.js`:** a waiting `hp_low` rethink is no longer held by the reflex/danger hold (that is exactly when it matters).
 - **`src/ai/replanTriggers.js`:** `chased_unarmed` no longer overwrites a waiting `hp_low`.
