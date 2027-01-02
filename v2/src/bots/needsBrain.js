@@ -174,7 +174,7 @@ export function createNeedsBrain(botIndex = 0) {
     state.disengagingFromCombat = false;
     state.projects.stepCursor = 0; state.projects.skippedToday = {}; state.projects.planVersion = (Number(state.projects.planVersion) || 0) + 1; state.resumableStep = null;
     state.projects.everAiPlan = true; rememberAiMainGoal(state.projects, state.projects.dailyPlan);
-    if (state.goal?.tier === 5 && state.step !== 'chat_hold') { state.goal = null; state.step = 'idle'; state.rethinkTimer = 0; }
+    if (state.goal?.tier === 5 && state.step !== 'chat_hold') { if (state.sweep) cancelBuildingSweep(opts?.body || null, state); clearGoal(opts?.body || null, { keepDanger: state.dangerActive }); }
     if (typeof note === 'string') state.projects.aiNote = note.trim().split(/\s+/).filter(Boolean).slice(0, 15).join(' ');
     return true;
   }
@@ -305,7 +305,8 @@ export function createNeedsBrain(botIndex = 0) {
     }
     if (state.step === 'post_action' && state.nextVerb) {
       const v = state.nextVerb; stepAwayFromDoorIfBlocking(body, world, { botIndex: state.botIndex });
-      const res = v === 'drink' ? drink(body, world, config) : (v === 'useBandage' ? useBandage(body, world, config) : (v === 'useAntibiotics' ? useAntibiotics(body, world, config, { botLog }) : eat(body, world, config)));
+      const useMk = () => (body.removeItem('medkit', 1).ok ? { ok: true, reason: 'medkit', hp: (body.hp = Math.min(body.maxHp, body.hp + 60)) } : { ok: false, reason: 'no_medkit' });
+      const res = v === 'drink' ? drink(body, world, config) : (v === 'useBandage' ? useBandage(body, world, config) : (v === 'useMedkit' ? useMk() : (v === 'useAntibiotics' ? useAntibiotics(body, world, config, { botLog }) : eat(body, world, config))));
       if (res.ok && (v === 'drink' || v === 'eat')) { state.lastEatDrinkHarvestSec = state.gameTimeSec; if (v === 'drink' && body.thirst < THIRST_TOP_UP_TARGET && body.hasItem('water_bottle', 1)) state.thirstTopUp = true; }
       if (botLog && v !== 'useAntibiotics') botLog.record(world.getTime(), body.id, v, 'self', res);
       clearGoal(body, { keepDanger: danger.inDanger }); if (!danger.inDanger) return;
@@ -359,7 +360,7 @@ export function createNeedsBrain(botIndex = 0) {
     else if (state.step === 'squad_waiting') { body.running = false; body.currentAction = { type: 'idle', targetId: state.goal?.targetId || null }; }
     else if (state.step === 'resting') {
       stepAwayFromDoorIfBlocking(body, world, { botIndex: state.botIndex }); clearDoorwayTile(body, world, { botIndex: state.botIndex, includeDoorPad: true }); body.running = false; body.currentAction = { type: 'idle', resting: true, targetId: state.goal?.targetId || null };
-      if (indoorsBldgId) tryDepositHomeStash(body, world, indoorsBldgId, botLog);
+      if (indoorsBldgId && state.projects?.planSource !== 'ai') tryDepositHomeStash(body, world, indoorsBldgId, botLog);
       const res = rest(body, stepGameSec, config, { indoors: Boolean(indoorsBldgId), recoverHp: state.goal?.need === 'injury' });
       if (res.done || !res.ok) { if (botLog) botLog.record(world.getTime(), body.id, 'rest', state.goal?.targetId || 'shelter', res); clearGoal(body); }
     } else if (state.step === 'moving') { executeMovingStep(state, body, world, dt, stepGameSec, botLog, config, cfg, helpers); finishNeedCommitIfSatisfied(state, body, world, botLog, config); }
@@ -434,7 +435,7 @@ export function createNeedsBrain(botIndex = 0) {
   function setAiPendingTactical(meta) { state.aiPendingTactical = meta ? { ...meta } : null; }
   function applyAiTacticalDecision(body, decision, nowSec, config, world) { state.disengagingFromCombat = false; return applyAiCommitment(state, body, decision, nowSec, config, world); }
   return {
-    type: 'needs', tick, queueOverride, setAiProjectPlan, recheckPlan, resetPlanToFallback: recheckPlan, notifyWave, setAiPendingTactical, applyAiTacticalDecision, getAiCommitment: () => (state.aiCommitment ? { ...state.aiCommitment } : null), getAiPendingTactical: () => (state.aiPendingTactical ? { ...state.aiPendingTactical } : null), recordAiEvent: (st, txt) => recordAiEvent(state, st, txt), recordAiFailure: (st, txt) => recordAiFailure(state, st, txt), markTriggerCooldown: (kind, nowSec) => { if (kind) (state.aiTriggerCooldowns ||= {})[kind] = Number(nowSec || 0); },
+    type: 'needs', tick, queueOverride, setAiProjectPlan, recheckPlan, resetPlanToFallback: recheckPlan, notifyWave, setAiPendingTactical, applyAiTacticalDecision, getAiCommitment: () => (state.aiCommitment ? { ...state.aiCommitment } : null), getAiPendingTactical: () => (state.aiPendingTactical ? { ...state.aiPendingTactical } : null), recordAiEvent: (st, txt) => recordAiEvent(state, st, txt), recordAiFailure: (st, txt) => recordAiFailure(state, st, txt), markTriggerCooldown: (kind, nowSec) => { if (!kind) return; if (nowSec === null) { if (state.aiTriggerCooldowns) delete state.aiTriggerCooldowns[kind]; return; } (state.aiTriggerCooldowns ||= {})[kind] = Number(nowSec || 0); }, clearTriggerCooldown: (kind) => { if (kind && state.aiTriggerCooldowns) delete state.aiTriggerCooldowns[kind]; },
     enterChatHold, enterChatResumeWalk, cancelChatResumeWalk, getResumeSnapshot, onChatLockReleased,
     recordWeaponChoice: (choice, placeId, gameSec) => { recordWeaponChoiceDecision(state, choice, placeId, gameSec); state.rethinkTimer = 0; }, getWeaponChoiceState: () => JSON.parse(JSON.stringify(state.weaponChoice || createWeaponChoiceState())),
     getStep: () => state.step, getGoal, getLastPick: () => (state.lastPick ? { ...state.lastPick } : null), getNeedCommitState: () => JSON.parse(JSON.stringify(state.needCommit || createNeedCommitState())),

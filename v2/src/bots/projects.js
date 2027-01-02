@@ -188,13 +188,13 @@ function nextStepSecureHome(ctx, homeSec, pc, isBlk, isGuarded) {
 export const SIDE_TRIP_IDS = Object.freeze(['waterStock', 'foodStock', 'localWeapon', 'weapon', 'gearUpgrade', 'get_weapon']);
 export function isAiFullHomeGoal(state) {
   const ps = state?.projects;
-  return Boolean(ps && ps.planSource === 'ai' && ps.mainGoal === 'secureHome');
+  return Boolean(ps && ps.planSource === 'ai' && planBaseId(ps.mainGoal) === 'secureHome');
 }
 export function rememberAiMainGoal(ps, ids) {
   if (!ps || !Array.isArray(ids) || !ids.length) return;
-  const bases = ids.map((x) => planBaseId(x));
-  const mainPick = bases.find((id) => !SIDE_TRIP_IDS.includes(id));
-  if (mainPick) ps.mainGoal = mainPick; else if (!ps.mainGoal) ps.mainGoal = bases[0];
+  const clean = ids.map(String);
+  const mainPick = clean.find((entry) => !SIDE_TRIP_IDS.includes(planBaseId(entry)));
+  if (mainPick) ps.mainGoal = mainPick; else if (!ps.mainGoal) ps.mainGoal = clean[0];
 }
 function hasEmptyCarriedGun(body, config) {
   if (!body || typeof body.hasItem !== 'function') return false;
@@ -204,6 +204,63 @@ function hasEmptyCarriedGun(body, config) {
     if (ammo && body.hasItem(gId, 1) && !body.hasItem(ammo, 1)) return true;
   }
   return false;
+}
+function hasLowCarriedGunAmmo(body, config) {
+  if (!body || typeof body.hasItem !== 'function') return false;
+  const tbl = getWeaponsTable(config);
+  for (const gId of ['pistol', 'shotgun', 'rifle']) {
+    const ammo = tbl[gId]?.ammo;
+    if (ammo && body.hasItem(gId, 1) && body.countItem(ammo) < 15) return true;
+  }
+  return false;
+}
+function findAiSupportGearTarget(body, world, curTile, isBlk, state, config, indoorsBldgId, ignoreGuarded = false) {
+  if (!body?.memory || !world) return null;
+  const tbl = getWeaponsTable(config);
+  const wanted = new Set();
+  for (const gId of ['pistol', 'shotgun', 'rifle']) {
+    const ammo = tbl[gId]?.ammo;
+    if (ammo && body.hasItem(gId, 1) && body.countItem(ammo) < 15) wanted.add(ammo);
+  }
+  if (!body.hasItem('kevlar', 1) && !body.hasItem('helmet', 1)) { wanted.add('kevlar'); wanted.add('helmet'); wanted.add('military_armour'); }
+  if (!body.hasItem('medkit', 1) && !body.hasItem('bandage', 1)) { wanted.add('medkit'); wanted.add('bandage'); }
+  if (!body.hasItem('grenade', 1)) wanted.add('grenade');
+  if (!wanted.size) return null;
+  const nowSec = Number(state?.gameTimeSec ?? 0);
+  const day = Math.max(1, Math.floor(Number(world.getTime?.()?.day ?? 1)));
+  const skipped = (id) => Boolean(!id || isAvoided(state, id, nowSec) || (typeof isBlk === 'function' && isBlk(id)));
+  for (const e of body.memory.recall(null, body)) {
+    if (skipped(e.id) || e.state === 'empty' || e.state === 'broken' || e.state === 'locked') continue;
+    if (!Array.isArray(e.contents) || !e.contents.some((c) => c && wanted.has(c.item) && c.qty > 0)) continue;
+    const obj = world.getObject(e.id);
+    if (!obj || !obj.tags?.includes(TAGS.LOOTABLE) || obj.props?.locked === true) continue;
+    if (day === 1 && /(?:army|armoury|barracks|watchtower)/i.test(`${e.id} ${obj.props?.buildingId || ''}`)) continue;
+    const ip = getTargetIp(world, e.id, ['search']);
+    if (ip && (ignoreGuarded || !isGuardedByZombie(body, world, ip, nowSec, config).guarded) && isReachable(world, curTile, ip)) {
+      return { tier: 5, name: 'upgradeGear', score: 42, need: 'gear', needVal: 0, targetId: e.id, ip, plan: 'gear_search', projectId: 'gearUpgrade' };
+    }
+  }
+  const bldgs = day === 1
+    ? ['police_station', 'pharmacy', 'st_jude_hospital', 'hardware_store', 'warehouse', 'auto_garage']
+    : ['police_station', 'pharmacy', 'st_jude_hospital', 'hardware_store', 'warehouse', 'auto_garage', 'army_armoury', 'army_barracks', 'army_watchtower'];
+  for (const bId of bldgs) {
+    if ((indoorsBldgId && indoorsBldgId === bId) || skipped(bId) || state?.sweptBuildings?.[bId]) continue;
+    const bMem = body.memory.get(bId);
+    if (bMem && (bMem.swept || bMem.state === 'swept')) continue;
+    const bObj = world.getObject(bId);
+    if (!bObj || bObj.props?.locked === true) continue;
+    for (const d of (bObj.props?.doors || [])) {
+      if (d.locked || !d.insideTile) continue;
+      const dObj = d.id ? world.getObject(d.id) : null;
+      if (dObj && (dObj.props?.locked || dObj.props?.state === 'barricaded' || dObj.props?.boarded)) continue;
+      const ip = { tx: d.insideTile.tx, tz: d.insideTile.tz };
+      if ((ignoreGuarded || !isGuardedByZombie(body, world, ip, nowSec, config).guarded) && isReachable(world, curTile, ip)) {
+        if (!body.memory.knows(bId)) body.memory.seed({ id: bId, kind: 'building', x: Number(bObj.pose?.x) || 0, z: Number(bObj.pose?.z) || 0, state: 'unvisited', seenAt: 0, swept: false, localKnowledge: true });
+        return { tier: 5, name: 'upgradeGear', score: 42, need: 'gear', needVal: 0, targetId: bId, ip, plan: 'gear_enter', projectId: 'gearUpgrade' };
+      }
+    }
+  }
+  return null;
 }
 function findAmmoForEmptyGunTarget(body, world, curTile, isBlk, state, config, indoorsBldgId) {
   if (!body?.memory || !world) return null;
@@ -300,6 +357,7 @@ export function evaluateProjects(body, world, state, config = null, opts = {}) {
   const secDone = homeSec.homeChosen && homeSec.safeRoomBarricaded && homeSec.fenceTargetMet && !hasUpgMat && !(aiFullHome && homeSec.upgradeLeft > 0) && !(forAiMenu && fenceUpgLeft > 0);
   const secWoodShort = !secDone && !hasUpgMat && homeSec.homeChosen && woodNeed > 0 && woodCarried < Math.min(woodNeed, fCfg.woodPerSegment);
   const emptyCarriedGun = forAiMenu && hasEmptyCarriedGun(body, config);
+  const aiNeedsSupportGear = forAiMenu && (emptyCarriedGun || hasLowCarriedGunAmmo(body, config) || (!body.hasItem('kevlar', 1) && !body.hasItem('helmet', 1)) || (!body.hasItem('medkit', 1) && !body.hasItem('bandage', 1)) || !body.hasItem('grenade', 1));
   const list = [
     {
       id: 'localWeapon', progress: () => weaponProg, done: armed, impossible: false, // L3.20.10: no houses-swept gate on localWeapon
@@ -327,7 +385,7 @@ export function evaluateProjects(body, world, state, config = null, opts = {}) {
       },
     },
     {
-      id: 'foodStock', progress: () => clamp01(fc.foodDays / pc.stockDaysTarget), done: fc.foodDays >= pc.stockDaysTarget,
+      id: 'foodStock', progress: () => clamp01(fc.foodDays / pc.stockDaysTarget), done: fc.foodDays >= pc.stockDaysTarget && (!forAiMenu || body.countItem('food') > 0),
       needs: () => (fc.foodDays >= pc.stockDaysTarget ? 'stocked' : `${Math.max(0, pc.stockDaysTarget - fc.foodDays).toFixed(1)}d food`),
       label: () => `foodStock(${fc.foodDays.toFixed(1)}d)`,
       nextStep: (ctx) => {
@@ -371,18 +429,22 @@ export function evaluateProjects(body, world, state, config = null, opts = {}) {
       },
     },
     {
-      id: 'gearUpgrade', progress: () => clamp01(bestWeaponValue(body, config) / 9), done: !emptyCarriedGun && upgGap < vc.upgradeGapMin,
-      needs: () => (emptyCarriedGun ? 'gun ammo' : (upgGap >= vc.upgradeGapMin ? `weapon +${Math.round(upgGap)}` : 'maxed')),
+      id: 'gearUpgrade', progress: () => clamp01(bestWeaponValue(body, config) / 9), done: !emptyCarriedGun && upgGap < vc.upgradeGapMin && !aiNeedsSupportGear,
+      needs: () => (emptyCarriedGun ? 'gun ammo' : (upgGap >= vc.upgradeGapMin ? `weapon +${Math.round(upgGap)}` : (aiNeedsSupportGear ? 'ammo/gear/meds' : 'maxed'))),
       label: () => `gearUpgrade(${Math.round(clamp01(bestWeaponValue(body, config) / 9) * 100)}%)`,
       nextStep: (ctx) => {
         const upg = findBestUpgradeTarget(body, world, curTile, config, isBlk, state, { isReachable, getTargetIp, indoorsBuildingId: ctx.indoorsBldgId, isGuarded });
         if (upg) return { tier: 5, name: 'upgradeGear', score: upg.score, need: 'upgrade', needVal: Math.round(upg.rawGap), targetId: upg.id, ip: upg.ip, plan: upg.plan, projectId: 'gearUpgrade' };
-        if (emptyCarriedGun) return findAmmoForEmptyGunTarget(body, world, curTile, isBlk, state, config, ctx.indoorsBldgId);
+        if (emptyCarriedGun) {
+          const ammoStep = findAmmoForEmptyGunTarget(body, world, curTile, isBlk, state, config, ctx.indoorsBldgId);
+          if (ammoStep) return ammoStep;
+        }
+        if (forAiMenu) return findAiSupportGearTarget(body, world, curTile, isBlk, state, config, ctx.indoorsBldgId, Boolean(ctx?.ignoreGuarded));
         return null;
       },
     },
     {
-      id: 'explore', progress: () => clamp01((state?.visited?.length || 0) / 120), done: (state?.visited?.length || 0) >= 120,
+      id: 'explore', progress: () => clamp01((state?.visited?.length || 0) / 120), done: !forAiMenu && (state?.visited?.length || 0) >= 120,
       needs: () => 'scout', label: () => `explore(${Math.round(clamp01((state?.visited?.length || 0) / 120) * 100)}%)`,
       nextStep: (ctx) => breakOutGoal(world, curTile, ctx.indoors, 'explore', state?.visited?.length || 0, 15, 5) || { tier: 5, name: 'explore', score: 15, need: 'explore', needVal: state?.visited?.length || 0, targetId: null, ip: null, plan: 'explore', preferBuildings: false, projectId: 'explore' },
     },
@@ -390,7 +452,7 @@ export function evaluateProjects(body, world, state, config = null, opts = {}) {
   list.push(...createRaidProjectEntries({ body, world, curTile, state, config, isBlk }));
   if (opts.checkFeasibility) annotateProjectFeasibility(list, { body, world, curTile, state, config, isBlk, indoorsBldgId: opts.indoorsBldgId || null, visitedSet: opts.visitedSet || null });
   const byId = new Map(list.map((p) => [p.id, p]));
-  byId.set('get_weapon', { id: 'get_weapon', progress: () => weaponProg, done: armed, needs: () => (armed ? 'armed' : `get weapon (${state?.weaponChoice?.chosenPlaceId || 'place'})`), label: () => `get_weapon(${state?.weaponChoice?.chosenPlaceId || '-'})`, nextStep: (ctx) => (armed ? null : buildGetWeaponStep(body, world, curTile, state, config, isBlk, ctx.indoorsBldgId)) });
+  byId.set('get_weapon', { id: 'get_weapon', progress: () => weaponProg, done: armed, needs: () => (armed ? 'armed' : `get weapon (${state?.weaponChoice?.chosenPlaceId || 'place'})`), label: () => `get_weapon(${state?.weaponChoice?.chosenPlaceId || '-'})`, nextStep: (ctx) => (armed ? null : buildGetWeaponStep(body, world, curTile, state, config, isBlk, ctx.indoorsBldgId, { ignoreGuarded: Boolean(ctx?.ignoreGuarded) })) });
   byId.set('go_helipad', createHelipadProjectEntry({ body, world, curTile, state, config }));
   return { list, byId, forecast: fc };
 }
@@ -411,8 +473,11 @@ export function updateProjectPlanning(body, world, state, botLog, config = null,
   if (needDawnReset) {
     ps.planDay = day; ps.skippedToday = {};
     const keepTodayAi = ps.planSource === 'ai' && ps.aiSetDay === day && Array.isArray(ps.dailyPlan) && ps.dailyPlan.length > 0;
-    if (!keepTodayAi && ps.everAiPlan && ps.mainGoal) { // L3.20.14: new day keeps the saved AI main goal
-      ps.dailyPlan = [ps.mainGoal]; ps.planSource = 'ai'; ps.stepCursor = 0;
+    if (!keepTodayAi && ps.everAiPlan) { // L3.20.47: dawn keeps yesterday's full AI plan (with :place) until the new dawn reply arrives
+      if (!(ps.planSource === 'ai' && Array.isArray(ps.dailyPlan) && ps.dailyPlan.length > 0)) {
+        ps.dailyPlan = ps.mainGoal ? [ps.mainGoal] : [...FALLBACK_PLAN];
+      }
+      ps.planSource = 'ai'; ps.stepCursor = 0;
       ps.planVersion = (Number(ps.planVersion) || 0) + 1;
       if (state) state.resumableStep = null;
     } else if (!keepTodayAi) {
@@ -477,7 +542,6 @@ function pickProjectGoalInner(ctx) {
     }
   }
   const planList = (Array.isArray(ps.dailyPlan) && ps.dailyPlan.length ? ps.dailyPlan : FALLBACK_PLAN).filter((id) => ev.byId.has(planBaseId(id)));
-  if (ps.planSource === 'ai' && ps.mainGoal && ev.byId.has(ps.mainGoal) && !planList.some((id) => planBaseId(id) === ps.mainGoal)) planList.push(ps.mainGoal); // L3.20.14: back to main goal after side trips
   const startIdx = isFallback && Number.isFinite(ps.stepCursor) ? Math.min(planList.length, Math.max(0, ps.stepCursor)) : 0;
   const tryList = (list, fromIdx, source) => {
     const useEv = source === 'fallback' && isBackupEvening(world, config);
@@ -488,11 +552,13 @@ function pickProjectGoalInner(ctx) {
       if (useEv && !isBackupProjectAllowed(id, { evening: true })) continue;
       let step = null;
       if (isExplicitAiPlace) {
-        step = buildAiPlaceStep({ body, world, curTile, state, config, isBlk: isBlacklisted, indoorsBldgId: ctx.indoorsBldgId, projectId: id, placeId: chosenPlace });
+        step = buildAiPlaceStep({ body, world, curTile, state, config, isBlk: isBlacklisted, indoorsBldgId: ctx.indoorsBldgId, projectId: id, placeId: chosenPlace, ignoreGuarded: true });
       }
       if (!step) {
         if (p.done) { logSkip(id, 'done'); continue; }
-        step = p.nextStep(chosenPlace && (id === 'weapon' || id === 'localWeapon') ? { ...stepCtx, weaponPlace: chosenPlace } : stepCtx);
+        const aiIgnoreGuarded = Boolean(ps.planSource === 'ai' && (id === 'raid_police' || id === 'raid_army' || id === 'get_weapon' || id === 'weapon' || id === 'localWeapon'));
+        const nextCtx = { ...stepCtx, ...(aiIgnoreGuarded ? { ignoreGuarded: true } : {}), ...(chosenPlace && (id === 'weapon' || id === 'localWeapon') ? { weaponPlace: chosenPlace } : {}) };
+        step = p.nextStep(nextCtx);
       }
       if (!step) { logSkip(id, 'impossible'); continue; }
       if (isStepBlockedByDangerClock(step, dangerClock, stepCtx)) continue;
@@ -534,8 +600,9 @@ export function pickProjectGoal(ctx) {
   const tier = Number(picked.tier ?? 5);
   const pid = picked.projectId ? planBaseId(picked.projectId) : null;
   const needTrip = tier >= 2 && tier <= 4 && /drink|eat|water|food|weapon|gear/i.test(String(picked.name || ''));
-  const onSide = needTrip || (tier === 5 && pid && pid !== ps.mainGoal && SIDE_TRIP_IDS.includes(pid));
-  const onMain = tier === 5 && pid === ps.mainGoal;
+  const mainBase = planBaseId(ps.mainGoal);
+  const onSide = needTrip || (tier === 5 && pid && pid !== mainBase && SIDE_TRIP_IDS.includes(pid));
+  const onMain = tier === 5 && pid === mainBase;
   if (onSide) { ps.sideTripActive = true; ps.sideTripId = needTrip ? String(picked.name) : pid; }
   else if (onMain && ps.sideTripActive) {
     ps.sideTripActive = false; ps.sideTripEndedPending = true;

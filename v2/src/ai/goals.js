@@ -33,28 +33,33 @@ export function validateProjectPlanReply(reply, maxLen = 4, allowedIds = null, c
       return { ok: false, plan: null, stance: null, note: '', weaponPlaceId: null, reason: 'missing_plan' };
     }
     const validSet = Array.isArray(allowedIds) && allowedIds.length ? new Set(allowedIds) : PROJECT_ID_SET;
+    const validByLower = new Map([...validSet].map((v) => [String(v).toLowerCase(), String(v)]));
     const allowWeaponChoice = validSet.has('get_weapon') || [...validSet].some((v) => String(v).startsWith('get_weapon:'));
     const clean = [];
+    const dropped = [];
     let weaponPlaceId = (typeof parsed.weaponPlace === 'string' && parsed.weaponPlace.trim() && !isArmyPlace(parsed.weaponPlace))
       ? parsed.weaponPlace.trim() : null;
     for (const raw of parsed.plan) {
-      if (typeof raw !== 'string') return { ok: false, plan: null, stance: null, note: '', weaponPlaceId: null, reason: 'invalid_project_id' };
+      if (typeof raw !== 'string') { dropped.push(String(raw)); continue; }
       const id = raw.trim();
-      if (allowWeaponChoice && (id === 'get_weapon' || id.startsWith('get_weapon:'))) {
+      if (!id) continue;
+      const lowerId = id.toLowerCase();
+      if (allowWeaponChoice && (lowerId === 'get_weapon' || lowerId.startsWith('get_weapon:'))) {
         const subPlace = id.includes(':') ? id.slice(id.indexOf(':') + 1).trim() : '';
-        if (subPlace && isArmyPlace(subPlace)) return { ok: false, plan: null, stance: null, note: '', weaponPlaceId: null, reason: `unknown_project:${id}` };
+        if (subPlace && isArmyPlace(subPlace)) { dropped.push(id); continue; }
         if (subPlace) weaponPlaceId = subPlace;
         if (!clean.includes('get_weapon')) clean.push('get_weapon');
         continue;
       }
-      // L3.20.42 / L3.20.46: <project>:<place> for place-pick projects; cleanly strip :place for other valid projects (Day-1 army excluded)
+      // L3.20.42 / L3.20.46 / L3.20.47: <project>:<place> for place-pick projects; strip :place for other valid projects; drop bad entries & keep valid ones (Day-1 army excluded)
       const pm = id.match(/^([a-z_]+):([a-z0-9_]+)$/i);
       if (pm) {
         const rawBase = pm[1];
-        const normBase = PROJECT_ID_BY_LOWER.get(rawBase.toLowerCase()) || rawBase;
+        const normBase = validByLower.get(rawBase.toLowerCase()) || PROJECT_ID_BY_LOWER.get(rawBase.toLowerCase()) || rawBase;
         const subPlace = pm[2];
         if (curDay === 1 && (normBase === 'raid_army' || isArmyPlaceName(subPlace))) {
-          return { ok: false, plan: null, stance: null, note: '', weaponPlaceId: null, reason: `unknown_project:${id}` };
+          dropped.push(id);
+          continue;
         }
         if (PLACE_PICK_PROJECTS.has(normBase) && validSet.has(normBase)) {
           const canon = `${normBase}:${subPlace}`;
@@ -65,16 +70,21 @@ export function validateProjectPlanReply(reply, maxLen = 4, allowedIds = null, c
           if (!clean.includes(normBase)) clean.push(normBase);
           continue;
         }
-        return { ok: false, plan: null, stance: null, note: '', weaponPlaceId: null, reason: `unknown_project:${id}` };
+        dropped.push(id);
+        continue;
       }
-      if (!validSet.has(id)) return { ok: false, plan: null, stance: null, note: '', weaponPlaceId: null, reason: `unknown_project:${id}` };
-      if (!clean.includes(id)) clean.push(id);
+      const canonId = validByLower.get(lowerId) || null;
+      if (!canonId || !validSet.has(canonId) || (curDay === 1 && canonId === 'raid_army')) {
+        dropped.push(id);
+        continue;
+      }
+      if (!clean.includes(canonId)) clean.push(canonId);
     }
-    if (!clean.length) return { ok: false, plan: null, stance: null, note: '', weaponPlaceId: null, reason: 'missing_plan' };
+    if (!clean.length) return { ok: false, plan: null, stance: null, note: '', weaponPlaceId: null, dropped, reason: dropped.length ? `unknown_project:${dropped[0]}` : 'missing_plan' };
     const cap = Math.max(1, Math.min(4, Math.floor(Number(maxLen) || 4)));
     const drop = sanitizeAiDropList(parsed.drop, 4);
     const stance = normalizeRiskStance(parsed.stance);
-    return { ok: true, plan: clean.slice(0, cap), stance, note: truncateNoteWords(parsed.note, 15), weaponPlaceId, drop, reason: 'ok' };
+    return { ok: true, plan: clean.slice(0, cap), stance, note: truncateNoteWords(parsed.note, 15), weaponPlaceId, drop, dropped, reason: 'ok' };
   } catch {
     return { ok: false, plan: null, stance: null, note: '', weaponPlaceId: null, reason: 'validation_error' };
   }

@@ -173,6 +173,7 @@ export function createAiController({
       };
       if (!res || !res.ok) {
         const reason = redact(res?.reason || 'network_error', apiKey);
+        if (targetBrain && typeof targetBrain.clearTriggerCooldown === 'function') targetBrain.clearTriggerCooldown(trig.triggerKind);
         stats.recordPromptReply(promptRec, `ERROR: ${reason}`, apiKey); applyErrorState(bs, reason, res, replyStamp, body.id, apiKey);
         finishFb(reason); return;
       }
@@ -181,7 +182,11 @@ export function createAiController({
       if (!chk.ok) { if (targetBrain && typeof targetBrain.markTriggerCooldown === 'function') targetBrain.markTriggerCooldown(trig.triggerKind, replyGameSec - Math.max(0, decCfg.tacticalCooldownGameSec - decCfg.tacticalRejectCooldownGameSec)); finishFb(chk.reason || 'bad_json'); return; }
       const curBs = typeof targetBrain?.serialize === 'function' ? targetBrain.serialize() : brainState;
       const liveZNow = getZombiesForWorld(world);
-      if (isTacticalReplyStale(body, curBs, reqMeta, replyGameSec, liveZNow.length ? liveZNow : zombies, config, world)) { finishFb('stale_reply', chk.action); return; }
+      if (isTacticalReplyStale(body, curBs, reqMeta, replyGameSec, liveZNow.length ? liveZNow : zombies, config, world)) {
+        if (targetBrain && typeof targetBrain.clearTriggerCooldown === 'function') targetBrain.clearTriggerCooldown(trig.triggerKind);
+        bs.lastTacticalRealMs = -Infinity;
+        finishFb('stale_reply', chk.action); return;
+      }
       const safeNote = redact(chk.note || '', apiKey);
       const label = chk.target ? `${chk.action}:${chk.target}` : chk.action;
       stats.recordOk(replyStamp, body.id, 'tactical', label, res, apiKey, '', trig.triggerKind);
@@ -342,7 +347,6 @@ export function createAiController({
         let allowedPlanIds = (isWcCall || allowHeli) ? [...PROJECT_IDS, ...(isWcCall ? ['get_weapon'] : []), ...(allowHeli ? ['go_helipad'] : [])] : null; if (curDay === 1) allowedPlanIds = (allowedPlanIds || [...PROJECT_IDS]).filter((x) => x !== 'raid_army'); // L3.20.12
         const pChk = validateProjectPlanReply(stripJsonFence(res.text), maxPlanLen, allowedPlanIds, curDay);
         if (!pChk.ok) {
-          if (isWcCall && typeof brain?.recordWeaponChoice === 'function') brain.recordWeaponChoice('flee', null, replyGameSec);
           stats.recordFallback(replyStamp, body.id, pChk.reason || 'bad_json', res, req.apiKey, needsCtx, trigger);
           pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: 'projectPlan', targetId: null, source: 'fallback', reason: pChk.reason || 'bad_json' }, req.apiKey);
           if (waitingFirstPlan(req.botId)) bs.lastDawnPlanDay = 0; // L3.20.11: retry first plan
@@ -351,11 +355,19 @@ export function createAiController({
         const planStr = pChk.plan.join('>'); const safeNote = redact(pChk.note || '', req.apiKey);
         stats.recordOk(replyStamp, body.id, 'projectPlan', planStr, res, req.apiKey, needsCtx, trigger);
         const targetBrain = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(body.id) : brain;
+        if (Array.isArray(pChk.dropped) && pChk.dropped.length && targetBrain?.recordAiFailure) {
+          targetBrain.recordAiFailure(replyStamp, `ignored invalid plan id: ${pChk.dropped.join(', ')}`);
+        }
         if (isWcCall && targetBrain && typeof targetBrain.recordWeaponChoice === 'function') {
           const choseWeapon = pChk.plan.includes('get_weapon');
           targetBrain.recordWeaponChoice(choseWeapon ? 'get_weapon' : 'flee', choseWeapon ? (pChk.weaponPlaceId || wcPlace) : null, replyGameSec);
         }
-        if (Array.isArray(pChk.drop) && pChk.drop.length && !body.dead) applySafeAiDrops(body, world, pChk.drop, botManager?.botLog || null, config);
+        if (Array.isArray(pChk.drop) && pChk.drop.length && !body.dead) {
+          const dropRes = applySafeAiDrops(body, world, pChk.drop, botManager?.botLog || null, config);
+          if (Array.isArray(dropRes?.failureFacts) && dropRes.failureFacts.length && targetBrain?.recordAiFailure) {
+            for (const ff of dropRes.failureFacts) targetBrain.recordAiFailure(replyStamp, ff);
+          }
+        }
         if (targetBrain && typeof targetBrain.setAiProjectPlan === 'function') targetBrain.setAiProjectPlan(pChk.plan, curDay, safeNote, { stance: pChk.stance, world, body, config, botLog: botManager?.botLog || null });
         botManager?.getSocialSystem?.()?.onBotAiPlanChanged?.(body.id, pChk.plan, { bots: list, world, gameTimeSec: replyGameSec });
         pushDecision({ gameTime: replyStamp, gameTimeSec: replyGameSec, botId: body.id, goal: 'projectPlan', targetId: planStr, note: safeNote, source: 'ai', reason: 'ok' }, req.apiKey);

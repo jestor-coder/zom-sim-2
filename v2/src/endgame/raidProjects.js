@@ -43,6 +43,7 @@ export function isRaidDone(body, world, state, kind) {
 export function buildRaidStep(body, world, curTile, state, config, isBlk, indoorsBldgId, kind, opts = null) {
   if (!body || !world || !curTile) return null;
   const nowSec = Number(state?.gameTimeSec ?? 0);
+  const ignoreGuarded = Boolean(opts?.ignoreGuarded || state?.projects?.planSource === 'ai');
   const projectId = kind === 'army' ? 'raid_army' : 'raid_police';
   if (kind === 'army' && Math.floor(Number(world?.getTime?.()?.day ?? 1)) === 1) return null; // L3.20.12
   const skipped = (id) => Boolean(!id || isAvoided(state, id, nowSec) || (typeof isBlk === 'function' && isBlk(id)));
@@ -68,7 +69,7 @@ export function buildRaidStep(body, world, curTile, state, config, isBlk, indoor
           const dObj = d.id ? world.getObject(d.id) : null;
           if (!dObj || dObj.props?.state === 'broken' || !d.outsideTile) continue;
           const oIp = { tx: d.outsideTile.tx, tz: d.outsideTile.tz };
-          if ((opts?.ignoreGuarded || !isGuardedByZombie(body, world, oIp, nowSec, config).guarded) && isReachable(world, curTile, oIp)) {
+          if ((ignoreGuarded || !isGuardedByZombie(body, world, oIp, nowSec, config).guarded) && isReachable(world, curTile, oIp)) {
             breachCands.push({ id: b.id, doorId: dObj.id, ip: oIp, dist: Math.hypot((Number(b.pose?.x) || 0) - body.x, (Number(b.pose?.z) || 0) - body.z) });
             break;
           }
@@ -84,7 +85,7 @@ export function buildRaidStep(body, world, curTile, state, config, isBlk, indoor
       const dObj = d.id ? world.getObject(d.id) : null;
       if (dObj && (dObj.props?.locked || dObj.props?.state === 'barricaded' || dObj.props?.boarded)) continue;
       const ip = { tx: d.insideTile.tx, tz: d.insideTile.tz };
-      if ((opts?.ignoreGuarded || !isGuardedByZombie(body, world, ip, nowSec, config).guarded) && isReachable(world, curTile, ip)) {
+      if ((ignoreGuarded || !isGuardedByZombie(body, world, ip, nowSec, config).guarded) && isReachable(world, curTile, ip)) {
         cands.push({ id: b.id, ip, dist: Math.hypot((Number(b.pose?.x) || 0) - body.x, (Number(b.pose?.z) || 0) - body.z) });
         break;
       }
@@ -108,7 +109,7 @@ export function buildRaidStep(body, world, curTile, state, config, isBlk, indoor
       const mem = body.memory?.get(o.id);
       if (mem?.searched || mem?.state === 'empty') continue;
       const ip = getTargetIp(world, o.id, ['search']);
-      if (ip && (opts?.ignoreGuarded || !isGuardedByZombie(body, world, ip, nowSec, config).guarded) && isReachable(world, curTile, ip)) {
+      if (ip && (ignoreGuarded || !isGuardedByZombie(body, world, ip, nowSec, config).guarded) && isReachable(world, curTile, ip)) {
         if (body.memory && !body.memory.knows(o.id)) body.memory.seed({ id: o.id, kind: 'vehicle', x: Number(o.pose?.x) || 0, z: Number(o.pose?.z) || 0, state: 'has_loot', seenAt: 0, lootable: true });
         return { tier: 5, name: 'gearUp', score: 52, need: 'raid', needVal: 0, targetId: o.id, ip, plan: 'gear_search', projectId };
       }

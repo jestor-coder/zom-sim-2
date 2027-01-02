@@ -206,6 +206,7 @@ export function pickTier3Safety(ctx) {
   if (danger?.inDanger) return null;
   if (isRunningNeedErrand(state, body)) return null; // N5 / P1: running T2/T4 errand finishes before T3 (400-tick cap)
 
+  const isAiMode = state?.projects?.planSource === 'ai';
   const heliWin = isHelipadWindowActive(world, state, config) || Boolean(indoors && (state.goal?.projectId === 'raid_army' || state.goal?.projectId === 'raid_police'));
   if (!indoors && !heliWin && state.goal?.tier === 3 && state.step === 'moving' &&
       (state.goal.plan === 'enter_shelter' || state.goal.plan === 'enter_rest') &&
@@ -213,7 +214,7 @@ export function pickTier3Safety(ctx) {
     const gDoor = state.goal.doorId, gBldg = state.goal.targetId;
     const dObj = gDoor ? world.getObject(gDoor) : null;
     const doorOk = !dObj || (!dObj.props?.locked && dObj.props?.state !== 'barricaded' && !dObj.props?.boarded);
-    const keepFor = state.goal.plan === 'enter_shelter' ? inShelterWin : (body.energy < ((isNight || inShelterWin) ? cfg.restProactiveAtNight : cfg.restProactiveAt));
+    const keepFor = state.goal.plan === 'enter_shelter' ? inShelterWin : (isAiMode ? body.energy <= 0 : (body.energy < ((isNight || inShelterWin) ? cfg.restProactiveAtNight : cfg.restProactiveAt)));
     if (keepFor && doorOk && !isAvoided(state, gBldg, state.gameTimeSec) && !isAvoided(state, gDoor, state.gameTimeSec) && !isGuardedByZombie(body, world, state.goal.ip, state.gameTimeSec, config).guarded) return state.goal;
   }
   if (inShelterWin && !indoors && !heliWin) {
@@ -223,13 +224,14 @@ export function pickTier3Safety(ctx) {
     }
   }
   const activeRest = state.goal?.name === 'rest' && state.step === 'resting' && (state.goal.need === 'injury' ? body.hp < 45 : body.energy < cfg.restUntil);
-  const needHpRest = !body.infected && body.hunger > 40 && body.thirst > 40 && (body.hp < 30 || (state.goal?.need === 'injury' && state.step === 'resting' && body.hp < 45));
+  const needHpRest = !isAiMode && !body.infected && body.hunger > 40 && body.thirst > 40 && (body.hp < 30 || (state.goal?.need === 'injury' && state.step === 'resting' && body.hp < 45));
   const proactiveThresh = (isNight || inShelterWin) ? cfg.restProactiveAtNight : cfg.restProactiveAt;
-  if (body.energy < cfg.lowAt || activeRest || body.energy < proactiveThresh || needHpRest) {
+  const needEnergyRest = isAiMode ? (body.energy <= 0 || activeRest) : (body.energy < cfg.lowAt || activeRest || body.energy < proactiveThresh);
+  if (needEnergyRest || needHpRest) {
     const val = needHpRest ? Math.round(body.hp) : Math.round(body.energy);
     const sh = findRestTarget(body, world, curTile, isBlacklisted, state, config);
     if (sh && (!sh.ip || isReachable(world, curTile, sh.ip))) return { tier: 3, name: 'rest', score: needHpRest ? (100 - body.hp) : (100 - body.energy), need: needHpRest ? 'injury' : 'energy', needVal: val, targetId: sh.id, doorId: sh.doorId, ip: sh.ip, plan: sh.insideNow ? 'rest_here' : 'enter_rest' };
-    if (body.energy < cfg.lowAt) return breakOutGoal(world, curTile, indoors, 'energy', val, 100 - body.energy, 3) || { tier: 3, name: 'explore', score: 100 - body.energy, need: 'energy', needVal: val, targetId: null, ip: null, plan: 'explore', preferBuildings: true };
+    if (isAiMode ? body.energy <= 0 : body.energy < cfg.lowAt) return breakOutGoal(world, curTile, indoors, 'energy', val, 100 - body.energy, 3) || { tier: 3, name: 'explore', score: 100 - body.energy, need: 'energy', needVal: val, targetId: null, ip: null, plan: 'explore', preferBuildings: true };
   }
   // FIX C + FIX 2: hold only night close_shelter_door walk (never enter_shelter) until arrival, close, fail, stall, or T1/T2
   if (inShelterWin && state.goal?.tier === 3 && state.step === 'moving' &&

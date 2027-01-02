@@ -411,7 +411,9 @@ export function validateStartMeetingTurn(raw, { maxWords = 12, apiKeys = '', day
     }
     if (clean.length) plan = clean.slice(0, 3);
   }
-  return { ok: true, say, plan };
+  const rawStance = typeof obj.stance === 'string' ? obj.stance.trim().toLowerCase() : '';
+  const stance = (rawStance === 'cautious' || rawStance === 'normal' || rawStance === 'bold') ? rawStance : null;
+  return { ok: true, say, plan, stance };
 }
 
 export function templateStartMeetingLine(speaker, { plan = [], speakerIdx = 0 } = {}) {

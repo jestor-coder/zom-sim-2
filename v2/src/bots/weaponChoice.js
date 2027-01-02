@@ -274,7 +274,7 @@ export function isLocalWeaponExhausted(body, world, state = null, config = null)
   return knownLocalHouses > 0 && sweptHouses >= knownLocalHouses && curDay >= 2;
 }
 
-export function buildGetWeaponStep(body, world, curTile, state, config, isBlk, indoorsBldgId = null) {
+export function buildGetWeaponStep(body, world, curTile, state, config, isBlk, indoorsBldgId = null, opts = null) {
   if (!body || !world || !state || hasUsableWeapon(body, config)) return null;
   const wc = state.weaponChoice;
   const placeId = wc?.chosenPlaceId || null;
@@ -285,6 +285,7 @@ export function buildGetWeaponStep(body, world, curTile, state, config, isBlk, i
     return null;
   }
   const nowSec = Number(state.gameTimeSec ?? 0);
+  const ignoreGuarded = Boolean(opts?.ignoreGuarded || state?.projects?.planSource === 'ai');
   if (isAvoided(state, placeId, nowSec) || (typeof isBlk === 'function' && isBlk(placeId))) return null;
 
   if (obj.kind === 'building') {
@@ -303,7 +304,7 @@ export function buildGetWeaponStep(body, world, curTile, state, config, isBlk, i
       const dObj = d.id ? world.getObject(d.id) : null;
       if (dObj && (dObj.props?.locked || dObj.props?.state === 'barricaded' || dObj.props?.boarded)) continue;
       const ip = { tx: d.insideTile.tx, tz: d.insideTile.tz };
-      if (!isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) {
+      if ((ignoreGuarded || !isGuardedByZombie(body, world, ip, nowSec, config).guarded) && isReachable(world, curTile, ip)) {
         return { tier: 5, name: 'getWeapon', score: 52, need: 'weapon', needVal: 0, targetId: placeId, ip, plan: 'gear_enter', projectId: 'get_weapon' };
       }
     }
@@ -314,7 +315,7 @@ export function buildGetWeaponStep(body, world, curTile, state, config, isBlk, i
       body.memory.seed({ id: placeId, kind: 'vehicle', x: Number(obj.pose?.x) || 0, z: Number(obj.pose?.z) || 0, state: 'has_loot', seenAt: 0, lootable: true });
     }
     const ip = getTargetIp(world, placeId, ['search']);
-    if (ip && !isGuardedByZombie(body, world, ip, nowSec, config).guarded && isReachable(world, curTile, ip)) {
+    if (ip && (ignoreGuarded || !isGuardedByZombie(body, world, ip, nowSec, config).guarded) && isReachable(world, curTile, ip)) {
       return { tier: 5, name: 'getWeapon', score: 52, need: 'weapon', needVal: 0, targetId: placeId, ip, plan: 'gear_search', projectId: 'get_weapon' };
     }
   }
@@ -357,12 +358,45 @@ export function resolveWeaponPlaceBuilding(world, body, place, s0 = null) {
   return best;
 }
 export function buildChosenWeaponPlaceStep(body, world, curTile, state, config, isBlk, indoorsBldgId, place, projectId) {
-  const obj = resolveWeaponPlaceBuilding(world, body, place, state);
-  if (!obj || !body) return null;
-  if (/army/i.test(obj.id) && Math.floor(Number(world?.getTime?.()?.day ?? 1)) === 1) return null; // L3.20.12: no army weapon trips on day 1
-  const placeId = obj.id;
+  if (!world || !body || !place) return null;
+  const curDay = Math.floor(Number(world?.getTime?.()?.day ?? 1));
   const nowSec = Number(state?.gameTimeSec ?? 0);
-  if (isBuildingSwept(body, state, placeId) || isAvoided(state, placeId, nowSec) || (typeof isBlk === 'function' && isBlk(placeId))) return null;
+  const cleanKey = String(place).replace(/[^a-z0-9_]/gi, '');
+  const directObj = cleanKey ? world.getObject?.(cleanKey) : null;
+  // L3.20.47: weapon:<vehicle> / localWeapon:<vehicle> support in AI mode
+  if (directObj && directObj.kind === 'vehicle' && directObj.tags?.includes(TAGS.LOOTABLE) && directObj.props?.locked !== true) {
+    if (curDay === 1 && (isArmyPlace(directObj) || directObj.tags?.includes('military'))) return null;
+    if (isAvoided(state, directObj.id, nowSec) || (typeof isBlk === 'function' && isBlk(directObj.id))) return null;
+    const vMem = body.memory?.get?.(directObj.id);
+    const hasLeftover = Boolean(vMem?.searched && Array.isArray(vMem.contents) && vMem.contents.some((c) => c && c.qty > 0));
+    if ((vMem?.searched && !hasLeftover) || vMem?.state === 'empty') return null;
+    const ip = getTargetIp(world, directObj.id, ['search']);
+    if (!ip || !isReachable(world, curTile, ip)) return null;
+    if (body.memory && !body.memory.knows(directObj.id)) body.memory.seed({ id: directObj.id, kind: 'vehicle', x: Number(directObj.pose?.x) || 0, z: Number(directObj.pose?.z) || 0, state: 'has_loot', seenAt: 0, lootable: true });
+    return { tier: 5, name: 'gearUp', score: 52, need: 'weapon', needVal: 0, targetId: directObj.id, ip, plan: 'gear_search', projectId };
+  }
+  const obj = resolveWeaponPlaceBuilding(world, body, place, state);
+  if (!obj) return null;
+  if (/army/i.test(obj.id) && curDay === 1) return null; // L3.20.12: no army weapon trips on day 1
+  const placeId = obj.id;
+  if (isAvoided(state, placeId, nowSec) || (typeof isBlk === 'function' && isBlk(placeId))) return null;
+  if (isBuildingSwept(body, state, placeId)) {
+    if (state?.projects?.planSource === 'ai' && body.memory) {
+      let best = null;
+      for (const e of body.memory.recall(null, body)) {
+        if (!e?.id || isAvoided(state, e.id, nowSec) || (typeof isBlk === 'function' && isBlk(e.id))) continue;
+        if (!Array.isArray(e.contents) || !e.contents.some((c) => c && c.qty > 0)) continue;
+        const cObj = world.getObject(e.id);
+        if (!cObj || cObj.props?.buildingId !== placeId || !cObj.tags?.includes(TAGS.LOOTABLE) || cObj.props?.locked === true) continue;
+        const ip = getTargetIp(world, e.id, ['search']);
+        if (!ip || !isReachable(world, curTile, ip)) continue;
+        const dist = Math.hypot((Number(e.x) || 0) - body.x, (Number(e.z) || 0) - body.z);
+        if (!best || dist < best.dist) best = { id: e.id, ip, dist };
+      }
+      if (best) return { tier: 5, name: 'gearUp', score: 52, need: 'weapon', needVal: 0, targetId: best.id, buildingId: placeId, ip: best.ip, plan: 'gear_search', projectId };
+    }
+    return null;
+  }
   if (body.memory && !body.memory.knows(placeId)) body.memory.seed({ id: placeId, kind: 'building', x: Number(obj.pose?.x) || 0, z: Number(obj.pose?.z) || 0, state: 'unvisited', seenAt: 0, swept: false, localKnowledge: true });
   if (indoorsBldgId === placeId) {
     const cont = findNextBuildingContainer(body, world, curTile, placeId, isBlk, state, config, { getTargetIp, isReachable });

@@ -174,6 +174,7 @@ export function createSquadRaidSystem({ world = null, config = null, clock = nul
     const tier = Number(goal.tier);
     if (tier === 2 || tier === 3 || tier === 4) {
       if (goal.plan === 'eat' || goal.plan === 'drink' || goal.plan === 'use_bandage' || goal.plan === 'use_medkit' || goal.plan === 'use_antibiotics') return false;
+      if (goal.name === 'drinkWater' || goal.name === 'eatFood' || goal.name === 'heal' || goal.name === 'cureInfection') return false;
       if (goal.buildingId === sq.targetPlace || goal.targetId === sq.targetPlace) return false;
       return true;
     }

@@ -263,9 +263,11 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
         const pBrain = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(promiser.id) : null;
         if (pBrain && typeof pBrain.setAiProjectPlan === 'function') {
           const curPs = pBrain.getProjectsState?.();
-          if (!curPs || curPs.planSource !== 'ai' || !curPs.dailyPlan?.includes(ask.project)) {
+          const isAiBot = Boolean(curPs?.planSource === 'ai' || curPs?.everAiPlan || ctx.aiController?.isBotAiActive?.(promiser.id));
+          const promiserUsedAi = promiser.id === responder.id ? Boolean(ctx.turn2UsedAi) : Boolean(ctx.turn1UsedAi);
+          if ((!isAiBot || promiserUsedAi) && (!curPs || curPs.planSource !== 'ai' || !curPs.dailyPlan?.includes(ask.project))) {
             const nextPlan = [ask.project, ...(curPs?.dailyPlan || []).filter((id) => id !== ask.project)].slice(0, 4);
-            pBrain.setAiProjectPlan(nextPlan, day, curPs?.aiNote || `agreed with ${other.id}`);
+            pBrain.setAiProjectPlan(nextPlan, day, curPs?.aiNote || `agreed with ${other.id}`, { stance: curPs?.riskStance, world, body: promiser, config, botLog: botManager?.botLog || null });
           }
         }
         if (decisionLog) decisionLog.record({ gameTime: formatClockStamp(timeInfo), gameTimeSec, botId: promiser.id, kind: 'social_plan', goal: 'projectPlan', targetId: ask.project, source: 'ai', reason: 'agreed_plan', data: { botId: promiser.id, projectId: ask.project, placeId: ask.place } });
@@ -301,7 +303,7 @@ export function createTalkSystem({ config = null, memoryBook = null, promises = 
       const liveSec = Math.max(nowSec, Number(ctx.botManager?.getElapsedGameSec?.() ?? nowSec));
       const liveTime = clock?.getTime?.() || world?.getTime?.() || timeInfo;
       conv.prompts.push({ botId: listener.id, prompt: t2.prompt });
-      const out = applyTurn2Outcome(starter, listener, conv.pendingAsk || null, t2.answer, { ...ctx, isRadio, gameTimeSec: liveSec, day: Math.max(1, Math.floor(Number(liveTime?.day ?? day))) });
+      const out = applyTurn2Outcome(starter, listener, conv.pendingAsk || null, t2.answer, { ...ctx, isRadio, turn1UsedAi: Boolean(conv.turn1?.usedAi), turn2UsedAi: Boolean(t2?.usedAi), gameTimeSec: liveSec, day: Math.max(1, Math.floor(Number(liveTime?.day ?? day))) });
       addChatLine({ timeInfo: liveTime, gameTimeSec: liveSec, speaker: listener.id, listener: starter.id, kind: isRadio ? 'radio' : 'chat', text: t2.say, meta: out.detail || t2.answer });
       if (typeof onBubble === 'function') onBubble({ botId: listener.id, text: t2.say, kind: 'chat', durationSec: cfg.bubbleRealSec });
       if (typeof ctx.onExchange === 'function') ctx.onExchange(starter, listener, { isRadio, gameTimeSec: liveSec, day: Math.max(1, Math.floor(Number(liveTime?.day ?? day))), starterSay: conv.pendingSay || conv.turn1?.say || '', listenerSay: t2.say || '' });

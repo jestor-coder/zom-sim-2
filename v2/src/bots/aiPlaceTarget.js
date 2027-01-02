@@ -126,6 +126,26 @@ export function resolveAiPlaceObject(world, body, placeId) {
   return null;
 }
 
+// L3.20.47: Find a remembered container inside a swept building that still has leftover items
+function findLeftoverContainerInBuilding(body, world, curTile, bldgId, skipped, wantedItems = null) {
+  if (!body?.memory || !world || !bldgId) return null;
+  let best = null;
+  for (const e of body.memory.recall(null, body)) {
+    if (!e?.id || skipped(e.id) || e.state === 'empty' || e.state === 'broken' || e.state === 'locked') continue;
+    if (!Array.isArray(e.contents) || !e.contents.length) continue;
+    const hasMatch = e.contents.some((c) => c && c.qty > 0 && (!wantedItems || wantedItems.has(c.item)));
+    if (!hasMatch) continue;
+    const obj = world.getObject(e.id);
+    if (!obj || obj.props?.buildingId !== bldgId || !obj.tags?.includes(TAGS.LOOTABLE) || obj.props?.locked === true) continue;
+    if (Array.isArray(obj.props?.contents) && !obj.props.contents.some((c) => c && c.qty > 0 && (!wantedItems || wantedItems.has(c.item)))) continue;
+    const ip = getTargetIp(world, e.id, ['search']);
+    if (!ip || !isReachable(world, curTile, ip)) continue;
+    const dist = Math.hypot((Number(e.x) || 0) - body.x, (Number(e.z) || 0) - body.z);
+    if (!best || dist < best.dist) best = { id: e.id, ip, dist };
+  }
+  return best;
+}
+
 function seedPlaceInMemory(body, resolved, nowSec = 0) {
   if (!body?.memory || !resolved || resolved.kind === 'place') return;
   if (body.memory.knows(resolved.id)) return;
@@ -158,11 +178,12 @@ export function buildAiPlaceStep({
   if (!resolved) return null;
   const skipped = (id) => Boolean(!id || isAvoided(state, id, nowSec) || (typeof isBlk === 'function' && isBlk(id)));
   if (skipped(resolved.id)) return null;
+  const effIgnoreGuarded = Boolean(ignoreGuarded || state?.projects?.planSource === 'ai');
 
   if (projectId === 'waterStock') {
     if (resolved.kind === 'water_source') {
       const ip = getTargetIp(world, resolved.id, ['use', 'access']);
-      if (!ip || (!ignoreGuarded && isGuardedByZombie(body, world, ip, nowSec, config).guarded) || !isReachable(world, curTile, ip)) return null;
+      if (!ip || (!effIgnoreGuarded && isGuardedByZombie(body, world, ip, nowSec, config).guarded) || !isReachable(world, curTile, ip)) return null;
       seedPlaceInMemory(body, resolved, nowSec);
       const hasEmpty = body.hasItem('empty_bottle', 1);
       return {
@@ -176,19 +197,41 @@ export function buildAiPlaceStep({
       const ws = (world.objectsWith?.(TAGS.WATER_SOURCE) || []).find((o) =>
         o && !skipped(o.id) && o.tx >= b.tx && o.tx < b.tx + b.w && o.tz >= b.tz && o.tz < b.tz + b.d
       );
-      if (ws) return buildAiPlaceStep({ body, world, curTile, state, config, isBlk, indoorsBldgId, projectId, placeId: ws.id, ignoreGuarded });
+      if (ws) return buildAiPlaceStep({ body, world, curTile, state, config, isBlk, indoorsBldgId, projectId, placeId: ws.id, ignoreGuarded: effIgnoreGuarded });
       return null;
     }
     if (resolved.kind === 'building') {
-      if (isBuildingSwept(body, state, resolved.id)) return null;
       seedPlaceInMemory(body, resolved, nowSec);
+      // L3.20.47: waterStock:<building> with a working sink is usable even if containers were swept
+      const bldgSink = (world.objectsWith?.(TAGS.WATER_SOURCE) || []).find((o) =>
+        o && o.props?.buildingId === resolved.id && !skipped(o.id) && o.props?.locked !== true && o.props?.state !== 'broken'
+      );
+      if (bldgSink) {
+        const sinkIp = getTargetIp(world, bldgSink.id, ['use', 'access']);
+        if (sinkIp && (effIgnoreGuarded || !isGuardedByZombie(body, world, sinkIp, nowSec, config).guarded) && isReachable(world, curTile, sinkIp)) {
+          if (body.memory && !body.memory.knows(bldgSink.id)) {
+            body.memory.seed({ id: bldgSink.id, kind: 'water_source', x: Number(bldgSink.pose?.x ?? 0), z: Number(bldgSink.pose?.z ?? 0), buildingId: resolved.id, state: 'intact', seenAt: nowSec, localKnowledge: true });
+          }
+          const hasEmpty = body.hasItem('empty_bottle', 1);
+          return {
+            tier: 5, name: 'drinkWater', score: 45, need: 'stock', needVal: body.countItem('water_bottle'),
+            targetId: bldgSink.id, buildingId: resolved.id, ip: sinkIp,
+            plan: hasEmpty ? 'fill_stock' : 'drink_source', projectId: 'waterStock', aiPickedPlace: resolved.id,
+          };
+        }
+      }
+      if (isBuildingSwept(body, state, resolved.id)) {
+        const leftover = findLeftoverContainerInBuilding(body, world, curTile, resolved.id, skipped, new Set(['water_bottle', 'empty_bottle']));
+        if (leftover) return { tier: 5, name: 'drinkWater', score: 45, need: 'stock', needVal: body.countItem('water_bottle'), targetId: leftover.id, buildingId: resolved.id, ip: leftover.ip, plan: 'search_drink', projectId: 'waterStock', aiPickedPlace: resolved.id };
+        return null;
+      }
       if (indoorsBldgId === resolved.id) {
         const cont = findNextBuildingContainer(body, world, curTile, resolved.id, isBlk, state, config, { getTargetIp, isReachable });
         if (cont) return { tier: 5, name: 'drinkWater', score: 45, need: 'stock', needVal: body.countItem('water_bottle'), targetId: cont.id, buildingId: resolved.id, ip: cont.ip, plan: 'look_around', projectId: 'waterStock', aiPickedPlace: resolved.id };
         if (getBuildingSearchStats(body, world, resolved.id, state).allSearched) markBuildingSwept(body, state, resolved.id, nowSec, world);
         return null;
       }
-      const ent = findBestBuildingDoorIp(body, world, curTile, resolved.obj, state, config, { ignoreGuarded });
+      const ent = findBestBuildingDoorIp(body, world, curTile, resolved.obj, state, config, { ignoreGuarded: effIgnoreGuarded });
       if (!ent) return null;
       return { tier: 5, name: 'drinkWater', score: 45, need: 'stock', needVal: body.countItem('water_bottle'), targetId: resolved.id, buildingId: resolved.id, ip: ent.ip, plan: 'food_enter', projectId: 'waterStock', aiPickedPlace: resolved.id };
     }
@@ -197,15 +240,20 @@ export function buildAiPlaceStep({
 
   if (projectId === 'foodStock') {
     if (body.countItem('food') >= 5) return null;
-    if (resolved.kind !== 'building' || isBuildingSwept(body, state, resolved.id)) return null;
+    if (resolved.kind !== 'building') return null;
     seedPlaceInMemory(body, resolved, nowSec);
+    if (isBuildingSwept(body, state, resolved.id)) {
+      const leftover = findLeftoverContainerInBuilding(body, world, curTile, resolved.id, skipped, new Set(['food']));
+      if (leftover) return { tier: 5, name: 'eatFood', score: 47, need: 'stock', needVal: body.countItem('food'), targetId: leftover.id, buildingId: resolved.id, ip: leftover.ip, plan: 'search_eat', projectId: 'foodStock', aiPickedPlace: resolved.id };
+      return null;
+    }
     if (indoorsBldgId === resolved.id) {
       const cont = findNextBuildingContainer(body, world, curTile, resolved.id, isBlk, state, config, { getTargetIp, isReachable });
       if (cont) return { tier: 5, name: 'eatFood', score: 47, need: 'stock', needVal: body.countItem('food'), targetId: cont.id, buildingId: resolved.id, ip: cont.ip, plan: 'look_around', projectId: 'foodStock', aiPickedPlace: resolved.id };
       if (getBuildingSearchStats(body, world, resolved.id, state).allSearched) markBuildingSwept(body, state, resolved.id, nowSec, world);
       return null;
     }
-    const ent = findBestBuildingDoorIp(body, world, curTile, resolved.obj, state, config, { ignoreGuarded });
+    const ent = findBestBuildingDoorIp(body, world, curTile, resolved.obj, state, config, { ignoreGuarded: effIgnoreGuarded });
     if (!ent) return null;
     return { tier: 5, name: 'eatFood', score: 47, need: 'stock', needVal: body.countItem('food'), targetId: resolved.id, buildingId: resolved.id, ip: ent.ip, plan: 'food_enter', projectId: 'foodStock', aiPickedPlace: resolved.id };
   }
@@ -214,15 +262,20 @@ export function buildAiPlaceStep({
     const isRaid = projectId === 'raid_police' || projectId === 'raid_army';
     if (resolved.kind === 'vehicle') {
       const mem = body.memory?.get?.(resolved.id);
-      if (mem?.searched || mem?.state === 'empty') return null;
+      const hasLeftover = Boolean(mem?.searched && Array.isArray(mem.contents) && mem.contents.some((c) => c && c.qty > 0));
+      if ((mem?.searched && !hasLeftover) || mem?.state === 'empty') return null;
       const ip = getTargetIp(world, resolved.id, ['search']);
       if (!ip || !isReachable(world, curTile, ip)) return null;
       seedPlaceInMemory(body, resolved, nowSec);
       return { tier: 5, name: isRaid ? 'gearUp' : 'upgradeGear', score: 52, need: isRaid ? 'raid' : 'upgrade', needVal: 0, targetId: resolved.id, ip, plan: 'gear_search', projectId, aiPickedPlace: resolved.id };
     }
     if (resolved.kind === 'building') {
-      if (isBuildingSwept(body, state, resolved.id)) return null;
       seedPlaceInMemory(body, resolved, nowSec);
+      if (isBuildingSwept(body, state, resolved.id)) {
+        const leftover = findLeftoverContainerInBuilding(body, world, curTile, resolved.id, skipped, null);
+        if (leftover) return { tier: 5, name: isRaid ? 'gearUp' : 'upgradeGear', score: 54, need: isRaid ? 'raid' : 'upgrade', needVal: 0, targetId: leftover.id, buildingId: resolved.id, ip: leftover.ip, plan: 'gear_search', projectId, aiPickedPlace: resolved.id };
+        return null;
+      }
       if (indoorsBldgId === resolved.id) {
         const cont = findNextBuildingContainer(body, world, curTile, resolved.id, isBlk, state, config, { getTargetIp, isReachable });
         if (cont) return { tier: 5, name: isRaid ? 'gearUp' : 'upgradeGear', score: 54, need: isRaid ? 'raid' : 'upgrade', needVal: 0, targetId: cont.id, buildingId: resolved.id, ip: cont.ip, plan: 'gear_search', projectId, aiPickedPlace: resolved.id };
@@ -284,11 +337,11 @@ export function recordAbandonAvoid(state, body, world, nextPlanIds, config = nul
   const pObj = world.getObject?.(prevPlace);
   if (pObj?.tags?.includes(TAGS.HOME_BASE)) return null;
 
-  const [nextBase, nextExplicitPlace] = splitPlanPlace(nextPlanIds[0]);
   const stillTargetingSamePlace = nextPlanIds.some((entry) => {
     const [b, pl] = splitPlanPlace(entry);
     if (pl && pl === prevPlace) return true;
-    return !pl && b === prevBase && nextBase === prevBase && !nextExplicitPlace;
+    if (!pl && prevBase && b === prevBase) return true;
+    return false;
   });
   if (stillTargetingSamePlace) return null;
 

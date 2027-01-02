@@ -293,14 +293,17 @@ export function executeArrivalStep(state, body, world, botLog, config, cfg, help
   }
   if (g.plan === 'search_heal') { const sRes = searchContainer(body, world, g.targetId); if (botLog) botLog.record(world.getTime(), body.id, 'searchContainer', g.targetId, sRes);
     if (!sRes.ok) { recordFailure(body, world, g.targetId, sRes.reason, cfg, config, sRes.reason === 'container_locked', g.tier); clearGoal(body); return; }
+    const isAi = Boolean(g.aiNamedBuilding || state.projects?.planSource === 'ai' || state.aiCommitment);
+    const hasMk = isAi && Array.isArray(sRes.items) && sRes.items.some((it) => it.item === 'medkit' && it.qty > 0);
     const hasB = Array.isArray(sRes.items) && sRes.items.some((it) => it.item === 'bandage' && it.qty > 0);
-    if (hasB && makeRoomFor(body, world, 'bandage', config, { containerContents: sRes.items }, botLog)) {
-      const pRes = pickUp(body, world, 'bandage', g.targetId); if (botLog) botLog.record(world.getTime(), body.id, 'pickUp', g.targetId, pRes);
+    const healItem = hasMk ? 'medkit' : (hasB ? 'bandage' : null);
+    if (healItem && makeRoomFor(body, world, healItem, config, { containerContents: sRes.items }, botLog)) {
+      const pRes = pickUp(body, world, healItem, g.targetId); if (botLog) botLog.record(world.getTime(), body.id, 'pickUp', g.targetId, pRes);
       if (pRes.ok) {
         if (recordSuccess) recordSuccess(g.targetId);
         const left = (world.getObject(g.targetId)?.props?.contents || []).map((c) => ({ item: c.item, qty: c.qty }));
         if (body.memory) body.memory.update(g.targetId, { searched: true, contents: left, state: left.length ? (left.some((c) => c.item === 'food') ? 'has_loot' : 'nofood') : 'empty' }, state.gameTimeSec);
-        state.step = 'post_action'; state.nextVerb = 'useBandage'; return;
+        state.step = 'post_action'; state.nextVerb = healItem === 'medkit' ? 'useMedkit' : 'useBandage'; return;
       }
     }
     avoid(state, g.targetId, 'failed', state.gameTimeSec, avoidOpts); clearGoal(body); return;
@@ -381,11 +384,12 @@ export function executeFightStep(state, body, world, dt, ctx, cfg, helpers) {
     const unseenSec = zMem && Number.isFinite(zMem.seenAt) ? (state.gameTimeSec - zMem.seenAt) : Infinity;
     if (unseenSec >= (state.goal?.need === 'cap_fight' && distToZ <= dCfg.exitM ? dCfg.chaseWaitSec : dCfg.clockSec)) { state.rethinkTimer = 0; clearGoal(body); return; }
   }
-  const keepShooting = Boolean(state.goal?.fromAiCommitment) || (hasGunWithAmmo(body, config) && distToZ <= cfg.ladder.gunCloseKeepFightM);
+  const isAiMode = state?.projects?.planSource === 'ai';
+  const keepShooting = Boolean(state.goal?.fromAiCommitment) || (!isAiMode && hasGunWithAmmo(body, config) && distToZ <= cfg.ladder.gunCloseKeepFightM);
   const effFleeHp = resolveEffectiveFleeHp(state, cfg, config);
-  if (body.hp <= effFleeHp && !keepShooting) { if (state?.projects?.planSource === 'ai') state.disengagingFromCombat = true; state.rethinkTimer = 0; clearGoal(body, { keepDanger: true }); return; }
+  if (body.hp <= effFleeHp && !keepShooting) { if (isAiMode) state.disengagingFromCombat = true; state.rethinkTimer = 0; clearGoal(body, { keepDanger: true }); return; }
   equipBest(body, config, { botLog, world }); body.facePoint(liveZ.x, liveZ.z);
-  const useGrenade = Boolean((state.goal?.forceGrenade && body.hasItem?.('grenade', 1) && distToZ >= 3.0) || shouldThrowGrenade(body, liveZ, zombies, config));
+  const useGrenade = Boolean((state.goal?.forceGrenade && body.hasItem?.('grenade', 1) && distToZ >= 3.0) || (!isAiMode && !state.aiCommitment && shouldThrowGrenade(body, liveZ, zombies, config)));
   const res = useGrenade ? throwGrenade(body, world, liveZ, config, { zombies, perc: perc || world, rng, botLog }) : attack(body, world, liveZ, config, { zombies, perc: perc || world, rng, botLog });
   if (res.ok) { body.clearPath(); if (res.killed) { if (body.memory) body.memory.update(targetId, null); clearGoal(body); } else equipBest(body, config, { botLog, world }); return; }
   if (res.reason === 'target_dead') { if (body.memory) body.memory.update(targetId, null); clearGoal(body); return; }

@@ -13,6 +13,8 @@ import {
 import { findEscapeOtherExit } from './escapeExit.js';
 import { findSameBuildingSupply } from './needCommit.js';
 import { isAvoided } from './avoidList.js';
+import { PLACE_PICK_PROJECTS, isArmyPlaceName } from './aiPlaceTarget.js';
+import { releaseNeedSpot } from './goalCommit.js';
 
 export const TACTICAL_ACTIONS = Object.freeze([
   'sprint_building', 'escape_exit', 'flee_away', 'stay_hidden',
@@ -22,6 +24,24 @@ export const TACTICAL_ACTIONS = Object.freeze([
 const TACTICAL_ACTION_SET = new Set(TACTICAL_ACTIONS);
 const THREAT_ONLY_TRIGGERS = new Set(['close_pack_contact', 'shelter_cap_reached', 'critical_need_hiding', 'cornered_or_breached']);
 const CHASE_STATES = new Set(['CHASE', 'ATTACK', 'BREAK_BARRICADE', 'ENTER_OPENING']);
+const SWITCH_PROJECT_IDS = Object.freeze(['localWeapon', 'collectWood', 'secureHome', 'weapon', 'foodStock', 'waterStock', 'gardenUpkeep', 'gearUpgrade', 'raid_police', 'raid_army', 'explore', 'go_helipad']);
+const SWITCH_PROJECT_BY_LOWER = new Map(SWITCH_PROJECT_IDS.map((id) => [id.toLowerCase(), id]));
+function validateSwitchProjectTarget(rawTarget, day = 2) {
+  if (typeof rawTarget !== 'string' || !rawTarget.trim()) return null;
+  const id = rawTarget.trim();
+  const pm = id.match(/^([a-z_]+):([a-z0-9_]+)$/i);
+  if (pm) {
+    const normBase = SWITCH_PROJECT_BY_LOWER.get(pm[1].toLowerCase()) || null;
+    const subPlace = pm[2];
+    if (!normBase || normBase === 'go_helipad') return null;
+    if (day === 1 && (normBase === 'raid_army' || isArmyPlaceName(subPlace))) return null;
+    return PLACE_PICK_PROJECTS.has(normBase) ? `${normBase}:${subPlace}` : normBase;
+  }
+  const normBase = SWITCH_PROJECT_BY_LOWER.get(id.toLowerCase()) || null;
+  if (!normBase) return null;
+  if (day === 1 && normBase === 'raid_army') return null;
+  return normBase;
+}
 
 export function computeExpectedPassiveDrain(body, elapsedGameSec, config = null) {
   const sec = Math.max(0, Number(elapsedGameSec) || 0);
@@ -266,13 +286,30 @@ export function applyAiCommitment(state, body, decision, nowSec, config = null, 
   const indoorsRec = world ? findIndoorsBuilding(body, world, body.getTile(world)) : null;
   const t = world?.getTime?.();
   const stamp = t ? `D${t.day} ${String(t.hour).padStart(2, '0')}:${String(t.minute).padStart(2, '0')}` : '';
-  if (decision.action === 'switch_project' && decision.target) {
+  if (decision.action === 'switch_project') {
+    const curDay = Math.max(1, Math.floor(Number(t?.day ?? 2)));
+    const canonTarget = validateSwitchProjectTarget(decision.target, curDay);
+    if (!canonTarget) {
+      recordAiFailure(state, stamp, `switch_project(${decision.target || 'empty'}) invalid`);
+      recordAiDecision(state, stamp, `switch_project(${decision.target || 'empty'}) -> invalid`);
+      state.aiCommitment = null; state.aiPendingTactical = null; state.rethinkTimer = 0;
+      return false;
+    }
     state.projects ||= { dailyPlan: [], planSource: 'ai', planVersion: 0, stepCursor: 0, skippedToday: {} };
-    const rest = (Array.isArray(state.projects.dailyPlan) ? state.projects.dailyPlan : []).filter((p) => p !== decision.target);
-    state.projects.dailyPlan = [decision.target, ...rest].slice(0, 4);
-    state.projects.planSource = 'ai'; state.projects.stepCursor = 0; state.projects.planVersion = (Number(state.projects.planVersion) || 0) + 1;
+    const rest = (Array.isArray(state.projects.dailyPlan) ? state.projects.dailyPlan : []).filter((p) => p !== canonTarget);
+    state.projects.dailyPlan = [canonTarget, ...rest].slice(0, 4);
+    state.projects.planSource = 'ai'; state.projects.everAiPlan = true;
+    if (Number.isFinite(t?.day)) state.projects.aiSetDay = Math.floor(t.day);
+    state.projects.stepCursor = 0; state.projects.planVersion = (Number(state.projects.planVersion) || 0) + 1;
     state.resumableStep = null; state.aiCommitment = null; state.aiPendingTactical = null; state.rethinkTimer = 0;
-    recordAiDecision(state, stamp, `switch_project(${decision.target}) -> applied`);
+    if (state.needCommit) state.needCommit.active = null;
+    releaseNeedSpot(state);
+    if (state.sweep) state.sweep = null;
+    if (state.goal && state.step !== 'chat_hold') {
+      state.goal = null; state.step = 'idle'; state.nextVerb = null;
+      if (body) { body.running = false; body.clearPath?.(); body.currentAction = null; }
+    }
+    recordAiDecision(state, stamp, `switch_project(${canonTarget}) -> applied`);
     return true;
   }
   state.aiCommitment = {
@@ -391,8 +428,20 @@ export function findAiNamedNeedSource(body, world, curTile, targetId, state = nu
 
   const bldgId = tObj.kind === 'building' ? tObj.id : (tObj.props?.buildingId || null);
   if (!bldgId) return null;
-  const wantWaterFirst = body.thirst <= body.hunger;
-  const order = wantWaterFirst ? (body.hunger <= 30 ? ['water', 'food'] : ['water']) : (body.thirst <= 30 ? ['food', 'water'] : ['food']);
+  const isMedPlace = /(?:pharmacy|hospital|clinic)/i.test(bldgId);
+  const wantAbx = Boolean(body.infected && !body.hasItem('antibiotics', 1));
+  const wantHeal = Boolean(Number(body.hp ?? 100) < Number(body.maxHp ?? 100) && !body.hasItem('medkit', 1) && !body.hasItem('bandage', 1));
+  const wantMed = wantAbx || (wantHeal && (isMedPlace || Number(body.hp ?? 100) <= 45));
+  const order = [];
+  if (wantMed && (isMedPlace || (body.thirst > 10 && body.hunger > 10))) order.push('medicine');
+  if (body.thirst <= body.hunger) {
+    order.push('water');
+    if (body.hunger <= 30) order.push('food');
+  } else {
+    order.push('food');
+    if (body.thirst <= 30) order.push('water');
+  }
+  if (wantMed && !order.includes('medicine')) order.push('medicine');
   const indoorsBldgId = findIndoorsBuilding(body, world, curTile)?.obj?.id || null;
   const memById = new Map(body.memory.recall(null, body).map((e) => [e.id, e]));
   const inBldgObjs = (world.objectsWith?.(TAGS.LOOTABLE) || []).concat(world.objectsWith?.(TAGS.WATER_SOURCE) || []).filter((o) => o && (o.props?.buildingId === bldgId || o.id === rawId));
@@ -400,6 +449,7 @@ export function findAiNamedNeedSource(body, world, curTile, targetId, state = nu
   for (const kind of order) {
     if (kind === 'food' && body.hasItem('food', 1)) continue;
     if (kind === 'water' && body.hasItem('water_bottle', 1)) continue;
+    if (kind === 'medicine' && !wantAbx && !wantHeal) continue;
     let best = null;
     for (const e of mem) {
       const o = world.getObject(e.id);
@@ -409,7 +459,15 @@ export function findAiNamedNeedSource(body, world, curTile, targetId, state = nu
       if (!inBldg) continue;
       if (e.state === 'empty' || e.state === 'broken' || e.state === 'locked' || o.props?.locked === true || o.props?.state === 'broken') continue;
       let plan = null;
-      if (kind === 'food') {
+      let medKind = null;
+      if (kind === 'medicine') {
+        if (!o.tags?.includes(TAGS.LOOTABLE)) continue;
+        const hasAbxMem = !e.searched || (Array.isArray(e.contents) && e.contents.some((x) => x.item === 'antibiotics' && x.qty > 0));
+        const hasHealMem = !e.searched || (Array.isArray(e.contents) && e.contents.some((x) => (x.item === 'medkit' || x.item === 'bandage') && x.qty > 0));
+        if (wantAbx && hasAbxMem) { plan = 'search_antibiotics'; medKind = 'abx'; }
+        else if (wantHeal && hasHealMem) { plan = 'search_heal'; medKind = 'heal'; }
+        else continue;
+      } else if (kind === 'food') {
         if (!o.tags?.includes(TAGS.LOOTABLE) || e.state === 'nofood') continue;
         if (e.searched && Array.isArray(e.contents) && !e.contents.some((x) => x.item === 'food' && x.qty > 0)) continue;
         plan = 'search_eat';
@@ -425,17 +483,21 @@ export function findAiNamedNeedSource(body, world, curTile, targetId, state = nu
       const ip = plan === 'fill_drink' || plan === 'drink_source' ? getTargetIp(world, o.id, ['use', 'access']) : getTargetIp(world, o.id, ['search']);
       if (!ip || !isReachable(world, curTile, ip)) continue;
       const dist = Math.hypot((Number(o.pose?.x) || 0) - body.x, (Number(o.pose?.z) || 0) - body.z);
-      if (!best || dist < best.dist) best = { id: o.id, ip, dist, plan, obj: o };
+      if (!best || dist < best.dist) best = { id: o.id, ip, dist, plan, obj: o, medKind };
     }
     if (best) {
       if (!body.memory.knows(best.id)) {
         body.memory.seed({ id: best.id, kind: best.obj.kind || 'container', x: Number(best.obj.pose?.x ?? 0), z: Number(best.obj.pose?.z ?? 0), buildingId: bldgId, state: 'intact', seenAt: nowSec });
       }
+      if (kind === 'medicine') {
+        const isAbx = best.medKind === 'abx';
+        return { tier: 2, name: isAbx ? 'cureInfection' : 'heal', score: isAbx ? 98 : 96, need: isAbx ? 'infection' : 'hp', needVal: Math.round(isAbx ? (body.infectionProgress || 0) : body.hp), targetId: best.id, buildingId: bldgId, ip: best.ip, plan: best.plan, aiNamedBuilding: bldgId };
+      }
       const water = kind === 'water';
       return { tier: 2, name: water ? 'drinkWater' : 'eatFood', score: water ? 96 : 95, need: water ? 'thirst' : 'hunger', needVal: Math.round(water ? body.thirst : body.hunger), targetId: best.id, buildingId: bldgId, ip: best.ip, plan: best.plan, aiNamedBuilding: bldgId };
     }
   }
-  // L3.20.46: Unsearched building whose containers aren't remembered/reachable from outside yet -> go to its door/entry
+  // L3.20.46 / L3.20.47: Unsearched building whose containers aren't remembered/reachable from outside yet -> go to its door/entry
   const bldgObj = world.getObject(bldgId);
   const bMem = memById.get(bldgId);
   const swept = Boolean(bMem?.swept || bMem?.state === 'swept' || state?.sweptBuildings?.[bldgId]);
@@ -445,6 +507,14 @@ export function findAiNamedNeedSource(body, world, curTile, targetId, state = nu
     if (ent) {
       if (!body.memory.knows(bldgId)) {
         body.memory.seed({ id: bldgId, kind: 'building', x: Number(bldgObj.pose?.x ?? 0), z: Number(bldgObj.pose?.z ?? 0), state: 'unvisited', seenAt: 0, swept: false, localKnowledge: true });
+      }
+      if (order[0] === 'medicine') {
+        return {
+          tier: 2, name: wantAbx ? 'cureInfection' : 'heal', score: wantAbx ? 98 : 96,
+          need: wantAbx ? 'infection' : 'hp', needVal: Math.round(wantAbx ? (body.infectionProgress || 0) : body.hp),
+          targetId: bldgId, buildingId: bldgId, doorId: ent.doorId, ip: ent.ip,
+          plan: 'antibiotics_enter', aiNamedBuilding: bldgId,
+        };
       }
       const water = order[0] === 'water';
       return {
@@ -528,6 +598,15 @@ export function buildGoalFromAiCommitment(ctx, callbacks = {}) {
   if (c.action === 'go_outside_need' && typeof callbacks.pickTier2Critical === 'function') {
     const named = findAiNamedNeedSource(body, world, curTile, c.targetId, state, isBlacklisted, config); // L3.20.18: go to the building the AI named
     if (named) return { ...base, ...named };
+    if (c.targetId) {
+      const t = world?.getTime?.();
+      const stamp = t ? `D${t.day} ${String(t.hour).padStart(2, '0')}:${String(t.minute).padStart(2, '0')}` : '';
+      recordAiFailure(state, stamp, `go_outside_need(${c.targetId}) unavailable`);
+      recordAiDecision(state, stamp, `go_outside_need(${c.targetId}) -> fallback`);
+      state.aiCommitment = null;
+      const g = callbacks.pickTier2Critical({ ...ctx, indoorsClosed: false });
+      return g ? { ...g } : null;
+    }
     const g = callbacks.pickTier2Critical({ ...ctx, indoorsClosed: false });
     return g ? { ...base, ...g } : null;
   }

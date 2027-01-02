@@ -131,8 +131,12 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
           const brain = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(bid) : null;
           if (brain && typeof brain.setAiProjectPlan === 'function') {
             const cur = brain.getProjectsState?.();
-            const nextPlan = [projId, ...(cur?.dailyPlan || []).filter((id) => id !== projId)].slice(0, 4);
-            brain.setAiProjectPlan(nextPlan, day, `meeting: ${proposal.kind}`);
+            const isAiBot = Boolean(cur?.planSource === 'ai' || cur?.everAiPlan || ctx.aiController?.isBotAiActive?.(bid));
+            const usedAiForBot = bid === proposer.id ? Boolean(ctx.proposerUsedAi) : Boolean(votes.find((v) => v.botId === bid)?.usedAi);
+            if (!isAiBot || usedAiForBot) {
+              const nextPlan = [projId, ...(cur?.dailyPlan || []).filter((id) => id !== projId)].slice(0, 4);
+              brain.setAiProjectPlan(nextPlan, day, `meeting: ${proposal.kind}`, { stance: cur?.riskStance, world, body: byId.get(bid) || null, config, botLog: botManager?.botLog || null });
+            }
           }
           if (promises && bid !== proposer.id) {
             promises.addPromise({ fromId: bid, toId: proposer.id, projectId: projId, placeId: proposal.target, text: `${proposal.kind} (${proposal.target})`, nowSec: gameTimeSec, day });
@@ -192,6 +196,7 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
       const liveSec = Math.max(gameTimeSec, Number(ctx.botManager?.getElapsedGameSec?.() ?? gameTimeSec));
       if (liveSec > gameTimeSec + 1) { conv.endAtSec = liveSec + cfg.chatTurnGameSec * (attendees.length + 1); if (chatLock?.extendGroup) chatLock.extendGroup(conv.participants, conv.endAtSec, liveSec); }
       conv.proposal = propRes.proposal;
+      conv.proposerUsedAi = Boolean(propRes.usedAi);
       if (talk) talk.addChatLine({ timeInfo, gameTimeSec, speaker: proposer.id, listener: 'meeting', kind: 'meeting', text: propRes.say, meta: `${propRes.proposal.kind}:${propRes.proposal.target}` });
       if (typeof onBubble === 'function') onBubble({ botId: proposer.id, text: propRes.say, kind: 'meeting', durationSec: cfg.bubbleRealSec });
 
@@ -201,7 +206,7 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
       const stepVoter = () => {
         if (talk && talk.getActiveConversation() !== conv) return;
         if (idx >= voters.length) {
-          conv.result = { proposal: propRes.proposal, attendees: attendees.map((b) => b.id), votes, tally: applyMeetingResult(proposer, propRes.proposal, attendees, votes, { ...runCtx, gameTimeSec }) };
+          conv.result = { proposal: propRes.proposal, attendees: attendees.map((b) => b.id), votes, tally: applyMeetingResult(proposer, propRes.proposal, attendees, votes, { ...runCtx, gameTimeSec, proposerUsedAi: conv.proposerUsedAi }) };
           if (talk) talk.setActiveConversation(null);
           if (chatLock) chatLock.releaseGroup(attendees.map((b) => b.id), 'end', { bots: alive, botManager: ctx.botManager, botLog: ctx.botManager?.botLog, world, zombies, gameTimeSec });
           return;
@@ -211,7 +216,7 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
         callMeetingRole({ bot: voter, proposer, role: 'vote', eventKind, eventFact: fact || eventKind, proposal: propRes.proposal, attendees, ctx: runCtx }).then((vRes) => {
           conv.pendingAiCount = Math.max(0, (Number(conv.pendingAiCount) || 1) - 1);
           if (talk && talk.getActiveConversation() !== conv) return;
-          votes.push({ botId: voter.id, vote: vRes.vote, say: vRes.say }); conv.votes = votes; conv.remainingVoterIds = voters.slice(idx).map((b) => b.id); conv.turnsDone += 1; conv.turnsLeft = Math.max(0, voters.length - idx);
+          votes.push({ botId: voter.id, vote: vRes.vote, say: vRes.say, usedAi: Boolean(vRes.usedAi) }); conv.votes = votes; conv.remainingVoterIds = voters.slice(idx).map((b) => b.id); conv.turnsDone += 1; conv.turnsLeft = Math.max(0, voters.length - idx);
           if (talk) talk.addChatLine({ timeInfo, gameTimeSec: gameTimeSec + idx * cfg.chatTurnGameSec, speaker: voter.id, listener: 'meeting', kind: 'vote', text: vRes.say, meta: `vote:${vRes.vote}` });
           if (typeof onBubble === 'function') onBubble({ botId: voter.id, text: vRes.say, kind: 'vote', durationSec: cfg.bubbleRealSec });
           stepVoter();
@@ -345,8 +350,10 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
         const planTag = (resObj.plan && resObj.plan.length) ? resObj.plan.join('>') : (curPlan[0] || 'plan');
         if (talk) talk.addChatLine({ timeInfo: liveTime, gameTimeSec: liveSec, speaker: speaker.id, listener: 'meeting', kind: 'meeting', text: say, meta: `start_plan:${planTag}` });
         if (typeof onBubble === 'function') onBubble({ botId: speaker.id, text: say, kind: 'meeting', durationSec: cfg.bubbleRealSec });
-        if (resObj.usedAi && Array.isArray(resObj.plan) && resObj.plan.length && ps?.everAiPlan && typeof brain?.setAiProjectPlan === 'function') {
-          brain.setAiProjectPlan(resObj.plan, 1, ps?.aiNote || say);
+        const livePs = brain?.getProjectsState?.() || ps;
+        const hasDay1DawnPlan = Boolean(livePs && livePs.planSource === 'ai' && livePs.aiSetDay === 1 && Array.isArray(livePs.dailyPlan) && livePs.dailyPlan.length > 0);
+        if (resObj.usedAi && Array.isArray(resObj.plan) && resObj.plan.length && !hasDay1DawnPlan && typeof brain?.setAiProjectPlan === 'function') {
+          brain.setAiProjectPlan(resObj.plan, 1, livePs?.aiNote || say, { stance: resObj.stance || livePs?.riskStance, world, body: speaker, config, botLog: botManager?.botLog || null });
         }
       }
       conv.turnsDone += 1;
@@ -554,7 +561,7 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
     const stepVoter = () => {
       if (talk && talk.getActiveConversation() !== conv) return;
       if (idx >= remVoters.length) {
-        conv.result = { proposal: rec.proposal, attendees: attendees.map((b) => b.id), votes, tally: applyMeetingResult(proposer, rec.proposal, attendees, votes, { ...runCtx, gameTimeSec }) };
+        conv.result = { proposal: rec.proposal, attendees: attendees.map((b) => b.id), votes, tally: applyMeetingResult(proposer, rec.proposal, attendees, votes, { ...runCtx, gameTimeSec, proposerUsedAi: Boolean(rec.proposerUsedAi) }) };
         if (talk) talk.setActiveConversation(null);
         if (chatLock) chatLock.releaseGroup(attendees.map((b) => b.id), 'end', { bots: alive, botManager: ctx.botManager, botLog: ctx.botManager?.botLog, world, zombies, gameTimeSec });
         return;
@@ -562,7 +569,7 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
       const voter = remVoters[idx++];
       callMeetingRole({ bot: voter, proposer, role: 'vote', eventKind: conv.eventKind, eventFact: conv.eventFact, proposal: rec.proposal, attendees, ctx: runCtx }).then((vRes) => {
         if (talk && talk.getActiveConversation() !== conv) return;
-        votes.push({ botId: voter.id, vote: vRes.vote, say: vRes.say }); conv.votes = votes; conv.remainingVoterIds = remVoters.slice(idx).map((b) => b.id); conv.turnsLeft = Math.max(0, remVoters.length - idx);
+        votes.push({ botId: voter.id, vote: vRes.vote, say: vRes.say, usedAi: Boolean(vRes.usedAi) }); conv.votes = votes; conv.remainingVoterIds = remVoters.slice(idx).map((b) => b.id); conv.turnsLeft = Math.max(0, remVoters.length - idx);
         if (talk) talk.addChatLine({ timeInfo, gameTimeSec, speaker: voter.id, listener: 'meeting', kind: 'vote', text: vRes.say, meta: `vote:${vRes.vote}` });
         if (typeof onBubble === 'function') onBubble({ botId: voter.id, text: vRes.say, kind: 'vote', durationSec: cfg.bubbleRealSec });
         stepVoter();

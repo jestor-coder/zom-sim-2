@@ -9,6 +9,7 @@ import { findEscapeOtherExit } from './escapeExit.js';
 import { findNextBuildingContainer } from './lookAround.js';
 import { isAvoided, isGuardedByZombie } from './avoidList.js';
 import { pickForBot, getTargetIp, isReachable, findTreeTarget, breakOutGoal } from './targetFinders.js';
+import { resolveEffectiveFleeHp } from './aiPlaceTarget.js';
 
 export const FALLBACK_PLAN = Object.freeze([
   'localWeapon',
@@ -93,7 +94,8 @@ export function pickShelterCapResolution(ctx, planVer, { getBuildingDoors, isRea
   if (!camping.length) return null;
   camping.sort((a, b) => a.dist - b.dist);
   const z0 = camping[0];
-  if (ctx.usefulWeapon && camping.length === 1 && body.hp > cfg.fleeHp) {
+  const effFleeHp = resolveEffectiveFleeHp(state, cfg, ctx.config);
+  if (ctx.usefulWeapon && camping.length === 1 && body.hp > effFleeHp) {
     const hasLos = typeof world.hasLineOfSight === 'function' ? world.hasLineOfSight({ x: body.x, z: body.z }, { x: z0.x, z: z0.z }) : true;
     const p = world.findPath(curTile, world.worldToTile(z0.x, z0.z), { adjacent: true });
     if ((ctx.gunArmed && hasLos) || (p && p.length > 0)) {

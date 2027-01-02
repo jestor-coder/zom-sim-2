@@ -3,11 +3,7 @@
 // Zero extra API cost (piggybacks on existing dawn/event JSON replies). Zero Three/DOM/window.
 
 import { APPROVED_ITEM_SET } from '../world/worldIndex.js';
-import { WEAPON_ITEM_IDS, ARMOUR_ITEM_IDS, hasUsableWeapon, getWeaponsTable } from '../bots/equip.js';
 import { drop } from '../bots/botActions.js';
-
-const WEAPON_SET = new Set(WEAPON_ITEM_IDS);
-const ARMOUR_SET = new Set(ARMOUR_ITEM_IDS);
 
 export function buildBagLine(body, config = null) {
   if (!body || typeof body.getInventory !== 'function') return '';
@@ -40,39 +36,39 @@ export function sanitizeAiDropList(rawDrop, maxDrops = 6) {
   return out;
 }
 
-function isProtectedDropItem(body, itemId, config) {
-  if (!body || !itemId) return true;
-  if (itemId === 'backpack') return true;
-  if (body.heldItem && itemId === body.heldItem && body.countItem(itemId) <= 1) return true;
-  if (WEAPON_SET.has(itemId) && hasUsableWeapon(body, config)) {
-    const tbl = getWeaponsTable(config);
-    const usableCount = WEAPON_ITEM_IDS.reduce((n, wid) => {
-      if (!body.hasItem(wid, 1)) return n;
-      const spec = tbl[wid];
-      return (!spec?.ammo || body.hasItem(spec.ammo, 1)) ? n + body.countItem(wid) : n;
-    }, 0);
-    if (usableCount <= 1 && (!tbl[itemId]?.ammo || body.hasItem(tbl[itemId].ammo, 1))) return true;
-  }
-  if (ARMOUR_SET.has(itemId) && body.countItem(itemId) <= 1) return true;
-  if (itemId === 'empty_bottle' && body.countItem('empty_bottle') <= 1) return true;
-  if (itemId === 'water_bottle' && Number(body.thirst ?? 100) < 60 && body.countItem('water_bottle') <= 1) return true;
-  if (itemId === 'food' && Number(body.hunger ?? 100) < 40 && body.countItem('food') <= 1) return true;
-  if (itemId === 'antibiotics' && (body.infected || body.countItem('antibiotics') <= 1)) return true;
-  return false;
+// L3.20.47: AI may drop anything it asks for except backpack and the weapon currently in hand.
+function getProtectedDropReason(body, itemId) {
+  if (!body || !itemId) return 'invalid';
+  if (itemId === 'backpack') return 'backpack';
+  if (body.heldItem && itemId === body.heldItem && body.countItem(itemId) <= 1) return 'held_weapon';
+  return null;
 }
 
 export function applySafeAiDrops(body, world, dropIds, botLog = null, config = null) {
   const dropped = [];
   const skipped = [];
-  if (!body || !world || !Array.isArray(dropIds) || !dropIds.length) return { dropped, skipped };
+  const failureFacts = [];
+  if (!body || !world || !Array.isArray(dropIds) || !dropIds.length) return { dropped, skipped, failureFacts };
   for (const rawId of dropIds) {
     const itemId = String(rawId || '').trim();
-    if (!itemId || !APPROVED_ITEM_SET.has(itemId) || !body.hasItem(itemId, 1)) { skipped.push({ item: itemId, reason: 'missing' }); continue; }
-    if (isProtectedDropItem(body, itemId, config)) { skipped.push({ item: itemId, reason: 'protected' }); continue; }
+    if (!itemId || !APPROVED_ITEM_SET.has(itemId) || !body.hasItem(itemId, 1)) {
+      skipped.push({ item: itemId, reason: 'missing' });
+      failureFacts.push(`drop ${itemId || 'item'} refused (missing)`);
+      continue;
+    }
+    const protReason = getProtectedDropReason(body, itemId);
+    if (protReason) {
+      skipped.push({ item: itemId, reason: 'protected', detail: protReason });
+      failureFacts.push(`drop ${itemId} refused (${protReason})`);
+      continue;
+    }
     const res = drop(body, world, itemId, null);
     if (botLog) botLog.record(world.getTime?.(), body.id, 'drop', itemId, { ...res, reason: res.ok ? 'ai_drop' : res.reason });
     if (res.ok) dropped.push(itemId);
-    else skipped.push({ item: itemId, reason: res.reason });
+    else {
+      skipped.push({ item: itemId, reason: res.reason || 'failed' });
+      failureFacts.push(`drop ${itemId} refused (${res.reason || 'failed'})`);
+    }
   }
-  return { dropped, skipped };
+  return { dropped, skipped, failureFacts };
 }
