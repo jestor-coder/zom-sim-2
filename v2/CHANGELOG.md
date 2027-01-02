@@ -1,5 +1,10 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.48 — Bigger army base garrison
+- **`data/settings.json`, `src/core/config.js`:** `zombies.armyBaseCount` 5 → 10, so the army base is a tougher raid than the police station (4).
+- **`src/zombies/zombieManager.js`:** army garrison uses its own forked RNG (`army_garrison`) so its size doesn't shift police garrison spots or the rest of the zombie dice.
+- **`src/debug/worldCheckL3AiDecides.js`:** WC-L3-187 expects 14 garrison zombies (10 army + 4 police).
+
 ## v2.L3.20.47 — Stop Backup Code Silently Overriding the AI
 - **Thirsty building sweep fixed (`src/bots/lookAround.js`):** in AI mode, `isSweepCancelled` exempts water sweeps (`drinkWater` via `food_enter`) at `thirst <= criticalAt` so bots actually search on arrival, and `finishNeedSweepSpot` no longer permanently marks an unsearched building empty (`rememberEmptyNeedSpot`) when interrupted before searching.
 - **No `isGuardedByZombie` veto on AI place picks & raids (`src/bots/aiPlaceTarget.js`, `src/bots/projects.js`, `src/endgame/raidProjects.js`, `src/bots/weaponChoice.js`):** `foodStock:<place>`, `waterStock:<place>`, `weapon`/`localWeapon`/`get_weapon:<place>`, and bare `raid_police` / `raid_army` pass `ignoreGuarded: true` in AI mode; AI-off stays unchanged.

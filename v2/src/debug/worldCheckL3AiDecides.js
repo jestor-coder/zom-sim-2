@@ -842,7 +842,7 @@ export function checkL3ArmyGarrisonPool(options = {}) {
   const zAll = zombies.spawn(sList);
   const garr = zAll.filter((z) => z.isGarrison);
   const roam = zAll.filter((z) => !z.isGarrison);
-  const countOk = garr.length === 9 && roam.length === 6; // L3.20.30b: 5 army + 4 police
+  const countOk = garr.length === 14 && roam.length === 6; // L3.20.48: 10 army + 4 police
 
   // Kill all roaming zombies, keep all 5 garrison alive -> night 3 wave MUST still spawn 3
   for (const z of roam) { z.hp = 0; z.dead = true; z.state = 'DEAD'; }
@@ -859,7 +859,7 @@ export function checkL3ArmyGarrisonPool(options = {}) {
   zombies.loadSnapshot(snap);
   const snapGarr = zombies.getZombies().filter((z) => z.isGarrison).length;
 
-  const pass = countOk && roamAfter === 3 && garrAfter === 9 && snapGarr === 9 && legacyZ.isGarrison === false;
+  const pass = countOk && roamAfter === 3 && garrAfter === 14 && snapGarr === 14 && legacyZ.isGarrison === false;
   return { pass, details: `garr=${garr.length} roam=${roam.length} afterWave=${roamAfter} garrAlive=${garrAfter} snap=${snapGarr} legacyFalse=${!legacyZ.isGarrison}` };
 }
 
