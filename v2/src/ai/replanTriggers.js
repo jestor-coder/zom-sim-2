@@ -277,6 +277,20 @@ export function pollReplanTriggers({
       }
     }
 
+    // L3.20.39: hp_low — one AI rethink when HP first drops to 40 or below (owner ask). Facts only.
+    // Skips cooldown and daily cap; re-arms only after HP climbs back above 60.
+    if (botAiOn) {
+      const hpNow = Math.round(Number(body.hp ?? 100)), hpMax = Math.round(Number(body.maxHp ?? 100));
+      if (hpNow > 60) bs.hpLowFired = false;
+      else if (hpNow <= 40 && !bs.hpLowFired && !bs.pendingBigEvent && !bs.inFlight) {
+        bs.hpLowFired = true;
+        const fact = `hp ${hpNow}/${hpMax}`;
+        notifyBigEvent('hp_low', body.id, fact);
+        if (bLog) bLog.record(tNow, body.id, 'replan', `trigger=hp_low reason=${fact}`, { ok: true, reason: 'hp_low' });
+        continue;
+      }
+    }
+
     const fc = computeForecast(body, world, brainState, config);
     const trig = checkReplanTriggers(body, world, brainState, fc, {
       gameTimeSec: curGameSec, config, clock, tracker: bs.replanTracker,

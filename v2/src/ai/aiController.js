@@ -284,13 +284,13 @@ export function createAiController({
       if (!trigger) { const ch = peekChoiceMoment(bs, body, brain, world, brainState, tNow, curDay); if (ch) { trigger = ch.id; choiceFact = ch.fact; } } // L3.20.14
       if (!trigger) continue;
       const isReservedDawn = (trigger === 'dawn_plan' && bs.lastDawnPlanDay !== curDay) || trigger === 'helipad_window';
-      if (bs.botCallsToday >= callsPerBotPerDay) {
+      if (bs.botCallsToday >= callsPerBotPerDay && trigger !== 'hp_low') { // L3.20.39: hp_low is a one-time ask, exempt from cap
         if (bs.pendingBigEvent === trigger) { bs.pendingBigEvent = null; bs.pendingBigFact = ''; bs.pendingBigMeta = null; }
         const sk = `daycap|${curDay}|${trigger}`; if (sk !== bs.lastSkipKey) { bs.lastSkipKey = sk; stats.addLog('SKIPPED', stamp, body.id, `daily_cap=${callsPerBotPerDay} trigger=${trigger}`, apiKey); emitChange(); }
         lastReason = 'daily_cap'; continue;
       }
       const gapMs = (trigger === 'dawn_plan' && waitingFirstPlan(body.id)) ? firstPlanRetryMinGapMs : minGapMs; // L3.20.13: faster retry while waiting for the first plan
-      if ((now - bs.lastRequestRealMs) < gapMs) {
+      if (trigger !== 'hp_low' && (now - bs.lastRequestRealMs) < gapMs) { // L3.20.39: hp_low skips min gap
         const sk = `gap|${Math.floor(bs.lastRequestRealMs)}|${trigger}`; if (sk !== bs.lastSkipKey) { bs.lastSkipKey = sk; stats.addLog('SKIPPED', stamp, body.id, `min_gap trigger=${trigger}`, apiKey); emitChange(); }
         lastReason = 'min_gap'; continue;
       }

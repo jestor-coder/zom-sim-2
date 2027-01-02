@@ -1,5 +1,9 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.39 — One AI Rethink at 40 HP
+- **`src/ai/replanTriggers.js`:** new `hp_low` trigger (AI-on bots): when HP first drops to 40 or below, the AI is asked once to rethink with the fact `hp N/100`. Skips the mid-day cooldown; re-arms only after HP climbs back above 60.
+- **`src/ai/aiController.js`:** `hp_low` is exempt from the daily call cap and the min gap between calls.
+
 ## v2.L3.20.38 — Real Model Names On Screen
 - **`src/ui/castStrip.js`:** new `modelDisplayName()` ('anthropic/claude-haiku-5.5' -> 'Claude Haiku 5.5'); bot card tag now shows the full model name instead of HAIKU/FLASH/OPENROUTER.
 - **`src/record/broadcastCanvas.js`:** recording bot monitor shows the model name under the bot name.
