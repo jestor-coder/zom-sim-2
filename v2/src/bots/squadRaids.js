@@ -186,7 +186,7 @@ export function createSquadRaidSystem({ world = null, config = null, clock = nul
     if (tier === 5) {
       if (SQUAD_PLANS.has(goal.plan) && (goal.targetId === sq.targetPlace || goal.buildingId === sq.targetPlace || goal.squadId === sq.id || goal.projectId === sq.projectId)) return false;
       if (goal.name === 'waitAiPlan' || goal.plan === 'shelter_wait') return false;
-      if (goal.projectId && goal.projectId !== sq.projectId && goal.aiPickedPlace !== sq.targetPlace) return true;
+      if (goal.projectId && goal.projectId !== sq.projectId && goal.projectId !== 'gearUpgrade' && goal.aiPickedPlace !== sq.targetPlace) return true;
     }
     return false;
   }

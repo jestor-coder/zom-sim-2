@@ -96,7 +96,7 @@ function buildFoodWhereSummary(body, world, config, brainState = null) {
   foodBldgs.sort((a, b) => a.dist - b.dist);
   const out = [];
   if (knownConts.length) out.push(`food known: ${knownConts.slice(0, 3).map((c) => `${c.place}(x${c.qty}) ${c.dist}m`).join(', ')}`);
-  if (foodBldgs.length) out.push(`food places: ${foodBldgs.slice(0, 2).map((p) => `${p.id} ${p.dist}m${p.st?.total ? ` (${p.st.searched}/${p.st.total} searched)` : ''}`).join(', ')}`);
+  if (foodBldgs.length) out.push(`food places: ${foodBldgs.slice(0, 2).map((p) => `${p.id} ${p.dist}m${p.st?.total ? `(${p.st.searched}/${p.st.total})` : ''}`).join(', ')}`);
   return out.join('; ');
 }
 
@@ -116,7 +116,7 @@ function buildWhereThingsAre(body, world, homeSec, config, brainState = null) {
   }
   wpnPlaces.sort((a, b) => a.dist - b.dist);
   if (wpnPlaces.length) {
-    parts.push(`weapons likely ${wpnPlaces.slice(0, 3).map((p) => `${p.id} ${p.dist}m${p.st?.total ? ` (${p.st.searched}/${p.st.total} searched)` : ''}`).join(', ')}`);
+    parts.push(`wpn ${wpnPlaces.slice(0, 2).map((p) => `${p.id} ${p.dist}m${p.st?.total ? `(${p.st.searched}/${p.st.total})` : ''}`).join(', ')}`);
   }
   if (homeSec?.woodNeeded > 0) {
     const trees = body.memory.recall('tree', body).filter((t) => t.state === 'intact');
@@ -136,10 +136,10 @@ function buildWhereThingsAre(body, world, homeSec, config, brainState = null) {
 
 // === FOCUS OPTION FACTS (L3.20.10): odds, distance, zombies seen near; facts only ===
 const FOCUS_FACTS = [
-  { label: 'foodStock/waterStock=nearby houses', type: 'house', odds: 'food 80% water 62% wpn 7%' },
-  { label: 'weapon=axe/tools', type: 'gear', odds: 'hardware 71% garage 57% warehouse 82%' },
-  { label: 'raid_police/raid_army=guns', type: 'guns', odds: 'police 100% (~4 zombies guard it) army_armoury 100% (~5 zombies guard army_base)', day1: { label: 'raid_police=guns', odds: 'police 100% (~4 zombies guard it)' } },
-  { label: 'gearUpgrade=better gear/ammo', type: null, odds: '' },
+  { label: 'food/water=houses', type: 'house', odds: 'f80% w62% wpn7%' },
+  { label: 'weapon=tools', type: 'gear', odds: 'hw71% gar57% wh82%' },
+  { label: 'raid_police/raid_army=guns', type: 'guns', odds: 'pol100%(~4z) army100%(~5z)', day1: { label: 'raid_police=guns', odds: 'pol100%(~4z)' } },
+  { label: 'gearUpgrade=ammo/gear', type: null, odds: '' },
 ];
 function buildFocusFactsLine(body, world, brainState, day = 2) {
   const seenZ = body.memory ? body.memory.recall('zombie', body).filter((z) => z && z.state !== 'DEAD') : [];
@@ -347,7 +347,7 @@ export function buildProjectPlanPrompt(ctxOrObs, validProjectIds = null) {
     : [];
   const lines = [
     'RULES:',
-    `Reply JSON only: {"plan":["id1","id2"],"stance":"cautious|normal|bold","drop":[],"note":"<max 15w>"}. 1-3 PICK ids (optional id:place). Budget: ${aiDecCfg.callsPerBotPerDay}/day/bot.`,
+    `JSON only: {"plan":["id1"],"stance":"cautious|normal|bold","drop":[],"note":"<15w>"}. 1-3 PICK ids (opt id:place). ${aiDecCfg.callsPerBotPerDay}/day/bot.`,
     'Waves 20:00 from night 3 (<=2 nearby). Hordes nights 7, 14, 21. Siege nights 26-29. Helicopter Day 30 06:00-08:00.',
     '',
     `SITUATION (bot=${botId}${body?.name && !/^bot\s*\d+$/i.test(body.name) ? `, name=${body.name}` : ''}, Day ${day}, ${hh}:${mm} - ${phase}, ${daysToHeli} days to helicopter)`,

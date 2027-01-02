@@ -1,6 +1,6 @@
 // === AI_PROMPT_FACTS ===
-// Pure live factual lines for dawn/rethink and tactical prompts (facts & numbers only).
-// Compact wording keeps D22 plan prompt under 1900 chars and tactical prompt under 320 words.
+// Pure compact live factual lines for dawn/rethink and tactical prompts (facts & numbers only).
+// Omits zero/empty optional clauses so every plan prompt stays under 1900 chars.
 // Zero hints, zero advice, zero banned/forbidden words. Zero Three.js, zero DOM, zero window.
 
 import { TAGS } from '../world/worldIndex.js';
@@ -10,8 +10,19 @@ import { isArmyPlaceName, resolveRiskStancesConfig, normalizeRiskStance } from '
 
 function formatAgeShort(ageSec) {
   const m = Math.max(0, Math.round(Number(ageSec || 0) / 60));
-  if (m < 120) return `${m}m`;
-  return `${Math.round(m / 60)}h`;
+  return m < 120 ? `${m}m` : `${Math.round(m / 60)}h`;
+}
+
+function formatMedsCompact(body) {
+  const b = body?.countItem?.('bandage') || 0;
+  const m = body?.countItem?.('medkit') || 0;
+  const a = body?.countItem?.('antibiotics') || 0;
+  if (!b && !m && !a) return '0';
+  const parts = [];
+  if (b) parts.push(`b${b}`);
+  if (m) parts.push(`m${m}`);
+  if (a) parts.push(`abx${a}`);
+  return parts.join(',');
 }
 
 export function computeRecentHpLoss(brainState, body, nowSec, windowSec = 1800) {
@@ -91,7 +102,7 @@ function resolveCurrentTaskAndTarget(body, world, brainState) {
 }
 
 function buildNearbyTeammatesList(body, bots, nowSec) {
-  if (!body) return 'none';
+  if (!body) return '';
   const list = Array.isArray(bots) ? bots.filter((b) => b && b.id !== body.id) : [];
   const entries = [];
   for (const o of list) {
@@ -105,10 +116,10 @@ function buildNearbyTeammatesList(body, bots, nowSec) {
     entries.push({ nm, dist });
   }
   entries.sort((a, b) => a.dist - b.dist);
-  return entries.length ? entries.slice(0, 3).map((e) => `${e.nm}(${e.dist}m)`).join(',') : 'none';
+  return entries.length ? entries.slice(0, 3).map((e) => `${e.nm}(${e.dist}m)`).join(',') : '';
 }
 
-// === BUILD_LIVE_PROMPT_FACTS (for buildProjectPlanPrompt) ===
+// === BUILD_LIVE_PROMPT_FACTS (for buildProjectPlanPrompt; compact & omits empty/zero defaults) ===
 export function buildLivePromptFacts({ body, world, clock, brainState, config, bots = [], squadFact = null } = {}) {
   if (!body || !world) return [];
   const nowSec = Math.max(Number(brainState?.gameTimeSec ?? 0), typeof world.getGameTimeSec === 'function' ? world.getGameTimeSec() : 0);
@@ -117,22 +128,34 @@ export function buildLivePromptFacts({ body, world, clock, brainState, config, b
 
   const { task, targetPlace, targetPos, distM } = resolveCurrentTaskAndTarget(body, world, brainState);
   const hpLoss = computeRecentHpLoss(brainState, body, nowSec, 1800);
-  const bCnt = body.countItem?.('bandage') || 0;
-  const mCnt = body.countItem?.('medkit') || 0;
-  const aCnt = body.countItem?.('antibiotics') || 0;
+  const medsTxt = formatMedsCompact(body);
   const darkInfo = computeDarkAndWalkHome(body, world, clock, config);
-  const darkTxt = darkInfo.isDark ? '0m(dark)' : `${darkInfo.minsToDark}m`;
+  const darkTxt = darkInfo.isDark ? 'now' : `${darkInfo.minsToDark}m`;
   const taskTxt = targetPlace ? `${task}@${targetPlace}(${distM ?? '?'}m)` : task;
-  const nowLine = `NOW: task=${taskTxt}; hp_loss_30m=${hpLoss}; meds: b=${bCnt} m=${mCnt} abx=${aCnt}; dark_in=${darkTxt}, walk_home=~${darkInfo.walkHomeMin}m`;
 
   const dCfg = resolveDangerConfig(config);
   const zHereNow = getFreshZombies(body, dCfg.exitM, nowSec, dCfg.clockSec).length;
-  const zParts = [`here_now=${zHereNow}`];
+  let zPart = `z:${zHereNow}`;
   if (targetPlace && targetPos) {
     const tz = countZombiesNearPoint(body, targetPos.x, targetPos.z, nowSec, 20);
-    const ageStr = tz.newestAgeSec !== null ? `(${formatAgeShort(tz.newestAgeSec)})` : '';
-    zParts.push(`target(${targetPlace}): z=${tz.count}${ageStr}`);
+    const ageStr = tz.newestAgeSec !== null ? `/${formatAgeShort(tz.newestAgeSec)}` : '';
+    zPart += `,tgt_z:${tz.count}${ageStr}`;
   }
+
+  const nearbyTxt = buildNearbyTeammatesList(body, bots, nowSec);
+  const sqTxt = (squadFact && squadFact !== 'none') ? String(squadFact) : '';
+
+  const nowParts = [
+    `task=${taskTxt}`,
+    ...(hpLoss > 0 ? [`hp-${hpLoss}/30m`] : []),
+    `meds:${medsTxt}`,
+    `dark:${darkTxt},home:~${darkInfo.walkHomeMin}m`,
+    zPart,
+    ...(nearbyTxt ? [`near:${nearbyTxt}`] : []),
+    ...(sqTxt ? [`squad:${sqTxt}`] : []),
+  ];
+  const out = [`NOW: ${nowParts.join('; ')}`];
+
   const otherPlaces = [];
   if (body.memory) {
     for (const b of body.memory.recall('building', body)) {
@@ -144,23 +167,18 @@ export function buildLivePromptFacts({ body, world, clock, brainState, config, b
       const zc = countZombiesNearPoint(body, Number(b.x), Number(b.z), nowSec, 20);
       otherPlaces.push({ id: b.id, d, zc });
     }
-    otherPlaces.sort((a, b) => a.d - b.d);
+    otherPlaces.sort((a, b) => ((b.zc.count > 0 ? 1 : 0) - (a.zc.count > 0 ? 1 : 0)) || (a.d - b.d));
   }
   if (otherPlaces.length) {
-    const pStr = otherPlaces.slice(0, 3).map((p) => `${p.id}(${p.d}m,z${p.zc.count}${p.zc.newestAgeSec !== null ? `/${formatAgeShort(p.zc.newestAgeSec)}` : ''})`).join(', ');
-    zParts.push(`places: ${pStr}`);
+    const pStr = otherPlaces.slice(0, 2).map((p) => `${p.id}(${p.d}m,z${p.zc.count}${p.zc.newestAgeSec !== null ? `/${formatAgeShort(p.zc.newestAgeSec)}` : ''})`).join(', ');
+    out.push(`PLACES: ${pStr}`);
   }
-  const zpLine = `ZOMBIES & PLACES: ${zParts.join('; ')}`;
-
-  const nearbyTxt = buildNearbyTeammatesList(body, bots, nowSec);
-  const sqTxt = squadFact ? String(squadFact) : 'none';
-  const nsLine = `NEARBY & SQUAD: nearby=${nearbyTxt}; squad=${sqTxt}`;
 
   const stances = resolveRiskStancesConfig(config);
   const curStance = normalizeRiskStance(brainState?.projects?.riskStance) || 'normal';
-  const stanceLine = `STANCE (now=${curStance}): cautious=fleeHp ${stances.cautious}, normal=${stances.normal}, bold=${stances.bold}.`;
+  out.push(`STANCE(${curStance}): fleeHp cautious=${stances.cautious} normal=${stances.normal} bold=${stances.bold}`);
 
-  return [nowLine, zpLine, nsLine, stanceLine];
+  return out;
 }
 
 // === BUILD_TACTICAL_LIVE_FACTS (compact 1-line addition for buildTacticalPrompt) ===
@@ -169,15 +187,19 @@ export function buildTacticalLiveFacts({ body, world, clock, brainState, config,
   const nowSec = Math.max(Number(brainState?.gameTimeSec ?? 0), typeof world.getGameTimeSec === 'function' ? world.getGameTimeSec() : 0);
   const { task, targetPlace, distM } = resolveCurrentTaskAndTarget(body, world, brainState);
   const hpLoss = computeRecentHpLoss(brainState, body, nowSec, 1800);
-  const bCnt = body.countItem?.('bandage') || 0;
-  const mCnt = body.countItem?.('medkit') || 0;
-  const aCnt = body.countItem?.('antibiotics') || 0;
+  const medsTxt = formatMedsCompact(body);
   const darkInfo = computeDarkAndWalkHome(body, world, clock, config);
-  const darkTxt = darkInfo.isDark ? '0m(dark)' : `${darkInfo.minsToDark}m`;
+  const darkTxt = darkInfo.isDark ? 'now' : `${darkInfo.minsToDark}m`;
   const taskTxt = targetPlace ? `${task}@${targetPlace}(${distM ?? '?'}m)` : task;
   const nearbyTxt = buildNearbyTeammatesList(body, bots, nowSec);
-  const sqTxt = squadFact ? String(squadFact) : 'none';
-  return [
-    `LIVE: task=${taskTxt}; hp_loss_30m=${hpLoss}; meds: b=${bCnt} m=${mCnt} abx=${aCnt}; dark_in=${darkTxt}, walk_home=~${darkInfo.walkHomeMin}m; nearby=${nearbyTxt}; squad=${sqTxt}.`,
+  const sqTxt = (squadFact && squadFact !== 'none') ? String(squadFact) : '';
+  const parts = [
+    `task=${taskTxt}`,
+    ...(hpLoss > 0 ? [`hp-${hpLoss}/30m`] : []),
+    `meds:${medsTxt}`,
+    `dark:${darkTxt},home:~${darkInfo.walkHomeMin}m`,
+    ...(nearbyTxt ? [`near:${nearbyTxt}`] : []),
+    ...(sqTxt ? [`squad:${sqTxt}`] : []),
   ];
+  return [`LIVE: ${parts.join('; ')}.`];
 }

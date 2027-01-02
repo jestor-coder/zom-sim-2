@@ -123,15 +123,14 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
         }
       }
     } else {
+      const projId = proposalToProjectId(proposal.kind);
       const isRaid = proposal.kind === 'raid' && proposal.target && !(day === 1 && isArmyPlaceName(proposal.target));
-      const projId = isRaid ? resolveSquadProjectForPlace(proposal.target, 'gearUpgrade') : proposalToProjectId(proposal.kind);
-      const planToken = isRaid ? `${projId}:${proposal.target}` : projId;
       if (projId) {
         for (const bid of yesIds) {
           const brain = typeof botManager?.getBotBrain === 'function' ? botManager.getBotBrain(bid) : null;
           if (brain && typeof brain.setAiProjectPlan === 'function') {
             const cur = brain.getProjectsState?.();
-            const nextPlan = [planToken, ...(cur?.dailyPlan || []).filter((id) => id !== planToken && id !== projId)].slice(0, 4);
+            const nextPlan = [projId, ...(cur?.dailyPlan || []).filter((id) => id !== projId)].slice(0, 4);
             brain.setAiProjectPlan(nextPlan, day, `meeting: ${proposal.kind}`);
           }
           if (promises && bid !== proposer.id) {
@@ -139,9 +138,10 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
           }
         }
         if (isRaid && yesIds.length >= 2 && squads && typeof squads.createSquad === 'function') {
-          squads.createSquad({ targetPlace: proposal.target, projectId: projId, members: yesIds, proposer, bots: attendees, world, gameTimeSec });
+          const squadProj = resolveSquadProjectForPlace(proposal.target, projId);
+          squads.createSquad({ targetPlace: proposal.target, projectId: squadProj, members: yesIds, proposer, bots: attendees, world, gameTimeSec });
         }
-        if (decisionLog) decisionLog.record({ gameTime: formatClockStamp(timeInfo), gameTimeSec, botId: proposer.id, kind: 'social_meeting', goal: 'projectPlan', targetId: planToken, source: 'ai', reason: proposal.kind, data: { yesIds, projectId: projId, kind: proposal.kind, target: proposal.target } });
+        if (decisionLog) decisionLog.record({ gameTime: formatClockStamp(timeInfo), gameTimeSec, botId: proposer.id, kind: 'social_meeting', goal: 'projectPlan', targetId: projId, source: 'ai', reason: proposal.kind, data: { yesIds, projectId: projId, kind: proposal.kind, target: proposal.target } });
       }
     }
     return { passed, yesIds, yesCount, noCount };

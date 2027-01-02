@@ -72,11 +72,15 @@ export function checkUrgentReplanTriggers(body, world, brainState, bs, nowSec, c
   if (hpNow <= 35 && !tr.hpBand35Fired) {
     tr.hpBand35Fired = true;
     tr.hpBand60Fired = true;
+    tr.hpSamples = [{ sec: nowSec, hp: hpNow }];
+    if (burstLoss >= 20) tr.lastBurstFiredSec = nowSec;
     return { id: 'hp_band_35', priority: 'urgent', reason: `hp_${hpNow}`, fact: `hp ${hpNow}/${hpMax}` };
   }
   // 2. HP crossing downward past ~60
   if (hpNow <= 60 && !tr.hpBand60Fired) {
     tr.hpBand60Fired = true;
+    tr.hpSamples = [{ sec: nowSec, hp: hpNow }];
+    if (burstLoss >= 20) tr.lastBurstFiredSec = nowSec;
     return { id: 'hp_band_60', priority: 'urgent', reason: `hp_${hpNow}`, fact: `hp ${hpNow}/${hpMax}` };
   }
   // 3. Heavy burst of damage (>=20 HP lost within 120 game s, edge-triggered with 600 s cooldown)

@@ -483,13 +483,17 @@ function pickProjectGoalInner(ctx) {
     const useEv = source === 'fallback' && isBackupEvening(world, config);
     for (let i = fromIdx; i < list.length; i += 1) {
       const [id, chosenPlace] = splitPlanPlace(list[i]); const p = ev.byId.get(id); if (!p) continue;
-      if (p.done) { logSkip(id, 'done'); continue; }
+      const isExplicitAiPlace = Boolean(chosenPlace && ps.planSource === 'ai' && PLACE_PICK_PROJECTS.has(id));
+      if (p.done && (!isExplicitAiPlace || id === 'weapon' || id === 'localWeapon')) { logSkip(id, 'done'); continue; }
       if (useEv && !isBackupProjectAllowed(id, { evening: true })) continue;
       let step = null;
-      if (chosenPlace && ps.planSource === 'ai' && PLACE_PICK_PROJECTS.has(id)) {
+      if (isExplicitAiPlace) {
         step = buildAiPlaceStep({ body, world, curTile, state, config, isBlk: isBlacklisted, indoorsBldgId: ctx.indoorsBldgId, projectId: id, placeId: chosenPlace });
       }
-      if (!step) step = p.nextStep(chosenPlace && (id === 'weapon' || id === 'localWeapon') ? { ...stepCtx, weaponPlace: chosenPlace } : stepCtx);
+      if (!step) {
+        if (p.done) { logSkip(id, 'done'); continue; }
+        step = p.nextStep(chosenPlace && (id === 'weapon' || id === 'localWeapon') ? { ...stepCtx, weaponPlace: chosenPlace } : stepCtx);
+      }
       if (!step) { logSkip(id, 'impossible'); continue; }
       if (isStepBlockedByDangerClock(step, dangerClock, stepCtx)) continue;
       ps.activeId = id; ps.stepIndex = i + 1; ps.stepTotal = list.length; ps.stepCursor = i;

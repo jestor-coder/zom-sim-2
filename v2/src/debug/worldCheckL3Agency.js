@@ -79,9 +79,8 @@ export function checkL3AiPlacePickAndLiveFacts(options = {}) {
   bs.gameTimeSec = 21 * 86400 + 6 * 3600 + 900;
   bs.hpHistory = [{ sec: 21 * 86400 + 5 * 3600 + 2700, hp: 100 }];
   const prompt = buildProjectPlanPrompt({ body: bot, world, clock, brainState: bs, config, bots: list, squadFact: 'none' }, null);
-  const factsOk = prompt.includes('NOW: task=') && prompt.includes('hp_loss_30m=15') && prompt.includes('dark_in=') &&
-    prompt.includes('walk_home=') && prompt.includes('ZOMBIES & PLACES: here_now=') &&
-    prompt.includes('NEARBY & SQUAD:') && prompt.includes('STANCE (now=');
+  const factsOk = prompt.includes('NOW: task=') && prompt.includes('hp-15/30m') && prompt.includes('meds:') &&
+    prompt.includes('dark:') && prompt.includes('home:') && prompt.includes('z:') && prompt.includes('STANCE(');
   const neutralOk = !BANNED_PROMPT_RE.test(prompt) && !FORBIDDEN_PROMPT_RE.test(prompt) && prompt.length < 1900;
 
   const pass = chkGood.ok && chkGood.stance === 'cautious' && !chkArmyD1.ok && !chkArmySubD1.ok && chkBadPlace.ok && engineUsedPlace && badPlaceFellBack && factsOk && neutralOk;

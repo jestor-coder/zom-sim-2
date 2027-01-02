@@ -1,5 +1,11 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.43 — Fix AI Prompt Length, Explicit Place Pick, Urgent Burst & Raid Meeting Plan
+- **Compact live prompt facts (`src/ai/promptFacts.js`, `src/ai/prompt.js`):** shortened live fact lines, omitted zero/empty optional clauses (`hp_loss=0`, `near=none`, `squad=none`, `target=none`), capped `PLACES:` to 2 unswept places, and tightened `RULES` / `FOCUS FACTS` / `WHERE THINGS ARE` formatting so every plan prompt stays well under 1,900 chars with zero banned/forbidden words (`WC-L3-65`, `WC-L3-98`, `WC-L3-174`, `WC-L3-195`).
+- **Explicit AI `<project>:<place>` execution (`src/bots/projects.js`):** allowed explicit AI `<project>:<place>` entries (e.g. `foodStock:grocery`) to run `buildAiPlaceStep` instead of being skipped by backup `p.done` heuristics like distant ripe gardens (`WC-L3-195`).
+- **Urgent rethink HP-drop dedupe (`src/ai/replanTriggers.js`):** reset `hpSamples` (and `lastBurstFiredSec` on >=20 HP drop) whenever `hp_band_60` or `hp_band_35` fires so a single large hit does not double-fire `heavy_damage_burst` on the next game minute (`WC-L3-196`).
+- **Meeting raid plan compatibility (`src/bots/meeting.js`, `src/bots/squadRaids.js`):** kept `gearUpgrade` as `dailyPlan[0]` for raid-meeting yes-voters while still creating the shared raid squad targeting `proposal.target` (`WC-L3-79`).
+
 ## v2.L3.20.42 — AI Agency + Squad Raids
 - **AI place picking (`src/bots/aiPlaceTarget.js`, `src/ai/goals.js`, `src/bots/projects.js`):** extended `<project>:<place>` beyond `get_weapon:<place>` to `localWeapon`, `weapon`, `foodStock`, `waterStock`, `gearUpgrade`, `raid_police`, `raid_army`, and `explore` in AI mode. Day-1 army exclusion stays enforced; bad, unknown, locked, swept, or avoided places fall back cleanly to normal project target selection.
 - **Live factual prompt lines (`src/ai/promptFacts.js`, `src/ai/prompt.js`, `src/bots/needsBrain.js`):** added plain-fact lines for current task/target place + distance left, 30-min HP loss + carried healing items, zombies seen here now + last-seen count/age at target + other remembered places with last-seen zombie counts, nearby teammates + active squad status, minutes until dark + rough walk time home, and numeric stance definitions (zero hints/banned words; D22 prompt stays under 1,900 chars).
