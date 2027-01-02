@@ -71,7 +71,13 @@ export function checkL3ThirstySweepNotCancelled(options = {}) {
     while (bot.hasItem('water_bottle', 1)) bot.removeItem('water_bottle', 1);
     placeBotAtTile(world, bot, doorTile);
     if (withZombie) {
-      bot.memory.seed({ id: `z_206_${planSource}`, kind: 'zombie', x: bot.x + 3, z: bot.z, state: 'CHASE', seenAt: 5000 });
+      // Place zombie behind a sight-blocking wall within 10m so scanRoomDirections does not erase it from memory
+      const offsets = [[6, 0], [-6, 0], [0, 6], [0, -6], [7, 4], [-7, -4], [4, -7], [-4, 7]];
+      let zx = bot.x + 6; let zz = bot.z;
+      for (const [dx, dz] of offsets) {
+        if (!world.hasLineOfSight({ x: bot.x, z: bot.z }, { x: bot.x + dx, z: bot.z + dz })) { zx = bot.x + dx; zz = bot.z + dz; break; }
+      }
+      bot.memory.seed({ id: `z_206_${planSource}`, kind: 'zombie', x: zx, z: zz, state: 'CHASE', seenAt: 5000 });
     }
     const st = {
       gameTimeSec: 5000, projects: { planSource }, avoidList: { entries: {}, failCounts: {} },
@@ -89,7 +95,7 @@ export function checkL3ThirstySweepNotCancelled(options = {}) {
   const offNoZ = runArrival(botOff, 'fallback', false);
 
   const pass = aiNoZ.startedSweep && !aiNoZ.markedEmpty && !aiWithZ.startedSweep && !aiWithZ.markedEmpty && !offNoZ.startedSweep && offNoZ.markedEmpty;
-  return { pass, details: `aiSweep=${aiNoZ.startedSweep} aiZEmpty=${aiWithZ.markedEmpty} offSweep=${offNoZ.startedSweep} offEmpty=${offNoZ.markedEmpty}` };
+  return { pass, details: `aiSweep=${aiNoZ.startedSweep} aiEmpty=${aiNoZ.markedEmpty} aiZSweep=${aiWithZ.startedSweep} aiZEmpty=${aiWithZ.markedEmpty} offSweep=${offNoZ.startedSweep} offEmpty=${offNoZ.markedEmpty}` };
 }
 
 // === WC-L3-207: AI PLACE PICKS & BARE RAIDS IGNORE ISGUARDEDBYZOMBIE (AI-OFF RESPECTS IT) ===
@@ -185,15 +191,26 @@ export function checkL3AiDoneRulesAndRevisits(options = {}) {
   const { world, bots, clock, config } = sb;
   const list = bots.spawn();
   const bot = list[0];
-  const home = (world.objectsWith?.(TAGS.HOME_BASE) || [])[0] || null;
-  const foodB = findUnlockedBldg(world, ['grocery', 'cafe']);
+  const waterSources = world.objectsWith?.(TAGS.WATER_SOURCE) || [];
+  const waterBldg = (world.objectsWith?.(TAGS.BUILDING) || []).find((b) =>
+    b && b.id && b.props?.locked !== true && waterSources.some((o) =>
+      o && o.props?.locked !== true && o.props?.state !== 'broken' && (
+        o.props?.buildingId === b.id || String(o.id || '').startsWith(`${b.id}_`) ||
+        (b.footprint && Number.isFinite(o.tx) && Number.isFinite(o.tz) &&
+          o.tx >= b.footprint.tx - 2 && o.tx < b.footprint.tx + b.footprint.w + 2 &&
+          o.tz >= b.footprint.tz - 2 && o.tz < b.footprint.tz + b.footprint.d + 2)
+      )
+    )
+  ) || null;
+  const foodB = findUnlockedBldg(world, waterBldg?.id === 'grocery' ? ['cafe', 'diner', 'house_1'] : ['grocery', 'cafe']);
   const veh = (world.objectsWith?.(TAGS.LOOTABLE) || []).find((o) => o && o.kind === 'vehicle' && o.props?.locked !== true && !/army/i.test(o.id) && !o.tags?.includes('military')) || null;
-  if (!home || !foodB) return { pass: false, details: 'missing home or foodB' };
+  if (!waterBldg || !foodB) return { pass: false, details: `missing waterBldg(${waterBldg?.id}) or foodB(${foodB?.id})` };
 
   clock.setTime({ day: 3, hour: 10, minute: 0 });
   bot.hp = 90; bot.hunger = 80; bot.thirst = 80;
   while (bot.hasItem('food', 1)) bot.removeItem('food', 1);
-  while (bot.hasItem('kevlar', 1)) bot.removeItem('kevlar', 1);
+  while (bot.hasItem('police_vest', 1)) bot.removeItem('police_vest', 1);
+  while (bot.hasItem('military_armour', 1)) bot.removeItem('military_armour', 1);
   while (bot.hasItem('grenade', 1)) bot.removeItem('grenade', 1);
   if (!bot.hasItem('rifle', 1)) bot.addItem('rifle', 1);
   if (!bot.hasItem('rifle_ammo', 20)) bot.addItem('rifle_ammo', 20);
@@ -209,9 +226,9 @@ export function checkL3AiDoneRulesAndRevisits(options = {}) {
   const foodOk = !evAi.byId.get('foodStock').done && evOff.byId.get('foodStock').done;
   const gearOk = !evAi.byId.get('gearUpgrade').done && evOff.byId.get('gearUpgrade').done;
 
-  // Swept home building with working sink still usable for waterStock:<home>
-  markBuildingSwept(bot, stAi, home.id, 200000, world);
-  const sinkStep = buildAiPlaceStep({ body: bot, world, curTile: bot.getTile(world), state: stAi, config, isBlk: () => false, projectId: 'waterStock', placeId: home.id });
+  // Swept building with working water source/filter (e.g. grocery_water_filter) still usable for waterStock:<bldg>
+  markBuildingSwept(bot, stAi, waterBldg.id, 200000, world);
+  const sinkStep = buildAiPlaceStep({ body: bot, world, curTile: bot.getTile(world), state: stAi, config, isBlk: () => false, projectId: 'waterStock', placeId: waterBldg.id });
   const sinkOk = Boolean(sinkStep && sinkStep.projectId === 'waterStock' && (sinkStep.plan === 'drink_source' || sinkStep.plan === 'fill_stock'));
 
   // Swept building with leftover food item in memory allows AI revisit
@@ -254,7 +271,7 @@ export function checkL3PartialPlanAndStaleCooldown(options = {}) {
   const planOk = rMix.ok && rMix.plan.length === 2 && rMix.plan[0] === 'secureHome' && rMix.plan[1] === 'foodStock:grocery' &&
     rMix.dropped.includes('bad_word') && !rAllBad.ok && rD1ArmyMix.ok && rD1ArmyMix.plan.length === 1 && rD1ArmyMix.plan[0] === 'secureHome' && !rD1ArmyOnly.ok;
 
-  // 2. Stale tactical reply clears 10-min cooldown so a fresh trigger fires immediately
+  // 2. Stale tactical reply & network error clear 10-min cooldown so a fresh call fires immediately
   clock.setTime({ day: 2, hour: 9, minute: 0 });
   bot.hp = 60; bot.hunger = 60; bot.thirst = 0;
   const fc = makeFakeClockAndTimers();
@@ -265,18 +282,22 @@ export function checkL3PartialPlanAndStaleCooldown(options = {}) {
     policy: () => {
       callN += 1;
       if (callN === 1) return d1;
+      if (callN === 2) return { ok: false, status: 500, json: () => ({}) };
       return '{"action":"go_outside_need","target":"","note":"retry"}';
     },
   });
   const ctrl = createAiController({ config, getSettings: rig.getSettings, fetchImpl: rig.fetchImpl, nowMs: fc.nowMs, setTimer: fc.setTimer, clearTimer: fc.clearTimer });
   ctrl.update({ bots: [bot], botManager: bots, world, clock, gameTimeSec: 100000, zombies: [] });
-  // Bot gets bitten while tactical call is in flight -> reply is stale
+  // Bot gets bitten while tactical call #1 is in flight -> reply is stale
   bot.lastBiteSeq = (bot.lastBiteSeq || 0) + 1;
   d1.resolve(makeTestMockResp('{"action":"go_outside_need","target":"","note":"stale"}'));
-  // Immediately next tick (100005, well inside 600s cooldown) -> should be able to fire a fresh call
-  const trigAfter = detectTacticalTrigger(bot, world, brain.serialize(), { nowSec: 100005, zombies: [] }, config);
+  // Immediately next tick (100005, well inside 600s cooldown) -> call #2 fires (and returns http_500)
+  const trigAfterStale = detectTacticalTrigger(bot, world, brain.serialize(), { nowSec: 100005, zombies: [] }, config);
   ctrl.update({ bots: [bot], botManager: bots, world, clock, gameTimeSec: 100005, zombies: [] });
-  const retryOk = Boolean(trigAfter && callN === 2);
+  // Immediately after network error (100010) -> call #3 fires and succeeds
+  const trigAfterErr = detectTacticalTrigger(bot, world, brain.serialize(), { nowSec: 100010, zombies: [] }, config);
+  ctrl.update({ bots: [bot], botManager: bots, world, clock, gameTimeSec: 100010, zombies: [] });
+  const retryOk = Boolean(trigAfterStale && trigAfterErr && callN === 3);
 
   const pass = planOk && retryOk;
   return { pass, details: `plan=${planOk} retryAfterStale=${retryOk}(calls=${callN})` };
@@ -478,16 +499,16 @@ export function checkL3AiDropRulesAndFailureFacts(options = {}) {
   bot.addItem('fire_axe', 1);
   bot.addItem('water_bottle', 1);
   bot.addItem('food', 1);
-  bot.addItem('kevlar', 1);
+  bot.addItem('police_vest', 1);
   bot.addItem('antibiotics', 1);
   bot.addItem('empty_bottle', 1);
   equipBest(bot, config);
   bot.thirst = 20; bot.hunger = 20; bot.infected = true;
 
-  const res = applySafeAiDrops(bot, world, ['water_bottle', 'food', 'kevlar', 'antibiotics', 'empty_bottle', 'backpack', 'fire_axe'], null, config);
+  const res = applySafeAiDrops(bot, world, ['water_bottle', 'food', 'police_vest', 'antibiotics', 'empty_bottle', 'backpack', 'fire_axe'], null, config);
   const droppedAllAllowed = res.dropped.length === 5 &&
-    !bot.hasItem('water_bottle', 1) && !bot.hasItem('food', 1) && !bot.hasItem('kevlar', 1) && !bot.hasItem('antibiotics', 1) && !bot.hasItem('empty_bottle', 1);
-  const protectedOk = bot.hasItem('backpack', 1) && bot.hasItem('fire_axe', 1) &&
+    !bot.hasItem('water_bottle', 1) && !bot.hasItem('food', 1) && !bot.hasItem('police_vest', 1) && !bot.hasItem('antibiotics', 1) && !bot.hasItem('empty_bottle', 1);
+  const protectedOk = bot.hasItem('backpack', 1) && bot.hasItem('fire_axe', 1) && res.failureFacts.length === 2 &&
     res.failureFacts.some((f) => f.includes('backpack')) && res.failureFacts.some((f) => f.includes('fire_axe'));
 
   const pass = droppedAllAllowed && protectedOk;

@@ -202,10 +202,15 @@ export function buildAiPlaceStep({
     }
     if (resolved.kind === 'building') {
       seedPlaceInMemory(body, resolved, nowSec);
-      // L3.20.47: waterStock:<building> with a working sink is usable even if containers were swept
-      const bldgSink = (world.objectsWith?.(TAGS.WATER_SOURCE) || []).find((o) =>
-        o && o.props?.buildingId === resolved.id && !skipped(o.id) && o.props?.locked !== true && o.props?.state !== 'broken'
-      );
+      // L3.20.47: waterStock:<building> with a working sink or attached filter (e.g. grocery_water_filter) is usable even if containers were swept
+      const bFp = resolved.obj?.footprint || null;
+      const bPrefix = `${resolved.id}_`;
+      const bldgSink = (world.objectsWith?.(TAGS.WATER_SOURCE) || []).find((o) => {
+        if (!o || skipped(o.id) || o.props?.locked === true || o.props?.state === 'broken') return false;
+        if (o.props?.buildingId === resolved.id || String(o.id || '').startsWith(bPrefix)) return true;
+        return Boolean(bFp && Number.isFinite(o.tx) && Number.isFinite(o.tz) &&
+          o.tx >= bFp.tx - 2 && o.tx < bFp.tx + bFp.w + 2 && o.tz >= bFp.tz - 2 && o.tz < bFp.tz + bFp.d + 2);
+      });
       if (bldgSink) {
         const sinkIp = getTargetIp(world, bldgSink.id, ['use', 'access']);
         if (sinkIp && (effIgnoreGuarded || !isGuardedByZombie(body, world, sinkIp, nowSec, config).guarded) && isReachable(world, curTile, sinkIp)) {

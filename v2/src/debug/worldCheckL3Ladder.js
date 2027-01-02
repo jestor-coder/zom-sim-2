@@ -34,12 +34,12 @@ export function checkL3LadderT5NeverBeatsHigher(options = {}) {
   const outW = world.tileToWorldCenter(door.props.outsideTile.tx, door.props.outsideTile.tz);
   const inW = world.tileToWorldCenter(door.props.insideTile.tx, door.props.insideTile.tz);
 
-  const runCase = (setupFn) => {
+  const runCase = (setupFn, useAi = true) => {
     const b = createBotBody({ id: 'b_t5', x: outW.x, z: outW.z, hp: 100, hunger: 90, thirst: 90, energy: 90, fear: 0, config });
     b.memory.seed({ id: home.id, kind: 'building', x: home.pose.x, z: home.pose.z, state: 'swept', swept: true, seenAt: 0 });
     b.memory.seed({ id: door.id, kind: 'door', x: door.pose.x, z: door.pose.z, state: 'open', seenAt: 0 });
     const br = createNeedsBrain(0);
-    br.setAiProjectPlan(['explore'], 2);
+    if (useAi) br.setAiProjectPlan(['explore'], 2);
     setupFn(b, br);
     br.tick(b, world, 0.05, { rng, botLog: bots.botLog, config, gameTimeSec: 18, gameSec: 18 });
     return br.getGoal();
@@ -48,16 +48,18 @@ export function checkL3LadderT5NeverBeatsHigher(options = {}) {
   clock.setTime({ day: 2, hour: 12, minute: 0 });
   const g1 = runCase((b) => { b.memory.seed({ id: 'z_43', kind: 'zombie', x: b.x + 6, z: b.z, state: 'CHASE', seenAt: 15 }); });
   const g2 = runCase((b) => { b.thirst = 5; b.addItem('empty_bottle', 1); });
-  const g3Rest = runCase((b) => { b.x = inW.x; b.z = inW.z; b.energy = 20; });
+  const g3Ai20 = runCase((b) => { b.x = inW.x; b.z = inW.z; b.energy = 20; }, true);
+  const g3Ai0 = runCase((b) => { b.x = inW.x; b.z = inW.z; b.energy = 0; }, true);
+  const g3Off20 = runCase((b) => { b.x = inW.x; b.z = inW.z; b.energy = 20; }, false);
   clock.setTime({ day: 2, hour: 19, minute: 0 });
   const g3Night = runCase(() => {});
 
-  const pass = g1?.tier === 1 && g2?.tier === 2 && g3Rest?.tier === 3 && g3Night?.tier === 3;
+  const pass = g1?.tier === 1 && g2?.tier === 2 && g3Ai20?.tier === 5 && g3Ai0?.tier === 3 && g3Off20?.tier === 3 && g3Night?.tier === 3;
   return {
     pass,
     details: pass
-      ? `T5(explore) beat by T1(${g1.name}), T2(${g2.name}), T3-rest(${g3Rest.name}), T3-night(${g3Night.name})`
-      : `t1=${g1?.tier}/${g1?.name} t2=${g2?.tier}/${g2?.name} t3r=${g3Rest?.tier} t3n=${g3Night?.tier}`,
+      ? `T5(explore) beat by T1(${g1.name}), T2(${g2.name}), T3-rest(ai@0=${g3Ai0.name}, off@20=${g3Off20.name}; ai@20=T5), T3-night(${g3Night.name})`
+      : `t1=${g1?.tier}/${g1?.name} t2=${g2?.tier}/${g2?.name} ai20=${g3Ai20?.tier} ai0=${g3Ai0?.tier} off20=${g3Off20?.tier} t3n=${g3Night?.tier}`,
   };
 }
 
@@ -290,5 +292,3 @@ export function runL3LadderChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-49', 'L3: HP 20+bandage->T2 heal, HP 55+bandage->T4 heal, no bandage->no trap', () => checkL3LadderHealthBandage(options)));
   results.push(runCheck('WC-L3-50', 'L3: 3d headless engine/fact integrity (seed 1337): 0 NaN/stuck/fake-bites/stale-T1/bad-swept', () => checkL3LadderThreeDaySwitches(options)));
 }
-
-

@@ -212,8 +212,8 @@ export function checkL3AiDropGuards(options = {}) {
   const v = validateProjectPlanReply(JSON.stringify({ plan: ['raid_army'], drop: ['wood', 'pistol', 'water_bottle', 'backpack'], note: 'pack light' }), 4, ['raid_army']);
   const r = applySafeAiDrops(b, world, sanitizeAiDropList(v.drop), null, config);
   const bag = buildBagLine(b, config);
-  const ok = v.ok && r.dropped.includes('wood') && b.hasItem('pistol', 1) && b.hasItem('water_bottle', 1) && b.hasItem('backpack', 1) && bag.startsWith('BAG (');
-  return { pass: ok, details: ok ? `dropped=[${r.dropped.join(',')}] protected weapon/water/backpack; ${bag}` : `ok=${v.ok} drop=${JSON.stringify(r)}` };
+  const ok = v.ok && r.dropped.includes('wood') && r.dropped.includes('water_bottle') && !b.hasItem('water_bottle', 1) && b.hasItem('pistol', 1) && b.hasItem('backpack', 1) && r.failureFacts?.length === 2 && bag.startsWith('BAG (');
+  return { pass: ok, details: ok ? `dropped=[${r.dropped.join(',')}] protected held_weapon/backpack (facts=${r.failureFacts.length}); ${bag}` : `ok=${v.ok} drop=${JSON.stringify(r)}` };
 }
 
 export function checkL3ThirstGuardAndArmouryBreach(options = {}) {
@@ -386,7 +386,7 @@ export function runL3FinaleChecks(results, runCheck, options) {
   results.push(runCheck('WC-L3-133', 'L3: softer balanced roof palette stays clearly darker than walls across all buildings', () => checkL3SoftRoofPalette(options)));
   results.push(runCheck('WC-L3-134', 'L3: Army Armoury guarantees 4 rifles, 4 grenades, >=40 rifle_ammo & 30-round ammo stack cap', () => checkL3ArmyLoadoutAndAmmoCap(options)));
   results.push(runCheck('WC-L3-135', 'L3: story radio broadcasts (D1 shortage, D19-22 army base, D29-30 exact countdowns)', () => checkL3RadioSchedule(options)));
-  results.push(runCheck('WC-L3-136', 'L3: AI inventory drop JSON validated & safe guards protect weapon/water/backpack', () => checkL3AiDropGuards(options)));
+  results.push(runCheck('WC-L3-136', 'L3: AI inventory drop JSON validated & guards protect held weapon/backpack', () => checkL3AiDropGuards(options)));
   results.push(runCheck('WC-L3-137', 'L3: critical thirst ignores distant chases & raid_army enters unlocked army_armoury', () => checkL3ThirstGuardAndArmouryBreach(options)));
   results.push(runCheck('WC-L3-138', 'L3: bite-damage infection threshold (40 dmg / 5 bites), antibiotics cure & 18h turning', () => checkL3InfectionAndTurning(options)));
   results.push(runCheck('WC-L3-139', 'L3: infected survivor seeks medical antibiotics, asks teammates & shows ☣️ HUD bar', () => checkL3InfectedSeekAndAsk(options)));

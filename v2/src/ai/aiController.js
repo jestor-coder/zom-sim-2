@@ -174,6 +174,10 @@ export function createAiController({
       if (!res || !res.ok) {
         const reason = redact(res?.reason || 'network_error', apiKey);
         if (targetBrain && typeof targetBrain.clearTriggerCooldown === 'function') targetBrain.clearTriggerCooldown(trig.triggerKind);
+        if (reason !== 'rate_limited') {
+          bs.lastTacticalRealMs = -Infinity;
+          lastProviderSendMs.delete(String(bSet.provider || 'groq'));
+        }
         stats.recordPromptReply(promptRec, `ERROR: ${reason}`, apiKey); applyErrorState(bs, reason, res, replyStamp, body.id, apiKey);
         finishFb(reason); return;
       }
@@ -185,6 +189,7 @@ export function createAiController({
       if (isTacticalReplyStale(body, curBs, reqMeta, replyGameSec, liveZNow.length ? liveZNow : zombies, config, world)) {
         if (targetBrain && typeof targetBrain.clearTriggerCooldown === 'function') targetBrain.clearTriggerCooldown(trig.triggerKind);
         bs.lastTacticalRealMs = -Infinity;
+        lastProviderSendMs.delete(String(bSet.provider || 'groq'));
         finishFb('stale_reply', chk.action); return;
       }
       const safeNote = redact(chk.note || '', apiKey);

@@ -222,8 +222,8 @@ function findAiSupportGearTarget(body, world, curTile, isBlk, state, config, ind
     const ammo = tbl[gId]?.ammo;
     if (ammo && body.hasItem(gId, 1) && body.countItem(ammo) < 15) wanted.add(ammo);
   }
-  if (!body.hasItem('kevlar', 1) && !body.hasItem('helmet', 1)) { wanted.add('kevlar'); wanted.add('helmet'); wanted.add('military_armour'); }
-  if (!body.hasItem('medkit', 1) && !body.hasItem('bandage', 1)) { wanted.add('medkit'); wanted.add('bandage'); }
+  if (!body.hasItem('police_vest', 1) && !body.hasItem('military_armour', 1)) { wanted.add('police_vest'); wanted.add('military_armour'); }
+  if (!body.hasItem('bandage', 1) && !body.hasItem('antibiotics', 1)) { wanted.add('bandage'); wanted.add('antibiotics'); }
   if (!body.hasItem('grenade', 1)) wanted.add('grenade');
   if (!wanted.size) return null;
   const nowSec = Number(state?.gameTimeSec ?? 0);
@@ -357,7 +357,7 @@ export function evaluateProjects(body, world, state, config = null, opts = {}) {
   const secDone = homeSec.homeChosen && homeSec.safeRoomBarricaded && homeSec.fenceTargetMet && !hasUpgMat && !(aiFullHome && homeSec.upgradeLeft > 0) && !(forAiMenu && fenceUpgLeft > 0);
   const secWoodShort = !secDone && !hasUpgMat && homeSec.homeChosen && woodNeed > 0 && woodCarried < Math.min(woodNeed, fCfg.woodPerSegment);
   const emptyCarriedGun = forAiMenu && hasEmptyCarriedGun(body, config);
-  const aiNeedsSupportGear = forAiMenu && (emptyCarriedGun || hasLowCarriedGunAmmo(body, config) || (!body.hasItem('kevlar', 1) && !body.hasItem('helmet', 1)) || (!body.hasItem('medkit', 1) && !body.hasItem('bandage', 1)) || !body.hasItem('grenade', 1));
+  const aiNeedsSupportGear = forAiMenu && (emptyCarriedGun || hasLowCarriedGunAmmo(body, config) || (!body.hasItem('police_vest', 1) && !body.hasItem('military_armour', 1)) || (!body.hasItem('bandage', 1) && !body.hasItem('antibiotics', 1)) || !body.hasItem('grenade', 1));
   const list = [
     {
       id: 'localWeapon', progress: () => weaponProg, done: armed, impossible: false, // L3.20.10: no houses-swept gate on localWeapon
