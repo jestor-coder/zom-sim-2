@@ -1,5 +1,8 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.44 — Short AI-off opening meeting
+- **`src/bots/meeting.js`:** when a Day-1 opening meeting line comes from the template (AI off or a failed call), the next turn waits 6 game min instead of the 30-min AI turn time, so an AI-off meeting ends in about half an hour instead of holding bots 2h+ (fixes heavy WC-L2-17 stuck=2.1h). AI lines keep the long turn time.
+
 ## v2.L3.20.43 — Fix AI Prompt Length, Explicit Place Pick, Urgent Burst & Raid Meeting Plan
 - **Compact live prompt facts (`src/ai/promptFacts.js`, `src/ai/prompt.js`):** shortened live fact lines, omitted zero/empty optional clauses (`hp_loss=0`, `near=none`, `squad=none`, `target=none`), capped `PLACES:` to 2 unswept places, and tightened `RULES` / `FOCUS FACTS` / `WHERE THINGS ARE` formatting so every plan prompt stays well under 1,900 chars with zero banned/forbidden words (`WC-L3-65`, `WC-L3-98`, `WC-L3-174`, `WC-L3-195`).
 - **Explicit AI `<project>:<place>` execution (`src/bots/projects.js`):** allowed explicit AI `<project>:<place>` entries (e.g. `foodStock:grocery`) to run `buildAiPlaceStep` instead of being skipped by backup `p.done` heuristics like distant ripe gardens (`WC-L3-195`).

@@ -17,6 +17,7 @@ import {
   buildStartMeetingPrompt, validateStartMeetingTurn, templateStartMeetingLine,
 } from '../ai/chatAi.js';
 
+const START_MEETING_FALLBACK_TURN_SEC = 360; // L3.20.44: AI-off / failed-call opening meeting turn gap (pre-20.33 value)
 const MEETING_SYS_PROMPT = 'You are a survivor at a quick meeting speaking in ultra-short punchy lines (fewest words possible). Reply with a single JSON object only.';
 
 function proposalToProjectId(kind) {
@@ -350,9 +351,10 @@ export function createMeetingSystem({ config = null, talk = null, memoryBook = n
       }
       conv.turnsDone += 1;
       conv.turnsLeft = Math.max(0, conv.speakerIds.length - conv.turnsDone);
-      conv.nextTurnAtSec = liveSec + conv.turnGapSec;
+      const gapSec = resObj?.usedAi ? conv.turnGapSec : Math.min(conv.turnGapSec, START_MEETING_FALLBACK_TURN_SEC); // L3.20.44: template lines don't need the long AI turn time
+      conv.nextTurnAtSec = liveSec + gapSec;
       if (conv.turnsLeft === 0) {
-        conv.endAtSec = Math.min(conv.hardEndAtSec, liveSec + conv.turnGapSec);
+        conv.endAtSec = Math.min(conv.hardEndAtSec, liveSec + gapSec);
       }
     };
 
