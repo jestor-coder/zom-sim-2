@@ -452,7 +452,8 @@ export function executeMovingStep(state, body, world, dt, stepGameSec, botLog, c
     const vc = resolveValuesConfig(config); state.stepWalkSec = (Number(state.stepWalkSec) || 0) + stepGameSec;
     if (state.stepWalkSec >= vc.upgradeTargetMaxGameSec) { avoid(state, state.goal.targetId, 'timeout', state.gameTimeSec, { config, botLog, botId: body.id, world }); clearGoal(body); return; }
   }
-  body.running = state.goal?.name === 'flee' || state.goal?.plan === 'go_helipad' || state.goal?.projectId === 'raid_army' || state.goal?.projectId === 'raid_police';
+  const aiThirstRun = Boolean((state.projects?.planSource === 'ai' || state.aiCommitment) && Number(state.goal?.tier) === 2 && state.goal?.name === 'drinkWater' && Number(body.thirst ?? 100) <= 0);
+  body.running = state.goal?.name === 'flee' || state.goal?.plan === 'go_helipad' || state.goal?.projectId === 'raid_army' || state.goal?.projectId === 'raid_police' || aiThirstRun;
   const prevX = body.x, prevZ = body.z;
   const st = body.stepMovement(world, dt, { botLog });
   if (!st.arrived && !st.blocked && state.goal?.doorId && (state.goal.plan === 'enter_shelter' || state.goal.plan === 'close_shelter_door')) {

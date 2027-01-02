@@ -8,7 +8,8 @@
 import { TAGS } from '../world/worldIndex.js';
 import { eat, drink, pickUp } from './botActions.js';
 import { resolveDangerConfig, getFreshZombies } from './dangerModel.js';
-import { isAvoided } from './avoidList.js';
+import { avoid, isAvoided } from './avoidList.js';
+import { releaseNeedSpot } from './goalCommit.js';
 import { getTargetIp, isReachable } from './targetFinders.js';
 import { makeRoomFor, consumeFromContainer } from './needsSteps.js';
 import { notifyHighlightPickup } from '../record/highlights.js';
@@ -197,7 +198,7 @@ export function updateNeedCommit(state, body, world, curTile, ctx = {}, config =
   if (!ncCfg.enabled || !state || !body) {
     return {
       active: false, suppressDanger: weaponTripSuppress, needSuppress: false, weaponTripSuppress,
-      broke: false, breakReason: null, unblocked: false, realThreat,
+      broke: false, breakReason: null, timedOut: false, unblocked: false, realThreat,
     };
   }
   state.needCommit ||= createNeedCommitState();
@@ -238,16 +239,33 @@ export function updateNeedCommit(state, body, world, curTile, ctx = {}, config =
       nc.active = null;
       logNeedCommit(botLog, world, body.id, 'done', `done:${act.need}`);
     } else if (realThreat.hit) {
+      const needName = act.need === 'thirst' ? 'drinkWater' : (act.need === 'hunger' ? 'eatFood' : null);
+      if (needName && (state.projects?.planSource === 'ai' || state.aiCommitment)) releaseNeedSpot(state, needName);
       nc.active = null;
       nc.blocked[act.need] = { brokenAtSec: nowSec, lastRealThreatSec: nowSec };
       logNeedCommit(botLog, world, body.id, `break:${realThreat.reason}`, realThreat.reason);
       return {
         active: false, suppressDanger: false, needSuppress: false, weaponTripSuppress: false,
-        broke: true, breakReason: realThreat.reason, unblocked: false, realThreat,
+        broke: true, breakReason: realThreat.reason, timedOut: false, unblocked: false, realThreat,
       };
     } else if ((nowSec - lastProg) >= ncCfg.maxCommitGameSec || (nowSec - act.startedAtSec) >= hardMaxSec) {
+      const timedOutTarget = act.targetId || state.goal?.targetId || null;
+      const timedOutNeed = act.need === 'thirst' ? 'drinkWater' : (act.need === 'hunger' ? 'eatFood' : null);
       nc.active = null;
       logNeedCommit(botLog, world, body.id, 'timeout', 'timeout');
+      if (state.projects?.planSource === 'ai' || state.aiCommitment) {
+        if (timedOutNeed) releaseNeedSpot(state, timedOutNeed);
+        if (timedOutTarget) avoid(state, timedOutTarget, 'timeout', nowSec, { config, botLog, botId: body.id, world });
+        state.goal = null;
+        state.step = 'idle';
+        state.nextVerb = null;
+        state.rethinkTimer = 0;
+        if (body) { body.running = false; body.clearPath?.(); body.currentAction = null; }
+        return {
+          active: false, suppressDanger: Boolean(weaponTripSuppress), needSuppress: false, weaponTripSuppress,
+          broke: false, breakReason: null, timedOut: true, unblocked, realThreat,
+        };
+      }
     } else if (!state.goal || state.step === 'idle' || (state.goal.tier !== 2 && state.step !== 'post_action') ||
         (state.step === 'moving' && (!body.path.length || (state.goal.ip && !isReachable(world, curTile, state.goal.ip))))) {
       const wasInf = act.need === 'infection';
@@ -264,6 +282,7 @@ export function updateNeedCommit(state, body, world, curTile, ctx = {}, config =
     weaponTripSuppress,
     broke: false,
     breakReason: null,
+    timedOut: false,
     unblocked,
     realThreat,
   };

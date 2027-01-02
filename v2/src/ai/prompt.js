@@ -23,7 +23,7 @@ import { resolveAiDecisionConfig, collectNearbyZombies, filterRecentEvents } fro
 import { findIndoorsBuilding, getBuildingDoors } from '../bots/targetFinders.js';
 import { TAGS, isClosedDoor, computePerimeterLayout } from '../world/worldIndex.js';
 import { findSameBuildingSupply } from '../bots/needCommit.js';
-import { buildLivePromptFacts, buildTacticalLiveFacts } from './promptFacts.js';
+import { buildLivePromptFacts, buildTacticalLiveFacts, buildKnownWaterSummary } from './promptFacts.js';
 
 const WOOD_BLDG_RE = /(?:house|maple_house|hardware|garage|warehouse)/i;
 const pad2 = (n) => String(Math.floor(Math.max(0, Number(n) || 0))).padStart(2, '0');
@@ -451,6 +451,7 @@ export function buildTacticalPrompt({ body, world, clock, brainState, config, tr
     ...(hist.recentFailures?.length ? [`RECENT FAILURES: ${hist.recentFailures.slice(-2).join('; ')}.`] : []),
     ...(placeParts.length ? [`KNOWN PLACES: ${placeParts.join('; ')}.`] : []),
     ...(() => { const fw = buildFoodWhereSummary(body, world, config, brainState); return fw ? [`KNOWN FOOD: ${fw}.`] : []; })(),
+    ...(() => { const ww = buildKnownWaterSummary(body, world, config, brainState); return ww ? [`KNOWN WATER: ${ww}.`] : []; })(),
     'OPTIONS:',
     ...optLines,
   ];

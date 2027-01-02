@@ -7,6 +7,8 @@ import { TAGS } from '../world/worldIndex.js';
 import { resolveDangerConfig, getFreshZombies } from '../bots/dangerModel.js';
 import { splitPlanPlace } from '../bots/weaponChoice.js';
 import { isArmyPlaceName, resolveRiskStancesConfig, normalizeRiskStance } from '../bots/aiPlaceTarget.js';
+import { getPlaceRep } from '../bots/placeRep.js';
+import { getBuildingSearchStats } from '../bots/lookAround.js';
 
 function formatAgeShort(ageSec) {
   const m = Math.max(0, Math.round(Number(ageSec || 0) / 60));
@@ -202,4 +204,57 @@ export function buildTacticalLiveFacts({ body, world, clock, brainState, config,
     ...(sqTxt ? [`squad:${sqTxt}`] : []),
   ];
   return [`LIVE: ${parts.join('; ')}.`];
+}
+
+// === BUILD_KNOWN_WATER_SUMMARY (L3.20.46: facts-only known water sources + unswept buildings + avoided/fled) ===
+export function buildKnownWaterSummary(body, world, config = null, brainState = null) {
+  if (!body?.memory) return '';
+  const nowSec = Math.max(Number(brainState?.gameTimeSec ?? 0), typeof world?.getGameTimeSec === 'function' ? world.getGameTimeSec() : 0);
+  const day = Math.max(1, Math.floor(Number(world?.getTime?.()?.day ?? 1)));
+  const avoidEntries = brainState?.avoidList?.entries || null;
+  const avoidTag = (id, bldgId = null) => {
+    if (!avoidEntries) return '';
+    const rec = (id && avoidEntries[String(id)] && nowSec < Number(avoidEntries[String(id)].until || 0))
+      ? avoidEntries[String(id)]
+      : (bldgId && avoidEntries[String(bldgId)] && nowSec < Number(avoidEntries[String(bldgId)].until || 0) ? avoidEntries[String(bldgId)] : null);
+    if (!rec) return '';
+    const r = String(rec.reason || 'avoided');
+    return r === 'fled' ? ',fled' : `,avoided:${r}`;
+  };
+
+  const sources = [];
+  for (const e of body.memory.recall('water_source', body)) {
+    if (!e?.id || e.state === 'broken' || e.state === 'locked') continue;
+    const obj = world?.getObject?.(e.id);
+    if (obj && (obj.props?.locked === true || obj.props?.state === 'broken')) continue;
+    const dist = Math.round(Math.hypot((Number(e.x) || 0) - body.x, (Number(e.z) || 0) - body.z));
+    const bldg = obj?.props?.buildingId || e.buildingId || null;
+    sources.push({ id: e.id, bldg, dist, tag: avoidTag(e.id, bldg) });
+  }
+  sources.sort((a, b) => a.dist - b.dist);
+
+  const places = [];
+  for (const b of body.memory.recall('building', body)) {
+    if (!b?.id) continue;
+    if (day === 1 && isArmyPlaceName(b.id)) continue;
+    const obj = world?.getObject?.(b.id);
+    if (obj && obj.props?.locked === true) continue;
+    const rep = b.rep || getPlaceRep(b.id, config, obj);
+    if (Number(rep?.water ?? 0) < 0.3 && Number(rep?.food ?? 0) < 0.4) continue;
+    const st = world ? getBuildingSearchStats(body, world, b.id, brainState) : null;
+    const unswept = st ? (st.unsearched > 0 || !b.swept) : (!b.swept && b.state !== 'swept');
+    if (!unswept) continue;
+    const dist = Math.round(Math.hypot((Number(b.x) || 0) - body.x, (Number(b.z) || 0) - body.z));
+    places.push({ id: b.id, dist, st, tag: avoidTag(b.id) });
+  }
+  places.sort((a, b) => a.dist - b.dist);
+
+  const out = [];
+  if (sources.length) {
+    out.push(`sources: ${sources.slice(0, 3).map((s) => (s.bldg ? `${s.id}(${s.bldg},${s.dist}m${s.tag})` : `${s.id}(${s.dist}m${s.tag})`)).join(', ')}`);
+  }
+  if (places.length) {
+    out.push(`places: ${places.slice(0, 2).map((p) => `${p.id} ${p.dist}m${p.st?.total ? `(${p.st.searched}/${p.st.total}${p.tag})` : (p.tag ? `(${p.tag.slice(1)})` : '')}`).join(', ')}`);
+  }
+  return out.join('; ');
 }

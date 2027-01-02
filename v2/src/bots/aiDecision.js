@@ -350,23 +350,52 @@ function findBuildingEntry(world, curTile, bldgObj, state = null, isBlk = null) 
   return best;
 }
 
-// === L3.20.18: AI-NAMED NEED BUILDING ===
-// go_outside_need with a named building/source: pick a usable food/water source in THAT building (from the bot's memory).
-// Returns null when the AI named nothing usable, so the normal critical picker is used.
+// === L3.20.18 / L3.20.46: AI-NAMED NEED BUILDING OR OUTDOOR WATER SOURCE ===
+// go_outside_need with a named building or outdoor water source (well, pond, grocery_water_filter, or map place):
+// handles outdoor TAGS.WATER_SOURCE directly without buildingId, and falls back to an unsearched building's door/entry.
 export function findAiNamedNeedSource(body, world, curTile, targetId, state = null, isBlacklisted = null, config = null) {
   if (!body?.memory || !world || !targetId) return null;
-  const tObj = world.getObject(String(targetId));
-  if (!tObj) return null;
-  const bldgId = tObj.kind === 'building' ? tObj.id : (tObj.props?.buildingId || null);
-  if (!bldgId) return null;
   const nowSec = Number(state?.gameTimeSec ?? 0);
   const vc = resolveValuesConfig(config);
+  const blocked = (id) => Boolean(isAvoided(state, id, nowSec) || isBlacklisted?.(id));
+  const rawId = String(targetId).trim();
+  let tObj = world.getObject(rawId);
+  if (!tObj && typeof world.resolvePlace === 'function') {
+    const pl = world.resolvePlace(rawId);
+    if (pl?.bounds) {
+      const b = pl.bounds;
+      tObj = (world.objectsWith?.(TAGS.WATER_SOURCE) || []).find((o) =>
+        o && !blocked(o.id) && o.tx >= b.tx && o.tx < b.tx + b.w && o.tz >= b.tz && o.tz < b.tz + b.d
+      ) || null;
+    }
+  }
+  if (!tObj) return null;
+
+  // L3.20.46: Outdoor TAGS.WATER_SOURCE (well, pond, grocery_water_filter) works without buildingId
+  if (tObj.tags?.includes(TAGS.WATER_SOURCE) && !tObj.props?.buildingId) {
+    if (blocked(tObj.id) || tObj.props?.locked === true || tObj.props?.state === 'broken') return null;
+    if (body.hasItem('water_bottle', 1)) return null;
+    const hasBottle = body.hasItem('empty_bottle', 1);
+    if (!hasBottle && !vc.drinkDirectFromSource) return null;
+    const ip = getTargetIp(world, tObj.id, ['use', 'access']);
+    if (!ip || !isReachable(world, curTile, ip)) return null;
+    if (!body.memory.knows(tObj.id)) {
+      body.memory.seed({ id: tObj.id, kind: 'water_source', x: Number(tObj.pose?.x ?? 0), z: Number(tObj.pose?.z ?? 0), state: 'intact', seenAt: nowSec, localKnowledge: true });
+    }
+    return {
+      tier: 2, name: 'drinkWater', score: 96, need: 'thirst', needVal: Math.round(body.thirst),
+      targetId: tObj.id, buildingId: null, ip, plan: hasBottle ? 'fill_drink' : 'drink_source',
+      aiNamedBuilding: tObj.id,
+    };
+  }
+
+  const bldgId = tObj.kind === 'building' ? tObj.id : (tObj.props?.buildingId || null);
+  if (!bldgId) return null;
   const wantWaterFirst = body.thirst <= body.hunger;
   const order = wantWaterFirst ? (body.hunger <= 30 ? ['water', 'food'] : ['water']) : (body.thirst <= 30 ? ['food', 'water'] : ['food']);
-  const blocked = (id) => Boolean(isAvoided(state, id, nowSec) || isBlacklisted?.(id));
-  // containers/sources inside the named building (the bot knows the town's buildings; unknown contents are fine unless remembered empty)
+  const indoorsBldgId = findIndoorsBuilding(body, world, curTile)?.obj?.id || null;
   const memById = new Map(body.memory.recall(null, body).map((e) => [e.id, e]));
-  const inBldgObjs = (world.objectsWith?.(TAGS.LOOTABLE) || []).concat(world.objectsWith?.(TAGS.WATER_SOURCE) || []).filter((o) => o && (o.props?.buildingId === bldgId || o.id === String(targetId)));
+  const inBldgObjs = (world.objectsWith?.(TAGS.LOOTABLE) || []).concat(world.objectsWith?.(TAGS.WATER_SOURCE) || []).filter((o) => o && (o.props?.buildingId === bldgId || o.id === rawId));
   const mem = [...new Map(inBldgObjs.map((o) => [o.id, { id: o.id, ...(memById.get(o.id) || {}) }])).values()];
   for (const kind of order) {
     if (kind === 'food' && body.hasItem('food', 1)) continue;
@@ -375,7 +404,8 @@ export function findAiNamedNeedSource(body, world, curTile, targetId, state = nu
     for (const e of mem) {
       const o = world.getObject(e.id);
       if (!o || blocked(o.id)) continue;
-      const inBldg = o.props?.buildingId === bldgId || o.id === String(targetId);
+      if (!memById.has(o.id) && o.id !== rawId && indoorsBldgId !== bldgId) continue;
+      const inBldg = o.props?.buildingId === bldgId || o.id === rawId;
       if (!inBldg) continue;
       if (e.state === 'empty' || e.state === 'broken' || e.state === 'locked' || o.props?.locked === true || o.props?.state === 'broken') continue;
       let plan = null;
@@ -395,11 +425,34 @@ export function findAiNamedNeedSource(body, world, curTile, targetId, state = nu
       const ip = plan === 'fill_drink' || plan === 'drink_source' ? getTargetIp(world, o.id, ['use', 'access']) : getTargetIp(world, o.id, ['search']);
       if (!ip || !isReachable(world, curTile, ip)) continue;
       const dist = Math.hypot((Number(o.pose?.x) || 0) - body.x, (Number(o.pose?.z) || 0) - body.z);
-      if (!best || dist < best.dist) best = { id: o.id, ip, dist, plan };
+      if (!best || dist < best.dist) best = { id: o.id, ip, dist, plan, obj: o };
     }
     if (best) {
+      if (!body.memory.knows(best.id)) {
+        body.memory.seed({ id: best.id, kind: best.obj.kind || 'container', x: Number(best.obj.pose?.x ?? 0), z: Number(best.obj.pose?.z ?? 0), buildingId: bldgId, state: 'intact', seenAt: nowSec });
+      }
       const water = kind === 'water';
       return { tier: 2, name: water ? 'drinkWater' : 'eatFood', score: water ? 96 : 95, need: water ? 'thirst' : 'hunger', needVal: Math.round(water ? body.thirst : body.hunger), targetId: best.id, buildingId: bldgId, ip: best.ip, plan: best.plan, aiNamedBuilding: bldgId };
+    }
+  }
+  // L3.20.46: Unsearched building whose containers aren't remembered/reachable from outside yet -> go to its door/entry
+  const bldgObj = world.getObject(bldgId);
+  const bMem = memById.get(bldgId);
+  const swept = Boolean(bMem?.swept || bMem?.state === 'swept' || state?.sweptBuildings?.[bldgId]);
+  const hasCandidate = mem.some((e) => e.state !== 'empty' && e.state !== 'broken' && e.state !== 'locked');
+  if (bldgObj && bldgObj.kind === 'building' && bldgObj.props?.locked !== true && indoorsBldgId !== bldgId && !blocked(bldgId) && !swept && hasCandidate) {
+    const ent = findBuildingEntry(world, curTile, bldgObj, state, isBlacklisted);
+    if (ent) {
+      if (!body.memory.knows(bldgId)) {
+        body.memory.seed({ id: bldgId, kind: 'building', x: Number(bldgObj.pose?.x ?? 0), z: Number(bldgObj.pose?.z ?? 0), state: 'unvisited', seenAt: 0, swept: false, localKnowledge: true });
+      }
+      const water = order[0] === 'water';
+      return {
+        tier: 2, name: water ? 'drinkWater' : 'eatFood', score: water ? 96 : 95,
+        need: water ? 'thirst' : 'hunger', needVal: Math.round(water ? body.thirst : body.hunger),
+        targetId: bldgId, buildingId: bldgId, doorId: ent.doorId, ip: ent.ip,
+        plan: 'food_enter', aiNamedBuilding: bldgId,
+      };
     }
   }
   return null;

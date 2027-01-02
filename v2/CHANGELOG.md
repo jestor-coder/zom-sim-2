@@ -1,5 +1,15 @@
 # Changelog — Zombie Sim v2 (`v2.L3.20.8`)
 
+## v2.L3.20.46 — AI Water/Food Picks Win Over Old Spot Locks
+- **AI picks beat old spot locks (`src/bots/needsBrain.js`):** when `picked` comes from `fromAiCommitment`, `aiNamedBuilding`, or `aiPickedPlace`, skipped `lockedNeedSpotGoal`, `shouldKeepCriticalNeedTarget`, `keepNeedSweep`, and `isCommitted`, released the old need spot lock so the lock moves to the AI's new target, and cleared any stale `state.needCommit.active` for the old target so `needCommit` starts fresh on the AI's spot.
+- **Fleeing unlocks the spot in AI mode (`src/bots/needsBrain.js`, `src/bots/needCommit.js`, `src/bots/goalCommit.js`):** in AI mode only, avoiding a T2/T4 need target with `fled` or firing `need_commit break:*` releases that need spot lock, and `lockedNeedSpotGoal` does not lock back onto an avoided spot. AI-off / fallback stays unchanged.
+- **AI outdoor water & unsearched building entries (`src/bots/aiDecision.js`):** `findAiNamedNeedSource` now handles outdoor `TAGS.WATER_SOURCE` objects (`well`, `pond`, `grocery_water_filter`, or map places containing one) without needing a `buildingId`, and routes unsearched buildings whose containers are not yet remembered/reachable from outside to the building's door/entry (`food_enter`) instead of silently falling back to `pickTier2Critical`.
+- **2.5 h `need_commit` timeout ends the trip (`src/bots/needCommit.js`, `src/bots/needsBrain.js`):** in AI mode only, timing out a critical `need_commit` clears `state.goal`, releases the need spot lock, and avoids the timed-out target so the next tick does not immediately restart the same commit.
+- **Facts-only `KNOWN WATER:` prompt line (`src/ai/promptFacts.js`, `src/ai/prompt.js`):** added a compact `KNOWN WATER:` fact line next to `KNOWN FOOD:` in `buildTacticalPrompt` listing nearest remembered water sources and unswept water-bearing buildings with distances and recent `fled`/`avoided` tags (zero advice/forbidden words, stays under prompt length limits).
+- **Accept `collectWood:<place>` (`src/ai/goals.js`):** cleanly stripped `:place` for valid non-place-pick projects (such as `collectWood:house_8`) instead of rejecting the reply into fallback, while keeping Day-1 army rejection and unknown-project checks intact.
+- **Run at thirst 0 in AI mode (`src/bots/needsBrain.js`, `src/bots/needsSteps.js`):** a T2 `drinkWater` walk sets `body.running = true` at thirst 0 in AI mode only; AI-off stays walking.
+- **World Check (`src/debug/worldCheckL3WaterLoop.js`, `src/debug/worldCheck.js`):** added light checks `WC-L3-200`..`WC-L3-205` covering bot2's spot-lock override, AI-only flee unlock, outdoor well/pond + unsearched building entry, AI-only `need_commit` timeout cleanup, `KNOWN WATER:` facts & limits, `collectWood:house_8`, and AI-only thirst-0 sprint (mock AI & AI-off).
+
 ## v2.L3.20.45 — Change difficulty while recording
 - **`src/ui/difficultyUi.js`:** the difficulty popup no longer auto-closes every frame while a recording is running, so the level can be changed mid-broadcast. The toast stays hidden while recording.
 

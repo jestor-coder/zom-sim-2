@@ -9,6 +9,7 @@ import { PLACE_PICK_PROJECTS, isArmyPlaceName, normalizeRiskStance } from '../bo
 import { sanitizeAiDropList } from './aiDrop.js';
 
 const PROJECT_ID_SET = new Set(PROJECT_IDS);
+const PROJECT_ID_BY_LOWER = new Map(PROJECT_IDS.map((id) => [id.toLowerCase(), id]));
 
 export function truncateNoteWords(note, maxWords = 15) {
   if (typeof note !== 'string') return '';
@@ -46,11 +47,11 @@ export function validateProjectPlanReply(reply, maxLen = 4, allowedIds = null, c
         if (!clean.includes('get_weapon')) clean.push('get_weapon');
         continue;
       }
-      // L3.20.42: <project>:<place> for scavenging/raiding projects (Day-1 army excluded)
+      // L3.20.42 / L3.20.46: <project>:<place> for place-pick projects; cleanly strip :place for other valid projects (Day-1 army excluded)
       const pm = id.match(/^([a-z_]+):([a-z0-9_]+)$/i);
       if (pm) {
         const rawBase = pm[1];
-        const normBase = rawBase.toLowerCase() === 'localweapon' ? 'localWeapon' : rawBase;
+        const normBase = PROJECT_ID_BY_LOWER.get(rawBase.toLowerCase()) || rawBase;
         const subPlace = pm[2];
         if (curDay === 1 && (normBase === 'raid_army' || isArmyPlaceName(subPlace))) {
           return { ok: false, plan: null, stance: null, note: '', weaponPlaceId: null, reason: `unknown_project:${id}` };
@@ -58,6 +59,10 @@ export function validateProjectPlanReply(reply, maxLen = 4, allowedIds = null, c
         if (PLACE_PICK_PROJECTS.has(normBase) && validSet.has(normBase)) {
           const canon = `${normBase}:${subPlace}`;
           if (!clean.includes(canon)) clean.push(canon);
+          continue;
+        }
+        if (validSet.has(normBase)) {
+          if (!clean.includes(normBase)) clean.push(normBase);
           continue;
         }
         return { ok: false, plan: null, stance: null, note: '', weaponPlaceId: null, reason: `unknown_project:${id}` };

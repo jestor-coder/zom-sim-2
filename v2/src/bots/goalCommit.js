@@ -6,6 +6,8 @@
 // - T1 never uses this gate: hide_close -> hide_barricade -> hide_wait and escape exits step freely.
 // Zero Three.js, zero DOM, zero window.
 
+import { isAvoided } from './avoidList.js';
+
 export const NEED_ERRAND_MAX_TICKS = 400;
 
 export function getHeldTicks(state) {
@@ -109,5 +111,6 @@ export function lockedNeedSpotGoal(state, body, world, picked) {
   if (lock.targetId && !world.getObject(lock.targetId)) { releaseNeedSpot(state, lock.name); return null; }
   if (lock.targetId && body.memory && !body.memory.knows(lock.targetId)) { releaseNeedSpot(state, lock.name); return null; } // forgotten spot cannot be walked to
   if (isEmptyNeedSpot(state, lock.name, lock.targetId, lock.ip, state.gameTimeSec)) { releaseNeedSpot(state, lock.name); return null; }
+  if ((state.projects?.planSource === 'ai' || state.aiCommitment) && ((lock.targetId && isAvoided(state, lock.targetId, state.gameTimeSec)) || (lock.goal?.buildingId && isAvoided(state, lock.goal.buildingId, state.gameTimeSec)))) { releaseNeedSpot(state, lock.name); return null; }
   return { ...lock.goal, tier: picked.tier ?? lock.goal.tier, score: picked.score ?? lock.goal.score, needVal: picked.needVal ?? lock.goal.needVal, need: picked.need ?? lock.goal.need };
 }
